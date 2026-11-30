@@ -1,6 +1,6 @@
 [project]
 name = "marimo-studio"
-version = "0.4.1"
+version = "0.4.2"
 description = "Custom views for marimo notebooks"
 readme = "README.md"
 license = "Apache-2.0"
@@ -12,7 +12,7 @@ dependencies = [
   "click>=8.2",
   "htpy>=26.5.1",
   "marimo==0.25.2",
-  "marimo-export>=0.2.2",
+  "marimo-export>=0.2.2,<0.3",
   "markupsafe>=3",
   "packaging>=25",
   "platformdirs>=4",
