@@ -117,7 +117,7 @@ jobs:
       - browser-assets
     if: >-
       needs.changes.outputs.main_browser == 'true'
-    runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
+    runs-on: "${{ vars.CI_RUNNER_MEDIUM || 'ubuntu-latest' }}"
     timeout-minutes: 45
     strategy:
       fail-fast: false
