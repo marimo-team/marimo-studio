@@ -1837,7 +1837,7 @@ wheels = [
 
 [[package]]
 name = "marimo-studio"
-version = "0.4.1"
+version = "0.4.2"
 source = { editable = "packages/marimo-studio" }
 dependencies = [
     { name = "agent-plugins" },
@@ -3991,10 +3991,6 @@ dependencies = [
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/c3/ab/fd1e7bc4be367998624be1392334d61b3e69e2c2a9089ec80ef4c71b93fe/sqlglotc-30.21.0.tar.gz", hash = "sha256:7644276e946fa3985d361e9f12b097cb910c4c215ccf73d9caa09e289ef59432", size = 528711, upload-time = "2026-10-01T01:29:13.274Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ff/ff/23271960e0bc68b41457a417163a3b8622732fa36a5cf538daa2ffdccb22/sqlglotc-30.21.0-cp310-cp310-macosx_10_9_universal2.whl", hash = "sha256:eae2c90ea39ea4936eb0157c4f872ac59c58a9195875c8455dcf2b2dc3baed95", size = 33144926, upload-time = "2026-09-30T17:22:49.054Z" },
-    { url = "https://files.pythonhosted.org/packages/8f/5a/59e5f0a5869aac62359680f78c07d71eda3ef4e44bed7b8044ab4756c5a0/sqlglotc-30.21.0-cp310-cp310-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:1756ebfc2217c7aa76238ab0e2c4ef7d76cb348de44886815470fafd14fb69f4", size = 25461244, upload-time = "2026-09-30T17:22:51.579Z" },
-    { url = "https://files.pythonhosted.org/packages/8d/99/26d7a1d8470760ba694672892719569bf4e87800239a9656ee0227e2ca1f/sqlglotc-30.21.0-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:78d53a9df94a2cf6d91b3c4e12b42e6d8ee750e44e35e8f466a8d4e1cb7d2c00", size = 26610532, upload-time = "2026-09-30T17:22:53.889Z" },
-    { url = "https://files.pythonhosted.org/packages/85/a9/aaee4711248e411f87d8e8e378bfd8c618c4fd81c9bcbc82781c07fcc9bf/sqlglotc-30.21.0-cp310-cp310-win_amd64.whl", hash = "sha256:e766776ebcca8366df573a1dff8ff70d4b72a221b2cd5eb0a0151d14361884da", size = 11178279, upload-time = "2026-09-30T17:22:56.166Z" },
     { url = "https://files.pythonhosted.org/packages/e7/23/262dd51f76e2c2a387b46152cf7447c927f82c961edd2d5ff3d4007f6491/sqlglotc-30.21.0-cp311-cp311-macosx_10_9_universal2.whl", hash = "sha256:57e84ef998118435bfabc23087da198b1e07dd5de5e500671a60ec89683a9fb9", size = 32995491, upload-time = "2026-09-30T17:22:58.205Z" },
     { url = "https://files.pythonhosted.org/packages/4f/86/49988180d083bc058a4e162cb81983d07d70e5e05b4002d8a69ead39f50f/sqlglotc-30.21.0-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:2571092e68ebda8a18a91e69a9c8568c9e4f6947f58909ae683a3126e11b0021", size = 25656024, upload-time = "2026-09-30T17:23:00.492Z" },
     { url = "https://files.pythonhosted.org/packages/8f/0e/440800dab52972bec060a6ada9fb0a02caf63a7916d2a1a95fb4854f929d/sqlglotc-30.21.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:319e7487cb7255bbb2bae372368e89504fb8b20c17f5b54dcba756e275c7f6b8", size = 26832002, upload-time = "2026-09-30T17:23:02.781Z" },
