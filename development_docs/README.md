@@ -104,13 +104,15 @@ project or packaged starter that consumes them.
 
 ### Update marimo-export
 
-The Python dependency lower bound lives in `packages/marimo-studio/pyproject.toml`.
+The Python dependency range lives in `packages/marimo-studio/pyproject.toml`.
+Its upper bound stops below the next marimo-export minor release, because a
+pre-1.0 minor release can change the prepared-export contracts Studio reads.
 The `@marimo-team/marimo-export` npm pin lives in the `pnpm-workspace.yaml`
 catalog. Coordinated releases select the same published version for both.
 The root uv configuration and pnpm workspace exempt those packages from the
 release-age delay so a coordinated release can be tested immediately.
 
-For a release update, update the Python lower bound and npm pin, then
+For a release update, update the Python range and npm pin, then
 refresh `uv.lock` and `pnpm-lock.yaml` together. Review the selected sources,
 hashes, and integrity values before running
 `make check`, `make package`, and `make e2e`.
