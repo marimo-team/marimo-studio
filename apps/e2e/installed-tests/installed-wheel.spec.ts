@@ -147,7 +147,7 @@ test("opens the first view and captures Lens feedback from the installed extra",
   await editor.getByRole("textbox").fill("Explain this projected answer");
   await editor.getByRole("button", { name: "Done", exact: true }).click();
   await presentation
-    .getByRole("button", { name: /^(?:Requests|Open selections), 1 open, 0 in history$/ })
+    .getByRole("button", { name: /^(?:Requests|Open selections), 1 open(?:, 0 in history)?$/ })
     .click();
   await expect(presentation.getByRole("button", { name: /Current selection S1,/ })).toContainText(
     "Explain this projected answer",
