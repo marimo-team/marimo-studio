@@ -29,7 +29,9 @@ runs:
 
     - name: Enable pnpm
       shell: bash
-      run: corepack enable pnpm
+      run: |
+        command -v corepack >/dev/null || npm install --global corepack@0.36.0
+        corepack enable pnpm
 
     - name: Prepare the pinned Marimo frontend
       if: inputs.prepare-marimo-frontend == 'true'
