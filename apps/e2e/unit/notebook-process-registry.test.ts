@@ -15,7 +15,11 @@ import {
   unregisterNotebookProcess,
 } from "../scripts/notebook-process-registry.ts";
 import { appDirectory } from "../scripts/paths.ts";
-import { processGroupIsRunning, stopProcessGroup } from "../scripts/process-group.ts";
+import {
+  liveProcessGroupMembers,
+  processGroupIsRunning,
+  stopProcessGroup,
+} from "../scripts/process-group.ts";
 import {
   spawnRegisteredNotebookSupervisor,
   startRegisteredNotebookProcess,
@@ -120,7 +124,9 @@ test.skipIf(!supportsProcessEnvironmentInspection)(
       await stopRegisteredNotebookProcesses({ directory, timeout: 100 });
 
       await expect.poll(() => responds(port)).toBe(false);
-      expect(processGroupIsRunning(registration.processGroupId)).toBe(false);
+      const { processGroupId } = registration;
+      if (processGroupId === undefined) throw new Error("Notebook supervisor has no process ID");
+      await expect.poll(() => liveProcessGroupMembers(processGroupId)).toEqual([]);
       expect(existsSync(directory)).toBe(false);
     } finally {
       stopProcessGroup(registration.processGroupId, "SIGKILL");
