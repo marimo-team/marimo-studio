@@ -18,6 +18,10 @@ Either directory holds one folder per notebook, named by a hash of the
 resolved notebook path, so notebooks and checkouts never share state. Without
 either setting, the state root is ``studio/<notebook-stem>/`` in marimo's
 output directory for the notebook.
+
+Studio tags the folder it owns, ``__marimo__/studio/`` or the notebook's
+folder in a state directory, with a ``CACHEDIR.TAG``. Backups that honor the
+tag skip the build state, and the next build after a restore recreates it.
 """
 
 from __future__ import annotations
@@ -143,6 +147,18 @@ class CatalogLocations:
     @property
     def keeps_state_in_views(self) -> bool:
         return self.state_root == self.view_root
+
+    @property
+    def cache_directory(self) -> Path | None:
+        """Return the outermost generated-state folder that Studio owns.
+
+        It is ``studio/`` in marimo's output directory, or the notebook's
+        folder in a state directory. State kept inside views has none.
+        """
+        if self.keeps_state_in_views:
+            return None
+        relative = self.state_root.relative_to(self.state_base)
+        return self.state_base / relative.parts[0]
 
     def artifacts(self, view: str) -> Path:
         """Return the generated-state directory for one named view."""
