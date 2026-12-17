@@ -1,4 +1,5 @@
 import { afterEach, assert, beforeEach, describe, it, layer, vi } from "@effect/vitest";
+import * as Entry from "@marimo-studio/protocol/Entry";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { JSDOM } from "jsdom";
@@ -126,6 +127,20 @@ const open = () => {
       scrollTo(0, next);
       render();
     },
+    /** The shell shows the frame. */
+    show() {
+      window.dispatchEvent(
+        new window.MessageEvent("message", {
+          source: window.parent,
+          data: { type: Entry.FRAME_SHOWN },
+        }),
+      );
+    },
+    /** The frame scrolls to `next` with no input of its own, as under a cell's frame. */
+    scroll(next: number) {
+      scrollTo(0, next);
+      render();
+    },
   };
 };
 
@@ -194,6 +209,32 @@ describe("preview scroll", () => {
     const latest = open();
     latest.resize(2000);
     assert.strictEqual(latest.scrollY, 1500);
+  });
+
+  it("follows a scroll the shown frame's own listeners never saw", () => {
+    const shown = open();
+    shown.resize(2000);
+    shown.show();
+    shown.scroll(900);
+
+    const latest = open();
+    latest.resize(2000);
+    assert.strictEqual(latest.scrollY, 900);
+  });
+
+  it("keeps restoring a frame the shell shows before it reaches the position", () => {
+    scrolled(800);
+    const loading = open();
+    loading.resize(500);
+    loading.show();
+    assert.strictEqual(loading.scrollY, 400);
+    loading.resize(2000);
+    assert.strictEqual(loading.scrollY, 800);
+
+    loading.scroll(1300);
+    const latest = open();
+    latest.resize(2000);
+    assert.strictEqual(latest.scrollY, 1300);
   });
 
   it("stops restoring once the user scrolls the frame", () => {

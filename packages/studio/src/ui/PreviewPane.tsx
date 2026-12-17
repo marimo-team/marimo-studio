@@ -120,6 +120,12 @@ const decodeViewShown = Schema.decodeUnknownOption(
   }),
 );
 
+/** Tell the page in `frame` that its frame is the one on screen. */
+const announceShown = (frame: HTMLIFrameElement) => {
+  const message: Entry.FrameShown = { type: Entry.FRAME_SHOWN };
+  frame.contentWindow?.postMessage(message, new URL(frame.src).origin);
+};
+
 /** The scheme and host of `url`, which every view origin of one Studio shares. */
 const siteOf = (url: string) => {
   const { protocol, hostname } = new URL(url);
@@ -157,6 +163,11 @@ const Frames = ({
         return;
       }
       const [key, frame] = entry;
+      if (key === model.shown?.key) {
+        // A page that loads inside the visible frame, after a link or a
+        // reload, is on screen from its first message.
+        announceShown(frame);
+      }
       if (shown.value.view === view.name && event.origin === new URL(frame.src).origin) {
         if (
           model.phase.kind === "loading" &&
@@ -172,6 +183,13 @@ const Frames = ({
     window.addEventListener("message", follow);
     return () => window.removeEventListener("message", follow);
   }, [onShow, preview, view.name, view.revision, model]);
+  const shownKey = model.shown?.key;
+  useLayoutEffect(() => {
+    const frame = shownKey === undefined ? undefined : elements.current.get(shownKey);
+    if (frame !== undefined) {
+      announceShown(frame);
+    }
+  }, [shownKey]);
   return (
     <>
       {Preview.frames(model).map((frame) => (
