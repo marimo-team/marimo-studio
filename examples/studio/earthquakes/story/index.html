@@ -123,6 +123,7 @@
         color: var(--muted);
       }
       #plot svg { display: block; }
+      #plot:focus-visible { outline: 1px solid var(--gold); outline-offset: .25rem; }
       .context {
         border-top: 1px solid #354550;
         padding: 3rem var(--inset);
@@ -185,7 +186,7 @@
       }
       @media (prefers-reduced-motion: no-preference) {
         html { scroll-behavior: smooth; }
-        #plot svg { animation: appear .35s ease-out; }
+        #plot svg:not(.still) { animation: appear .35s ease-out; }
         @keyframes appear { from { opacity: .7; } }
       }
     </style>
@@ -198,7 +199,8 @@
             <span id="layer">All earthquakes</span>
             <span id="event-count" aria-live="polite"></span>
           </figcaption>
-          <div id="plot">Loading the map…</div>
+          <div id="plot" aria-label="Earthquake" aria-describedby="plot-keys">Loading the map…</div>
+          <p id="plot-keys" hidden>Left and right arrows step west and east through the plotted earthquakes.</p>
           <div class="record">
             <a id="event-link" target="_blank" rel="noopener noreferrer" hidden></a>
             <span id="reports"></span>
@@ -212,7 +214,10 @@
               The US Geological Survey recorded <span mo-value="weekly_summary.source_events"></span>
               earthquakes in a week. See how the epicenters trace the rim of the Pacific Ocean.
             </p>
-            <p>Larger circles mark stronger quakes. Point or tap to see the USGS record.</p>
+            <p>
+              Larger circles mark stronger quakes. Point, tap, or use the arrow keys on the map
+              to see the USGS record.
+            </p>
             <a class="next" href="#magnitude">Follow the strongest quakes</a>
           </article>
           <article id="magnitude">
@@ -285,23 +290,37 @@
         let events;
         let land;
         let active = 0;
+        let route = [];
+        let shown = null;
+        let selected = null;
+
+        const label = (event) => {
+          const town = places.get(event.id);
+          return `M${event.magnitude.toFixed(1)} ${town ? `near ${town}` : `/ ${event.place}`}`;
+        };
+        // Arrow keys follow the map from its western edge. The map centers on
+        // 165° east, so that edge is 15° west.
+        const eastward = (event) => (event.longitude + 375) % 360;
 
         function showRecord(event) {
           const url = URL.parse(event.url);
           link.hidden = url?.origin !== "https://earthquake.usgs.gov";
           if (link.hidden) link.removeAttribute("href");
           else link.href = url.href;
-          const town = places.get(event.id);
-          const location = town ? `near ${town}` : `/ ${event.place}`;
-          link.textContent = `M${event.magnitude.toFixed(1)} ${location}`;
+          link.textContent = label(event);
           const n = event.felt ?? 0;
           reports.textContent = `${n.toLocaleString("en-US")} felt ${n === 1 ? "report" : "reports"}`;
+          shown = event;
+          plot.setAttribute("aria-valuenow", String(route.indexOf(event) + 1));
+          plot.setAttribute("aria-valuetext", label(event));
         }
 
-        function draw() {
+        function draw({ still = false } = {}) {
           if (!events || !plot.clientWidth || !plot.clientHeight) return;
           const layer = layers[active];
           const visible = events.filter(layer.filter);
+          route = visible.toSorted((a, b) => eastward(a) - eastward(b));
+          if (!visible.includes(selected)) selected = null;
           const byReports = active === 2;
           const size = byReports ? "felt" : "magnitude";
           const largest = visible.reduce((a, b) => a && a[size] > b[size] ? a : b, null);
@@ -339,21 +358,52 @@
               Plot.dot(visible, Plot.pointer({
                 ...point, r: size, fill: "none", stroke: "white", strokeWidth: 2, maxRadius: 32,
               })),
+              Plot.dot(selected ? [selected] : [], {
+                ...point, r: size, fill: "none", stroke: "white", strokeWidth: 2,
+              }),
             ],
           });
+          chart.classList.toggle("still", still);
           chart.addEventListener("input", () => {
             if (chart.value) showRecord(chart.value);
           });
           plot.replaceChildren(chart);
           document.querySelector("#layer").textContent = layer.title;
           document.querySelector("#event-count").textContent = `${visible.length} events`;
-          if (largest) showRecord(largest);
-          else {
+          if (selected ?? largest) {
+            plot.tabIndex = 0;
+            plot.setAttribute("role", "slider");
+            plot.setAttribute("aria-valuemin", "1");
+            plot.setAttribute("aria-valuemax", String(route.length));
+            showRecord(selected ?? largest);
+          } else {
+            unselectable();
             link.hidden = true;
             reports.textContent = "No events in this selection.";
           }
           figure.setAttribute("aria-busy", "false");
         }
+
+        function unselectable() {
+          shown = null;
+          for (const name of ["tabindex", "role", "aria-valuemin", "aria-valuemax", "aria-valuenow", "aria-valuetext"]) {
+            plot.removeAttribute(name);
+          }
+        }
+
+        plot.addEventListener("keydown", (event) => {
+          if (!shown) return;
+          const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+          const target =
+            event.key === "Home" ? 0
+            : event.key === "End" ? route.length - 1
+            : step === undefined ? null
+            : Math.min(route.length - 1, Math.max(0, route.indexOf(shown) + step));
+          if (target === null) return;
+          event.preventDefault();
+          selected = route[target];
+          draw({ still: true });
+        });
 
         function readEvents(table) {
           events = table.toArray();
@@ -363,6 +413,7 @@
         source.addEventListener("marimo-value-updated", (event) => readEvents(event.detail.value));
         source.addEventListener("marimo-value-error", () => {
           events = undefined;
+          unselectable();
           plot.textContent = "The weekly earthquake data is unavailable.";
           link.hidden = true;
           document.querySelector("#event-count").textContent = "";
@@ -387,6 +438,7 @@
           const next = articles.findLastIndex((chapter) => chapter.getBoundingClientRect().top <= line);
           if (next < 0 || next === active) return;
           active = next;
+          selected = null;
           draw();
         }
         const resize = new ResizeObserver(draw);
