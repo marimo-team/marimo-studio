@@ -7,19 +7,22 @@ EXTENDS Naturals
 CONSTANTS MaxEdits, Invalid, Mutation
 ASSUME /\ MaxEdits \in Nat \ {0}
        /\ Invalid \in 0..MaxEdits
-       /\ Mutation \in {"none", "replaceDraft", "dropBuild", "lateFrame", "publishInvalid", "falseConflict"}
+       /\ Mutation \in {"none", "replaceDraft", "dropBuild", "lateFrame", "publishInvalid",
+                        "falseConflict", "lastLost"}
 
-VARIABLES typed, draft, writing, disk, saved, lost,
+\* `unconfirmed` holds the texts of writes whose answer was lost. Any of them
+\* may stand on disk. A write and its If-Match name the draft's base, `saved`.
+VARIABLES typed, draft, writing, disk, saved, unconfirmed, conflict,
           pending, building, completed, published, requested, loading, obsolete, shown
 
-editor == <<typed, draft, writing, disk, saved, lost>>
+editor == <<typed, draft, writing, disk, saved, unconfirmed, conflict>>
 builder == <<pending, building, completed>>
 preview == <<published, requested, loading, obsolete, shown>>
 vars == <<editor, builder, preview>>
 
 Init ==
     /\ typed = 0 /\ draft = 0 /\ writing = 0 /\ disk = 0 /\ saved = 0
-    /\ lost = FALSE
+    /\ unconfirmed = {} /\ conflict = FALSE
     /\ pending = FALSE /\ building = 0 /\ completed = 0
     /\ published = 0 /\ requested = 0 /\ loading = 0 /\ obsolete = 0 /\ shown = 0
 
@@ -28,34 +31,63 @@ Edit ==
     /\ typed < MaxEdits
     /\ typed' = typed + 1
     /\ draft' = typed + 1
-    /\ UNCHANGED <<writing, disk, saved, lost, builder, preview>>
+    /\ UNCHANGED <<writing, disk, saved, unconfirmed, conflict, builder, preview>>
 
+\* A save after a lost answer either resends that write or sends a newer draft.
 Save ==
-    /\ writing = 0 /\ draft # saved
+    /\ writing = 0 /\ ~conflict /\ draft # saved
     /\ writing' = draft
-    /\ UNCHANGED <<typed, draft, disk, saved, lost, builder, preview>>
+    /\ UNCHANGED <<typed, draft, disk, saved, unconfirmed, conflict, builder, preview>>
 
 \* A build can finish before the editor receives the HTTP response.
 Commit ==
-    /\ writing # 0 /\ disk # writing
+    /\ writing # 0 /\ disk = saved
     /\ disk' = writing
     /\ pending' = (Mutation # "dropBuild" \/ building = 0)
-    /\ UNCHANGED <<typed, draft, writing, saved, lost, building, completed, preview>>
+    /\ UNCHANGED <<typed, draft, writing, saved, unconfirmed, conflict, building, completed, preview>>
 
-\* The disk update can reach the shell even when the PUT response is lost.
+\* Whether a version on disk holds the author's own text. Every text on disk
+\* is one, because the author is the only writer.
+Own(text) == text = draft \/ (Mutation # "falseConflict" /\ text \in unconfirmed)
+
+\* A version that holds the author's text becomes the draft's base. Any
+\* other is a conflict, which stops autosave until the author resolves it.
+Reconcile(text) ==
+    IF Own(text)
+    THEN /\ saved' = text /\ unconfirmed' = {} /\ UNCHANGED conflict
+    ELSE /\ conflict' = TRUE /\ UNCHANGED <<saved, unconfirmed>>
+
+\* The gateway has answered: the write committed, or it met a newer file.
+\* The disk update can reach the shell even when that answer is lost. A
+\* resent write gets its answer, so each text is lost at most once.
 LoseResponse ==
-    /\ writing # 0 /\ disk = writing /\ ~lost
-    /\ lost' = TRUE
-    /\ UNCHANGED <<typed, draft, writing, disk, saved, builder, preview>>
+    /\ writing # 0 /\ (disk = writing \/ disk # saved) /\ writing \notin unconfirmed
+    /\ unconfirmed' = IF Mutation = "lastLost" THEN {writing} ELSE unconfirmed \cup {writing}
+    /\ writing' = 0
+    /\ UNCHANGED <<typed, draft, disk, saved, conflict, builder, preview>>
 
 Acknowledge ==
     /\ writing # 0 /\ disk = writing
-    /\ (~lost \/ Mutation # "falseConflict" \/ draft = disk)
-    /\ lost' = FALSE
     /\ saved' = writing
     /\ writing' = 0
+    /\ unconfirmed' = {}
     /\ draft' = IF Mutation = "replaceDraft" THEN writing ELSE draft
-    /\ UNCHANGED <<typed, disk, builder, preview>>
+    /\ UNCHANGED <<typed, disk, conflict, builder, preview>>
+
+\* The gateway refuses a write whose If-Match no longer names the file, and
+\* answers with the version on disk.
+Refuse ==
+    /\ writing # 0 /\ disk # saved /\ disk # writing
+    /\ writing' = 0
+    /\ Reconcile(disk)
+    /\ UNCHANGED <<typed, draft, disk, builder, preview>>
+
+\* The workspace stream reports a revision other than the draft's base, and
+\* the editor reads the file.
+Reread ==
+    /\ writing = 0 /\ ~conflict /\ unconfirmed # {} /\ disk # saved
+    /\ Reconcile(disk)
+    /\ UNCHANGED <<typed, draft, writing, disk, builder, preview>>
 
 \* Development.request_build coalesces changes while the provider runs.
 Build ==
@@ -97,16 +129,18 @@ Late ==
     /\ obsolete' = 0
     /\ UNCHANGED <<editor, builder, published, requested, loading>>
 
-Work == Save \/ Commit \/ LoseResponse \/ Acknowledge \/ Build \/ Finish \/ Launch \/ Ready \/ Late
+Work == Save \/ Commit \/ LoseResponse \/ Acknowledge \/ Refuse \/ Reread
+        \/ Build \/ Finish \/ Launch \/ Ready \/ Late
 Next == Edit \/ Work
 Spec == Init /\ [][Next]_vars /\ WF_vars(Work)
 
 TypeOK ==
-    /\ pending \in BOOLEAN /\ lost \in BOOLEAN
+    /\ pending \in BOOLEAN /\ conflict \in BOOLEAN /\ unconfirmed \subseteq 1..typed
     /\ {draft, writing, disk, saved, building, completed, published, requested, loading, obsolete, shown}
         \subseteq 0..typed
     /\ typed \in 0..MaxEdits
 DraftPreserved == draft = typed
+OwnWritesAgree == ~conflict
 PublishedValid == Invalid = 0 \/ published # Invalid
 CurrentFrameOnly ==
     /\ loading # 0 => (loading = published /\ shown # loading)

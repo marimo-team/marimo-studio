@@ -713,6 +713,40 @@ layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
     }),
   );
 
+  it.effect("continues from the earlier of two lost writes when its text is on disk", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      const base = disk();
+      model.edit("<h1>Rev</h1>");
+      model.save();
+      yield* server.answer({ kind: "drop", body: document({ revision: "sha256:2" }) });
+      yield* until(registry, model, "error");
+      model.edit("<h1>Revenue</h1>");
+      model.save();
+      // The gateway refuses this write, which no longer matches the file, and the answer is lost.
+      const refused = yield* server.answer({
+        kind: "drop",
+        body: document({ revision: "sha256:2" }),
+      });
+      expect(refused).toMatchObject({
+        ifMatch: base.revision,
+        payload: { content: "<h1>Revenue</h1>" },
+      });
+      yield* until(registry, model, "error");
+      yield* announce(server, "sha256:2");
+      yield* server.answer({
+        kind: "accept",
+        body: disk({ revision: "sha256:2", content: "<h1>Rev</h1>" }),
+      });
+      expect(yield* nextRequest(server)).toMatchObject({
+        operation: "document.write",
+        ifMatch: "sha256:2",
+        payload: { content: "<h1>Revenue</h1>" },
+      });
+      expect(Document.status(registry.get(model.model))).toBe("saving");
+    }),
+  );
+
   it.effect("writes the draft at once when an overwrite finds the file back at its base", () =>
     Effect.gen(function* () {
       const { server, registry, document: model } = yield* open;
@@ -823,12 +857,16 @@ const model = (commands: ReadonlyArray<Command>) =>
           held = false;
         }
         if (file === null || request.ifMatch !== file.revision) {
-          yield* server.answer({
-            kind: "reject",
-            problem: Api.SourceConflictProblem.make({
-              document: file === null ? null : disk(file),
-            }),
-          });
+          yield* server.answer(
+            lose
+              ? { kind: "drop", body: document() }
+              : {
+                  kind: "reject",
+                  problem: Api.SourceConflictProblem.make({
+                    document: file === null ? null : disk(file),
+                  }),
+                },
+          );
           return;
         }
         const written = replace(content);

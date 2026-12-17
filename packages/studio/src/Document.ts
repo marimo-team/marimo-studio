@@ -26,6 +26,12 @@ export interface Version {
   readonly content: string;
 }
 
+/** One write of the draft: `content` over the version at `revision`. */
+export interface Attempt {
+  readonly revision: Version["revision"];
+  readonly content: string;
+}
+
 /** Where the draft stands against the file on disk. */
 export type Phase = Data.TaggedEnum<{
   /** No write is in flight. */
@@ -54,10 +60,11 @@ export interface Open {
   /** Why the last write failed, until the next one starts or the draft is on disk. */
   readonly error: string | null;
   /**
-   * The text of the last write that failed, which may have reached disk all
-   * the same. A version on disk with this text holds the author's own edits.
+   * The writes that failed since the draft's base was last confirmed. Any of
+   * them may have reached disk all the same, and a version on disk with one
+   * of their texts holds the author's own edits.
    */
-  readonly unconfirmed: string | null;
+  readonly unconfirmed: ReadonlyArray<Attempt>;
   /** Whether the draft was last replaced from disk. */
   readonly external: boolean;
   /** How many times the draft was replaced by a version on disk. An editor takes each replacement. */
@@ -100,7 +107,7 @@ const version = (content: State.DocumentContent): Version => ({
  * saved text, or a write failed and its text may stand on disk instead.
  */
 export const dirty = (model: Model): boolean =>
-  model._tag === "Open" && (model.draft !== model.saved?.content || model.unconfirmed !== null);
+  model._tag === "Open" && (model.draft !== model.saved?.content || model.unconfirmed.length > 0);
 
 /**
  * Whether the model holds work the author has not let go of: edits that may
@@ -109,6 +116,9 @@ export const dirty = (model: Model): boolean =>
 export const pending = (model: Model): boolean =>
   dirty(model) || (model._tag === "Open" && model.phase._tag !== "Idle");
 
+const attempted = (model: Open, content: string): boolean =>
+  model.unconfirmed.some((attempt) => attempt.content === content);
+
 /**
  * Unsaved edits against `disk`, a version on disk the author has not taken.
  * The edits stay. A version that holds the author's text becomes their base,
@@ -116,19 +126,37 @@ export const pending = (model: Model): boolean =>
  * the conflict's version.
  */
 const against = (model: Open, disk: Version): Model => {
-  if (disk.content === model.draft || disk.content === model.unconfirmed) {
+  if (disk.content === model.draft || attempted(model, disk.content)) {
     return Model.Open({
       ...model,
       saved: disk,
       phase: Phase.Idle(),
       error: null,
-      unconfirmed: null,
+      unconfirmed: [],
     });
   }
   return disk.revision === model.saved?.revision
     ? Model.Open({ ...model, phase: Phase.Idle() })
     : Model.Open({ ...model, phase: Phase.Conflict({ current: disk }) });
 };
+
+/** The write in flight. */
+const writing = (model: Open): Attempt | null => {
+  switch (model.phase._tag) {
+    case "Saving":
+      return { revision: model.phase.revision, content: model.phase.content };
+    case "Overwriting":
+      return { revision: model.phase.current.revision, content: model.phase.content };
+    default:
+      return null;
+  }
+};
+
+/** Whether `attempt` resends a write that failed and may yet stand on disk. */
+const retrying = (model: Open, attempt: Attempt): boolean =>
+  model.unconfirmed.some(
+    ({ revision, content }) => revision === attempt.revision && content === attempt.content,
+  );
 
 export function transition(model: Model, message: Message): Model {
   switch (message._tag) {
@@ -149,7 +177,7 @@ export function transition(model: Model, message: Message): Model {
         access: message.content.access,
         phase: Phase.Idle(),
         error: null,
-        unconfirmed: null,
+        unconfirmed: [],
         external: message.external,
         replaced: model._tag === "Open" ? model.replaced + 1 : 0,
       });
@@ -191,13 +219,14 @@ export function transition(model: Model, message: Message): Model {
     }
     case "Written":
       return model._tag === "Open"
-        ? Model.Open({ ...model, saved: message.saved, phase: Phase.Idle(), unconfirmed: null })
+        ? Model.Open({ ...model, saved: message.saved, phase: Phase.Idle(), unconfirmed: [] })
         : model;
-    case "WriteFailed":
-      if (
-        model._tag !== "Open" ||
-        (model.phase._tag !== "Saving" && model.phase._tag !== "Overwriting")
-      ) {
+    case "WriteFailed": {
+      if (model._tag !== "Open") {
+        return model;
+      }
+      const attempt = writing(model);
+      if (attempt === null) {
         return model;
       }
       return Model.Open({
@@ -207,8 +236,9 @@ export function transition(model: Model, message: Message): Model {
             ? Phase.Conflict({ current: model.phase.current })
             : Phase.Idle(),
         error: message.message,
-        unconfirmed: model.phase.content,
+        unconfirmed: retrying(model, attempt) ? model.unconfirmed : [...model.unconfirmed, attempt],
       });
+    }
     case "Removed":
       if (model._tag === "Open" && (dirty(model) || model.phase._tag === "Conflict")) {
         return Model.Open({ ...model, phase: Phase.Conflict({ current: null }) });
@@ -220,7 +250,7 @@ export function transition(model: Model, message: Message): Model {
           ...model,
           saved: null,
           phase: Phase.Conflict({ current: null }),
-          unconfirmed: null,
+          unconfirmed: [],
         });
       }
       return Model.Unavailable({ message: "The document is no longer in the view." });
@@ -245,7 +275,7 @@ export function transition(model: Model, message: Message): Model {
         draft: current.content,
         phase: Phase.Idle(),
         error: null,
-        unconfirmed: null,
+        unconfirmed: [],
         external: true,
         replaced: model.replaced + 1,
       });
@@ -352,17 +382,31 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
   const read = (external: boolean) =>
     workspace.readDocument(address).pipe(
       Effect.match({
-        onSuccess: (content) => dispatch(Message.Read({ content, external })),
+        onSuccess: (content) => {
+          const model = registry.get(current);
+          // A version with the text of one failed write settles the others:
+          // they met it instead, as a conflict would have answered.
+          owed ||=
+            model._tag === "Open" &&
+            attempted(model, model.draft) &&
+            attempted(model, content.content);
+          dispatch(Message.Read({ content, external }));
+        },
         onFailure: (error) => dispatch(Message.ReadFailed({ message: describe(error) })),
       }),
     );
 
-  const write = (revision: Version["revision"], content: string) =>
-    workspace.writeDocument({ document: address, revision, content }).pipe(
+  const write = (attempt: Attempt) =>
+    workspace.writeDocument({ document: address, ...attempt }).pipe(
       Effect.match({
         onSuccess: (document) =>
           dispatch(
-            Message.Written({ saved: { revision: document.revision ?? revision, content } }),
+            Message.Written({
+              saved: {
+                revision: document.revision ?? attempt.revision,
+                content: attempt.content,
+              },
+            }),
           ),
         onFailure: (error) => {
           if (!isConflict(error)) {
@@ -370,7 +414,7 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
             return;
           }
           const model = registry.get(current);
-          owed = model._tag === "Open" && model.draft === content;
+          owed = model._tag === "Open" && model.draft === attempt.content;
           dispatch(
             Message.Conflicted({
               current: error.document === null ? null : version(error.document),
@@ -393,17 +437,13 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
         return Effect.void;
       }
       // Only `run` starts writes, one at a time, so a write phase is this one.
-      switch (model.phase._tag) {
-        case "Saving":
-          owed = false;
-          return write(model.phase.revision, model.phase.content);
-        case "Overwriting":
-          owed = false;
-          return write(model.phase.current.revision, model.phase.content);
-        default:
-          owed ||= request._tag === "SaveRequested" && dirty(model);
-          return Effect.void;
+      const attempt = writing(model);
+      if (attempt === null) {
+        owed ||= request._tag === "SaveRequested" && dirty(model);
+        return Effect.void;
       }
+      owed = false;
+      return write(attempt);
     });
 
   const run = Effect.fnUntraced(function* (command: Command) {
