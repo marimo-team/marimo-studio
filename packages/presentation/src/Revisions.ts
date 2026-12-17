@@ -36,18 +36,37 @@ export const follow = Effect.fnUntraced(function* (options: {
   }
 });
 
-const Position = Schema.fromJsonString(Schema.Tuple([Schema.Number, Schema.Number]));
-const decodePosition = Schema.decodeUnknownOption(Position);
-const encodePosition = Schema.encodeSync(Position);
+/**
+ * A scroll position saved for a path, with the time origin of the page that
+ * saved it. A page never replaces a position that a later page saved.
+ */
+const Saved = Schema.fromJsonString(
+  Schema.Struct({ x: Schema.Number, y: Schema.Number, page: Schema.Number }),
+);
+const decodeSaved = Schema.decodeUnknownOption(Saved);
+const encodeSaved = Schema.encodeSync(Saved);
 
 /** Where a page saves its scroll position across a reload. */
 const scrollKey = (path: string) => `marimo-studio:scroll:${path}`;
 
+function readScroll(window: Window): typeof Saved.Type | null {
+  try {
+    const saved = window.sessionStorage.getItem(scrollKey(window.location.pathname));
+    return Option.getOrNull(decodeSaved(saved));
+  } catch {
+    return null;
+  }
+}
+
 function saveScroll(window: Window): void {
+  const page = window.performance.timeOrigin;
+  if ((readScroll(window)?.page ?? page) > page) {
+    return;
+  }
   try {
     window.sessionStorage.setItem(
       scrollKey(window.location.pathname),
-      encodePosition([window.scrollX, window.scrollY]),
+      encodeSaved({ x: window.scrollX, y: window.scrollY, page }),
     );
   } catch {
     // A browser that refuses storage reloads at the top of the page.
@@ -61,38 +80,54 @@ export function reloadKeepingScroll(window: Window): void {
 
 /** The scroll position a reload saved for the page at `path`, which this takes. */
 export function takeScroll(window: Window): readonly [number, number] | null {
+  const saved = readScroll(window);
   try {
-    const key = scrollKey(window.location.pathname);
-    const saved = window.sessionStorage.getItem(key);
-    window.sessionStorage.removeItem(key);
-    return saved === null ? null : Option.getOrNull(decodePosition(saved));
+    window.sessionStorage.removeItem(scrollKey(window.location.pathname));
   } catch {
-    return null;
+    // A browser that refuses storage saved no position.
   }
+  return saved === null ? null : [saved.x, saved.y];
 }
 
-/** A new preview can start before its native outputs have measured their height. */
+/**
+ * Keep a preview frame at the position the user last scrolled this view's
+ * frames to. A new frame can start before its native outputs have measured
+ * their height, and the shell can start the next frame before this one
+ * reaches the position. So the frame scrolls to the saved position each time
+ * its content resizes, and leaves that position saved for the next frame. It
+ * stops when it reaches the position or the user scrolls it, and saves its
+ * own scroll position from then on.
+ */
 export function previewScroll(window: Window): void {
-  const position = takeScroll(window);
-  window.addEventListener("scroll", () => saveScroll(window), { passive: true });
-  if (position === null) {
+  const restoring = new AbortController();
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (restoring.signal.aborted) {
+        saveScroll(window);
+      }
+    },
+    { passive: true },
+  );
+  if (readScroll(window) === null) {
+    restoring.abort();
     return;
   }
-  const controller = new AbortController();
   const observer = new ResizeObserver(() => {
-    window.scrollTo(...position);
-    if (window.scrollX === position[0] && window.scrollY === position[1]) {
+    const target = readScroll(window);
+    if (target !== null) {
+      window.scrollTo(target.x, target.y);
+    }
+    if (target === null || (window.scrollX === target.x && window.scrollY === target.y)) {
       stop();
     }
   });
-  const timer = window.setTimeout(stop, 5000);
   function stop() {
-    window.clearTimeout(timer);
     observer.disconnect();
-    controller.abort();
+    restoring.abort();
   }
   for (const event of ["wheel", "touchstart", "pointerdown", "keydown", "pagehide"]) {
-    window.addEventListener(event, stop, { passive: true, signal: controller.signal });
+    window.addEventListener(event, stop, { passive: true, signal: restoring.signal });
   }
   observer.observe(window.document.body);
 }

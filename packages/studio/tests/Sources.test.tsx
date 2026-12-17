@@ -287,7 +287,7 @@ const preview = async () => {
     new MessageEvent("message", {
       source: frame.contentWindow,
       origin: new URL(frame.src).origin,
-      data: { type: Entry.VIEW_SHOWN, view: "report" },
+      data: { type: Entry.VIEW_SHOWN, view: "report", revision: frame.dataset.previewRevision },
     }),
   );
 };

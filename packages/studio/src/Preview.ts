@@ -3,14 +3,16 @@
  * revision when the view publishes one.
  *
  * Each revision loads through its own launch link. The runtime in the new
- * frame announces the view when it starts. Until then the previous frame
- * stays visible, even if the launch page finishes loading.
+ * frame announces its view and revision at DOMContentLoaded. Until then the
+ * previous frame stays visible. The latest revision supersedes any pending
+ * request or frame.
  *
  * `transition` is the model's pure lifecycle. Messages are past-tense facts.
  *
  * @module
  */
-import { Cause, Effect, Option, Queue, Result, Stream } from "effect";
+import * as Api from "@marimo-studio/protocol/Workspace";
+import { Cause, Effect, Option, Queue, Result, Schema, Stream } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
 import type * as State from "./State.ts";
@@ -44,6 +46,7 @@ type Message =
   | { readonly kind: "launched"; readonly url: string; readonly revision: Revision }
   | { readonly kind: "failed"; readonly message: string }
   | { readonly kind: "shown"; readonly key: number }
+  | { readonly kind: "kept" }
   | { readonly kind: "unpublished" };
 
 export const initial: Model = { shown: null, phase: { kind: "idle" }, next: 1 };
@@ -64,6 +67,8 @@ export function transition(model: Model, message: Message): Model {
       return model.phase.kind === "loading" && model.phase.frame.key === message.key
         ? { ...model, shown: model.phase.frame, phase: { kind: "idle" } }
         : model;
+    case "kept":
+      return { ...model, phase: { kind: "idle" } };
   }
 }
 
@@ -79,6 +84,8 @@ export interface Interface {
 
 const deadline = "15 seconds";
 
+const isViewChanged = Schema.is(Api.ViewChangedProblem);
+
 /** The preview of view `name`, until the scope that runs `make` closes. */
 export const make = Effect.fnUntraced(function* (name: State.ViewName) {
   const workspace = yield* Workspace.Service;
@@ -89,12 +96,35 @@ export const make = Effect.fnUntraced(function* (name: State.ViewName) {
     registry.update(current, (model) => transition(model, message));
   const retries = yield* Queue.sliding<void>(1);
 
+  /**
+   * The launch link of `view`. Each request draws a key of its own, so a lost
+   * one repeats. A view whose etag moved under the request at the same
+   * revision launches again with the record the problem carries. A problem
+   * that names another revision, or no view, waits for the workspace stream
+   * to bring that record, which supersedes this launch.
+   */
+  const link = (view: State.View, repairs = 2): Effect.Effect<string, Workspace.CommandError> =>
+    workspace.launchView(view).pipe(
+      Effect.map((launch) => launch.url),
+      Effect.catchIf(isViewChanged, (problem) => {
+        if (problem.view === null || problem.view.revision !== view.revision) {
+          return Effect.never;
+        }
+        return repairs > 0 ? link(problem.view, repairs - 1) : Effect.fail(problem);
+      }),
+    );
+
   const launch = Effect.fnUntraced(function* (view: State.View | undefined) {
     if (view === undefined || view.revision === null) {
       return dispatch({ kind: "unpublished" });
     }
+    // A publication back at the shown revision, as an undo makes, keeps the frame on screen.
+    if (registry.get(current).shown?.revision === view.revision) {
+      return dispatch({ kind: "kept" });
+    }
     dispatch({ kind: "requested" });
-    const result = yield* workspace.launchView(view).pipe(Effect.timeout(deadline), Effect.result);
+    // One deadline covers the requests, their repeats, and the wait for the stream.
+    const result = yield* link(view).pipe(Effect.timeout(deadline), Effect.result);
     if (Result.isFailure(result)) {
       return dispatch({
         kind: "failed",
@@ -103,7 +133,7 @@ export const make = Effect.fnUntraced(function* (name: State.ViewName) {
           : describe(result.failure),
       });
     }
-    dispatch({ kind: "launched", url: result.success.url, revision: view.revision });
+    dispatch({ kind: "launched", url: result.success, revision: view.revision });
     yield* AtomRegistry.toStream(registry, current).pipe(
       Stream.takeWhile((model) => model.phase.kind === "loading"),
       Stream.runDrain,
@@ -130,7 +160,7 @@ export const make = Effect.fnUntraced(function* (name: State.ViewName) {
       Effect.map(workspace.current, (state) => Option.getOrUndefined(state)?.views.get(name)),
     ),
   );
-  // Switching revisions cancels both the request and the frame deadline.
+  // Switching revisions cancels the request, the frame still loading, and its deadline.
   yield* Effect.forkScoped(
     Stream.merge(revisions, retried).pipe(
       Stream.switchMap((view) => Stream.fromEffect(launch(view))),
