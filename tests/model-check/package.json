@@ -2,10 +2,11 @@
   "name": "@marimo-studio/model-check",
   "version": "0.0.0",
   "private": true,
-  "description": "Check TLA+ models of how Studio follows the marimo host protocol",
+  "description": "Check Studio's live editing and notebook stream models with TLA+",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
+    "model:live-edit": "tla LiveEdit.tla -config LiveEdit.cfg -noTE",
     "model": "tla HostStream.tla -config HostStream.cfg -noTE",
     "test": "vp test",
     "typecheck": "effect-tsgo tsc -p tsconfig.json --noEmit"
