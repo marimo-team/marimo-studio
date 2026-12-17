@@ -65,7 +65,7 @@ def test_open_rejects_a_binding_for_a_notebook(tmp_path: Path) -> None:
     )
 
     assert result.exit_code == 2
-    assert "--bind selects a source of a studio.toml site" in result.output
+    assert "select a source of a studio.toml site" in result.output
 
 
 @pytest.mark.parametrize("as_file", [False, True], ids=["directory", "file"])
@@ -86,6 +86,7 @@ def test_open_serves_site_pages_from_the_composition(
         arguments: tuple[str, ...] = (),
         serve: object,
         bindings: dict[str, tuple[str, str]] | None = None,
+        decisions: dict[str, dict[str, str]] | None = None,
         start_sources: bool = False,
         environment: object = None,
     ) -> AsyncGenerator[SiteAssembly]:
@@ -95,6 +96,7 @@ def test_open_serves_site_pages_from_the_composition(
             command=command,
             arguments=arguments,
             bindings=bindings,
+            decisions=decisions,
             start_sources=start_sources,
         )
         yield SiteAssembly(
@@ -118,6 +120,10 @@ def test_open_serves_site_pages_from_the_composition(
             "theory",
             "host-1",
             "notebook-1",
+            "--decide",
+            "theory",
+            "editor",
+            "temporary",
             "--marimo",
             "uv run marimo",
             "--json",
@@ -132,6 +138,7 @@ def test_open_serves_site_pages_from_the_composition(
         "command": ("uv", "run", "marimo"),
         "arguments": ("--headless",),
         "bindings": {"theory": ("host-1", "notebook-1")},
+        "decisions": {"theory": {"editor": "temporary"}},
         "start_sources": False,
     }
     assert json.loads(result.stdout) == {
@@ -249,21 +256,27 @@ def test_site_targets_lists_only_public_notebook_identities(
     json_output: bool,
 ) -> None:
     path = tmp_path / "theory.py"
+    folder = site_at(tmp_path)
+    asked: list[Path | None] = []
 
-    async def site_targets() -> tuple[Target, ...]:
+    async def site_targets(
+        site: Path | None = None,
+    ) -> tuple[tuple[Target, ...], dict[str, str]]:
+        asked.append(site)
         return (
             Target("host-1", "notebook-1", "Theory", path),
-            Target("host-2", "notebook-2", "Scratch", None),
-        )
+            Target("hub", "project:notebook", "Scratch", None),
+        ), {"archive": "unauthorized"}
 
     monkeypatch.setattr(_composition, "site_targets", site_targets)
-    arguments = ["site", "targets"]
+    arguments = ["site", "targets", str(folder)]
     if json_output:
         arguments.append("--json")
 
     result = CliRunner().invoke(cli, arguments)
 
     assert result.exit_code == 0, result.output
+    assert asked == [folder.resolve()]
     if json_output:
         assert json.loads(result.stdout) == {
             "schema": 1,
@@ -275,17 +288,19 @@ def test_site_targets_lists_only_public_notebook_identities(
                     "path": str(path),
                 },
                 {
-                    "host_id": "host-2",
-                    "notebook_id": "notebook-2",
+                    "host_id": "hub",
+                    "notebook_id": "project:notebook",
                     "name": "Scratch",
                     "path": None,
                 },
             ],
+            "refused": [{"host_id": "archive", "status": "unauthorized"}],
         }
         assert "token" not in result.stdout
     else:
         assert f"Theory host-1 notebook-1 {path}" in result.output
-        assert "Scratch host-2 notebook-2" in result.output
+        assert "Scratch hub project:notebook" in result.output
+        assert "Host 'archive' refused Studio's bearer token" in result.stderr
 
 
 @pytest.mark.parametrize("as_file", [False, True], ids=["directory", "file"])

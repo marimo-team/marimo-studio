@@ -24,6 +24,10 @@ serving.
 - Installed beside marimo, Studio also loads into `marimo edit` through
   marimo's ASGI server entry points (`_marimo_server`) and adds a dock beside
   the editor.
+- A site's `studio.toml` can name a host by API URL and bearer token under
+  `[hosts.NAME]`, and a source can read a notebook there by its ID. Such a
+  host has no discovery record, and marimo-export's host client decides
+  which URLs Studio reaches.
 - `marimo-studio serve` starts one marimo host per reader on a private folder
   copy and serves every view on one public origin.
 - `marimo-studio view export` records a view through the same gateway into

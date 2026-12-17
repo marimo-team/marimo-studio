@@ -69,6 +69,8 @@ const unavailable = {
   offline: "Start this notebook to see its results.",
   unavailable: "The host could not provide a snapshot.",
   ambiguous: "Several hosts serve this file. Reopen with --bind to choose one.",
+  unauthorized: "The host refused Studio's token. Update the token and reopen the site.",
+  forbidden: "The host does not let this token open the notebook.",
 };
 
 const reference = (alias: string | null, item: Item) => {

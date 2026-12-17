@@ -407,12 +407,19 @@ class StudioWidgetChannel:
 def read_backend(
     client: HostClient, offered: frozenset[str], operation: operations.Operation
 ) -> operations.Operation | None:
-    """Choose the backend before applying a particular notebook's permissions."""
+    """Choose the backend before applying a particular notebook's permissions.
+
+    A host without the native operation reads through `runtime.execute`,
+    unless its discovery record names an engine other than marimo. Each read
+    then resolves its driver against the notebook's runtime, and
+    marimo-export binds the scratch reader only to a runtime that reports a
+    marimo version or a host whose discovery record names it marimo.
+    """
     if operation in offered:
         return operation
     if (
         operation in (operations.VALUE_READ, operations.LENS_READ)
-        and client.name == "marimo"
+        and client.name in (None, "marimo")
         and operations.RUNTIME_EXECUTE in offered
     ):
         return operations.RUNTIME_EXECUTE

@@ -31,7 +31,9 @@ from marimo_studio._upstream.marimo import (
 )
 from marimo_studio._upstream.port import (
     AmbiguousTarget,
+    HostStatus,
     MissingTarget,
+    Snapshot,
     Target,
     UnexpectedTarget,
     UpstreamHost,
@@ -85,7 +87,9 @@ def _by_identity(available: Sequence[Target], host_id: str, notebook_id: str) ->
     if not on_host:
         known = ", ".join(dict.fromkeys(target.host_id for target in available))
         found = f" Known host ids: {known}." if known else ""
-        raise MissingTarget(f"No trusted discovered host has id {host_id!r}.{found}")
+        raise MissingTarget(
+            f"No discovered or configured host has id {host_id!r}.{found}"
+        )
     matches = [target for target in on_host if target.notebook_id == notebook_id]
     if not matches:
         raise UnexpectedTarget(
@@ -114,6 +118,19 @@ def _path_message(notebook: Path, matches: Sequence[Target]) -> str:
         f"{notebook} matches {len(matches)} discovered notebooks: {choices}. "
         "Pass host_id and notebook_id to attach one. "
         "`marimo-studio site targets` lists every target."
+    )
+
+
+def catalog_targets(host_id: str, snapshot: Snapshot) -> tuple[Target, ...]:
+    """The targets of the notebooks a catalog snapshot lists."""
+    return tuple(
+        Target(
+            host_id=host_id,
+            notebook_id=notebook.id,
+            name=notebook.name,
+            path=notebook.path,
+        )
+        for notebook in catalog_notebooks(snapshot)
     )
 
 
@@ -156,15 +173,21 @@ def _running(process: psutil.Process) -> bool:
 
 
 @dataclass(frozen=True, slots=True)
-class DiscoveredCatalog:
-    """One trusted host's record, open connection, and catalog targets."""
+class HostCatalog:
+    """One host's open connection and catalog targets.
 
-    record: HostRecord
+    `host_id` is a discovery record ID or a configured host's name, `name`
+    the label of a discovery record, and `url` the host's API URL.
+    """
+
+    host_id: str
+    name: str | None
+    url: str
     host: UpstreamHost
     targets: tuple[Target, ...]
 
     def serves(self, target: Target) -> bool:
-        return target.host_id == self.record.id and any(
+        return target.host_id == self.host_id and any(
             held.notebook_id == target.notebook_id for held in self.targets
         )
 
@@ -172,20 +195,27 @@ class DiscoveredCatalog:
 class Probe:
     """The connections one catalog read opened, and their current catalogs.
 
-    `aclose` closes every connection except optionally `keep`. Call it as soon
-    as a caller has chosen a target so unselected hosts do not stay open for
-    the caller's whole attachment. Its owner is the context that started it.
+    `refused` maps each configured host whose catalog could not be read to
+    the reason. `aclose` closes every connection except optionally `keep`.
+    Call it as soon as a caller has chosen a target so unselected hosts do
+    not stay open for the caller's whole attachment. Its owner is the
+    context that started it.
     """
 
-    def __init__(self, catalogs: Sequence[DiscoveredCatalog]) -> None:
+    def __init__(
+        self,
+        catalogs: Sequence[HostCatalog],
+        refused: Mapping[str, HostStatus] | None = None,
+    ) -> None:
         self.catalogs = tuple(catalogs)
+        self.refused: dict[str, HostStatus] = dict(refused or {})
         self._open = {id(catalog.host): catalog.host for catalog in self.catalogs}
 
     @property
     def targets(self) -> tuple[Target, ...]:
         return tuple(target for catalog in self.catalogs for target in catalog.targets)
 
-    def owner_of(self, target: Target) -> DiscoveredCatalog:
+    def owner_of(self, target: Target) -> HostCatalog:
         return next(catalog for catalog in self.catalogs if catalog.serves(target))
 
     async def aclose(self, *, keep: UpstreamHost | None = None) -> None:
@@ -196,10 +226,10 @@ class Probe:
         closing = [host for host in self._open.values() if host is not keep]
         for host in closing:
             self._open.pop(id(host), None)
-        await _close_all(closing)
+        await close_all(closing)
 
 
-async def _close_all(hosts: Iterable[UpstreamHost]) -> None:
+async def close_all(hosts: Iterable[UpstreamHost]) -> None:
     """Close every host, even when one close fails, without cancellation."""
     with anyio.CancelScope(shield=True):
         failure: BaseException | None = None
@@ -251,7 +281,7 @@ class DiscoveryLocator:
         gets the same answer even when another answers first.
         """
         records = await anyio.to_thread.run_sync(read_records, self._directory)
-        slots: list[DiscoveredCatalog | None] = [None] * len(records)
+        slots: list[HostCatalog | None] = [None] * len(records)
 
         async def read(index: int, record: HostRecord) -> None:
             slots[index] = await self._catalog(record)
@@ -261,11 +291,11 @@ class DiscoveryLocator:
                 for index, (_path, record) in enumerate(records):
                     probes.start_soon(read, index, record)
         except BaseException:
-            await _close_all(catalog.host for catalog in slots if catalog is not None)
+            await close_all(catalog.host for catalog in slots if catalog is not None)
             raise
         return Probe(tuple(catalog for catalog in slots if catalog is not None))
 
-    async def _catalog(self, record: HostRecord) -> DiscoveredCatalog | None:
+    async def _catalog(self, record: HostRecord) -> HostCatalog | None:
         """Read one record, owning its connection until it becomes a catalog.
 
         A host that cannot answer, or whose catalog is malformed or late, is
@@ -276,22 +306,14 @@ class DiscoveryLocator:
         try:
             with anyio.fail_after(self._probe_timeout):
                 snapshot = await host.catalog()
-            targets = tuple(
-                Target(
-                    host_id=record.id,
-                    notebook_id=notebook.id,
-                    name=notebook.name,
-                    path=notebook.path,
-                )
-                for notebook in catalog_notebooks(snapshot)
-            )
+            targets = catalog_targets(record.id, snapshot)
         except (HostError, msgspec.DecodeError, TimeoutError):
-            await _close_all((host,))
+            await close_all((host,))
             return None
         except BaseException:
-            await _close_all((host,))
+            await close_all((host,))
             raise
-        return DiscoveredCatalog(record, host, targets)
+        return HostCatalog(record.id, record.name, record.url, host, targets)
 
     @asynccontextmanager
     async def locate(self, notebook: Path) -> AsyncGenerator[UpstreamHost | None]:

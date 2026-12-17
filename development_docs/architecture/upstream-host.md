@@ -23,12 +23,20 @@ An `UpstreamHost` never reconnects. It raises `Rejected` for a problem below
 that enters it owns it. `Frame.raw` keeps the bytes as received, so the relay
 forwards untouched frames verbatim.
 
-`MarimoHost` bounds each call by `CALL_TIMEOUT` (30 seconds for the answer to
-start and 30 between chunks) and each stream by `STREAM_SILENCE` (45 seconds
-without a byte). marimo writes a `: ping` comment after 15 seconds without an
-event, so a silent stream means the host is gone and ends with `TimedOut`.
-The host client allows `READ_DEADLINE` (300 seconds) so a value read can
-queue behind cell runs.
+`MarimoHost` bounds each attempt of a call by `CALL_TIMEOUT` (30 seconds for
+the answer to start and 30 between chunks) and each stream by
+`STREAM_SILENCE` (45 seconds without a byte). marimo writes a `: ping`
+comment after 15 seconds without an event, so a silent stream means the host
+is gone and ends with `TimedOut`. The host client allows `READ_DEADLINE`
+(300 seconds) so a value read can queue behind cell runs.
+
+A keyed mutation, a non-`GET` request with an `Idempotency-Key`, repeats with
+the same key after a `503` answer or an attempt that times out, until
+`READ_DEADLINE` has passed since the first attempt. The delay starts at
+`RETRY_DELAY` and doubles up to `RETRY_DELAY_LIMIT`, or follows a
+`Retry-After` header in seconds. This covers Studio's own calls and the
+requests the gateway forwards for pages, so a host that answers `503` while
+it prepares a runtime needs no client of its own to retry.
 
 ## Credentials
 
@@ -37,6 +45,17 @@ can attach by host and notebook ID even when the notebook has no file,
 source code, or running kernel. The attachment owns its connection. The
 process that started the host owns the runtime and the host process.
 
+A configured host, `ConfiguredHost` in `configured.py`, is a `[hosts.NAME]`
+table of a site: an id, an API URL under any base path, and a token that
+`configured_hosts` in `_composition.py` reads from `token_env` or
+`token_file` when the site opens. Its id shares the namespace of discovery
+record ids, so `--bind`, `site targets`, `site sources`, and the shell's
+**Add source** accept either. `probe_configured` reads each configured
+catalog within `CALL_TIMEOUT` and records a host that refuses in
+`Probe.refused` as `unauthorized` (401), `forbidden` (403), or
+`unavailable`. An attachment to a configured host lives as long as its
+connection, since no local process backs it.
+
 A managed marimo host also supplies an editor access token. The composition
 root uses `HostClient.editor_access` to install editor capabilities.
 `ClientFiles` implements the media capability's `NotebookFiles` port for
@@ -44,17 +63,27 @@ root uses `HostClient.editor_access` to install editor capabilities.
 
 ## Adapters
 
-| Adapter            | File                        | Behavior                                                                                                                                                                                                                                                                            |
-| ------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MarimoHost`       | `marimo.py`                 | Wraps a `HostClient` for a loopback host. Forwards requests and streams as bytes, sends `Marimo-Attachment-Identity` on its own streams, strips client auth, cookie, and host headers. The client refuses redirects and cookies and mints request keys with Studio's private prefix |
-| `DiscoveryLocator` | `discovery.py`              | Reads trusted `hosts-v1` catalogs and selects an unambiguous notebook path or an explicit host and notebook ID                                                                                                                                                                      |
-| `RuntimePool`      | `process_per_reader.py`     | Holds a runtime per key. Site readers acquire a separate host for each private source. See [Reader serving](serving.md)                                                                                                                                                             |
-| `FakeHost`         | `tests/upstream/support.py` | Scripts the `host` record, operations, and frames, and records forwards. Tests only                                                                                                                                                                                                 |
+| Adapter            | File                        | Behavior                                                                                                                                                                                                                                                        |
+| ------------------ | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MarimoHost`       | `marimo.py`                 | Wraps a `HostClient`. Forwards requests and streams as bytes, sends `Marimo-Attachment-Identity` on its own streams, strips client auth, cookie, and host headers. The client refuses redirects and cookies and mints request keys with Studio's private prefix |
+| `DiscoveryLocator` | `discovery.py`              | Reads trusted `hosts-v1` catalogs and selects an unambiguous notebook path or an explicit host and notebook ID                                                                                                                                                  |
+| `RuntimePool`      | `process_per_reader.py`     | Holds a runtime per key. Site readers acquire a separate host for each private source. See [Reader serving](serving.md)                                                                                                                                         |
+| `FakeHost`         | `tests/upstream/support.py` | Scripts the `host` record, operations, and frames, and records forwards. Tests only                                                                                                                                                                             |
 
 `open_upstream` in `_upstream/connection.py` tries discovery before starting a
 host that serves the author's notebook in place. The CLI's `--marimo` option
 sets the command, split as a shell string, and arguments after `--` go to
 `marimo edit`.
+
+### Addresses
+
+`MarimoHost.from_record` accepts a discovery record only for plain HTTP to a
+literal loopback address, `is_loopback_url`. `MarimoHost.connect`, which
+configured hosts use, passes the URL to marimo-export's `HostClient`, which
+raises `ValueError` for an address it refuses. Studio adds no rule of its
+own there, so a release of the client that accepts more addresses needs no
+change in Studio. `configured_hosts` turns the refusal into a
+`configuration-error` that names the host and its URL.
 
 ### Discovery records
 
@@ -78,11 +107,21 @@ context closes the client, stops the process tree, and cleans up the
 discovery record and any private notebook copy.
 
 `compose_site` resolves each source against the catalog before opening the
-page origins. An explicit binding pins the discovery record ID and notebook
-ID for that session. The first request confirms the pair in the host's
-current catalog. An unavailable binding requires the author to reopen the
-site. Studio starts a managed host for an unmatched path unless the source
-requests passive observation.
+page origins. A binding, from `--bind` or from a source's `host` and
+`notebook_id`, pins the host ID and notebook ID for that session. The first
+request confirms the pair in the host's current catalog. An unavailable
+binding requires the author to reopen the site. Studio starts a managed host
+for an unmatched path unless the source requests passive observation.
+
+Studio starts nothing on a host it attached to, except for a bound source
+named in `--decide`. That source runs the open step, `OpenRun`, when a page
+first claims it, and its answers go with the runtime start. A
+`decision-required` problem without a full answer ends the step in
+`Undecided`, which the composition prints with the reopen command. When the
+host starts the runtime under another notebook ID, the attachment serves
+that notebook, so `_author_source` waits for `OpenRun.located` before it
+yields. After attaching, the composition prints what the source's pages lack
+on that host: values, controls, or output files.
 
 ## Lifecycle
 
@@ -101,14 +140,18 @@ itself may name an adapter.
 
 ## Tests
 
-| Invariant                            | Test                                                                                           |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Every adapter meets the port         | `UpstreamHostContract` in `tests/upstream/test_fake_host.py` and `tests/upstream/test_live.py` |
-| A started host holds both tokens     | `tests/upstream/test_live.py`                                                                  |
-| Probes pass over unreadable hosts    | `tests/upstream/test_discovery.py`                                                             |
-| Editor requests use the access token | `tests/upstream/test_marimo_host.py`, `tests/upstream/test_live.py`                            |
-| Frames parse and keep their bytes    | `tests/upstream/test_frames.py`                                                                |
-| A silent stream times out            | `tests/upstream/test_marimo_host.py`                                                           |
+| Invariant                                               | Test                                                                                           |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Every adapter meets the port                            | `UpstreamHostContract` in `tests/upstream/test_fake_host.py` and `tests/upstream/test_live.py` |
+| Keyed mutations retry with their key                    | `tests/upstream/test_marimo_host.py`                                                           |
+| Discovery records stay on loopback                      | `tests/upstream/test_marimo_host.py`                                                           |
+| A configured host under another base path serves a site | `tests/gateway/test_configured_host_live.py`                                                   |
+| Configured tokens and addresses fail with their fix     | `tests/gateway/test_configured_hosts.py`, `tests/views/test_site.py`                           |
+| A started host holds both tokens                        | `tests/upstream/test_live.py`                                                                  |
+| Probes pass over unreadable hosts                       | `tests/upstream/test_discovery.py`                                                             |
+| Editor requests use the access token                    | `tests/upstream/test_marimo_host.py`, `tests/upstream/test_live.py`                            |
+| Frames parse and keep their bytes                       | `tests/upstream/test_frames.py`                                                                |
+| A silent stream times out                               | `tests/upstream/test_marimo_host.py`                                                           |
 
 Paths are relative to `packages/marimo-studio/`. Live tests run against hosts
 of the pinned marimo release from PyPI.
