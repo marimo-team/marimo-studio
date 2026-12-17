@@ -94,11 +94,11 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
         <header class="studio-card__header">
           <span>Recorded states</span><span>states.yaml</span>
         </header>
-        <StudioCode :code="states" language="yaml" :active="host === 'snapshot' ? [3] : []" />
+        <StudioCode :code="states" language="yaml" :active="host === 'snapshot' ? [4] : []" />
         <p v-if="host === 'snapshot'">
           Export sets the control to each listed value and records what the page reads.
         </p>
-        <p v-else>A served view runs the notebook for each change and reads no states file.</p>
+        <p v-else>In a served view, the kernel reruns the cells that depend on the slider.</p>
       </section>
 
       <section class="studio-card" aria-label="View page">
@@ -106,7 +106,14 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
         <div class="studio-prepared__page">
           <label class="studio-prepared__slider">
             <span> Minimum magnitude <b>{{ requested }}</b> </span>
-            <input v-model.number="position" type="range" min="0" max="3" step="1" />
+            <input
+              v-model.number="position"
+              type="range"
+              :aria-valuetext="requested"
+              min="0"
+              max="3"
+              step="1"
+            />
           </label>
           <ol class="studio-prepared__ticks" aria-label="Slider values">
             <li
@@ -152,12 +159,11 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
             aria-live="polite"
           >
             <template v-if="skipped">
-              Export recorded no state for {{ requested }}, so the page keeps the
-              {{ shown }} results. Export warns about this gap with
-              <code>prepared-states-skip-control-values</code>.
+              The export skips {{ requested }}, so you still see the count for {{ shown }}. Choose
+              <strong>Served view</strong> to see the count for {{ requested }}.
             </template>
             <template v-else-if="host === 'snapshot'">
-              The page loads the recorded {{ shown }} state. No Python runs.
+              You’re viewing the count recorded for {{ shown }} at export time.
             </template>
             <template v-else>
               marimo reruns the cells that read the slider and sends the new results.
@@ -169,7 +175,8 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
 
     <figcaption :id="`${id}-caption`">
       <slot>
-        Move the slider to 3.5, a value the export did not record, then compare the served view.
+        The export includes the settings listed in the matrix. A live kernel can handle every slider
+        step.
       </slot>
     </figcaption>
   </figure>
@@ -189,12 +196,8 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
   }
 }
 
-.studio-prepared__file {
-  transition: opacity 0.25s ease;
-}
-
 .studio-prepared__file[data-muted] {
-  opacity: 0.55;
+  background: var(--vp-c-bg-soft);
 }
 
 .studio-prepared__file p {
@@ -225,7 +228,9 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
 
 .studio-prepared__slider input {
   width: 100%;
+  min-height: 32px;
   accent-color: var(--studio-link);
+  cursor: pointer;
 }
 
 .studio-prepared__ticks {

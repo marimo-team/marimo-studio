@@ -5,8 +5,10 @@ description: The marimo-studio module imported by view page code, including conn
 
 # Page API
 
-Every page Studio serves or exports maps the bare module specifier
-`marimo-studio` to the page runtime through an import map:
+Use `connect()` in your page’s JavaScript to read Python variables, follow
+cell updates, or request a run. Give your view the `values` capability and
+add `<span mo-value="metrics.total"></span>` to the page. Wait for the page
+to display the total before reading it in JavaScript.
 
 ```js
 import { connect } from "marimo-studio";
@@ -15,8 +17,9 @@ const notebook = await connect();
 const unsubscribe = notebook.subscribe((snapshot) => {
   console.log(snapshot.cells);
 });
-await notebook.run(["summary"]);
+await globalThis.marimoStudio.ready();
 const { value } = await notebook.value("metrics.total");
+console.log(value);
 const stop = notebook.follow("metrics.total", (state) => {
   console.log(state.status, state.value);
 });
@@ -25,25 +28,31 @@ unsubscribe();
 notebook.close();
 ```
 
-Bundlers keep `marimo-studio` external (the built-in React, Svelte, and
-Notebook Kit providers configure this automatically). Every value returned is
-plain data. API failures reject with [`StudioError`](#studioerror), and aborted
-calls reject with `signal.reason`.
+Studio provides `marimo-studio` through an import map. Keep it external
+when bundling your page. The built-in React, Svelte, and Notebook Kit
+providers do this for you.
 
-## `connect(options?)`
+To rerun the `summary` cell in a live kernel, call `await notebook.run(["summary"])`
+on an open connection with the `run` capability. The promise resolves when
+marimo accepts the request. Use `subscribe()` to follow the cell’s execution.
+An immediate `value()` call can still return the previous value.
+
+API failures reject with [`StudioError`](#studioerror). Aborted calls
+reject with `signal.reason`.
+
+## `connect` {#connect}
 
 ```ts
 function connect(options?: RequestOptions): Promise<Notebook>;
 ```
 
-Connects to the page's notebook and resolves once the initial notebook state
-arrives. Shares the page's single notebook connection with `<marimo-cell>`,
-`<marimo-output>`, and `mo-value` hosts.
+Resolves when the notebook's initial state arrives. The page's elements and
+every handle share one connection. Close each handle when you finish.
 
-- **Arguments:** `options.signal` (optional `AbortSignal`).
-- **Returns:** `Promise<Notebook>`.
-- **Errors:** Rejects with `StudioError` (`connection-failed`, `unauthorized`)
-  or `signal.reason` when aborted.
+- `options.signal` accepts an optional `AbortSignal`.
+- The promise resolves to a `Notebook` handle.
+- It rejects with a `StudioError` (`connection-failed` or `unauthorized`), or
+  with `signal.reason` when aborted.
 
 ## `Notebook`
 
@@ -124,7 +133,7 @@ for `value()`.
   each stop the follower, cancel a read no one else waits for, and release its
   hold on the notebook connection.
 
-### Pages that read several notebooks {#several-notebooks}
+### Results of another notebook {#several-notebooks}
 
 `connect()` covers every notebook of the page. Put the source name in front of
 a result of a named one, as in its [hosts](projections.md#several-notebooks):
@@ -207,7 +216,7 @@ interface Media {
 
 - `connection` is `"reconnecting"` while recovering from a dropped stream, and
   `"failed"` once the stream stops for good. Both keep the last `cells`.
-- `runtime` is `null` when the notebook has no active runtime.
+- `runtime` is `null` when no kernel is attached to the notebook.
 - `status` is `"idle"` before a cell executes. `freshness` is `null` while the
   cell runs or has no result.
 - `Media.data` holds plain text for text media types and base64 for binary
@@ -388,5 +397,22 @@ interface SourceLocation {
 | `element.marimoValue`                   | Read-only decoded value on a `mo-value` host                                |
 | `host.marimoRender`                     | Current `RenderRecord` on a `<marimo-output render>` host                   |
 
-[Hosts, states, and events](projections.md) defines the host elements and DOM
+A `Diagnostic` identifies a problem with the notebook connection or a page
+host. For a host, `target` identifies the cell name, value selector, or render
+source when available. `source` names the notebook of a page that
+[uses another one](#several-notebooks).
+
+```ts
+interface Diagnostic {
+  readonly code: string;
+  readonly message: string;
+  readonly hint?: string | undefined;
+  readonly severity: "error" | "warning";
+  readonly scope: "runtime" | "cell" | "output" | "value";
+  readonly source?: string | undefined;
+  readonly target?: string | undefined;
+}
+```
+
+See [Hosts, states, and events](projections.md) for the host elements and DOM
 attributes.

@@ -5,11 +5,12 @@ description: The [tool.marimo-studio] table, studio.toml, view.toml schema 2, th
 
 # Configuration
 
-Studio reads three configuration files:
+Choose where to save a setting according to what it affects.
 
-| File                   | Owns                                                           | Location                                            |
+| Setting or file        | What you configure                                             | Location                                            |
 | ---------------------- | -------------------------------------------------------------- | --------------------------------------------------- |
 | `[tool.marimo-studio]` | The notebook's default view, result hosts, and directory paths | Notebook PEP 723 metadata block or `pyproject.toml` |
+| `studio.toml`          | Named notebooks, delivery settings and pages                   | Site root                                           |
 | `view.toml`            | One view's provider, capabilities, options, values, and rules  | Root of each view project                           |
 | `states.yaml`          | Recording plan of control values for static export             | Root of a view project (optional)                   |
 
@@ -17,34 +18,37 @@ Studio reads three configuration files:
 
 A standalone notebook stores `[tool.marimo-studio]` in its
 [PEP 723](https://peps.python.org/pep-0723/) `# /// script` TOML block.
-[`view create`](cli.md#view-create) adds this block when absent:
+You can declare the minimum Studio version alongside the default view.
 
 ```python
 # /// script
 # requires-python = ">=3.10,<3.15"
-# dependencies = ["marimo-studio==0.4.1"]
+# dependencies = ["marimo-studio>=0.4.1"]
 #
 # [tool.marimo-studio]
 # default = "dashboard"
 # ///
 ```
 
-| Field                   | Type                                           | Default                                         | Behavior                                                                                                      |
-| ----------------------- | ---------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `default`               | View name                                      | Required with views                             | View that `open` selects first and `serve` redirects `/` to                                                   |
-| `host`                  | `"server"` or `"browser"`                      | `"server"`                                      | Default result host. `"browser"` runs the notebook in [Pyodide](https://pyodide.org/) in the reader's browser |
-| `hosts`                 | Array of `"server"`, `"browser"`, `"snapshot"` | `[host]`                                        | Result hosts the views target. Must contain `host` once, and `"snapshot"` is valid only in `hosts`            |
-| `view_root`             | Relative path                                  | `studio/<stem>/`                                | Directory holding the notebook's view projects                                                                |
-| `state_dir`             | Relative path                                  | See [Files Studio writes](#files-studio-writes) | Directory for build state, organized by notebook path hash                                                    |
-| `provider_dependencies` | Array of PEP 508 requirements                  | Omitted                                         | Third-party provider requirements Studio added to script `dependencies`. Rejected in `pyproject.toml`         |
-| `notebook`              | Relative path                                  | Required in `pyproject.toml`                    | Notebook `.py` file inside the project directory. Valid only in `pyproject.toml`                              |
+| Field                   | Type                                           | Default                                         | Behavior                                                                                                                    |
+| ----------------------- | ---------------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `default`               | View name                                      | Required with views                             | View that `open` selects first and `serve` redirects `/` to                                                                 |
+| `title`                 | String                                         | Omitted                                         | Adds a bar with this name to every page, which links the views                                                              |
+| `views`                 | Array of view names                            | Omitted                                         | Order of the views in that bar. Others follow by name. It can name a view that has no folder yet, which `validate` warns of |
+| `host`                  | `"server"` or `"browser"`                      | `"server"`                                      | Default result host. `"browser"` runs the notebook in [Pyodide](https://pyodide.org/) in the reader's browser               |
+| `hosts`                 | Array of `"server"`, `"browser"`, `"snapshot"` | `[host]`                                        | Result hosts the views target. Must contain `host` once, and `"snapshot"` is valid only in `hosts`                          |
+| `view_root`             | Relative path                                  | `studio/<stem>/`                                | Directory holding the notebook's view projects                                                                              |
+| `state_dir`             | Relative path                                  | See [Files Studio writes](#files-studio-writes) | Directory for build state, organized by notebook path hash                                                                  |
+| `provider_dependencies` | Array of PEP 508 requirements                  | Omitted                                         | Third-party provider requirements Studio added to script `dependencies`. Rejected in `pyproject.toml`                       |
+| `notebook`              | Relative path                                  | Required in `pyproject.toml`                    | Notebook `.py` file inside the project directory. Valid only in `pyproject.toml`                                            |
 
 [Other notebooks](#other-notebooks) go in `sources` tables.
 
 Studio rejects unknown fields with `configuration-error`. Paths resolve from
 the file holding the table, must stay relative, and cannot start with `~`.
 
-`view create` pins the installed Studio version in `dependencies`, adding the
+[`view create`](cli.md#view-create) adds the block if needed and records
+the installed Studio version in `dependencies`. It adds the
 `deno` extra for React, Svelte, and Notebook Kit views and the `typst` extra
 for Typst views. Third-party providers record their exact version in both
 `dependencies` and `provider_dependencies`.
@@ -82,8 +86,8 @@ configured notebooks in the same directory fail with `configuration-error`
 ## Other notebooks {#other-notebooks}
 
 A `sources.NAME` table adds a notebook views read by name.
-[Read several notebooks](../guide/several-notebooks.md) shows the workflow. Write
-it as `[tool.marimo-studio.sources.NAME]` in a script block or `pyproject.toml`,
+[Use another notebook](../guide/several-notebooks.md) shows the workflow. Write it
+as `[tool.marimo-studio.sources.NAME]` in a script block or `pyproject.toml`,
 and as `[sources.NAME]` in `studio.toml`:
 
 | Field      | Type                        | Default     | Behavior                                                                                         |
@@ -173,13 +177,13 @@ top-level fields out.
 
 ### `[values.NAME]`
 
-Each `[values.NAME]` table declares a named read using the fields of a
-marimo-export
-[value read](https://marimo-team.github.io/marimo-export/reference/python-api#read-a-live-value):
+Use `[values.NAME]` to expose a Python variable or one of its fields under
+a name your view can read. Each entry defines a
+[marimo-export value read](https://marimo-team.github.io/marimo-export/reference/python-api#read-a-live-value).
 
 | Key         | Type             | Required | Default | Behavior                                                                                                                                                                         |
 | ----------- | ---------------- | -------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `variable`  | String           | Yes      |         | Notebook variable identifier (`[A-Za-z_][A-Za-z0-9_]*`)                                                                                                                          |
+| `variable`  | String           | Yes      |         | Python variable name (`[A-Za-z_][A-Za-z0-9_]*`)                                                                                                                                  |
 | `pointer`   | String           | No       | `""`    | [RFC 6901 JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) into the variable, such as `/rows/0`. Empty reads the whole variable                                             |
 | `transform` | String           | No       | Omitted | `"FILE.py:FUNCTION"` naming a top-level callable in a project-relative `.py` file (at most 1 MiB UTF-8), or one Python expression evaluating to a callable                       |
 | `accept`    | Array of strings | No       | Omitted | Non-empty list of allowed media types. Hosts receive the intersection of their accept list and `accept`, in the host's order. Entries match exactly, so `*/*` matches only `*/*` |
@@ -203,10 +207,10 @@ the requesting host asks for:
 | `value-undeclared`         | Host or render references a name that is neither a `[values.NAME]` entry nor a valid selector                                                                                |
 | `value-not-acceptable`     | Host or render accept list shares no entry with a declared value's `accept`. Names both lists and the type to add (such as `"*/*"` or an image type on `<marimo-output>`)    |
 
-Each built-in provider's `[options]` keys are listed in
-[Built-in view providers](built-in-providers.md).
-[Grants and capabilities](../concepts/grants-and-capabilities.md) walks through granting
-capabilities and declaring values.
+See [Built-in view providers](built-in-providers.md) for each built-in
+provider's `[options]` keys, and
+[Grants and capabilities](../concepts/grants-and-capabilities.md) to configure
+capabilities and declared values.
 
 ## `states.yaml` {#states-yaml}
 
@@ -237,19 +241,31 @@ matrix:
 | `include_code`  | Boolean                                         | `false`                                   | Include cell source code in the recording                                                                                  |
 | `limits`        | `manifest_bytes`, `member_bytes`, `total_bytes` | `16 MiB`, `64 MiB`, `512 MiB`             | Byte budgets enforced by the recorder                                                                                      |
 
-Each control name is a Python identifier naming a notebook variable bound to a
-marimo control, and each value matches what the control's frontend sends (such
-as a number for a slider or a one-item list for a dropdown).
+A view that [uses another notebook](../guide/several-notebooks.md) records it as
+`states.NAME.yaml` says, in the same folder as `states.yaml`. Studio records each
+notebook on its own.
+
+Name the cells and values a recorded page can show. A wildcard
+(`data-marimo-allow="*"`) leaves the set of results open, so Studio refuses
+the recording. Some widgets, including [AnyWidget](https://anywidget.dev/)
+components, store model data for the whole kernel. If the recorder cannot
+isolate that data for the page, use a private kernel or set `widgets: false`
+in the plan when the page can work with static output.
+
+Use the variable that holds the control as the key. For a slider, supply
+a number. For a dropdown, supply a one-item list.
 
 Studio rejects `states.yaml` keys owned elsewhere in a view project (`ordinary`,
 `reads`, `outputs`, `rules`) with `prepared-states-invalid` at that key's line.
 Declare value rules in `view.toml` under `rules = ["rules.py"]` so live pages
 and exports share them.
 
-Every build validates `states.yaml` with `prepared-states-invalid`, and export
-checks control names and values against the live notebook. A `states.NAME.yaml`
-for a notebook the view does not read fails the build with the same code.
-[Record states for an export](../guide/recorded-states.md) shows the workflow.
+Studio checks the plan’s structure at build time and validates the settings
+against the controls in the running kernel at export time. A `states.NAME.yaml`
+for a notebook the view does not read fails the build with
+`prepared-states-invalid`.
+See [Record states for an export](../guide/recorded-states.md) for the
+recording workflow.
 
 ## Environment variables
 

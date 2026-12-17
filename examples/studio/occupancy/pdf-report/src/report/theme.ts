@@ -1,21 +1,17 @@
 import { defaultPrimitives } from "../pdf/themes/primitives.ts";
 import type { PdfcnTheme } from "../pdf/types/pdf-themes.ts";
 
-/**
- * The Architect's Field Report palette as a pdfcn theme: white paper, deep teal
- * ink, cool gray rules, and one ember-orange signal for occupied states.
- */
 export const fieldReportTheme: PdfcnTheme = {
   colors: {
-    accent: "#fa4e1d",
+    accent: "#206d60",
     background: "#ffffff",
-    border: "#dfe7ea",
-    destructive: "#fa4e1d",
-    foreground: "#102126",
-    info: "#3d5761",
-    muted: "#f1f7f9",
-    mutedForeground: "#677b82",
-    primary: "#102126",
+    border: "#d6ddd8",
+    destructive: "#943e32",
+    foreground: "#1d2e29",
+    info: "#42554e",
+    muted: "#f1f4ef",
+    mutedForeground: "#505e59",
+    primary: "#1d2e29",
     primaryForeground: "#ffffff",
     success: "#2f6f63",
     warning: "#c2410c",
@@ -25,14 +21,18 @@ export const fieldReportTheme: PdfcnTheme = {
     orientation: "portrait",
     size: "A4",
   },
-  primitives: defaultPrimitives,
+  primitives: {
+    ...defaultPrimitives,
+    typography: { ...defaultPrimitives.typography, xs: 9 },
+    spacing: { ...defaultPrimitives.spacing, 0.5: 4, 2: 3 },
+  },
   spacing: {
     componentGap: 12,
     page: {
       marginBottom: 46,
-      marginLeft: 40,
-      marginRight: 40,
-      marginTop: 36,
+      marginLeft: 46,
+      marginRight: 46,
+      marginTop: 42,
     },
     paragraphGap: 8,
     sectionGap: 20,
@@ -40,11 +40,11 @@ export const fieldReportTheme: PdfcnTheme = {
   typography: {
     body: {
       fontFamily: "Inter",
-      fontSize: 9.5,
+      fontSize: 10.5,
       lineHeight: 1.55,
     },
     heading: {
-      fontFamily: "Inter",
+      fontFamily: "Newsreader",
       fontSize: {
         h1: 28,
         h2: 20,
@@ -53,17 +53,14 @@ export const fieldReportTheme: PdfcnTheme = {
         h5: 11,
         h6: 9.5,
       },
-      fontWeight: 600,
+      fontWeight: 400,
       lineHeight: 1.2,
     },
   },
 };
 
-/** Series colors shared by the report's charts. */
 export const chartColors = {
-  occupied: "#fa4e1d",
-  vacant: "#3d5761",
-  ink: "#102126",
-  soft: "#fdd9cc",
-  mist: "#f1f7f9",
+  accuracy: fieldReportTheme.colors.foreground,
+  precision: "#9b673d",
+  recall: fieldReportTheme.colors.accent,
 } as const;

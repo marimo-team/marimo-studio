@@ -6,7 +6,7 @@
 `https://marimo-team.github.io/marimo-studio/`.
 
 ```console
-pnpm docs:dev     # development server through Portless
+pnpm docs:dev       # development server through Portless
 pnpm docs:build     # tests, VitePress build, and build verification
 pnpm docs:preview   # serve the last build
 ```
@@ -34,8 +34,30 @@ Write one page for one reader task or one reference contract. Start with the
 feature, command, or decision, put the smallest working example before
 variants, explain what the example shows, keep caveats beside the command
 they affect, and link to reference instead of repeating architecture. The
-root and package READMEs state the capability, show proof, give the first
-command, and route into the manual.
+root README and the [Python package description](../packages/marimo-studio/README.md)
+show what you can build, give the first command, and link to the guides.
+Each TypeScript package README explains its role and links to its entry points.
+
+## Annotate shell commands
+
+In a `sh` block, put each argument you want to explain on its own line.
+Start the block with a comment for each argument. Leave at least two spaces
+between the first word of the argument line and its explanation, then a
+blank line before the command.
+
+```sh
+# report    Name for the new view
+# --target  Add the view to this notebook
+
+uvx marimo-studio view create \
+  report \
+  --target analysis.py
+```
+
+[The docs renderer](../apps/docs/.vitepress/shell-notes.ts) displays the
+comments beside the matching lines and excludes them from copied commands.
+Keeping comments above the command in Markdown lets the shell interpret
+each trailing backslash as a line continuation.
 
 ## Serve and build
 
@@ -67,6 +89,6 @@ the built artifact. `Documentation gate` is a required check.
 1. Verify each claim against current source, commands, and tests.
 2. Edit the page that owns the reader's question.
 3. Update `routes.ts` when pages are added, renamed, or removed.
-4. Keep the root and package READMEs aligned with the getting-started guide.
+4. Keep the root and Python package READMEs aligned with the getting-started guide.
 5. Run `pnpm docs:build` and inspect changed pages at desktop and narrow
    widths, in light and dark themes.

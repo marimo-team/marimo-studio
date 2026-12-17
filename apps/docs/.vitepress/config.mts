@@ -18,13 +18,14 @@ import {
   startItems,
   withBasePath,
 } from "./routes.ts";
+import { shellNotes } from "./shell-notes.ts";
 import { sidebarCollapsedClass, sidebarStorageKey } from "./sidebar-state.ts";
 
 const repository = "https://github.com/marimo-team/marimo-studio";
 const siteUrl = new URL("https://marimo-team.github.io/marimo-studio/");
 const socialImage = new URL("og.png", siteUrl).href;
 const socialDescription =
-  "Design pages, slide decks, and papers around a marimo notebook's results, then serve them live or export them as static files.";
+  "Build custom views from cell outputs and Python variables in your marimo kernel. Serve live views or export static files.";
 const basePath = normalizeBasePath(process.env.BASE_PATH);
 const publicDir = fileURLToPath(new URL("../public", import.meta.url));
 const publicPath = (path: string): string => withBasePath(basePath, path);
@@ -81,6 +82,7 @@ export default defineConfig({
   lang: "en-US",
   lastUpdated: true,
   markdown: {
+    codeTransformers: [shellNotes],
     config: (md) => {
       md.use(glossaryLinks);
     },

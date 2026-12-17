@@ -57,7 +57,7 @@ const LoadingReport = () => (
   </div>
 );
 
-const compactLayout = window.matchMedia("(max-width: 40rem)");
+const compactLayout = globalThis.matchMedia("(max-width: 40rem)");
 const subscribeLayout = (notify: () => void) => {
   compactLayout.addEventListener("change", notify);
   return () => compactLayout.removeEventListener("change", notify);
@@ -109,7 +109,7 @@ export const App = () => {
             <h1>Occupancy field report</h1>
           </div>
           <div className="workbench-actions">
-            <span className="document-spec">A4 · 3 pages</span>
+            <span className="document-spec">3 A4 pages</span>
             <a className="download-report" href={ready ? instance.url! : undefined}
               aria-disabled={!ready} download="room-01-occupancy-report.pdf">
               {ready ? "Download PDF" : "Preparing PDF"}
@@ -129,7 +129,6 @@ export const App = () => {
           <marimo-cell name="analysis_scope_control" />
           <p className="scope-readout" aria-live="polite">
             <span hidden mo-value="occupancy_analysis.summary.observations" />
-            <span>Included in PDF</span>
             <strong>{report ? `${grouped(report.summary.observations)} readings` : "Preparing data"}</strong>
           </p>
         </section>

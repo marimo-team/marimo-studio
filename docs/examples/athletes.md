@@ -1,6 +1,6 @@
 ---
 title: Rio 2016 athletes
-description: Compare an overview report, a Mosaic explorer, a Three.js field presentation, and a Quarto paper with live equations backed by one Rio 2016 athlete notebook.
+description: Explore the Rio 2016 Olympic roster by sport, age, and medal status. Compare the same data in an interactive chart, a 3D presentation, and a paper.
 sidebar: false
 aside: false
 outline: false
@@ -9,46 +9,46 @@ pageClass: studio-example-page
 
 # Rio 2016 athletes
 
+How do athletes’ ages, heights, and medal counts vary by sport?
 [`athletes.py`](https://github.com/marimo-team/marimo-studio/blob/main/examples/athletes.py)
-loads the Rio 2016 Olympic roster with [Polars](https://pola.rs/), a dataframe
-library for Python, computes age, medal counts, sport participation, and
-athlete profiles, and fits body-mass scaling against height. All four views
-read their results from these cells.
+uses [Polars](https://pola.rs/), a Python library for working with tables, to
+analyze the Rio 2016 Olympic roster.
 
-## Compare the views
+<StudioExample id="compare-the-views" family="athletes" />
 
-<StudioExample family="athletes" />
+In **Overview**, choose a sport and watch the roster, medal counts, and
+`top_sports` chart update together. The export includes 29 recorded settings.
 
-In **Overview**, change **Sport** to switch among 29 recorded states. Four
-`mo-value` totals, the client-drawn roster, and the `top_sports` chart update
-together.
+In **Explorer**, click a sport or drag across an age range to filter the
+other charts. [Mosaic](https://uwdata.github.io/mosaic/), a library for
+linked charts, applies the filters to the athlete data in your browser.
 
-In **Explorer**, click a sport bar or brush an age range.
-[Mosaic](https://uwdata.github.io/mosaic/) coordinates cross-filtering in the
-browser over the complete athlete table supplied by the notebook.
+In **Field**, step through the [Three.js](https://threejs.org/) presentation
+to see the same athletes regrouped by sport, medal status, and body measurements.
+You can use the same sport settings as in **Overview**.
 
-In **Field**, step through the roster in a four-chapter
-[Three.js](https://threejs.org/) 3D view that regroups athletes by sport, medal
-status, height, weight, and age. Its sport control shares the same 29 recorded
-states as Overview.
+In **Paper**, change **Sport** to compare how the relationship between height
+and mass varies across sports. The fitted values in the text and tables
+update alongside the plot. [Quarto](https://quarto.org/) publishes the
+article and [KaTeX](https://katex.org/) typesets the equations.
 
-In **Paper**, change **Sport** to refit a short note on stature scaling.
-[Quarto](https://quarto.org/), a publishing system built on Pandoc, renders
-numbered equations, theorem environments, cross-references, and citations, with
-[KaTeX](https://katex.org/) typesetting math in the browser. Running text and
-tables read fitted values from the notebook, and one placed cell displays the
-fitted lines rendered by marimo beside Quarto's math.
-
-Open `athletes.py` in the view caption to inspect the controls and Polars cells.
+Open `athletes.py` below the view to inspect the calculations.
 
 ## Run locally
 
 From a repository clone prepared as described in
 [Run an example locally](index.md#run-an-example-locally):
 
-```console
-pixi run uv run marimo-studio open examples/athletes.py \
-  --marimo "uv run --no-project --with marimo==0.26.0 --with-requirements $PWD/examples/athletes.py marimo"
+```sh
+# notebook  Notebook to open
+# pixi      Use the project’s tools
+# --marimo  Use the notebook’s packages
+
+notebook=examples/athletes.py
+pixi run uv run \
+  marimo-studio open "$notebook" \
+  --marimo \
+    "uv run --no-project --with-requirements '$PWD/$notebook' marimo"
 ```
 
 Studio opens `overview`, the default view. Switch among `overview`, `explorer`,

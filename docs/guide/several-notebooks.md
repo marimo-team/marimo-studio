@@ -1,64 +1,74 @@
 ---
-title: Read several notebooks
-description: Add notebooks by name to a view, configure a folder of notebooks with studio.toml, choose running notebooks, and publish the views together.
+title: Use another notebook
+description: Show a result from a second notebook on your page, keep several notebooks in one folder, choose the running notebooks Studio reads, and share the views.
 ---
 
-# Read several notebooks
+# Use another notebook
 
-A view reads the notebook it sits beside. It can also read others, each under a
-name you choose. Names without a prefix keep meaning the first notebook, so
-nothing you have written changes.
-
-## Add a notebook to a project
-
-Name the second notebook in the configuration of the first:
-
-```python
-# /// script
-# [tool.marimo-studio]
-# default = "dashboard"
-#
-# [tool.marimo-studio.sources.rates]
-# notebook = "rates.py"
-# ///
-```
-
-Then grant it in the `view.toml` of each view that reads it, with the keys the
-top level has for the first notebook:
-
-```toml
-schema = 2
-provider = "marimo-studio/vanilla"
-capabilities = ["values", "controls"]
-
-[sources.rates]
-capabilities = ["values"]
-```
-
-The page writes the name in front of a result of that notebook:
+You have a view of `analysis.py`, and now you want to show a result that
+`rates.py` computes. Put the name you give that notebook in front of the result:
 
 ```html
-<span mo-value="total"></span> <span mo-value="rates:usd"></span>
+<p>Revenue: €<span mo-value="total"></span></p>
+<p>Dollars per euro: <span mo-value="rates:usd"></span></p>
 ```
 
-Cell outputs of a named notebook show in a frame, so the page's CSS does not
-reach inside them. A cell that fails there says so without its exception once
-the notebook is recorded. Style the values you read as part of the page.
+`total` still comes from `analysis.py`, and so does every other name on your
+page. `rates:usd` is the variable `usd` in `rates.py`. Each notebook runs in its
+own kernel, so both can define a variable with the same name.
 
-Remove the `[sources.rates]` tables and the results that carry the name, and the
-project is as it was.
+## Add the notebook
 
-## Configure a folder with `studio.toml`
+1. Open `rates.py` in marimo and run it.
+2. In Studio, open **Results** and click **Add notebook** (+). Choose `rates.py`
+   and keep the name `rates`.
+3. **Results** shows two lines to add to `view.toml`. Copy them, open **View
+   configuration** in **Code**, and paste them at the end.
 
-When no notebook comes first, or the notebooks have no Python project, put the
-same keys in a `studio.toml`. Its views live in `views/`:
+   ```toml
+   [sources.rates]
+   capabilities = ["values"]
+   ```
+
+4. Click `usd` in **Results** to copy it, and paste it into your page.
+
+Studio saves the name in the script header of `analysis.py`. You can also write
+it yourself:
+
+```python
+# [tool.marimo-studio.sources.rates]
+# notebook = "rates.py"
+```
+
+The prefix works wherever you name a result: in `<marimo-cell name="rates:chart">`,
+in `notebook.value("rates:usd")`, and in [Quarto, Typst, and LaTeX
+documents](formats.md). A cell output of the second notebook shows in a frame, so
+your page's CSS does not reach inside it.
+
+## Keep notebooks in a folder {#the-coin-lab}
+
+When no notebook comes first, describe the folder instead. Try it with The Coin
+Lab, which compares a fair coin with one you can adjust:
+
+```console
+uvx marimo-studio demo --multi-notebook
+```
+
+Set **Heads probability** to **75%**. The average from `lab.py` rises to **7.5**
+heads, and the one from `theory.py` stays at **5**. Both notebooks call it
+`expected_heads`, so the page writes `lab:expected_heads` and
+`theory:expected_heads`.
+
+`studio.toml` names the notebooks, and `views/` holds the views:
 
 ```text
-studio.toml
-theory.py
-lab.py
-views/compare/view.toml
-views/lesson/view.toml
+studio-coin-lab/
+  studio.toml
+  theory.py
+  lab.py
+  views/
+    compare/
+    lesson/
 ```
 
 ```toml
@@ -68,63 +78,64 @@ views = ["compare", "lesson"]
 
 [sources.theory]
 notebook = "theory.py"
-delivery = "recorded"
 
 [sources.lab]
 notebook = "lab.py"
 ```
 
-`title` puts a navigation bar on each page, with the views in the order `views`
-gives them. A name there can wait for its view, and `validate` lists those that
-have none yet. Each view is named by `title` in its `view.toml`, or by its
-folder.
+`title` adds a bar that links the pages in the order of `views`. A page that
+reads only one of the notebooks can leave its name out.
 
-Views here name every notebook they read under `[sources.NAME]`. To let names
-without a prefix mean one of the notebooks, set `notebook = "lab.py"` at the top
-of `studio.toml` in place of its table, and use the top level of `view.toml` for
-it.
+Give any command the folder where it takes a notebook:
 
-Every command takes the folder or the file as it takes a notebook:
+```sh
+# studio-coin-lab  Folder that holds studio.toml
 
-```console
-marimo-studio open course
-marimo-studio view create notes --target course
-marimo-studio validate --target course --level runtime
+uvx --with "marimo>=0.26.0" \
+  marimo-studio open \
+  studio-coin-lab
 ```
 
-A notebook that `studio.toml` lists opens the same workspace, in marimo's editor
-too. One with `[tool.marimo-studio]` of its own opens its own views.
+## Choose a running notebook {#running-notebooks}
 
-## Choose running notebooks
-
-Studio reads the running marimo that has each notebook open, and starts one for
-the rest. Pass `--attach` to choose, with the notebook's name in front:
+Studio uses the marimo that already has a notebook open, and starts one for each
+of the others. If two have it open, choose with `--attach`. This command lists
+what to write:
 
 ```console
-marimo-studio open course --attach lab=HOST_ID/NOTEBOOK_ID
+uvx marimo-studio notebook list
 ```
-
-`marimo-studio notebook list` prints what `--attach` takes for each running
-notebook. A source without `notebook` always needs one.
-
-Studio runs no cells of a marimo it found. What a page may do there is the
-`capabilities` its view grants: `[]` shows cell outputs alone, and `values` lets
-Studio read variables in the notebook's kernel.
-
-## Publish the views together
-
-`view export` without a view name writes every view into one folder:
 
 ```console
-marimo-studio view export --target course --output dist/course
+uvx marimo-studio open studio-coin-lab --attach lab=HOST_ID/NOTEBOOK_ID
 ```
 
-Studio records each notebook on its own. With `host = "browser"`, each notebook
-that has a file runs in a worker of its own on the page, and its source is
-published with it. To record states of a named notebook,
-put its plan in `states.NAME.yaml` beside `view.toml`. See
-[Record states for an export](recorded-states.md).
+A notebook outside the folder works too. **Add notebook** saves its name without
+a file, so pass `--attach` for it each time you open Studio.
 
-`marimo-studio serve course` serves the views live. A source with
-`delivery = "recorded"` is recorded once and shared by every reader, and each
-reader gets a private copy of the others.
+Studio runs no cells of a marimo it found until you ask. To keep a page from
+changing a notebook that others work in, grant it `capabilities = []` in
+`view.toml`. The page then shows its cell outputs and nothing more.
+
+## Share the views {#share-the-views}
+
+Leave out the view's name to [export](export.md) every view into one folder:
+
+```sh
+# --target  Folder that holds studio.toml
+# --output  Write the pages here
+
+uvx --with "marimo>=0.26.0" \
+  marimo-studio view export \
+  --target studio-coin-lab \
+  --output course
+```
+
+To let readers move a control of `lab.py`, list its settings in
+`states.lab.yaml` beside `view.toml`. It has the same format as
+[`states.yaml`](recorded-states.md).
+
+[`marimo-studio serve studio-coin-lab`](serve.md) gives each reader a private
+kernel for each notebook. When a notebook has nothing to adjust, add
+`delivery = "recorded"` below its name. Studio then runs it once and shows every
+reader the same results.

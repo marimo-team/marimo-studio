@@ -9,7 +9,7 @@ export const ReportSummary = ({ report }: { report: OccupancyAnalysis }) => {
     <article className="report-summary">
       <section data-marimo-lens-inputs="report-summary">
         <h2>Room use</h2>
-        <p>{dayLabel(summary.period_start)} to {dayLabel(summary.period_end)} · {grouped(summary.observations)} readings</p>
+        <p>{dayLabel(summary.period_start)} to {dayLabel(summary.period_end)} / {grouped(summary.observations)} readings</p>
         <dl className="room-metrics">
           <div><dt>Occupied share</dt><dd>{percent(summary.occupancy_rate)}</dd></div>
           <div><dt>Occupied time</dt><dd>{fixed(summary.estimated_occupied_hours, 1)} h</dd></div>

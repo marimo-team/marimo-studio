@@ -1,13 +1,25 @@
 ---
 title: Style a view
-description: Style a view page with CSS, theme placed marimo cells and outputs through CSS custom properties, match light and dark mode, and style loading and error states.
+description: Style your view, cell outputs, and controls with CSS. Set light and dark themes and show loading and error states.
 ---
 
 # Style a view
 
-Style a view [page](../reference/glossary.md#page) with standard CSS on `:root`
-and pass `--marimo-cell-*` custom properties into placed cells and outputs so
-they match the surrounding layout:
+Choose **Code** and open `style.css` in the [demo dashboard](getting-started.md).
+Add this rule to the end of the file. Preview switches the result to a
+serif font. The slider keeps its original typeface.
+
+```css
+p[mo-value="result"] {
+  font-family: Georgia, serif;
+}
+```
+
+## Style a page
+
+For a report, you can set colors and fonts on `:root` and give each result
+its own layout. This example puts the Python variable `revenue_chart`
+inside a bordered panel.
 
 ```html
 <main id="app-shell" class="report">
@@ -61,13 +73,13 @@ Quarto, Typst, and LaTeX views use their own document themes and templates
 
 ## Follow light and dark
 
-marimo renders placed cells and outputs in the page's theme. It reads a `dark`
+marimo renders cell outputs and controls in the page's theme. It reads a `dark`
 or `light` class or `data-theme` on `<body>` or `<html>` first, then the
 page's `color-scheme`, then the background color of `<body>` or `<html>`. A
 page that sets `color-scheme: light` stays light when the reader's system is
 dark. Setting `color-scheme: light dark` on `:root` follows the reader's
-`prefers-color-scheme` and makes system colors such as `Canvas` and
-`CanvasText` adapt automatically. For explicit color palettes, define both
+`prefers-color-scheme` so system colors such as `Canvas` and `CanvasText`
+adapt. For explicit color palettes, define both
 themes:
 
 ```css
@@ -84,7 +96,7 @@ themes:
 }
 ```
 
-## Theme placed cells and outputs
+## Theme controls and cell outputs {#theme-placed-cells-and-outputs}
 
 marimo renders outputs inside a shadow root. Set `--marimo-cell-*` custom
 properties on `<marimo-cell>`, `<marimo-output>`, or any ancestor to align
