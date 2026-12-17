@@ -1,0 +1,6 @@
+{
+  "type": "urn:marimo-studio:problem:read-failed",
+  "title": "Read failed",
+  "status": 500,
+  "detail": "The transform raised ZeroDivisionError: division by zero (transforms.py, line 2)."
+}

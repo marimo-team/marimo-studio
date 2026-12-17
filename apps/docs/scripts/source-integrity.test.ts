@@ -17,7 +17,7 @@ interface PageEnvironment {
   };
 }
 
-const markdownFiles = (directory: string): string[] =>
+const markdownFiles = (directory: string): Array<string> =>
   readdirSync(directory)
     .sort()
     .flatMap((entry) => {
@@ -61,7 +61,7 @@ describe("documentation source integrity", () => {
       const name = relative(docsRoot, file);
       const environment: PageEnvironment = {};
       markdown.parse(source, environment);
-      const missing: string[] = [];
+      const missing: Array<string> = [];
       if (!environment.frontmatter?.title?.trim()) {
         missing.push(`${name}: missing frontmatter title`);
       }
@@ -91,7 +91,7 @@ describe("documentation source integrity", () => {
         ),
       ]),
     );
-    const failures: string[] = [];
+    const failures: Array<string> = [];
     for (const sourceFile of files) {
       const tokens = markdown.parse(readFileSync(sourceFile, "utf8"), {});
       const links = tokens

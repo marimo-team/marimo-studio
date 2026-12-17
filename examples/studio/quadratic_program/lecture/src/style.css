@@ -196,6 +196,29 @@ body {
     stroke 200ms ease;
 }
 
+.solution {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 0.5em;
+  font-size: 0.8em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.solution dt {
+  color: var(--muted);
+}
+
+.solution dd {
+  margin: 0;
+  text-align: right;
+}
+
+.solution sub {
+  line-height: 0;
+}
+
 .duals {
   display: grid;
   font-variant-numeric: tabular-nums;
@@ -250,5 +273,208 @@ body {
   .problem-figure :is(.walls, .levels, .answer, .label, .region),
   .dual-bar {
     transition: none;
+  }
+}
+
+:host(marimo-slider) .mo-label {
+  --color-blue-500: var(--marimo-cell-accent);
+  --color-blue-300: color-mix(in srgb, var(--marimo-cell-accent) 25%, var(--paper));
+  --color-slate-200: var(--rule);
+}
+
+:host(marimo-slider) [data-orientation="horizontal"]:has([role="slider"]) + div {
+  flex: 0 0 2.25em;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* A landscape tablet keeps the scaled deck. Its controls get hit areas that
+   stay at 44 px or more after the 1.5 zoom and the deck's smallest scale. */
+@media (pointer: coarse) {
+  :host(marimo-radio) .mo-label {
+    display: flex;
+    width: 100%;
+  }
+
+  :host(marimo-radio) [role="radiogroup"] {
+    align-self: stretch;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 0.5rem;
+  }
+
+  :host(marimo-radio) [role="radiogroup"] > div {
+    align-items: center;
+  }
+
+  :host(marimo-radio) [role="radio"] + label {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    touch-action: manipulation;
+  }
+
+  :host(marimo-slider) [id][data-orientation="horizontal"]:has([role="slider"]) {
+    min-height: 40px;
+  }
+
+  :host(marimo-slider) [role="slider"] {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+@media (max-width: 640px), (max-width: 900px) and (orientation: portrait) {
+  .reveal.studio-deck .slides .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px), (max-width: 900px) and (orientation: portrait),
+  (pointer: coarse) and (max-height: 480px) {
+  #app-shell {
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  .reveal.studio-deck {
+    --footer-height: calc(3.5rem + env(safe-area-inset-bottom));
+    background: var(--paper);
+    font-size: 18px;
+    touch-action: pan-y pinch-zoom;
+  }
+
+  .reveal.studio-deck .slides section {
+    align-content: start;
+    height: calc(100% - var(--footer-height));
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: max(1.75rem, env(safe-area-inset-top)) 1.25rem 1.5rem;
+    scrollbar-width: thin;
+    touch-action: pan-y pinch-zoom;
+  }
+
+  .reveal.studio-deck .slides .split {
+    gap: 1.5rem;
+  }
+
+  .reveal.studio-deck .figure {
+    max-width: min(100%, 30rem, calc(100dvh - var(--footer-height) - 3.25rem));
+  }
+
+  .reveal.studio-deck .title-slide {
+    align-content: safe center;
+  }
+
+  .reveal.studio-deck h1 {
+    font-size: clamp(2.75rem, 12vw, 4.5rem);
+    margin-bottom: 0.5rem;
+  }
+
+  .reveal.studio-deck h2 {
+    font-size: 1.65rem;
+    margin: 0;
+  }
+
+  .reveal.studio-deck marimo-cell {
+    --marimo-cell-font-size: 1rem;
+    --marimo-cell-content-width: 100%;
+  }
+
+  .deck-kicker {
+    font-size: 0.75rem;
+  }
+
+  .deck-lede {
+    font-size: 1.5rem;
+  }
+
+  .slide-scale {
+    zoom: 1;
+  }
+
+  .reveal.studio-deck .controls {
+    bottom: env(safe-area-inset-bottom);
+    right: max(0.75rem, env(safe-area-inset-right));
+    font-size: 8px;
+  }
+
+  .reveal.studio-deck .controls button {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    touch-action: manipulation;
+  }
+
+  .reveal.studio-deck .controls .navigate-left {
+    right: 56px;
+  }
+
+  .reveal.studio-deck .slide-number {
+    box-sizing: border-box;
+    z-index: 10;
+    inset: auto 0 0;
+    height: var(--footer-height);
+    padding: 0 1.25rem env(safe-area-inset-bottom);
+    align-content: center;
+    border-top: 1px solid var(--rule);
+    background: var(--paper);
+    color: var(--muted);
+    font: 0.875rem var(--text-font);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .reveal.studio-deck .slide-number a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .reveal.studio-deck .progress {
+    z-index: 12;
+  }
+
+  :host(marimo-radio) .mo-label {
+    display: flex;
+    width: 100%;
+  }
+
+  :host(marimo-radio) [role="radiogroup"] {
+    align-self: stretch;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 0.5rem;
+  }
+
+  :host(marimo-radio) [role="radiogroup"] > div {
+    align-items: center;
+  }
+
+  :host(marimo-radio) [role="radio"] + label {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-height: 44px;
+    font-size: 1rem;
+    touch-action: manipulation;
+  }
+
+  :host(marimo-slider) .mo-label {
+    display: grid;
+    /* Leave room for the angle tooltip above the thumb. */
+    row-gap: 1.75rem;
+    width: 100%;
+    padding: 0;
+  }
+
+  :host(marimo-slider) [id][data-orientation="horizontal"]:has([role="slider"]) {
+    flex: 1;
+    min-height: 44px;
+  }
+
+  :host(marimo-slider) [role="slider"] {
+    width: 24px;
+    height: 24px;
   }
 }

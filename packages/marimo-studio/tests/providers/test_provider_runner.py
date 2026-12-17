@@ -14,25 +14,22 @@ from typing import Any
 import pytest
 
 import marimo_studio._processes.provider_runner as provider_runner_module
-from marimo_studio._processes.cancellation import current_provider_cancellation
-from marimo_studio._processes.provider_operation import run_provider_operation
+from marimo_studio._processes.cancellation import (
+    current_provider_cancellation,
+    run_provider_operation,
+)
 from marimo_studio._processes.provider_runner import (
     ProviderCommandError,
     create_provider_runner,
 )
 from marimo_studio._processes.supervisor import ProcessCleanupError, ProcessResult
-from marimo_studio._server.development.coordinator import (
-    DevelopmentCleanupError,
-    DevelopmentCoordinator,
-)
-from marimo_studio._server.development.task_ownership import run_owned_worker
-from marimo_studio._views.inspection import inspection_request
-from marimo_studio.errors import ViewProjectError
-from marimo_studio.view_providers import ProviderCancellation, ViewProject
-from marimo_studio.view_providers._host.registry import (
+from marimo_studio._providers.host.registry import (
     ProviderCandidate,
     ProviderRegistry,
 )
+from marimo_studio._views.project_inspection import inspection_request
+from marimo_studio.errors import ViewProjectError
+from marimo_studio.view_providers import ProviderCancellation, ViewProject
 
 from ..provider_test_support import inspection, provider_build_request
 
@@ -123,7 +120,7 @@ def test_cancelled_provider_process_finishes_when_extension_ignores_cancellation
     installed = registry.get("test-isolated/ignoring")
     root = tmp_path / "view"
     root.mkdir()
-    root.joinpath("view.toml").write_text("schema = 1\n", encoding="utf-8")
+    root.joinpath("view.toml").write_text("schema = 2\n", encoding="utf-8")
     root.joinpath("index.html").write_text("<main></main>", encoding="utf-8")
     marker = tmp_path / f"{operation}-entered"
     project = ViewProject(
@@ -303,77 +300,6 @@ def test_standalone_provider_operation_surfaces_cleanup_failure() -> None:
             started,
         )
     )
-
-
-def test_development_worker_surfaces_cleanup_failure() -> None:
-    started = threading.Event()
-    cancelled = threading.Event()
-    control = ProviderCancellation()
-    control.register(cancelled.set)
-
-    def operation() -> None:
-        started.set()
-        assert cancelled.wait(timeout=2)
-        try:
-            raise ProcessCleanupError("development process tree survived")
-        except ProcessCleanupError as cleanup:
-            raise RuntimeError("development operation failed") from cleanup
-
-    asyncio.run(
-        _cancel_after_start(
-            run_owned_worker(control, operation),
-            started,
-        )
-    )
-
-
-def test_coordinator_shutdown_reports_provider_cleanup_failure() -> None:
-    started = threading.Event()
-
-    async def exercise() -> None:
-        coordinator = DevelopmentCoordinator()
-        publication = asyncio.create_task(
-            coordinator.publish(
-                "dashboard",
-                1,
-                lambda: _raise_cleanup_after_cancellation(started),
-            )
-        )
-        assert await asyncio.to_thread(started.wait, 1)
-        try:
-            with pytest.raises(DevelopmentCleanupError) as captured:
-                await coordinator.close()
-            assert len(captured.value.errors) == 1
-            assert isinstance(captured.value.errors[0], ProcessCleanupError)
-            assert "process tree survived" in str(captured.value.errors[0])
-        finally:
-            await asyncio.gather(publication, return_exceptions=True)
-
-    asyncio.run(exercise())
-
-
-def test_view_deletion_reports_provider_cleanup_failure() -> None:
-    started = threading.Event()
-
-    async def exercise() -> None:
-        coordinator = DevelopmentCoordinator()
-        publication = asyncio.create_task(
-            coordinator.publish(
-                "dashboard",
-                1,
-                lambda: _raise_cleanup_after_cancellation(started),
-            )
-        )
-        assert await asyncio.to_thread(started.wait, 1)
-        try:
-            with pytest.raises(ProcessCleanupError, match="process tree survived"):
-                async with coordinator.retiring_view("dashboard"):
-                    pytest.fail("Deletion continued after process cleanup failed")
-        finally:
-            await asyncio.gather(publication, return_exceptions=True)
-            await coordinator.close()
-
-    asyncio.run(exercise())
 
 
 @pytest.mark.native_process

@@ -23,7 +23,6 @@ format:
     citation-location: margin
     fig-cap-location: bottom
     html-math-method: katex
-    smooth-scroll: true
     page-layout: article
 ---
 
@@ -124,11 +123,13 @@ Cumulative events at or above each magnitude, on a logarithmic count scale.
 Points are observed. The line is the descriptive fit, drawn across its range.
 :::
 
+::: {.frequency-panel}
 {{< marimo cell="frequency_magnitude_relation" >}}
 
 {{< marimo cell="frequency_threshold_control" >}}
 
 {{< marimo cell="frequency_threshold_summary" >}}
+:::
 
 ::: {.callout-warning appearance="simple"}
 ## One week is a snapshot

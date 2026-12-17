@@ -21,8 +21,7 @@ from marimo_studio._processes.supervisor import (
     ProcessResult,
     ProcessSupervisor,
 )
-from marimo_studio._processes.tools import find_tool as _find_tool
-from marimo_studio._processes.tools import tool_environment as _tool_environment
+from marimo_studio._processes.tools import find_tool, tool_environment
 from marimo_studio.errors import ConfigurationError
 from marimo_studio.view_providers._records import (
     BuildRequest,
@@ -30,6 +29,13 @@ from marimo_studio.view_providers._records import (
     ProviderError,
     ViewProject,
 )
+
+RUNTIME_MODULE = "marimo-studio"
+"""The bare module specifier page code imports Studio's page runtime by.
+
+Studio's import map resolves it in the browser, so a provider leaves it
+unresolved: a build keeps `import ... from "marimo-studio"` as written.
+"""
 
 STUDIO_FILES = frozenset(
     {
@@ -178,18 +184,6 @@ def render_page(
     return RENDER_PAGE
 
 
-def find_tool(command: str) -> str | None:
-    """Return the executable that a command named ``command`` runs, if any.
-
-    Studio searches ``PATH``. For a provider call made for a standalone
-    notebook with ``[tool.pixi]`` metadata, while Marimo runs the notebook
-    with ``--sandbox=pixi`` or a ``marimo-studio`` command targets it, Studio
-    first searches the executable directories of the notebook's pixi script
-    environment. A path in ``command`` is returned when it names an executable.
-    """
-    return _find_tool(command)
-
-
 def probe_tool(
     command: Sequence[str],
     *,
@@ -229,7 +223,7 @@ def probe_tool(
     if version is None:
         try:
             version, problem = _reported_version(
-                name, key[0], _tool_environment(environment)
+                name, key[0], tool_environment(environment)
             )
         except ProcessCleanupError:
             raise

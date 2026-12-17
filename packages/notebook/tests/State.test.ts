@@ -1,0 +1,112 @@
+import { describe, expect, test } from "vite-plus/test";
+
+import * as State from "../src/State.ts";
+import { event, events, fold } from "./fixtures.ts";
+
+const snapshot = events("notebook-snapshot.sse");
+const live = fold(snapshot);
+
+describe("State.reduce", () => {
+  test("publishes the snapshot's document at ready, with cells in document order", () => {
+    const beforeReady = State.view(fold(snapshot.slice(0, -1)));
+    const state = State.view(live);
+
+    expect(beforeReady.document).toBeNull();
+    expect(state.document?.cells.map((cell) => cell.id)).toEqual(state.document?.order);
+    expect(state.document?.cells.map((cell) => cell.name)).toContain("threshold_out");
+  });
+
+  test("selects a cell's latest execution, output, and console by name", () => {
+    const state = State.view(live);
+    const cell = State.cell(state, "threshold_out");
+    const execution = cell && State.latestExecution(state, cell.id);
+
+    expect(execution?.state.status).toBe("completed");
+    expect(State.output(state, execution!.id)?.media).toEqual({
+      mimetype: "text/html",
+      data: "<pre class='text-xs'>20</pre>",
+    });
+    expect(State.console(state, execution!.id).map((entry) => entry.content)).toEqual([
+      { kind: "text", stream: "stdout", text: "doubled 20\n" },
+    ]);
+    expect(State.variable(state, "doubled")?.preview).toBe("20");
+  });
+
+  test("leaves anonymous cells unselectable by name", () => {
+    expect(State.cell(State.view(live), "_")).toBeUndefined();
+  });
+
+  test("a rerun removes the previous execution and its items before the next one", () => {
+    const rerun = events("rerun.sse");
+    const removed = rerun.findIndex((item) => item.event === "execution.removed");
+    const between = State.view(fold(rerun.slice(0, removed + 1), live));
+    const after = State.view(fold(rerun, live));
+    const cell = State.cell(after, "threshold_out")!;
+
+    expect(State.latestExecution(between, cell.id)).toBeUndefined();
+    expect(State.variable(between, "doubled")).toBeUndefined();
+    const execution = State.latestExecution(after, cell.id)!;
+    expect(State.output(after, execution.id)?.media?.data).toBe("<pre class='text-xs'>110</pre>");
+    expect(State.variable(after, "doubled")?.preview).toBe("110");
+  });
+
+  test("a queued execution is the latest while the completed one is still retained", () => {
+    const rerun = events("rerun.sse");
+    const queued = rerun.find(
+      (item) =>
+        !("_tag" in item) &&
+        item.event === "execution" &&
+        item.data.execution.state.status === "queued",
+    )!;
+    const state = State.view(fold([queued], live));
+    const cell = State.cell(state, "threshold_out")!;
+
+    expect(State.latestExecution(state, cell.id)?.state.status).toBe("queued");
+  });
+
+  test("execution.removed also drops the execution's inputs", () => {
+    const inputs = events("inputs.sse");
+    const opened = fold([...events("notebook-events.sse"), ...inputs.slice(0, -1)]);
+    const removed = State.view(fold(inputs.slice(-1), opened));
+
+    expect(inputs.at(-1)?.event).toBe("execution.removed");
+    expect(Object.keys(State.view(opened).inputs)).toEqual(["i1", "i2"]);
+    expect(removed.inputs).toEqual({});
+    expect(Object.values(removed.consoles).map((entry) => entry.execution_id)).toEqual(["e7"]);
+  });
+
+  test("records the error of a failed execution", () => {
+    const state = State.view(fold([...events("notebook-events.sse"), ...events("run-failed.sse")]));
+    const execution = state.executions["e8"];
+
+    expect(execution?.state.status === "completed" && execution.state.outcome).toMatchObject({
+      kind: "failed",
+      error: { name: "ZeroDivisionError", message: "division by zero" },
+    });
+  });
+
+  test("reset discards everything before the snapshot that follows it", () => {
+    const state = State.view(fold([event("reset", {})], live));
+
+    expect(state).toEqual(State.view(State.initial()));
+  });
+
+  test("a live document change publishes at its document event", () => {
+    const opened = fold(events("notebook-events.sse"));
+    const [cell] = State.view(opened).document!.cells;
+    const renamed = { ...cell, name: "imports", etag: "e2", version: 2 };
+    const pending = fold([event("cell", { cell: renamed }, "200")], opened);
+    const document = { ...State.view(opened).document!, version: 2, etag: "d2" };
+    const { cells: _cells, ...revision } = document;
+    const published = fold([event("document", { document: revision }, "201")], pending);
+
+    expect(State.view(pending).document?.cells[0]?.name).toBe("_");
+    expect(State.view(published).document?.cells[0]?.name).toBe("imports");
+  });
+
+  test("ignores an event it does not know", () => {
+    const next = fold([event("comment", { text: "a later protocol" }, "900")], live);
+
+    expect(State.view(next)).toEqual(State.view(live));
+  });
+});

@@ -1,45 +1,59 @@
-"""Notebook inspection, execution, and environment ports."""
+"""Notebook inspection and runtime ports."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from collections.abc import Collection
 from pathlib import Path
 from typing import Protocol
 
-from marimo_studio._notebook.records import CellKind, NotebookSpec, SourceSpan
-from marimo_studio._notebook.source_generation import NotebookSourceGeneration
-from marimo_studio._projections.runtime_records import OutputGroup, RuntimeProbe
+from marimo_studio._notebook.records import (
+    NotebookRun,
+    NotebookSpec,
+    ValueRequest,
+)
+
+RUNTIME_TIMEOUT = 60.0
+"""Seconds a notebook run and its value reads may take by default."""
+
+MAX_RUNTIME_TIMEOUT = 300.0
+"""The longest deadline a caller may give a notebook run."""
+
+
+def check_runtime_timeout(timeout: float) -> None:
+    """Refuse a notebook run deadline outside (0, MAX_RUNTIME_TIMEOUT]."""
+    if not 0 < timeout <= MAX_RUNTIME_TIMEOUT:
+        raise ValueError(
+            "runtime_timeout must be a finite number greater than 0 and at most "
+            f"{MAX_RUNTIME_TIMEOUT:g}"
+        )
 
 
 class LiveNotebookRunner(Protocol):
+    """Give one saved notebook results on a marimo host, then report them.
+
+    The runner attaches to a host that serves ``path``, or starts one, and
+    releases everything it started before it returns. A notebook whose
+    runtime is live keeps its results. Otherwise the runner starts the
+    runtime and runs every cell once. It reads each of ``values`` from the
+    results, all within ``timeout`` seconds.
+
+    Raises ``NoHostRecordError`` when a started host publishes no record,
+    ``ConfigurationError`` when the host does not serve ``path``,
+    ``RuntimeTimeoutError`` past the deadline, and ``ProtocolError`` when the
+    host fails a call.
+    """
+
     async def __call__(
         self,
         path: Path,
         *,
-        cell_ids: tuple[str, ...],
-        value_selector_groups: tuple[tuple[str, ...], ...],
-        output_groups: tuple[OutputGroup, ...],
-        show_tracebacks: bool,
-        timeout: float,
-        max_json_bytes: int | None = None,
-        source_generation: NotebookSourceGeneration | None = None,
-    ) -> RuntimeProbe: ...
-
-
-class NotebookWriteLock(Protocol):
-    """Hold Marimo's cross-process lock for one saved notebook.
-
-    Marimo takes the same lock from its header read through its write, so a
-    Studio write under it cannot interleave with a notebook save.
-    """
-
-    def __call__(self, path: Path) -> AbstractContextManager[None]: ...
+        values: Collection[ValueRequest] = (),
+        timeout: float = RUNTIME_TIMEOUT,
+    ) -> NotebookRun: ...
 
 
 class NotebookInspector(Protocol):
-    """Read the static graph for one Marimo notebook.
+    """Read the static graph for one marimo notebook.
 
     When ``source`` is given, the inspector compiles it as the content of
     ``path``. Otherwise it reads the saved notebook once.
@@ -52,70 +66,3 @@ class NotebookInspector(Protocol):
         include_code: bool = False,
         source: str | None = None,
     ) -> NotebookSpec: ...
-
-
-@dataclass(frozen=True)
-class StaticCell:
-    runtime_id: str
-    code: str
-    name: str
-    kind: CellKind
-    markdown: str | None
-    has_output_expression: bool
-    may_display_output: bool
-    definitions: tuple[str, ...]
-    references: tuple[str, ...]
-    parents: tuple[str, ...]
-    children: tuple[str, ...]
-    column: int | None
-    disabled: bool
-    hide_code: bool
-    source: SourceSpan
-
-
-@dataclass(frozen=True)
-class StaticNotebook:
-    cells: tuple[StaticCell, ...]
-    app_config: dict[str, object]
-    source_revision: str
-
-
-class StaticNotebookLoader(Protocol):
-    def __call__(self, path: Path, source: str) -> StaticNotebook: ...
-
-
-@dataclass(frozen=True)
-class ScriptEnvironmentInstall:
-    """The command that installs a notebook's pixi script environment.
-
-    ``executable_directories`` reads the command's standard error and returns
-    the environment's executable directories. It raises ``DependencyError``
-    when the report names no environment.
-    """
-
-    command: tuple[str, ...]
-    environment: Mapping[str, str]
-    executable_directories: Callable[[str], tuple[str, ...]]
-
-
-class ScriptEnvironments(Protocol):
-    """Marimo's pixi script environments for notebooks."""
-
-    def selected(self) -> bool:
-        """Return whether Marimo runs this process's notebooks in pixi sandboxes."""
-        ...
-
-    def install(self, notebook: Path) -> ScriptEnvironmentInstall:
-        """Return the install command, or raise ``DependencyError`` without pixi."""
-        ...
-
-
-class EnvironmentFlagBuilder(Protocol):
-    def __call__(
-        self,
-        notebook: Path,
-        launch_requirements: tuple[str, ...],
-        *,
-        compose_project: bool,
-        marker_environment: Mapping[str, str] | None,
-    ) -> list[str]: ...

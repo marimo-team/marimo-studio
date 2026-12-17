@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._providers.builtin import _deno
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio.errors import ConfigurationError
 from marimo_studio.view_providers import ViewProject
-from marimo_studio.view_providers._builtin import _deno
 
 from ..cli.commands_test_support import _run_cli
 from ..helpers import empty_notebook_source, link_directory
@@ -31,7 +31,7 @@ import json
 import sys
 from pathlib import Path
 
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio.view_providers import ViewProject
 
 root = Path(sys.argv[1])
@@ -176,7 +176,7 @@ def test_provider_cache_location_must_be_absolute(
 @pytest.mark.parametrize("provider", ["svelte", "react", "notebook-kit"])
 def test_deno_views_reuse_downloaded_dependencies_with_registry_unavailable(
     tmp_path: Path,
-    runtime_assets: Path,
+    browser_assets: Path,
     provider: str,
 ) -> None:
     notebook = tmp_path / "analysis.py"
@@ -185,7 +185,7 @@ def test_deno_views_reuse_downloaded_dependencies_with_registry_unavailable(
 
     def create(name: str) -> None:
         created = _run_cli(
-            runtime_assets,
+            browser_assets,
             "view",
             "create",
             name,
@@ -200,7 +200,7 @@ def test_deno_views_reuse_downloaded_dependencies_with_registry_unavailable(
 
     def build(name: str) -> subprocess.CompletedProcess[str]:
         arguments = ("view", "build", name, "--target", str(notebook), "--json")
-        return _run_cli(runtime_assets, *arguments, environment=environment)
+        return _run_cli(browser_assets, *arguments, environment=environment)
 
     create("dashboard")
     built = build("dashboard")

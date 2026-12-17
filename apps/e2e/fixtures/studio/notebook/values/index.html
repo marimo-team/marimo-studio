@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Values</title>
+  </head>
+  <body>
+    <main id="app-shell">
+      <p>Total: <strong id="total" mo-value="metrics.total"></strong></p>
+      <span id="metrics" hidden mo-value="metrics"></span>
+      <span id="large" hidden mo-value="large"></span>
+      <p>Rows: <output id="rows"></output></p>
+      <marimo-output id="chart" value="chart"></marimo-output>
+      <marimo-output id="figure" value="figure" accept="image/svg+xml image/png"></marimo-output>
+      <marimo-cell id="sketch" name="sketch"></marimo-cell>
+      <marimo-output id="bars" value="bars" accept="image/png"></marimo-output>
+    </main>
+    <script type="module">
+      const large = document.querySelector("#large");
+      const rows = document.querySelector("#rows");
+      const show = (table) => {
+        rows.value = String(table.numRows);
+      };
+      large.addEventListener("marimo-value-updated", (event) => show(event.detail.value));
+      if (large.marimoValue !== undefined) show(large.marimoValue);
+    </script>
+  </body>
+</html>

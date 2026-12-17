@@ -19,7 +19,6 @@ from marimo_studio._artifacts.codec import (
     profile_state_dict,
     read_json,
 )
-from marimo_studio._artifacts.limits import ARTIFACT_OUTPUT_BUDGET
 from marimo_studio._artifacts.lock import artifact_lock, build_lock
 from marimo_studio._artifacts.paths import (
     artifact_base,
@@ -42,6 +41,7 @@ from marimo_studio._artifacts.records import (
     ViewBuildState,
 )
 from marimo_studio._artifacts.store import ensure_artifact_root, owns_artifact_state
+from marimo_studio._filesystem.budgets import ARTIFACT_OUTPUT_BUDGET
 from marimo_studio._filesystem.files import FileTree, TreeVersion
 from marimo_studio._processes.cancellation import ProviderOperationControl
 from marimo_studio._workspace.project_manifest import CatalogProject
@@ -256,10 +256,12 @@ def artifact_from_publication(
         document=manifest.document,
         files=manifest.files,
         sites=manifest.sites,
+        capabilities=manifest.capabilities,
         project_revision=publication.project_revision,
         artifact_revision=manifest.artifact_revision,
         provider=publication.provider,
         template=manifest.template,
+        declared=manifest.declared,
     )
 
 

@@ -112,7 +112,7 @@ export const EventDetails = ({ event, loading }: EventDetailsProps) => (
             </div>
             <div data-marimo-lens-inputs="events-data">
               <dt>Review status</dt>
-              <dd>{event.status}</dd>
+              <dd className="status-value">{event.status}</dd>
             </div>
             <div data-marimo-lens-inputs="events-data">
               <dt>Tsunami flag</dt>

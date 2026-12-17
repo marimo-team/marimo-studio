@@ -4,9 +4,10 @@ import os
 from pathlib import Path
 
 import pytest
+import tomlkit
 
 import marimo_studio._workspace.project_manifest as manifest_module
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio.errors import ConfigurationError
 
 from ..helpers import load_standalone_project
@@ -26,8 +27,9 @@ def test_manifest_load_preserves_an_unavailable_provider_identity(
 ) -> None:
     root = _manifest(
         tmp_path,
-        """schema = 1
+        """schema = 2
 provider = "third-party/missing"
+capabilities = []
 
 [options]
 settings = [true, 7, 1.25, "label"]
@@ -56,7 +58,7 @@ def test_manifest_load_keeps_lexical_identity_after_a_root_swap(
 ) -> None:
     root = _manifest(
         tmp_path,
-        'schema = 1\nprovider = "marimo-studio/vanilla"\n',
+        'schema = 2\nprovider = "marimo-studio/vanilla"\ncapabilities = []\n',
     )
     retired = root.with_name("dashboard-retired")
     external = tmp_path / "external"
@@ -80,24 +82,100 @@ def test_manifest_load_keeps_lexical_identity_after_a_root_swap(
     assert not (external / ".artifacts").exists()
 
 
+def test_manifest_load_reads_the_view_capabilities_in_order(tmp_path: Path) -> None:
+    root = _manifest(
+        tmp_path,
+        'schema = 2\nprovider = "marimo-studio/vanilla"\n'
+        'capabilities = ["values", "run"]\n',
+    )
+
+    project = load_standalone_project(root)
+
+    assert project.capabilities == ("values", "run")
+
+
+def test_an_empty_capability_list_makes_a_read_only_view(tmp_path: Path) -> None:
+    root = _manifest(
+        tmp_path, 'schema = 2\nprovider = "marimo-studio/vanilla"\ncapabilities = []\n'
+    )
+
+    assert load_standalone_project(root).capabilities == ()
+
+
+def test_a_written_manifest_loads_back(tmp_path: Path) -> None:
+    root = _manifest(
+        tmp_path,
+        manifest_module.encode_view_manifest(
+            "marimo-studio/vanilla", ("run", "controls"), {"entrypoint": "a.html"}
+        ),
+    )
+
+    project = load_standalone_project(root)
+
+    assert (project.provider, project.capabilities, project.options) == (
+        "marimo-studio/vanilla",
+        ("run", "controls"),
+        {"entrypoint": "a.html"},
+    )
+
+
 @pytest.mark.parametrize(
     ("source", "message"),
     (
         (
-            'schema = 1\ngeneration = "legacy"\nprovider = "third-party/json"\n',
+            'schema = 2\ngeneration = "legacy"\nprovider = "third-party/json"\n'
+            "capabilities = []\n",
             "Unsupported view manifest field 'generation'",
         ),
-        ('schema = true\nprovider = "third-party/json"\n', "schema must be 1"),
-        ("schema = 1\nprovider = 42\n", "provider must be a non-empty string"),
         (
-            """schema = 1
+            tomlkit.dumps(
+                {"schema": 1, "provider": "third-party/json", "capabilities": []}
+            ),
+            "schema must be 2",
+        ),
+        (
+            'schema = true\nprovider = "third-party/json"\ncapabilities = []\n',
+            "schema must be 2",
+        ),
+        (
+            "schema = 2\nprovider = 42\ncapabilities = []\n",
+            "provider must be a non-empty string",
+        ),
+        ('schema = 2\nprovider = "third-party/json"\n', "capabilities is required"),
+        (
+            'schema = 2\nprovider = "third-party/json"\ncapabilities = ["fly"]\n',
+            "'fly', which is not one of",
+        ),
+        (
+            'schema = 2\nprovider = "third-party/json"\ncapabilities = "run"\n',
+            "must be a list",
+        ),
+        (
+            'schema = 2\nprovider = "third-party/json"\n'
+            'capabilities = ["run", "run"]\n',
+            "more than once",
+        ),
+        (
+            """schema = 2
 provider = "third-party/json"
+capabilities = []
 [options]
 settings = [1.0, nan]
 """,
             "finite",
         ),
     ),
+    ids=[
+        "unknown-field",
+        "schema-1",
+        "schema-type",
+        "provider-type",
+        "capabilities-missing",
+        "unknown-word",
+        "capabilities-type",
+        "repeated-word",
+        "non-finite-option",
+    ],
 )
 def test_manifest_rejects_invalid_shapes(
     tmp_path: Path,

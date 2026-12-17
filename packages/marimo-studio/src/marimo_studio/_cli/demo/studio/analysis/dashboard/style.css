@@ -1,0 +1,29 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+body {
+  margin: 0;
+  padding: clamp(1rem, 5vw, 2rem);
+}
+
+main {
+  max-width: 36rem;
+  margin: auto;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 500;
+  color: light-dark(#176655, #9cdbc8);
+}
+
+p {
+  margin: 0.4rem 0 1.5rem;
+  font-size: clamp(1.45rem, 5vw, 2.4rem);
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}

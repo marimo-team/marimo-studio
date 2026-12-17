@@ -13,18 +13,21 @@ from pathlib import Path
 import pytest
 
 import marimo_studio._artifacts.retention as retention_module
+from marimo_studio._artifacts.lock import build_lock
 from marimo_studio._artifacts.paths import artifact_base, artifact_root
+from marimo_studio._artifacts.publication import record_build_started
 from marimo_studio._artifacts.repository import read_build_state
 from marimo_studio._artifacts.retention import (
+    ArtifactIntegrityError,
     lease_published_artifact,
     prune_artifacts,
     prune_artifacts_locked,
 )
 from marimo_studio._filesystem.files import FileTree
-from marimo_studio._views.api import prepare_view
 from marimo_studio._views.build import publish_view as publish_artifact_lease
+from marimo_studio._views.create import prepare_view
 from marimo_studio._views.remove import delete_view
-from marimo_studio._workspace import load_studio
+from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.locations import CatalogLocations
 from marimo_studio._workspace.mutation_lock import (
     view_build_lock,
@@ -270,6 +273,83 @@ def test_concurrent_profiles_publish_one_verified_revision(tmp_path: Path) -> No
     assert len(tuple((artifact_root(project) / "revisions").iterdir())) == 1
     assert read_build_state(project, "development").phase == "published"
     assert read_build_state(project, "production").phase == "published"
+
+
+def test_a_profile_publishes_into_the_intact_revision_another_profile_leases(
+    tmp_path: Path,
+) -> None:
+    project = _project(tmp_path)
+
+    with publish_artifact_lease(project, "development") as development:
+        revision = development.artifact.root.parent
+        before = revision.stat()
+        production = publish_artifact(project, "production")
+        after = revision.stat()
+
+        assert production.artifact_revision == development.artifact.artifact_revision
+        assert (after.st_dev, after.st_ino) == (before.st_dev, before.st_ino)
+        development.verify()
+    assert read_build_state(project, "development").phase == "published"
+    assert read_build_state(project, "production").phase == "published"
+
+
+def test_a_profile_replaces_a_damaged_revision_another_profile_leases(
+    tmp_path: Path,
+) -> None:
+    project = _project(tmp_path)
+
+    with publish_artifact_lease(project, "development") as development:
+        document = development.artifact.root / development.artifact.document
+        expected = document.read_bytes()
+        document.write_bytes(b"x" * len(expected))
+        with pytest.raises(ArtifactIntegrityError) as damaged:
+            development.read_bytes(development.artifact.document)
+
+        publish_artifact(project, "production")
+        development.record_corruption(damaged.value)
+
+        assert development.read_bytes(development.artifact.document) == expected
+    assert read_build_state(project, "development").phase == "published"
+    assert read_build_state(project, "production").phase == "published"
+
+
+def test_corruption_marks_every_profile_that_publishes_the_revision_stale(
+    tmp_path: Path,
+) -> None:
+    project = _project(tmp_path)
+    publish_artifact(project, "production")
+
+    with publish_artifact_lease(project, "development") as development:
+        document = development.artifact.root / development.artifact.document
+        document.write_bytes(b"x" * len(document.read_bytes()))
+        with pytest.raises(ArtifactIntegrityError) as damaged:
+            development.read_bytes(development.artifact.document)
+        development.record_corruption(damaged.value)
+
+    for profile in ("development", "production"):
+        state = read_build_state(project, profile)
+        assert (state.phase, state.diagnostics[0].code) == (
+            "stale",
+            "artifact-integrity-failed",
+        )
+
+
+def test_corruption_leaves_a_running_build_its_receipt(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    building = f"sha256:{'e' * 64}"
+
+    with publish_artifact_lease(project, "development") as development:
+        document = development.artifact.root / development.artifact.document
+        document.write_bytes(b"x" * len(document.read_bytes()))
+        with pytest.raises(ArtifactIntegrityError) as damaged:
+            development.read_bytes(development.artifact.document)
+        with build_lock(project) as acquired:
+            assert acquired
+            record_build_started(project, "development", building)
+            development.record_corruption(damaged.value)
+
+            state = read_build_state(project, "development")
+            assert (state.phase, state.project_revision) == ("building", building)
 
 
 @pytest.mark.native_process

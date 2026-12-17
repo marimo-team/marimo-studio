@@ -70,6 +70,7 @@ nav {
 nav a {
   display: inline-flex;
   min-height: 2.75rem;
+  min-width: 2.75rem;
   align-items: center;
   color: var(--muted);
   text-decoration: none;
@@ -160,6 +161,7 @@ h1 {
 
 .score strong {
   display: block;
+  min-height: 1em;
   margin-top: 0.55rem;
   font-size: clamp(2rem, 3.5vw, 3rem);
   font-weight: 700;
@@ -205,6 +207,7 @@ h1 {
 
 .mosaic-controls {
   display: grid;
+  grid-template-rows: repeat(3, minmax(4.1rem, auto));
   gap: 1rem;
 }
 
@@ -269,100 +272,42 @@ h1 {
   gap: 1.5rem;
 }
 
-.status {
-  margin: 0;
-  padding: 0.9rem 1rem;
-  border-left: 3px solid var(--link);
-  background: var(--surface);
-  color: var(--muted);
-}
-
-.status-loading {
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  border-left-color: var(--signal);
-}
-
-.status-pulse {
-  display: inline-flex;
-  gap: 0.18rem;
-  align-items: end;
-  height: 0.9rem;
-}
-
-.status-pulse i {
-  width: 0.2rem;
-  height: 100%;
-  background: var(--signal);
-  transform-origin: bottom;
-  animation: athlete-explorer-bar-pulse 1.05s ease-in-out infinite;
-}
-
-.status-pulse i:nth-child(2) {
-  animation-delay: 120ms;
-}
-
-.status-pulse i:nth-child(3) {
-  animation-delay: 240ms;
-}
-
-.page:is([data-load-state="waiting"], [data-load-state="loading"]) .score strong {
+.summary-band {
   position: relative;
-  min-height: 1em;
-  color: transparent;
 }
 
-.page:is([data-load-state="waiting"], [data-load-state="loading"]) .score strong::before {
+.status {
   position: absolute;
-  top: 0.12em;
-  left: 0;
-  width: 2.3ch;
-  height: 0.68em;
-  background: var(--ink);
-  content: "";
-  transform-origin: left;
-  animation: athlete-explorer-rule-pulse 1.25s ease-in-out infinite;
-}
-
-.page:is([data-load-state="waiting"], [data-load-state="loading"]) :is(.mosaic-controls, .mosaic-host, .mosaic-table):empty::before {
-  display: block;
-  width: min(12rem, 45%);
-  height: 0.35rem;
-  margin: 1.25rem auto;
-  background: var(--line);
-  content: "";
-  transform-origin: left;
-  animation: athlete-explorer-rule-pulse 1.25s ease-in-out infinite;
-}
-
-@keyframes athlete-explorer-bar-pulse {
-  0%,
-  100% {
-    opacity: 0.25;
-    transform: scaleY(0.35);
-  }
-  50% {
-    opacity: 1;
-    transform: scaleY(1);
-  }
-}
-
-@keyframes athlete-explorer-rule-pulse {
-  0%,
-  100% {
-    opacity: 0.28;
-    transform: scaleX(0.42);
-  }
-  50% {
-    opacity: 0.9;
-    transform: scaleX(1);
-  }
+  inset: 0;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
 }
 
 .status-error {
-  border-left-color: var(--signal);
   color: #a23800;
+}
+
+.scoreboard.pending {
+  visibility: hidden;
+}
+
+[data-placeholder] {
+  position: relative;
+}
+
+.workspace[aria-busy="true"] :is(.mosaic-controls:empty, .mosaic-host:not(:has(svg)), .mosaic-table:not(:has(tbody td)))::after {
+  content: attr(data-placeholder);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--canvas);
+  color: var(--muted);
+  font-size: 0.875rem;
+  pointer-events: none;
 }
 
 .panel {
@@ -396,8 +341,32 @@ h1 {
   font-size: 1.65rem;
 }
 
+.scatter-plot {
+  height: 430px;
+  touch-action: none;
+}
+
+.age-plot {
+  height: 260px;
+  touch-action: pan-y;
+}
+
+.sports-plot {
+  height: 520px;
+  touch-action: pan-y;
+}
+
+@media (pointer: coarse) {
+  .mosaic-controls select {
+    height: 44px;
+  }
+
+  .sports-plot {
+    height: 90rem;
+  }
+}
+
 .mosaic-host {
-  min-height: 12rem;
   overflow: hidden;
 }
 
@@ -420,6 +389,7 @@ h1 {
 }
 
 .mosaic-table {
+  height: 362px;
   min-width: 0;
 }
 
@@ -448,6 +418,7 @@ h1 {
 }
 
 .mosaic-table th {
+  height: 44px;
   position: sticky;
   top: 0;
   z-index: 1;
@@ -465,6 +436,12 @@ h1 {
 
 .mosaic-table tbody tr:hover {
   background: #fff0e8;
+}
+
+footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 footer {
@@ -494,6 +471,7 @@ code {
   }
 
   .mosaic-controls {
+    grid-template-rows: minmax(4.1rem, auto);
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
@@ -514,12 +492,20 @@ code {
     grid-template-columns: 1fr 1fr;
   }
 
+  .mosaic-controls {
+    grid-template-rows: repeat(2, minmax(4.1rem, auto));
+  }
+
   .score:nth-child(2) {
     border-right: 0;
   }
 
   .score:nth-child(n + 3) {
     border-top: 1px solid var(--line);
+  }
+
+  .score:nth-child(3) {
+    padding-left: 0;
   }
 
   .panel-heading {
@@ -540,6 +526,10 @@ code {
     grid-template-columns: 1fr;
   }
 
+  .mosaic-controls {
+    grid-template-rows: repeat(3, minmax(4.1rem, auto));
+  }
+
   .hero {
     padding-top: 2.5rem;
   }
@@ -557,13 +547,5 @@ code {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-  }
-
-  .status-pulse i,
-  .score strong::before,
-  :is(.mosaic-controls, .mosaic-host, .mosaic-table)::before {
-    animation: none !important;
-    opacity: 0.58;
-    transform: none;
   }
 }

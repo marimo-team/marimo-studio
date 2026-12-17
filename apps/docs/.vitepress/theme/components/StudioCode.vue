@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { type CodeLanguage, codeLines } from "./studio-code.ts";
+import type { CodeLanguage } from "./studio-code.ts";
+
+import { codeLines } from "./studio-code.ts";
 
 const props = withDefaults(
   defineProps<{
     code: string;
     language: CodeLanguage;
     /** Zero-based lines that the surrounding figure points at. */
-    active?: readonly number[];
+    active?: ReadonlyArray<number>;
     /** Show a gutter with line numbers, as marimo's cell editor does. */
     lineNumbers?: boolean;
   }>(),

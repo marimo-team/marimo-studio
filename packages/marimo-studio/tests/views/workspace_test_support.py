@@ -5,9 +5,9 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from marimo_studio._views.api import prepare_view
+from marimo_studio._views.create import prepare_view
 from marimo_studio._views.remove import delete_view
-from marimo_studio._workspace import load_studio
+from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.locations import default_view_root
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio._workspace.mutation_lock import (

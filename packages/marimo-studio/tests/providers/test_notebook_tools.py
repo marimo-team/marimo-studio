@@ -15,9 +15,8 @@ from pathlib import Path, PurePosixPath
 import pytest
 from click.testing import CliRunner
 
-import marimo_studio._composition as composition
-from marimo_studio._cli import cli
-from marimo_studio._notebook.ports import ScriptEnvironmentInstall
+import marimo_studio._workspace.tools as tools_module
+from marimo_studio._cli.main import cli
 from marimo_studio._processes.cancellation import provider_cancellation
 from marimo_studio._processes.operation import (
     ProviderCancellation,
@@ -25,10 +24,12 @@ from marimo_studio._processes.operation import (
 )
 from marimo_studio._processes.provider_runner import create_provider_runner
 from marimo_studio._processes.tools import ProviderTools, provider_tools
+from marimo_studio._providers.host.registry import provider_registry
 from marimo_studio._views.catalog import starters
-from marimo_studio._views.inspection import project_provenance
+from marimo_studio._views.project_inspection import project_provenance
 from marimo_studio._views.records import Starter
 from marimo_studio._workspace.locations import CatalogLocations
+from marimo_studio._workspace.pixi_environment import ScriptEnvironmentInstall
 from marimo_studio._workspace.project_manifest import (
     encode_view_manifest,
     load_view_project,
@@ -36,19 +37,20 @@ from marimo_studio._workspace.project_manifest import (
 from marimo_studio._workspace.tools import command_installs, notebook_tools
 from marimo_studio.errors import ConfigurationError, DependencyError
 from marimo_studio.view_providers import RenderRequest, find_tool, probe_tool
-from marimo_studio.view_providers._host import provider_registry
+
+from ..helpers import script_metadata
 
 posix_only = pytest.mark.skipif(os.name == "nt", reason="uses POSIX shell scripts")
 
-PIXI_METADATA = """\
-# /// script
-# requires-python = ">=3.10,<3.15"
-# dependencies = []
-#
-# [tool.pixi.dependencies]
-# tectonic = ">=0.15"
-# ///
+PIXI_METADATA = script_metadata(
+    """\
+requires-python = ">=3.10,<3.15"
+dependencies = []
+
+[tool.pixi.dependencies]
+tectonic = ">=0.15"
 """
+)
 NOTEBOOK = """\
 import marimo
 
@@ -84,23 +86,18 @@ class _Environments:
         self,
         directories: tuple[str, ...],
         *,
-        selected: bool = True,
         script: str = "import sys; sys.stderr.write('installed')",
         missing: bool = False,
     ) -> None:
         self.directories = directories
-        self.is_selected = selected
         self.script = script
         self.missing = missing
         self.installed: list[Path] = []
 
-    def selected(self) -> bool:
-        return self.is_selected
-
     def install(self, notebook: Path) -> ScriptEnvironmentInstall:
         self.installed.append(notebook)
         if self.missing:
-            raise DependencyError("pixi must be installed to use --sandbox=pixi.")
+            raise DependencyError("pixi is not installed.")
         return ScriptEnvironmentInstall(
             (sys.executable, "-c", self.script),
             dict(os.environ),
@@ -111,7 +108,7 @@ class _Environments:
 def _install(
     monkeypatch: pytest.MonkeyPatch, environments: _Environments
 ) -> _Environments:
-    monkeypatch.setattr(composition, "create_script_environments", lambda: environments)
+    monkeypatch.setattr(tools_module, "PixiScriptEnvironments", lambda: environments)
     return environments
 
 
@@ -138,7 +135,8 @@ def test_latex_starter_is_available_from_the_notebook_pixi_environment(
     _install(monkeypatch, _Environments((str(environment),)))
     notebook = _notebook(tmp_path / "project")
 
-    assert _latex(starters(notebook)) == [(True, "0.17.0")]
+    with command_installs():
+        assert _latex(starters(notebook)) == [(True, "0.17.0")]
     assert _latex(starters()) == [(False, None)]
 
 
@@ -151,7 +149,7 @@ def test_starters_command_reports_availability_for_a_target_notebook(
     environment = tmp_path / "environment" / "bin"
     _tectonic(environment)
     # A Studio command installs the environment of the notebook it targets.
-    _install(monkeypatch, _Environments((str(environment),), selected=False))
+    _install(monkeypatch, _Environments((str(environment),)))
     notebook = _notebook(tmp_path / "project")
 
     result = CliRunner().invoke(cli, ["starters", "--target", str(notebook), "--json"])
@@ -175,7 +173,7 @@ def test_doctor_reports_provider_availability_for_a_target_notebook(
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     environment = tmp_path / "environment" / "bin"
     _tectonic(environment)
-    _install(monkeypatch, _Environments((str(environment),), selected=False))
+    _install(monkeypatch, _Environments((str(environment),)))
     notebook = _notebook(tmp_path / "project")
 
     result = CliRunner().invoke(
@@ -200,7 +198,7 @@ def test_provider_commands_run_with_the_notebook_tools_first_on_path(
     root = tmp_path / "view"
     root.mkdir()
 
-    with notebook_tools(notebook):
+    with command_installs(), notebook_tools(notebook):
         located = find_tool("tectonic")
         completed = create_provider_runner(root, ProviderCancellation(), 10).run(
             ["tectonic", "--version"], cwd=root
@@ -223,30 +221,31 @@ def test_view_revision_names_the_tool_version_of_its_notebook(
     root = tmp_path / "project" / "studio" / "analysis" / "paper"
     root.mkdir(parents=True)
     (root / "view.toml").write_text(
-        encode_view_manifest("marimo-studio/latex"), encoding="utf-8"
+        encode_view_manifest("marimo-studio/latex", ()), encoding="utf-8"
     )
     project = load_view_project(
         root, locations=CatalogLocations.inside_views(notebook, root.parent)
     )
-    with notebook_tools(notebook):
+    with command_installs(), notebook_tools(notebook):
         built = provider_registry().get("marimo-studio/latex").provenance()
 
     # A starter listing without a notebook checks the PATH, where Tectonic is
     # missing, between the build and a later revision of the same project.
     starters()
 
-    assert project_provenance(project) == built
+    with command_installs():
+        assert project_provenance(project) == built
 
 
 @posix_only
-def test_a_notebook_opened_without_the_pixi_sandbox_keeps_commands_on_path(
+def test_a_provider_call_outside_a_studio_command_keeps_commands_on_path(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     on_path = _tectonic(tmp_path / "path")
     monkeypatch.setenv("PATH", str(on_path.parent))
     environments = _install(
-        monkeypatch, _Environments((str(tmp_path / "environment"),), selected=False)
+        monkeypatch, _Environments((str(tmp_path / "environment"),))
     )
     notebook = _notebook(tmp_path / "project")
 
@@ -271,7 +270,7 @@ def test_a_notebook_without_pixi_metadata_keeps_commands_on_path(
         tmp_path / "project", '# /// script\n# dependencies = ["polars"]\n# ///\n'
     )
 
-    with notebook_tools(notebook):
+    with command_installs(), notebook_tools(notebook):
         located = find_tool("tectonic")
 
     assert environments.installed == []
@@ -287,27 +286,6 @@ def _project_notebook(directory: Path) -> Path:
 
 
 @posix_only
-def test_the_pixi_sandbox_runs_a_project_notebook_with_its_script_tools(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _tectonic(tmp_path / "path")
-    monkeypatch.setenv("PATH", str(tmp_path / "path"))
-    environment = tmp_path / "environment" / "bin"
-    tool = _tectonic(environment)
-    # marimo's sandbox runs the kernel from the script metadata and ignores the
-    # enclosing project.
-    environments = _install(monkeypatch, _Environments((str(environment),)))
-    notebook = _project_notebook(tmp_path / "project")
-
-    with notebook_tools(notebook):
-        located = find_tool("tectonic")
-
-    assert environments.installed == [notebook.resolve()]
-    assert located == str(tool)
-
-
-@posix_only
 def test_studio_commands_run_a_project_notebook_with_the_project_tools(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -315,7 +293,7 @@ def test_studio_commands_run_a_project_notebook_with_the_project_tools(
     on_path = _tectonic(tmp_path / "path")
     monkeypatch.setenv("PATH", str(on_path.parent))
     environments = _install(
-        monkeypatch, _Environments((str(tmp_path / "environment"),), selected=False)
+        monkeypatch, _Environments((str(tmp_path / "environment"),))
     )
     notebook = _project_notebook(tmp_path / "project")
 
@@ -346,6 +324,7 @@ def test_failed_pixi_install_names_its_cause_in_availability(
     without_notebook = latex.availability()
     with (
         caplog.at_level(logging.WARNING, logger="marimo.studio"),
+        command_installs(),
         notebook_tools(notebook),
     ):
         availability = latex.availability()
@@ -421,10 +400,10 @@ def test_missing_pixi_is_retried_after_the_metadata_changes(
     notebook = _notebook(tmp_path / "project")
 
     for _ in range(2):
-        with notebook_tools(notebook):
+        with command_installs(), notebook_tools(notebook):
             pass
     _edit(notebook, lambda text: text.replace('">=0.15"', '">=0.16"'))
-    with notebook_tools(notebook):
+    with command_installs(), notebook_tools(notebook):
         pass
 
     assert environments.installed == [notebook, notebook]
@@ -439,7 +418,7 @@ def test_studio_configuration_edits_reuse_the_installed_environment(
     environments = _install(monkeypatch, _Environments((str(environment),)))
     notebook = _notebook(tmp_path / "project")
 
-    with notebook_tools(notebook):
+    with command_installs(), notebook_tools(notebook):
         pass
     _edit(
         notebook,
@@ -447,10 +426,10 @@ def test_studio_configuration_edits_reuse_the_installed_environment(
             "# ///\n", '#\n# [tool.marimo-studio]\n# default = "paper"\n# ///\n'
         ),
     )
-    with notebook_tools(notebook):
+    with command_installs(), notebook_tools(notebook):
         pass
     _edit(notebook, lambda text: text.replace('">=0.15"', '">=0.16"'))
-    with notebook_tools(notebook):
+    with command_installs(), notebook_tools(notebook):
         pass
 
     assert environments.installed == [notebook, notebook]
@@ -469,6 +448,7 @@ def test_cancelling_a_provider_call_stops_its_pixi_install(
     with (
         provider_cancellation(cancellation),
         pytest.raises(ProviderCommandError, match="cancelled"),
+        command_installs(),
         notebook_tools(notebook),
     ):
         pass
@@ -497,38 +477,3 @@ def test_pixi_installs_the_tectonic_a_notebook_declares(
     assert located is not None
     assert Path(located).parent != Path(pixi).parent
     assert availability.available, availability.reason
-
-
-@posix_only
-def test_runtime_validation_reads_revisions_with_the_command_tools(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from marimo_studio._validation import runtime_process
-    from marimo_studio._validation.runtime_protocol import (
-        encode_runtime_validation_request,
-    )
-    from marimo_studio._views.api import prepare_view
-    from marimo_studio._views.revisions import capture_source_revisions
-    from marimo_studio._workspace import load_studio
-
-    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
-    environment = tmp_path / "environment" / "bin"
-    _tectonic(environment)
-    _install(monkeypatch, _Environments((str(environment),), selected=False))
-    notebook = _notebook(tmp_path / "project")
-    with command_installs():
-        prepare_view(notebook, "paper", starter="marimo-studio/latex:default")
-        expected = capture_source_revisions(load_studio(notebook), ("paper",))
-    request = tmp_path / "request.json"
-    request.write_bytes(
-        encode_runtime_validation_request(
-            notebook, "paper", expected, 1, command_installs=True
-        )
-    )
-    response = tmp_path / "response.json"
-
-    assert runtime_process._run_worker(request, response) == 0
-
-    checks = json.loads(response.read_bytes())["checks"]
-    assert "validation-source-changed" not in [check["code"] for check in checks]

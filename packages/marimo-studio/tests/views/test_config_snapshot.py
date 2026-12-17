@@ -8,8 +8,8 @@ import pytest
 
 import marimo_studio._workspace.config as workspace_config
 from marimo_studio._filesystem.files import FileTree, Snapshot, Version
-from marimo_studio._views.api import prepare_view
-from marimo_studio._workspace import load_studio
+from marimo_studio._views.create import prepare_view
+from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.config_snapshot import snapshot_workspace_config
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio.errors import ConfigurationError, WorkspaceGenerationConflictError

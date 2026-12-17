@@ -4,7 +4,7 @@ import { computed, ref, useId, watch } from "vue";
 import StudioCode from "./StudioCode.vue";
 import { useWideFigure } from "./wide-figure.ts";
 
-type Runtime = "prepared" | "python";
+type Host = "snapshot" | "server";
 
 const steps = ["2.5", "3.0", "3.5", "4.0"] as const;
 type Magnitude = (typeof steps)[number];
@@ -15,22 +15,23 @@ const results = {
   "3.0": [16, 12, 15, 11, 14, 15, 14],
   "3.5": [7, 5, 6, 4, 7, 6, 6],
   "4.0": [3, 2, 3, 2, 3, 2, 3],
-} satisfies Record<Magnitude, readonly number[]>;
+} satisfies Record<Magnitude, ReadonlyArray<number>>;
 const prepared: ReadonlySet<Magnitude> = new Set(["2.5", "3.0", "4.0"]);
 const days = ["M", "T", "W", "T", "F", "S", "S"];
 
 const states = [
-  "schema: marimo-export.states.v1",
-  "default_state: matrix-000000",
+  "default_state: default",
+  "states:",
+  "  default: {}",
   "matrix:",
   "  minimum_magnitude: [2.5, 3.0, 4.0]",
 ].join("\n");
 
-const runtime = ref<Runtime>("prepared");
+const host = ref<Host>("snapshot");
 const position = ref(0);
 const requested = computed<Magnitude>(() => steps[position.value] ?? "2.5");
-// A prepared export moves only between saved states, so it keeps the last
-// one it loaded. The Python runtime computes every value the slider sends.
+// An exported page moves only between recorded states, so it keeps the last
+// one it showed. A served page runs the notebook for every value the slider sends.
 const lastPrepared = ref<Magnitude>("2.5");
 watch(
   requested,
@@ -42,26 +43,26 @@ watch(
   { immediate: true },
 );
 const shown = computed<Magnitude>(() =>
-  runtime.value === "python" ? requested.value : lastPrepared.value,
+  host.value === "server" ? requested.value : lastPrepared.value,
 );
 
 const counts = computed(() => results[shown.value]);
 const total = computed(() => counts.value.reduce((sum, count) => sum + count, 0));
-const skipped = computed(() => runtime.value === "prepared" && !prepared.has(requested.value));
+const skipped = computed(() => host.value === "snapshot" && !prepared.has(requested.value));
 const id = useId();
 const figure = ref<HTMLElement>();
 const wide = useWideFigure(figure);
 
 const tickState = (value: Magnitude): string => {
-  if (runtime.value === "python") {
+  if (host.value === "server") {
     return "computed live";
   }
-  return prepared.has(value) ? "prepared" : "not prepared";
+  return prepared.has(value) ? "recorded" : "not recorded";
 };
 
-const runtimes: readonly { key: Runtime; label: string }[] = [
-  { key: "prepared", label: "Prepared export" },
-  { key: "python", label: "Python runtime" },
+const hosts: ReadonlyArray<{ key: Host; label: string }> = [
+  { key: "snapshot", label: "Exported view" },
+  { key: "server", label: "Served view" },
 ];
 </script>
 
@@ -72,13 +73,13 @@ const runtimes: readonly { key: Runtime; label: string }[] = [
     :style="wide"
     :aria-labelledby="`${id}-caption`"
   >
-    <div class="studio-choice" role="group" aria-label="Runtime">
+    <div class="studio-choice" role="group" aria-label="Where the view runs">
       <button
-        v-for="item in runtimes"
+        v-for="item in hosts"
         :key="item.key"
         type="button"
-        :aria-pressed="runtime === item.key"
-        @click="runtime = item.key"
+        :aria-pressed="host === item.key"
+        @click="host = item.key"
       >
         {{ item.label }}
       </button>
@@ -87,34 +88,32 @@ const runtimes: readonly { key: Runtime; label: string }[] = [
     <div class="studio-prepared__body">
       <section
         class="studio-card studio-prepared__file"
-        :data-muted="runtime === 'python' || undefined"
+        :data-muted="host === 'server' || undefined"
         aria-label="states.yaml"
       >
         <header class="studio-card__header">
-          <span>Prepared states</span><span>states.yaml</span>
+          <span>Recorded states</span><span>states.yaml</span>
         </header>
-        <StudioCode :code="states" language="yaml" :active="runtime === 'prepared' ? [3] : []" />
-        <p v-if="runtime === 'prepared'">
-          Export runs the notebook once for each listed value and saves every result.
+        <StudioCode :code="states" language="yaml" :active="host === 'snapshot' ? [3] : []" />
+        <p v-if="host === 'snapshot'">
+          Export sets the control to each listed value and records what the page reads.
         </p>
-        <p v-else>The Python runtime ignores this file and runs the notebook for each change.</p>
+        <p v-else>A served view runs the notebook for each change and reads no states file.</p>
       </section>
 
       <section class="studio-card" aria-label="View page">
         <header class="studio-card__header"><span>HTML page</span><span>index.html</span></header>
         <div class="studio-prepared__page">
           <label class="studio-prepared__slider">
-            <span>
-              Minimum magnitude <b>{{ requested }}</b>
-            </span>
+            <span> Minimum magnitude <b>{{ requested }}</b> </span>
             <input v-model.number="position" type="range" min="0" max="3" step="1" />
           </label>
           <ol class="studio-prepared__ticks" aria-label="Slider values">
             <li
               v-for="value in steps"
               :key="value"
-              :data-prepared="(runtime === 'prepared' && prepared.has(value)) || undefined"
-              :data-live="runtime === 'python' || undefined"
+              :data-prepared="(host === 'snapshot' && prepared.has(value)) || undefined"
+              :data-live="host === 'server' || undefined"
               :data-shown="value === shown || undefined"
             >
               <i aria-hidden="true" />{{ value }}
@@ -153,15 +152,15 @@ const runtimes: readonly { key: Runtime; label: string }[] = [
             aria-live="polite"
           >
             <template v-if="skipped">
-              Export prepared no state for {{ requested }}, so the page keeps the
-              {{ shown }} results. Preflight warns about this gap with
+              Export recorded no state for {{ requested }}, so the page keeps the
+              {{ shown }} results. Export warns about this gap with
               <code>prepared-states-skip-control-values</code>.
             </template>
-            <template v-else-if="runtime === 'prepared'">
-              The page loads the saved {{ shown }} state. No Python runs.
+            <template v-else-if="host === 'snapshot'">
+              The page loads the recorded {{ shown }} state. No Python runs.
             </template>
             <template v-else>
-              The session reruns the cells that read the slider and sends the new results.
+              marimo reruns the cells that read the slider and sends the new results.
             </template>
           </p>
         </div>
@@ -170,7 +169,7 @@ const runtimes: readonly { key: Runtime; label: string }[] = [
 
     <figcaption :id="`${id}-caption`">
       <slot>
-        Move the slider to 3.5, a value the export did not prepare, then compare the Python runtime.
+        Move the slider to 3.5, a value the export did not record, then compare the served view.
       </slot>
     </figcaption>
   </figure>

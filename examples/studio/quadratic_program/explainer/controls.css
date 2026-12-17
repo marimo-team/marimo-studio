@@ -1,0 +1,47 @@
+:host(marimo-slider) .mo-label {
+  --color-blue-500: var(--marimo-cell-accent);
+  --color-blue-300: color-mix(in srgb, var(--marimo-cell-accent) 20%, var(--paper));
+  --color-slate-200: var(--rule);
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  :host(marimo-radio) .mo-label {
+    display: flex;
+    width: 100%;
+  }
+
+  :host(marimo-radio) [role="radiogroup"] {
+    align-self: stretch;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 0.5rem;
+  }
+
+  :host(marimo-radio) [role="radiogroup"] > div {
+    align-items: center;
+  }
+
+  :host(marimo-radio) [role="radio"] + label {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-height: 44px;
+    font-size: 1rem;
+    touch-action: manipulation;
+  }
+
+  :host(marimo-slider) .mo-label {
+    display: grid;
+    width: 100%;
+    padding: 0;
+  }
+
+  :host(marimo-slider) [id][data-orientation="horizontal"]:has([role="slider"]) {
+    flex: 1;
+    min-height: 44px;
+  }
+
+  :host(marimo-slider) [role="slider"] {
+    width: 24px;
+    height: 24px;
+  }
+}

@@ -38,7 +38,7 @@ cells that consume its value.
 
 Use literal targets or conditional expressions with literal branches for
 Prepared exports. Unbounded interpolated selectors require
-`data-marimo-allow="*"` and the Server or WebAssembly runtime. Observable can
+`data-marimo-allow="*"` and the server or browser host. Observable can
 recreate these hosts as its inputs change. Put projections in HTML cells rather
 than constructing them in JavaScript strings or Markdown. Studio authorizes each
 authored host and owns its native output subtree.
@@ -65,5 +65,5 @@ Follow `DESIGN.md` for the Room 01 field-notebook treatment. The native
 Consume `occupancy_summary`, `selected_sensor_series`, and `daily_room_profile`
 through explicit HTML value hosts. `src/monitor.js` formats those results and
 builds Observable Plot charts. Keep baseline, anomaly, and occupancy
-calculations in `occupancy.py`. Build and test this view as a zero-python
+calculations in `occupancy.py`. Build and test this view as a snapshot
 export, including all scopes and signals.

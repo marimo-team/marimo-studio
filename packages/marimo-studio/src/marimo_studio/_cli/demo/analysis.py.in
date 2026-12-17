@@ -1,0 +1,41 @@
+# /// script
+# requires-python = ">=3.10,<3.15"
+# dependencies = ["marimo>=0.26.0"]
+#
+# [tool.marimo-studio]
+# default = "dashboard"
+# ///
+
+import marimo
+
+app = marimo.App()
+
+
+@app.cell
+def _():
+    import marimo as mo
+    return (mo,)
+
+
+@app.cell
+def _(mo):
+    target = mo.ui.slider(
+        80, 160, step=5, value=100, label="Target ($k)",
+        show_value=True, full_width=True,
+    )
+    target
+    return (target,)
+
+
+@app.cell
+def _(target):
+    revenue = 120
+    _gap = revenue - target.value
+    _direction = "above" if _gap > 0 else "below"
+    result = f"${abs(_gap)}k {_direction} target" if _gap else "On target"
+    result
+    return result, revenue
+
+
+if __name__ == "__main__":
+    app.run()

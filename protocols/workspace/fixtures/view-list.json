@@ -1,0 +1,20 @@
+{
+  "views": [
+    {
+      "name": "report",
+      "etag": "a41b7c",
+      "provider": "vanilla",
+      "default": true,
+      "url": "/report/",
+      "revision": "sha256:5d2e0c11"
+    },
+    {
+      "name": "draft",
+      "etag": "c09e11",
+      "provider": "typst",
+      "default": false,
+      "url": "/draft/",
+      "revision": null
+    }
+  ]
+}

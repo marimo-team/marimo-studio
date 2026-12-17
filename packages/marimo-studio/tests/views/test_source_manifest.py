@@ -7,7 +7,7 @@ import pytest
 import marimo_studio._views.sources as sources_module
 from marimo_studio._filesystem.files import Expectation, FileTree, Version
 from marimo_studio._views.sources import read_source, write_source
-from marimo_studio._workspace import load_studio
+from marimo_studio._workspace.config import load_studio
 from marimo_studio.errors import SourceConflictError, SourceValidationError
 
 from .source_test_support import studio as _studio
@@ -67,7 +67,7 @@ def test_manifest_write_keeps_provider_identity_and_accepts_provider_options(
     )
     current = read_source(studio, "dashboard", "view.toml")
     options = (
-        'schema = 1\nprovider = "marimo-studio/vanilla"\n\n'
+        'schema = 2\nprovider = "marimo-studio/vanilla"\ncapabilities = []\n\n'
         '[options]\nentrypoint = "alternate.html"\n'
     )
 
@@ -85,7 +85,7 @@ def test_manifest_write_keeps_provider_identity_and_accepts_provider_options(
             load_studio(notebook_path),
             "dashboard",
             "view.toml",
-            'schema = 1\nprovider = "marimo-studio/react"\n',
+            'schema = 2\nprovider = "marimo-studio/react"\ncapabilities = []\n',
             updated.revision,
         )
 
@@ -106,7 +106,7 @@ def test_manifest_repair_retains_a_recoverable_provider_identity(
             studio,
             "dashboard",
             "view.toml",
-            'schema = 1\nprovider = "marimo-studio/react"\n',
+            'schema = 2\nprovider = "marimo-studio/react"\ncapabilities = []\n',
             current.revision,
         )
 
@@ -119,7 +119,8 @@ def test_manifest_write_commits_before_provider_diagnostics(
     studio = _studio(notebook_path)
     current = read_source(studio, "dashboard", "view.toml")
     content = (
-        'schema = 1\nprovider = "marimo-studio/vanilla"\n\n[options]\nunknown = true\n'
+        'schema = 2\nprovider = "marimo-studio/vanilla"\ncapabilities = []\n\n'
+        "[options]\nunknown = true\n"
     )
 
     updated = write_source(

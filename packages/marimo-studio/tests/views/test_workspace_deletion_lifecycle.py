@@ -3,7 +3,7 @@ from __future__ import annotations
 import multiprocessing
 import os
 import shutil
-from collections.abc import Iterator
+from collections.abc import Generator
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -17,13 +17,16 @@ import marimo_studio._workspace.generation as workspace_generation
 import marimo_studio._workspace.mutation_lock as mutation_locks
 import marimo_studio._workspace.transactions as workspace_transactions
 from marimo_studio._filesystem.files import FileTree, TreeVersion, Version
-from marimo_studio._views.api import prepare_view
+from marimo_studio._views.create import prepare_view
 from marimo_studio._views.remove import delete_view
 from marimo_studio._views.sources import read_source
-from marimo_studio._workspace import load_studio
+from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.models import StudioWorkspace
-from marimo_studio._workspace.ownership import PresentViewOwner
-from marimo_studio._workspace.view_owners import load_view_owner, view_owner_path
+from marimo_studio._workspace.view_owners import (
+    PresentViewOwner,
+    load_view_owner,
+    view_owner_path,
+)
 from marimo_studio.errors import (
     ConfigurationError,
     LastViewError,
@@ -311,7 +314,7 @@ def test_stale_view_generation_cannot_delete_a_replacement(
     shutil.rmtree(target)
     target.mkdir()
     target.joinpath("view.toml").write_text(
-        'schema = 1\nprovider = "marimo-studio/vanilla"\n',
+        'schema = 2\nprovider = "marimo-studio/vanilla"\ncapabilities = []\n',
         encoding="utf-8",
     )
     target.joinpath("index.html").write_text(
@@ -605,7 +608,7 @@ def test_view_deletion_preserves_a_recreated_target_and_original_recovery(
             shutil.rmtree(target)
         target.mkdir()
         target.joinpath("view.toml").write_text(
-            'schema = 1\nprovider = "marimo-studio/vanilla"\n',
+            'schema = 2\nprovider = "marimo-studio/vanilla"\ncapabilities = []\n',
             encoding="utf-8",
         )
         target.joinpath("index.html").write_text(
@@ -614,7 +617,7 @@ def test_view_deletion_preserves_a_recreated_target_and_original_recovery(
         )
 
     @contextmanager
-    def recreate_around_transaction(*args: Any, **kwargs: Any) -> Iterator[None]:
+    def recreate_around_transaction(*args: Any, **kwargs: Any) -> Generator[None]:
         if timing == "before":
             recreate()
         with transaction(*args, **kwargs):

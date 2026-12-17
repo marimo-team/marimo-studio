@@ -12,9 +12,9 @@ import {
   observeMarimoValue,
 } from "./lib/marimo-value.ts";
 
-type LoadState = "waiting" | "loading" | "ready" | "error";
+type LoadState = "loading" | "ready" | "error";
 let athleteFacts = $state<MarimoTable<AthleteRow>>();
-let loadState = $state<LoadState>("waiting");
+let loadState = $state<LoadState>("loading");
 let errorMessage = $state("");
 let summary = $state<AthleteSummary>();
 let controlsHost = $state<HTMLDivElement>();
@@ -45,7 +45,7 @@ const isAthleteTable = (value: unknown): value is MarimoTable<AthleteRow> =>
   athleteColumns.every((name) => value.names.includes(name));
 
 const formatCount = (value: number | undefined) =>
-  value === undefined ? "…" : value.toLocaleString("en-US");
+  value?.toLocaleString("en-US") ?? "";
 
 $effect(() => {
   const table = athleteFacts;
@@ -96,7 +96,7 @@ $effect(() => {
       }
     },
   })
-    .then((next) => {
+    .then(async (next) => {
       if (!next) return;
       if (revision !== loadRevision) {
         next.destroy();
@@ -104,7 +104,10 @@ $effect(() => {
       }
       explorer = next;
       resetFilters = next.reset;
-      loadState = "ready";
+      await next.ready;
+      if (revision === loadRevision && loadState === "loading") {
+        loadState = "ready";
+      }
     })
     .catch(() => {
       if (revision !== loadRevision) return;
@@ -120,7 +123,7 @@ $effect(() => {
 });
 </script>
 
-<div data-marimo-lens-inputs="athlete-data" class="page" data-load-state={loadState} aria-busy={loadState === "waiting" || loadState === "loading"}>
+<div data-marimo-lens-inputs="athlete-data" class="page" data-load-state={loadState}>
   <nav aria-label="Athlete views">
     <a href="../overview/index.html">Overview</a>
     <a href="../explorer/index.html" aria-current="page">Explorer</a>
@@ -138,27 +141,34 @@ $effect(() => {
     </p>
   </header>
 
-  <section class="scoreboard" aria-label="Filtered roster summary"
-    aria-live="polite">
-    <article class="score" data-marimo-lens-context data-marimo-lens-render-source={JSON.stringify({ path: "src/App.svelte", symbol: "scoreboard" })} data-marimo-lens-inputs="athlete-data" data-marimo-lens-label="Athletes" data-marimo-lens-detail="Browser aggregation · athlete_facts">
-      <span>Athletes</span>
-      <strong>{formatCount(summary?.athletes)}</strong>
-    </article>
-    <article class="score" data-marimo-lens-context data-marimo-lens-render-source={JSON.stringify({ path: "src/App.svelte", symbol: "scoreboard" })} data-marimo-lens-inputs="athlete-data" data-marimo-lens-label="Delegations" data-marimo-lens-detail="Browser aggregation · athlete_facts">
-      <span>Delegations</span>
-      <strong>{formatCount(summary?.delegations)}</strong>
-    </article>
-    <article class="score" data-marimo-lens-context data-marimo-lens-render-source={JSON.stringify({ path: "src/App.svelte", symbol: "scoreboard" })} data-marimo-lens-inputs="athlete-data" data-marimo-lens-label="Medalists" data-marimo-lens-detail="Browser aggregation · athlete_facts">
-      <span>Medalists</span>
-      <strong>{formatCount(summary?.medalists)}</strong>
-    </article>
-    <article class="score score-signal" data-marimo-lens-context data-marimo-lens-render-source={JSON.stringify({ path: "src/App.svelte", symbol: "scoreboard" })} data-marimo-lens-inputs="athlete-data" data-marimo-lens-label="Medal awards" data-marimo-lens-detail="Browser aggregation · athlete_facts">
-      <span>Medal awards</span>
-      <strong>{formatCount(summary?.medalAwards)}</strong>
-    </article>
-  </section>
+  <div class="summary-band">
+    {#if loadState === "loading" && !summary}
+      <p class="status" role="status">Loading athlete roster…</p>
+    {:else if loadState === "error"}
+      <p class="status status-error" role="alert">{errorMessage}</p>
+    {/if}
+    <section class="scoreboard" class:pending={!summary} aria-label="Filtered roster summary"
+      aria-live="polite">
+      <article class="score" data-marimo-lens-context data-marimo-lens-render-source={JSON.stringify({ path: "src/App.svelte", symbol: "scoreboard" })} data-marimo-lens-inputs="athlete-data" data-marimo-lens-label="Athletes" data-marimo-lens-detail="Browser aggregation · athlete_facts">
+        <span>Athletes</span>
+        <strong>{formatCount(summary?.athletes)}</strong>
+      </article>
+      <article class="score" data-marimo-lens-context data-marimo-lens-render-source={JSON.stringify({ path: "src/App.svelte", symbol: "scoreboard" })} data-marimo-lens-inputs="athlete-data" data-marimo-lens-label="Delegations" data-marimo-lens-detail="Browser aggregation · athlete_facts">
+        <span>Delegations</span>
+        <strong>{formatCount(summary?.delegations)}</strong>
+      </article>
+      <article class="score" data-marimo-lens-context data-marimo-lens-render-source={JSON.stringify({ path: "src/App.svelte", symbol: "scoreboard" })} data-marimo-lens-inputs="athlete-data" data-marimo-lens-label="Medalists" data-marimo-lens-detail="Browser aggregation · athlete_facts">
+        <span>Medalists</span>
+        <strong>{formatCount(summary?.medalists)}</strong>
+      </article>
+      <article class="score score-signal" data-marimo-lens-context data-marimo-lens-render-source={JSON.stringify({ path: "src/App.svelte", symbol: "scoreboard" })} data-marimo-lens-inputs="athlete-data" data-marimo-lens-label="Medal awards" data-marimo-lens-detail="Browser aggregation · athlete_facts">
+        <span>Medal awards</span>
+        <strong>{formatCount(summary?.medalAwards)}</strong>
+      </article>
+    </section>
+  </div>
 
-  <div class="workspace">
+  <div class="workspace" aria-busy={loadState === "loading"}>
     <aside class="filter-panel" aria-labelledby="filters-title">
       <p class="eyebrow">Roster filters</p>
       <h2 id="filters-title">Filter the roster</h2>
@@ -167,7 +177,7 @@ $effect(() => {
         distributions, and headline totals update together.
       </p>
       <div
-        class="mosaic-controls"
+        class="mosaic-controls" data-placeholder="Loading filters…"
         bind:this={controlsHost}
         aria-busy={loadState === "loading"}
       ></div>
@@ -182,15 +192,6 @@ $effect(() => {
     </aside>
 
     <main class="analysis" aria-label="Athlete analysis">
-      {#if loadState === "waiting" || loadState === "loading"}
-        <p class="status status-loading" role="status">
-          <span class="status-pulse" aria-hidden="true"><i></i><i></i><i></i></span>
-          Loading athlete roster…
-        </p>
-      {:else if loadState === "error"}
-        <p class="status status-error" role="alert">{errorMessage}</p>
-      {/if}
-
       <article class="panel profile-panel" data-marimo-lens-inputs="athlete-data" data-marimo-lens-label="Height and weight" aria-labelledby="profile-title">
         <div class="panel-heading">
           <div>
@@ -199,7 +200,7 @@ $effect(() => {
           </div>
           <p>Drag across the field to compare a cohort.</p>
         </div>
-        <div class="mosaic-host" bind:this={scatterHost}></div>
+        <div class="mosaic-host scatter-plot" data-placeholder="Loading height and weight…" bind:this={scatterHost}></div>
       </article>
 
       <div class="supporting-grid">
@@ -211,7 +212,7 @@ $effect(() => {
             </div>
             <p>Brush a range.</p>
           </div>
-          <div class="mosaic-host" bind:this={ageHost}></div>
+          <div class="mosaic-host age-plot" data-placeholder="Loading age distribution…" bind:this={ageHost}></div>
         </article>
 
         <article class="panel" data-marimo-lens-inputs="athlete-data" data-marimo-lens-label="Athletes by sport" aria-labelledby="sports-title">
@@ -222,7 +223,7 @@ $effect(() => {
             </div>
             <p>Select a bar.</p>
           </div>
-          <div class="mosaic-host" bind:this={sportsHost}></div>
+          <div class="mosaic-host sports-plot" data-placeholder="Loading participation…" bind:this={sportsHost}></div>
         </article>
       </div>
 
@@ -235,7 +236,7 @@ $effect(() => {
           <p>Scroll for more records. Select a header to sort.</p>
         </div>
         <div
-          class="mosaic-table"
+          class="mosaic-table" data-placeholder="Loading matching athletes…"
           bind:this={tableHost}
         ></div>
       </article>

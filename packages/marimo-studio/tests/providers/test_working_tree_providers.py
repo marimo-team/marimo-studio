@@ -8,12 +8,12 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-import marimo_studio.view_providers._host as providers_module
-from marimo_studio._server.development.source_changes import SourceChangeProducer
+import marimo_studio._providers.host.registry as providers_module
+from marimo_studio._providers.host.registry import ProviderRegistry
 from marimo_studio._views.build import build_view_project_sync, publish_view
-from marimo_studio._workspace import load_studio
+from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.project_manifest import encode_view_manifest
-from marimo_studio.view_providers._host.registry import ProviderRegistry
+from marimo_studio._workspace_api.changes import SourceChangeProducer
 
 from ..app_helpers import configured
 
@@ -119,7 +119,7 @@ def _dashboard_with_provider(
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join(str(root) for root in roots))
     studio = configured(notebook_path)
     studio.views["dashboard"].manifest.write_text(
-        encode_view_manifest("tree-views/page"), encoding="utf-8"
+        encode_view_manifest("tree-views/page", ()), encoding="utf-8"
     )
     monkeypatch.setattr(providers_module, "_REGISTRY", ProviderRegistry.discover())
     return headings

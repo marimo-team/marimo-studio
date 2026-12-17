@@ -1,0 +1,13 @@
+{
+  "type": "urn:marimo-studio:problem:workspace-generation-conflict",
+  "title": "Workspace changed",
+  "status": 412,
+  "detail": "The workspace changed.",
+  "workspace": {
+    "notebook": "/home/ada/notebooks/sales.py",
+    "editor": "http://127.0.0.1:2718/?access_token=Vt9rWq3k",
+    "etag": "3f1c9a0d7f",
+    "default_view": "report",
+    "view_root": "studio/sales"
+  }
+}

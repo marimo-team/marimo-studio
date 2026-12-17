@@ -2,12 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import marimo
 import pytest
 
-from marimo_studio._views.api import bind_cell, prepare_view
-from marimo_studio._views.resolve import resolve_studio
-from marimo_studio._workspace import load_studio
+from marimo_studio._views.create import prepare_view
+from marimo_studio._views.project_inspection import resolve_studio
+from marimo_studio._workspace.config import load_studio
 from marimo_studio.errors import (
     ConfigurationError,
 )
@@ -233,118 +232,3 @@ def test_view_names_cannot_claim_application_routes(
     prepare_view(notebook_path)
     with pytest.raises(ConfigurationError, match=f"{name!r} is reserved"):
         prepare_view(notebook_path, name)
-
-
-def test_changed_binding_reports_one_recovery_path(notebook_path: Path) -> None:
-    prepare_view(notebook_path)
-    studio = load_studio(notebook_path)
-    bind_cell(studio, "result", 1)
-    _shell(studio, "dashboard", '<marimo-cell name="result"></marimo-cell>')
-    notebook_path.write_text(
-        notebook_path.read_text(encoding="utf-8").replace(
-            "doubled = x * 2",
-            "doubled = x * 3",
-        ),
-        encoding="utf-8",
-    )
-
-    resolved = resolve_studio(load_studio(notebook_path))
-
-    assert "result" not in resolved.aliases
-    diagnostic = resolved.view("dashboard").diagnostics[0]
-    assert diagnostic.code == "cell-binding-stale"
-    assert diagnostic.target == "result"
-    assert "--overwrite" in diagnostic.hint
-
-
-def test_native_cell_name_supersedes_a_stale_configured_alias(
-    notebook_path: Path,
-) -> None:
-    prepare_view(notebook_path)
-    studio = load_studio(notebook_path)
-    bind_cell(studio, "result", 1)
-    _shell(studio, "dashboard", '<marimo-cell name="result"></marimo-cell>')
-    source = notebook_path.read_text(encoding="utf-8")
-    source = source.replace(
-        "@app.cell\ndef _(x):",
-        "@app.cell\ndef result(x):",
-        1,
-    ).replace("doubled = x * 2", "doubled = x * 3")
-    notebook_path.write_text(source, encoding="utf-8")
-
-    resolved = resolve_studio(load_studio(notebook_path))
-
-    assert resolved.aliases["result"].name == "result"
-    assert resolved.view("dashboard").diagnostics == ()
-
-
-def test_binding_survives_reorder_and_rejects_ambiguous_serialization(
-    tmp_path: Path,
-) -> None:
-    first = """\
-@app.cell
-def _(mo):
-    mo.md(
-        f\"\"\"
-        ## Report
-        \"\"\"
-    )
-    return
-"""
-    second = """\
-@app.cell
-def _(mo):
-    mo.md(
-        f\"\"\"
-    ## Report
-    \"\"\"
-    )
-    return
-"""
-    serialized = """\
-@app.cell
-def _(mo):
-    mo.md(f\"\"\"
-## Report
-\"\"\")
-    return
-"""
-    notebook = tmp_path / "strings.py"
-    notebook.write_text(
-        f"""\
-import marimo
-
-__generated_with = "{marimo.__version__}"
-app = marimo.App()
-
-
-{first}
-
-
-{second}
-""",
-        encoding="utf-8",
-    )
-    prepare_view(notebook)
-    studio = load_studio(notebook)
-    bind_cell(studio, "report", 0)
-    _shell(studio, "dashboard", '<marimo-cell name="report"></marimo-cell>')
-
-    source = notebook.read_text(encoding="utf-8")
-    source = source.replace(first, "__FIRST__", 1)
-    source = source.replace(second, first, 1)
-    notebook.write_text(source.replace("__FIRST__", second, 1), encoding="utf-8")
-
-    reordered = resolve_studio(load_studio(notebook))
-    assert reordered.aliases["report"].index == 1
-
-    source = notebook.read_text(encoding="utf-8")
-    source = source.replace(first, serialized, 1).replace(second, serialized, 1)
-    notebook.write_text(source, encoding="utf-8")
-
-    ambiguous = resolve_studio(load_studio(notebook))
-
-    assert "report" not in ambiguous.aliases
-    diagnostic = ambiguous.view("dashboard").diagnostics[0]
-    assert diagnostic.code == "cell-binding-ambiguous"
-    assert diagnostic.target == "report"

@@ -11,10 +11,10 @@ from click import unstyle
 from click.testing import CliRunner, Result
 
 import marimo_studio._views.sources as sources_module
-from marimo_studio._cli import cli
-from marimo_studio._views.api import prepare_view
+from marimo_studio._cli.main import cli
+from marimo_studio._views.create import prepare_view
 from marimo_studio._views.records import ViewDocument
-from marimo_studio._workspace import load_studio
+from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.models import StudioDefinition, StudioWorkspace
 from marimo_studio._workspace.view_owners import view_owner_path
 from marimo_studio.errors import (
@@ -633,7 +633,7 @@ def test_view_manifest_read_does_not_adopt_a_reserved_view_name(
     reserved = studio.view_root / "api"
     reserved.mkdir()
     reserved.joinpath("view.toml").write_text(
-        'schema = 1\nprovider = "marimo-studio/vanilla"\n',
+        'schema = 2\nprovider = "marimo-studio/vanilla"\ncapabilities = []\n',
         encoding="utf-8",
     )
 

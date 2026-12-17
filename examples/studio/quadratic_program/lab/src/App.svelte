@@ -104,17 +104,17 @@
       {/if}
     </figure>
 
-    {#if sweep && row}
-      <section
-        class="chart"
-        data-marimo-lens-inputs="sweep-data direction-data"
-        data-marimo-lens-label="Optimal value and active walls by direction"
-        data-marimo-lens-render-source={JSON.stringify({ path: "src/Sensitivity.svelte" })}
-      >
-        <h2>Optimal value by direction</h2>
+    <section
+      class="chart"
+      data-marimo-lens-inputs="sweep-data direction-data"
+      data-marimo-lens-label="Optimal value and active walls by direction"
+      data-marimo-lens-render-source={JSON.stringify({ path: "src/Sensitivity.svelte" })}
+    >
+      <h2>Optimal value by direction</h2>
+      {#if sweep && row}
         <Sensitivity {sweep} {row} {onturn} />
-      </section>
-    {/if}
+      {/if}
+    </section>
   </div>
 
   <aside class="panel">

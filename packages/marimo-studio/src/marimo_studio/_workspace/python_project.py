@@ -62,11 +62,6 @@ def declares_project_environment(data: dict[str, object] | None) -> bool:
     )
 
 
-def has_project_environment(root: Path) -> bool:
-    """Return whether ``root`` declares a Python project or uv workspace."""
-    return declares_project_environment(project_metadata(root))
-
-
 def _pyproject_pixi(data: dict[str, object] | None) -> dict[str, object] | None:
     tool = data.get("tool") if data is not None else None
     pixi = tool.get("pixi") if isinstance(tool, dict) else None

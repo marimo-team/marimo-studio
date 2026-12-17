@@ -1,7 +1,22 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link
-  href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;1,8..60,400&display=swap"
+  href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;1,8..60,400&display=optional"
   rel="stylesheet"
   crossorigin="anonymous"
 />
+<style title="marimo-bulletin-controls">
+  @media (max-width: 640px), (pointer: coarse) {
+    :host(marimo-slider) .mo-label {
+      display: grid;
+      width: 100%;
+      padding: 0;
+    }
+
+    :host(marimo-slider) [data-orientation="horizontal"]:has(> [data-testid="track"]) {
+      width: 100%;
+      min-height: 44px;
+      touch-action: pan-y;
+    }
+  }
+</style>

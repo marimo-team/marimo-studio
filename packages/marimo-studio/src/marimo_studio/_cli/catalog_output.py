@@ -22,7 +22,7 @@ def _recovery(availability: ProviderAvailability) -> None:
     if availability.reason:
         echo(f"  {light_blue('reason')} {availability.reason}")
     if availability.action:
-        echo(f"  {light_blue('recover')} {availability.action}", err=True)
+        echo(f"  {light_blue('recover')} {availability.action}")
 
 
 def _availability(record: Mapping[str, object]) -> ProviderAvailability | None:

@@ -6,26 +6,22 @@ import shutil
 import subprocess
 import sys
 from io import StringIO
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
-import marimo
 import pytest
 from click.testing import CliRunner
-from marimo_export.progress import ProgressEvent
 
 import marimo_studio._cli.environment as environment_module
-from marimo_studio._cli import cli, main
 from marimo_studio._cli.diagnostics import DiagnosticStream
+from marimo_studio._cli.main import cli, main
 from marimo_studio._delivery.progress import StaticExportProgress
-from marimo_studio._views.api import prepare_view
+from marimo_studio._providers.host.registry import provider_registry
+from marimo_studio._views.create import prepare_view
 from marimo_studio._views.sources import read_source
-from marimo_studio._workspace import load_studio
-from marimo_studio.errors import AgentRequestError, ConfigurationError
-from marimo_studio.view_providers._host import provider_registry
+from marimo_studio._workspace.config import load_studio
+from marimo_studio.errors import ConfigurationError
 
-from ..artifact_test_support import add_provider_outputs
-from ..delivery.export_test_support import configure_export_view
 from ..helpers import replace_app_shell
 
 
@@ -39,17 +35,17 @@ def cell_{index}():
 """
         for index in range(cell_count)
     )
-    return f'''\
+    return f"""\
 import marimo
 
-__generated_with = "{marimo.__version__}"
+__generated_with = "0.0.0"
 app = marimo.App()
 
 {cells}
 
 if __name__ == "__main__":
     app.run()
-'''
+"""
 
 
 def test_structured_diagnostics_group_multiline_process_output(
@@ -82,8 +78,8 @@ def test_structured_diagnostics_preserve_child_events(
         "message": "ValueError:\u2028bad input",
     }
 
-    stream.relay_trusted_output(
-        json.dumps(child, ensure_ascii=False) + "\r\nshutdown warning\n"
+    stream.relay_trusted_stream(
+        StringIO(json.dumps(child, ensure_ascii=False) + "\r\nshutdown warning\n")
     )
 
     events = [json.loads(line) for line in capsys.readouterr().err.split("\n") if line]
@@ -96,24 +92,22 @@ def test_structured_diagnostics_preserve_child_events(
 def test_structured_diagnostics_preserve_child_progress(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    stream = DiagnosticStream(format="jsonl", command="view export")
+    stream = DiagnosticStream(format="jsonl", command="view build")
     event = {
         "schema": 1,
         "event": "progress",
-        "command": "view export",
-        "progress": StaticExportProgress.from_export(
-            ProgressEvent(
-                "state_finished",
-                completed=1,
-                total=2,
-                state="baseline",
-            ),
+        "command": "view build",
+        "progress": StaticExportProgress.from_step(
+            "state_recorded",
             view="dashboard",
-            runtime="zero-python",
+            host="snapshot",
+            completed=1,
+            total=2,
+            message="baseline",
         ).to_dict(),
     }
 
-    stream.relay_trusted_output(json.dumps(event) + "\n")
+    stream.relay_trusted_stream(StringIO(json.dumps(event) + "\n"))
 
     assert json.loads(capsys.readouterr().err) == event
 
@@ -153,8 +147,6 @@ def test_failed_validation_reports_exit_status_and_error_diagnostic(
             "dashboard",
             "--target",
             str(notebook_path),
-            "--level",
-            "static",
             "--json",
         ],
     )
@@ -184,17 +176,16 @@ def test_failed_validation_reports_exit_status_and_error_diagnostic(
 
 
 @pytest.mark.parametrize(
-    ("failure", "expected_code", "repair_command"),
+    ("failure", "expected_code"),
     [
-        ("notebook", "notebook-source-error", "marimo check analysis.py"),
-        ("project", "view-project-error", None),
+        ("notebook", "notebook-source-error"),
+        ("project", "view-project-error"),
     ],
 )
 def test_validation_preserves_repair_diagnostics(
     notebook_path: Path,
     failure: str,
     expected_code: str,
-    repair_command: str | None,
 ) -> None:
     setup = prepare_view(notebook_path)
     if failure == "notebook":
@@ -238,12 +229,15 @@ def test_validation_preserves_repair_diagnostics(
     )
     assert failed["code"] == expected_code
     assert failed["details"]["hint"]
-    if repair_command is not None:
-        assert repair_command in failed["details"]["hint"]
     expected_source = (
         notebook_path if failure == "notebook" else setup.root / "view.toml"
     )
     assert failed["details"]["source"]["path"] == str(expected_source)
+    if failure == "notebook":
+        lines = notebook_path.read_text(encoding="utf-8").splitlines()
+        assert failed["details"]["source"]["line"] == (
+            lines.index("    42doubled = x * 2") + 1
+        )
     assert event["code"] == expected_code
     action = next(
         issue for issue in payload["issues"] if issue["code"] == expected_code
@@ -297,7 +291,7 @@ def test_status_names_the_view_manifest_when_configuration_is_unusable(
         manifest.write_bytes(b"# Gr\xfc\xdfe\n" + manifest.read_bytes())
     else:
         manifest.write_text(
-            'schema = 1\nprovider = "marimo-studio/nope"\n',
+            'schema = 2\nprovider = "marimo-studio/nope"\ncapabilities = []\n',
             encoding="utf-8",
         )
     monkeypatch.setattr(
@@ -319,66 +313,11 @@ def test_status_names_the_view_manifest_when_configuration_is_unusable(
         assert "marimo-studio/nope" in event["message"]
 
 
-def test_main_structures_static_preflight_failures(
-    notebook_path: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    view_root = configure_export_view(notebook_path)
-    view_root.joinpath("app.js").write_text("export {};\n", encoding="utf-8")
-    document = view_root / "index.html"
-    document.write_text(
-        document.read_text(encoding="utf-8").replace(
-            "</head>",
-            '<script type="module" src="./app.js"></script></head>',
-        ),
-        encoding="utf-8",
-    )
-    project = load_studio(notebook_path).view("dashboard")
-    add_provider_outputs(
-        monkeypatch,
-        project,
-        {PurePosixPath("app.js"): b'void import("file:///tmp/local.js");\n'},
-    )
-    output = tmp_path / "site"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "marimo-studio",
-            "view",
-            "export",
-            "dashboard",
-            "--target",
-            str(notebook_path),
-            "--output",
-            str(output),
-            "--runtime",
-            "wasm",
-            "--json",
-        ],
-    )
-
-    with pytest.raises(SystemExit) as raised:
-        main()
-
-    captured = capsys.readouterr()
-    events = [json.loads(line) for line in captured.err.splitlines()]
-    failure = events[-1]
-    assert raised.value.code == 3
-    assert captured.out == ""
-    assert failure["code"] == "static-delivery-preflight-failed"
-    assert failure["details"]["preflight"]["issues"][0]["code"] == ("static-file-url")
-    assert not output.exists()
-
-
 @pytest.mark.parametrize(
     "arguments",
     (
         ["status"],
         ["view", "build", "dashboard"],
-        ["view", "export", "dashboard", "--output", "site"],
     ),
 )
 def test_provider_commands_admit_the_target_before_bootstrap(
@@ -542,7 +481,7 @@ def test_provider_stdout_cannot_corrupt_machine_output(
     assert json.loads(output.out)["view"] == "dashboard"
     events = [json.loads(line) for line in output.err.splitlines()]
     process_events = [event for event in events if event["code"] == "process-output"]
-    assert {event["code"] for event in events} == {"next-command", "process-output"}
+    assert {event["code"] for event in events} == {"process-output"}
     relayed = "\n".join(event["message"] for event in process_events)
     assert "provider debug output" in relayed
     assert "native provider stdout" in relayed
@@ -550,68 +489,6 @@ def test_provider_stdout_cannot_corrupt_machine_output(
     assert "child stdout" in relayed
     assert "child stderr" in relayed
     assert "forged-provider-error" in relayed
-
-
-def test_main_structures_live_agent_request_errors(
-    notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    prepare_view(notebook_path)
-
-    async def fail_activation(*_args: object) -> None:
-        raise AgentRequestError(
-            "browser-client-ambiguous",
-            "Select one connected Studio browser.",
-            status_code=409,
-            details={
-                "hint": "Pass one browser client ID.",
-                "transient": True,
-            },
-        )
-
-    monkeypatch.setattr(
-        "marimo_studio._cli.commands.view_delivery.show_view",
-        fail_activation,
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "marimo-studio",
-            "view",
-            "show",
-            "dashboard",
-            "--target",
-            str(notebook_path),
-            "--server",
-            "http://localhost:2718",
-            "--json",
-        ],
-    )
-
-    with pytest.raises(SystemExit) as raised:
-        main()
-
-    output = capsys.readouterr()
-    event = json.loads(output.err)
-    assert raised.value.code == 5
-    assert event["command"] == "view show"
-    assert event["code"] == "browser-client-ambiguous"
-    assert event["exit_code"] == 5
-    assert event["details"] == {
-        "hint": "Pass one browser client ID.",
-        "transient": True,
-    }
-
-    monkeypatch.setattr(sys, "argv", sys.argv[:-1])
-    with pytest.raises(SystemExit) as human_exit:
-        main()
-
-    human = capsys.readouterr()
-    assert human_exit.value.code == 5
-    assert "Error: Select one connected Studio browser." in human.err
-    assert "Hint: Pass one browser client ID." in human.err
 
 
 @pytest.mark.parametrize(
@@ -730,47 +607,6 @@ def test_status_without_configuration_names_the_create_command(
         "marimo-studio view create dashboard --target notebook.py"
         in capsys.readouterr().err
     )
-
-
-def test_unauthenticated_server_request_names_the_access_token_variable(
-    notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    async def unauthenticated(*_args: object, **_kwargs: object) -> str:
-        raise AgentRequestError(
-            "authentication-required",
-            "The Studio server requires authentication.",
-            status_code=401,
-        )
-
-    monkeypatch.setattr(
-        "marimo_studio._cli.commands.view_delivery.preview_url", unauthenticated
-    )
-    monkeypatch.setattr(
-        "sys.argv",
-        [
-            "marimo-studio",
-            "view",
-            "preview",
-            "dashboard",
-            "--target",
-            str(notebook_path),
-            "--server",
-            "http://127.0.0.1:2718",
-            "--runtime",
-            "server",
-            "--json",
-        ],
-    )
-
-    with pytest.raises(SystemExit) as raised:
-        main()
-
-    event = json.loads(capsys.readouterr().err)
-    assert raised.value.code == 5
-    assert event["code"] == "authentication-required"
-    assert "MARIMO_STUDIO_ACCESS_TOKEN" in event["details"]["hint"]
 
 
 def test_dependency_doctor_reports_a_missing_target_as_a_diagnostic(

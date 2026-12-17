@@ -19,9 +19,9 @@ that issue.
 Include these details in the private report:
 
 - Affected version or commit
-- The affected boundary, such as source editing, provider execution, artifact
-  delivery, notebook projections, Server runtime, WebAssembly runtime, static
-  export, or agent validation
+- The affected boundary, such as the gateway's grants and origins, source
+  editing, provider execution, artifact delivery, reader serving, the browser
+  host, static export, or runtime validation
 - Impact and minimal reproduction steps
 - Any known mitigation
 
@@ -32,13 +32,16 @@ is involved. Rotate the credential before sharing additional evidence.
 
 Studio view source and installed view providers execute code. Review their
 source and dependencies before use. The [frontend provider
-reference](docs/reference/provider-api.md) defines provider execution, and [Run
-or export a view](docs/guide/run-and-share.md) defines browser and static-export
+reference](docs/reference/provider-api.md) defines provider execution, and
+[Export a view](docs/guide/export.md) defines browser and static-export
 boundaries.
 
-Runtime notebook inspection and validation execute notebook code in a supervised
-child process. Process isolation gives Studio lifecycle, timeout, cancellation,
-and cleanup ownership. It provides no operating-system security sandbox. The
-notebook inherits the current working directory, environment variables, user
-permissions, filesystem access, and network access. Run runtime inspection and
-validation on trusted notebooks.
+`open`, `serve`, `view export`, runtime validation, and runtime inspection run
+notebook code in a marimo process that Studio starts or attaches to. Studio
+owns that process's lifecycle, timeouts, and cleanup. It provides no
+operating-system security sandbox: the notebook inherits the user's
+permissions, environment variables, filesystem access, and network access.
+`serve` gives each reader a private copy of the notebook's folder, so a
+reader's cells that write a file in it change their copy alone. Through an
+absolute path, a link in the folder that points outside it, or the linked
+Python environment, they reach and can write the author's files. Run these commands on trusted notebooks.

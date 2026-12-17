@@ -1,158 +1,165 @@
 # Architecture
 
-Marimo Studio turns one saved Marimo notebook into several custom web views.
-Keep each decision with one owner and cross boundaries through compact records.
+Marimo Studio is a standalone host for custom notebook views. It stands in
+front of a marimo host and reaches it only over marimo's
+[host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host):
+HTTP operations and server-sent event streams at `/api/marimo/v1`. Studio
+imports nothing from marimo. A view page talks to Studio through the same
+protocol, narrowed to the view's grant, with the experimental Values, Widgets,
+and Lens features.
 
 ```text
-notebook configuration
-  -> view project
-  -> provider inspection
-  -> immutable input snapshot
-  -> candidate build
-  -> validated publication
-  -> presentation
-  -> browser mounts
+browser                         Studio (Python)                     marimo
+-------                         ---------------                     ------
+Studio shell -- Studio origin -> workspace API, development loop
+view page    -- its origin   --> gateway: grants, relay, features -> host API
+                                 capabilities: values, media,        /api/marimo/v1
+                                 widgets, lens (via marimo-export)
+                                 renders, builds, artifacts          editor routes
 ```
 
 ## Ownership
 
-| Owner                      | Responsibility                                                                  |
-| -------------------------- | ------------------------------------------------------------------------------- |
-| `_workspace`               | Notebook configuration, manifests, and transactions                             |
-| `_views`                   | View creation, Source capabilities, inspection, and builds                      |
-| `view_providers`           | Public provider records and document rules                                      |
-| `view_providers._host`     | Entry-point discovery, conformance, and contained calls                         |
-| `view_providers._builtin`  | Starter files, source analysis, and candidate builds                            |
-| `_artifacts`               | Snapshots, immutable revisions, leases, and profile state                       |
-| `_validation`              | Static and runtime evidence plus repair issues                                  |
-| `_delivery`                | Live and static runtime composition                                             |
-| `_notebook`                | Saved notebook inspection and cell identity                                     |
-| `_projections`             | Notebook symbols, target resolution, values, and evidence                       |
-| `_prepared`                | View bindings, export specifications, and manifests                             |
-| `_filesystem`              | Contained file verbs, locks, bounded tree discovery, and build-output ingestion |
-| `_processes`               | Supervision, cancellation, and output bounds                                    |
-| `_authoring`               | Shared workspace and view application operations                                |
-| `_browser_client`          | Studio activation, protocol, and transport                                      |
-| `authoring`                | Saved-notebook public authoring interfaces                                      |
-| `agent`                    | Current-code-mode public authoring interfaces                                   |
-| `_cli`                     | Command parsing, environment re-entry, diagnostics, output                      |
-| `_server`                  | HTTP policy, notebook scope, sessions, and coordination                         |
-| `errors`                   | Stable domain error codes and recovery details                                  |
-| `_composition.py`          | Concrete Python adapter construction and the kernel lifespan entry point        |
-| `_entrypoints.py`          | Marimo server middleware entry point                                            |
-| `_compat`                  | Private Marimo Python imports and reversible integration                        |
-| `_hosts`                   | Notebook host contracts, such as marimohub's sandbox context                    |
-| `_release_checks`          | Browser asset budgets                                                           |
-| `packages/protocol`        | Serializable browser records                                                    |
-| `packages/runtime`         | Runtime registry and mounted-session interface                                  |
-| `packages/presentation`    | One published document and its mount lifecycle                                  |
-| `packages/studio`          | Workspace, Source sessions, view selection, preview frames                      |
-| `packages/marimo-frontend` | Private Marimo frontend imports and named adapters                              |
-| `apps/browser`             | Browser composition                                                             |
-| `apps/docs`                | VitePress navigation, examples, build, and verification                         |
-| `apps/e2e`                 | Live acceptance                                                                 |
+| State                                                        | Owner                                         |
+| ------------------------------------------------------------ | --------------------------------------------- |
+| Notebook file, document, runtime, runs, results, sessions    | The marimo host                               |
+| Host protocol records, operations, cursors, problems         | marimo's `@marimo-team/host-protocol`         |
+| View projects (`view.toml`, source), workspace configuration | Studio: `_workspace`, `_views`                |
+| Builds, artifacts, publications, leases                      | Studio: `_views`, `_artifacts`                |
+| Grants, the relay, experimental features, media handles      | Studio: `_gateway`, `_host`, `_capabilities`  |
+| Value read, media, and widget emulation, widget receipts     | marimo-export's `marimo_export.host`          |
+| Rendered files of Typst and LaTeX renders                    | Studio: `_renders`                            |
+| Page state: the notebook stream, result hosts, the page API  | `packages/notebook`, `packages/presentation`  |
+| Studio shell state: chosen view, layout, documents, previews | `packages/studio`                             |
+| Exported recordings                                          | Studio: `_delivery`, read by `packages/hosts` |
 
-The contributor guide and detailed architecture pages link to this table as
-the canonical ownership map.
+A record that marimo owns is never copied into Studio state. The gateway
+forwards it, rewrites it one for one, or drops it.
 
-## Prepared runtime boundary
+## Invariants
 
-[marimo-export](https://github.com/marimo-team/marimo-export) prepares and reads
-a finite relation of notebook states and outputs. Studio compiles each view's
-projection declarations into that relation, then presents the selected results.
+1. **Forward, rewrite one for one, or drop.** The relay never inserts or
+   reorders events, so upstream cursors stay valid and the gateway keeps no
+   event log. Recoverable state is a read: `studio.widget.read` serves widget
+   state after `reset`.
+2. **A view sees only what its manifest grants.** `view.toml` `capabilities`
+   map to operations. The gateway rewrites `operations` on `host`, `project`,
+   and `notebook` records and checks every request in order: `501` for an
+   operation Studio does not serve, then `403` for one the grant leaves out.
+3. **Emulation does not leak.** Runs the gateway starts for emulation carry
+   request keys with a private per-process prefix, and the relay drops their
+   events.
+4. **Opaque means opaque.** Ids, etags, cursors, revisions, and media ids are
+   compared for equality and never parsed.
+5. **One owner per piece of state**, and every resource has an owner that
+   releases it on every exit path and refuses acquisitions after close begins.
+6. **Dependencies point inward.** Contracts and the host domain import
+   nothing outward. Only a composition root names adapters.
+7. **Probe, forward, emulate, omit.** Each capability forwards when the
+   upstream host offers its operation, emulates when it can, and otherwise
+   stays out of `operations`.
+8. **Zero legacy.** Replace a contract directly. Keep no aliases, shims, or
+   old shapes.
 
-| Owner         | Contract                                                                           |
-| ------------- | ---------------------------------------------------------------------------------- |
-| Marimo        | Reactive execution, controls, serialization, and computation-cache validity        |
-| marimo-export | Finite inputs and outputs, preparation, integrity, leases, and loading             |
-| Studio        | View selection, admission and refresh policy, routes, runtime UX, and native hosts |
+## Packages
 
-Export capabilities use export-owned records such as `ExportPlan`,
-`PreparedExport`, and `ExportState`. Studio passes application decisions through
-admission and refresh callbacks. The export publication controller owns their
-work lifetimes and preserves the last-good export when a candidate is rejected.
+| Package                                                                            | Area pages                                                                                                                                                                                                                                                                                              |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/protocol`                                                                | [Contract and generated bindings](architecture/contract.md)                                                                                                                                                                                                                                             |
+| `packages/marimo-studio`                                                           | [Upstream host](architecture/upstream-host.md), [Gateway](architecture/gateway.md), [Capabilities](architecture/capabilities.md), [Renders](architecture/renders.md), [Views and builds](architecture/views-and-builds.md), [Export](architecture/export.md), [Reader serving](architecture/serving.md) |
+| `packages/notebook`, `packages/hosts`, `packages/outputs`, `packages/presentation` | [Page runtime](architecture/page-runtime.md), [Browser host](architecture/browser-host.md)                                                                                                                                                                                                              |
+| `packages/studio`                                                                  | [Studio shell](architecture/shell.md)                                                                                                                                                                                                                                                                   |
+| `apps/browser`                                                                     | [Frontend workflow](frontend.md)                                                                                                                                                                                                                                                                        |
+| `apps/e2e`                                                                         | [Tests](testing.md)                                                                                                                                                                                                                                                                                     |
 
-The browser has two commit boundaries. The export state controller chooses a
-complete exported state. Studio's native presentation transaction stages model
-replay, UI values, and visible hosts together. Native model checkpoints and
-remount decisions stay with `packages/marimo-frontend`, which shares one pinned
-Marimo frontend owner across execution environments.
+[Upstream relationship](upstream.md) lists how `StudioAdapter` and
+`MarimoAdapter` split emulation and how the pins go away once marimo ships
+these operations.
 
-Keep export representation loading separate from presentation adaptation.
-Export verifies and loads a named set of outputs. Studio chooses the permitted
-codecs, attaches native Arrow provenance, and maps loaded values to its host
-selectors and revisions.
+## Python packages
 
-## Durable records
+The Python source lives in `packages/marimo-studio/src/marimo_studio`.
 
-`view.toml` contains a schema, provider key, and explicit option overrides. The
-selected provider applies its defaults while inspecting and building the
-project. Starter identity is creation-time input.
+| Module or package           | Owns                                                                                        |
+| --------------------------- | ------------------------------------------------------------------------------------------- |
+| `__init__.py`               | Public static notebook inspection                                                           |
+| `authoring.py`              | Public Python workspace and view handles                                                    |
+| `errors.py`                 | Public error types                                                                          |
+| `view_providers`            | Public provider records and helpers, plus the `testing.check_provider` contract kit         |
+| `_providers`                | Provider discovery, subprocess execution, provenance, and built-in provider implementations |
+| `_workspace`                | Studio discovery, configuration, the view catalog, and workspace mutation locks             |
+| `_views`                    | View project operations, projection resolution, and static and runtime validation           |
+| `_artifacts`                | Immutable publications and retention                                                        |
+| `_notebook`                 | Notebook source and runtime inspection                                                      |
+| `_workspace_api`            | Studio shell operations and the development loop                                            |
+| `_renders`                  | Live renders scoped to a view                                                               |
+| `_protocol`, `_host`        | Generated protocol bindings and the host domain shared by adapters                          |
+| `_upstream`                 | Connections to marimo                                                                       |
+| `_capabilities`             | Value, media, widget, and Lens operations                                                   |
+| `_gateway`                  | HTTP routing, streams, grants, and origin admission                                         |
+| `_delivery`                 | Export recording and publication, plus assets shared by served and exported pages           |
+| `_cli`                      | Command parsing and dependency diagnostics                                                  |
+| `_serving`                  | The HTTP server that runs one of Studio's ASGI apps on a bound socket                       |
+| `_marimo_server`            | Studio inside marimo's editor: marimo's server entry points, the dock, and its compositions |
+| `_filesystem`, `_processes` | Filesystem operations and subprocess ownership                                              |
 
-The public provider protocol contains compact provider info, starters,
-creation, inspection, and build. Provider methods are synchronous. Studio runs
-them outside the server event loop. External commands use process supervision
-and cooperative cancellation.
+`view build`, `View.build()`, and the shell's build operation all call
+`_views.build`. `_views.projections` resolves page projections against saved
+notebook and project records, and `_views.validation` checks provider-declared
+targets against saved source and notebook runs.
 
-Artifacts are generated beneath each view's `.artifacts/` under the catalog's
-state root. A candidate is
-published after complete validation and a final source-identity check. The
-current publication stays available when a later build fails.
+`_upstream.port` declares the upstream interface. Capabilities use it
+independently, and the render service consumes the value reader's port.
+`_composition.py` selects adapters, assembles their routes, and connects them
+to the gateway. Private contract kits used by host tests live with the Python
+test suite.
 
-Read [Identities and state](architecture/identities-and-state.md) for the
-canonical revision, generation, session, and readiness ledger.
+`pnpm lint` runs `packages/marimo-studio/scripts/check_architecture.py`. The checker walks
+source imports to detect cycles and boundary violations, confirms that
+`_protocol` contains only generated files, and imports each module in a fresh
+interpreter. It confines the HTTP server and host client to their owners and
+keeps built-in providers on the public SDK and their declared shared
+libraries. Ruff also rejects imports from `marimo`.
 
-## Dependency direction
+## Composition roots
 
-- Product policy depends on Studio records and ports.
-- Private Marimo Python imports stay in `_compat`.
-- Private Marimo frontend imports stay in `packages/marimo-frontend`.
-- Frontend syntax stays in `view_providers._builtin`.
-- Providers do not receive artifact, presentation, session, browser, or agent
-  owners.
-- Protocol performs no I/O.
-- Runtime imports protocol and performs no framework or Marimo I/O.
-- Studio follows `app -> features -> shared`.
+| Runtime        | Root                                          | Connects                                                                               |
+| -------------- | --------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `open`         | `compose_host` in `_composition.py`           | Upstream, capabilities, development loop, renders, and listeners                       |
+| `view export`  | `export_view` in `_composition.py`            | The export workflow in `_delivery.workflow` and a factory for a private read-only view |
+| `serve`        | `compose_readers` in `_composition.py`        | `ProcessPerReader` and `ServingGateway`                                                |
+| `marimo edit`  | `_marimo_server`, with `compose_attached`     | The host record of marimo's server, the dock, and Studio for each notebook it shows    |
+| Runtime checks | `create_notebook_runner` in `_composition.py` | A `HostNotebookRunner` for notebook validation and inspection                          |
+| View page      | `packages/presentation/src/composition.ts`    | Transport, notebook, widgets, output renderer, and view stream                         |
+| Studio shell   | `packages/studio/src/main.tsx`                | Session transport and the workspace layer                                              |
 
-## Mutable owners
+When `marimo-studio` is installed beside marimo, marimo's server loads
+`_marimo_server/extension.py` from its `marimo.server.asgi.lifespan` and
+`marimo.server.asgi.middleware` entry points. The lifespan calls `open_dock`
+in `_marimo_server/compose.py`, waits for marimo's own host record, and
+composes Studio on first request for a notebook through `compose_attached`,
+which serves views and the shell in front of that host. `Compositions` in
+`_marimo_server/registry.py` holds one composition per notebook and closes
+them all when marimo's server stops. The middleware adds the dock script to
+marimo's editor document and answers the dock on marimo's origin. A marimo
+host that Studio starts sets `MARIMO_STUDIO_UPSTREAM`, and the extension
+stays out of it.
 
-| State                   | Owner                    | Release boundary                 |
-| ----------------------- | ------------------------ | -------------------------------- |
-| Notebook services       | Notebook scope registry  | Application lifespan             |
-| Source document session | Source controller        | Document disposal                |
-| Development generation  | Development coordinator  | Last subscriber or view deletion |
-| Build candidate         | Artifact publisher       | Publication or failure           |
-| Published revision      | Artifact store           | Final pin                        |
-| Presentation            | Presentation transaction | Replacement or disconnect        |
-| Browser mount           | Projection host runtime  | Host removal or target change    |
-| Agent request           | Agent coordinator        | Completion or cancellation       |
+`compose_host` enters its resources on an `AsyncExitStack`. Leaving it stops
+the open run, the Studio origin, every view origin, the host surface, renders,
+the development loop, capabilities, and the upstream connection with any
+process it started, then withdraws the discovery record and closes sockets.
 
-## Validation boundary
-
-Local records prove policy. Browser acceptance proves composition. A
-cross-boundary change should trace:
+## Trace a change
 
 ```text
 user behavior
-  -> state owner
-  -> Studio record or port
-  -> adapter
+  -> durable state and its owner
+  -> protocol record or port
+  -> selected adapter
   -> lifecycle boundary
   -> contract test
-  -> live browser case
+  -> live acceptance case
 ```
 
-Run focused tests while editing and `make check` before handoff. Run
-`make build` and `make e2e` after changes that cross Python, browser, artifact,
-runtime, document, or session boundaries.
-
-- [Product and workspace](architecture/product-and-workspace.md)
-- [Identities and state](architecture/identities-and-state.md)
-- [View providers and artifacts](architecture/view-providers-and-artifacts.md)
-- [Provider environments](architecture/provider-environments.md)
-- [Symbolic projections](architecture/symbolic-projections.md)
-- [Marimo integration](architecture/marimo-integration.md)
-- [Server routing and security](architecture/server-routing-and-security.md)
-- [Browser runtime and authoring](architecture/browser-runtime-and-authoring.md)
-- [Errors and diagnostics](architecture/errors-and-diagnostics.md)
-- [Agents and delivery](architecture/agents-and-delivery.md)
+[Tests](testing.md) names the suite that protects each boundary.

@@ -1,6 +1,5 @@
-// Workflows run this selector with the runner's preinstalled Node before the
-// workspace installs dependencies. It imports Node built-ins only and relies
-// on type stripping, which Node enables by default from 22.18.
+// The pr-validation action runs this selector before the workspace installs
+// dependencies, so it imports Node built-ins only.
 import { appendFileSync } from "node:fs";
 
 interface DeferredRule {
@@ -9,7 +8,7 @@ interface DeferredRule {
 }
 
 interface DeferredContract {
-  readonly filters: readonly string[];
+  readonly filters: ReadonlyArray<string>;
   readonly escalate: string;
 }
 
@@ -25,7 +24,6 @@ if (VALIDATION_MODE !== "full" && VALIDATION_MODE !== "changed" && VALIDATION_MO
   throw new Error(`Invalid validation mode: ${VALIDATION_MODE}`);
 }
 const outputName = /^[a-z_]+$/;
-// oxlint-disable-next-line anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters -- Workflow JSON is decoded without a schema library.
 const isString = (value: unknown): value is string => typeof value === "string";
 const names: unknown = JSON.parse(VALIDATION_FILTERS ?? "[]");
 if (
@@ -38,7 +36,10 @@ if (
 }
 // A deferred contract runs after merge whenever one of its filters matched. A
 // pull request runs it only when its escalation filter also matched.
-const rules: Readonly<Record<string, DeferredRule | null>> = JSON.parse(DEFERRED_FILTERS ?? "{}");
+// SAFETY: the next check rejects anything but a plain object, and the entries
+// below check each rule's fields.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion
+const rules = JSON.parse(DEFERRED_FILTERS ?? "{}") as Readonly<Record<string, DeferredRule | null>>;
 if (rules === null || Object.getPrototypeOf(rules) !== Object.prototype) {
   throw new Error("Deferred filters must map new output names to filter and escalate names");
 }
@@ -69,7 +70,9 @@ if (
   throw new Error(`Deferred contracts need a push or pull_request event: ${VALIDATION_EVENT}`);
 }
 
-const filters: Readonly<Partial<Record<string, string>>> = JSON.parse(PATH_FILTERS_JSON ?? "{}");
+// SAFETY: `matched` checks each value before it uses one.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion
+const filters = JSON.parse(PATH_FILTERS_JSON ?? "{}") as Readonly<Partial<Record<string, string>>>;
 const matched = (name: string): boolean => {
   const value = filters[name];
   if (value !== "true" && value !== "false") {
@@ -77,15 +80,16 @@ const matched = (name: string): boolean => {
   }
   return value === "true";
 };
-const lines = names.map((name) => {
-  const selected = VALIDATION_MODE === "changed" ? matched(name) : VALIDATION_MODE === "full";
-  return `${name}=${selected}\n`;
-});
+const contracts: Record<string, boolean> = {};
+for (const name of names) {
+  contracts[name] = VALIDATION_MODE === "changed" ? matched(name) : VALIDATION_MODE === "full";
+}
 for (const [name, { filters: owned, escalate }] of deferred) {
-  const selected =
+  contracts[name] =
     VALIDATION_MODE === "full" ||
     (owned.map(matched).some(Boolean) && (VALIDATION_EVENT === "push" || matched(escalate)));
-  lines.push(`${name}=${selected}\n`);
 }
-if (!GITHUB_OUTPUT) throw new Error("GITHUB_OUTPUT is required");
-appendFileSync(GITHUB_OUTPUT, lines.join(""));
+if (!GITHUB_OUTPUT) {
+  throw new Error("GITHUB_OUTPUT is required");
+}
+appendFileSync(GITHUB_OUTPUT, `contracts=${JSON.stringify(contracts)}\n`);

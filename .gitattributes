@@ -1,4 +1,6 @@
 apps/browser/license-texts/*.txt text eol=lf whitespace=-blank-at-eof
-packages/marimo-frontend/patches/*.patch text eol=lf
+# The wheel ships the agent plugin byte for byte from these files.
+plugin.json text eol=lf
+skills/** text eol=lf
 pixi.lock merge=binary linguist-language=YAML linguist-generated=true
 *.pdf binary

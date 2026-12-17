@@ -13,16 +13,24 @@ from marimo_studio._artifacts.inputs import (
     project_revision_snapshot,
 )
 from marimo_studio._filesystem.files import Version
-from marimo_studio._notebook.ports import NotebookInspector
+from marimo_studio._notebook.inspection import inspect_notebook
 from marimo_studio._notebook.records import CellRef, NotebookSpec
+from marimo_studio._providers.host.identity import DEFAULT_STARTER_ID
+from marimo_studio._providers.host.registry import provider_registry
+from marimo_studio._providers.host.requirements import (
+    resolve_launch_requirements,
+)
+from marimo_studio._providers.host.starters import (
+    resolve_starter_settings,
+    validate_view_title,
+    view_title,
+)
 from marimo_studio._views.catalog import resolve_starter
-from marimo_studio._views.inspection import (
+from marimo_studio._views.project_inspection import (
     inspect_view_project_sync,
     project_provenance,
 )
 from marimo_studio._views.records import DEFAULT_VIEW_CHOICES, Starter, ViewChoices
-from marimo_studio._views.starter_context import starter_bindings, starter_context
-from marimo_studio._workspace.bindings import cell_bindings_source
 from marimo_studio._workspace.config import default_view_source, discover_views
 from marimo_studio._workspace.config_snapshot import WorkspaceConfigSnapshot
 from marimo_studio._workspace.locations import CatalogLocations
@@ -37,18 +45,12 @@ from marimo_studio.errors import ConfigurationError
 from marimo_studio.view_providers import (
     ProjectInspection,
     ProviderStarter,
+    SettingValue,
+    StarterCellTarget,
+    StarterContext,
     StarterPlan,
     ViewProject,
     ViewProvider,
-)
-from marimo_studio.view_providers._host import provider_registry
-from marimo_studio.view_providers._host.package_policy import DEFAULT_STARTER_ID
-from marimo_studio.view_providers._host.requirements import (
-    resolve_launch_requirements,
-)
-from marimo_studio.view_providers._host.starters import (
-    resolve_starter_settings,
-    validate_view_title,
 )
 
 
@@ -178,11 +180,36 @@ def workspace_provider_requirements(
     )
 
 
+def starter_context(
+    notebook: NotebookSpec,
+    view_name: str,
+    *,
+    title: str | None = None,
+    settings: Mapping[str, SettingValue] = MappingProxyType({}),
+) -> StarterContext:
+    """Return one detached notebook snapshot with a target for each named cell.
+
+    Without a ``title``, the view's title comes from its name.
+    """
+    targets: dict[CellRef, StarterCellTarget] = {
+        cell.ref: StarterCellTarget(cell.ref, cell.name)
+        for cell in notebook.cells
+        if cell.kind == "cell" and cell.name is not None
+    }
+    return StarterContext(
+        view_name=view_name,
+        notebook_name=notebook.path.stem,
+        notebook=notebook,
+        cell_targets=MappingProxyType(targets),
+        title=title if title is not None else view_title(view_name),
+        settings=MappingProxyType(dict(settings)),
+    )
+
+
 def _provider_plans(
     provider: ViewProvider,
     starter: ProviderStarter,
     notebook: NotebookSpec,
-    studio: StudioDefinition | None,
     view_names: tuple[str, ...],
     selected: str,
     choices: ViewChoices,
@@ -201,9 +228,7 @@ def _provider_plans(
         title, settings = chosen if view_name == selected else defaults
         plans[view_name] = provider.create(
             starter,
-            starter_context(
-                notebook, studio, view_name, title=title, settings=settings
-            ),
+            starter_context(notebook, view_name, title=title, settings=settings),
         )
     return plans
 
@@ -221,13 +246,11 @@ def prepare_starter(
     starter: Starter,
     provider: ViewProvider,
     provider_starter: ProviderStarter,
-    inspect_notebook: NotebookInspector,
 ) -> PreparedStarter:
     initial = _provider_plans(
         provider,
         provider_starter,
         saved.notebook,
-        studio,
         view_names,
         selected,
         choices,
@@ -246,12 +269,10 @@ def prepare_starter(
             initial,
         )
 
-    bindings = starter_bindings(saved.notebook, studio, initial.values())
     configured = configured_notebook_source(
         notebook_path,
         default_view,
         workspace_provider_requirements(locations, starter),
-        bindings,
         source=saved.source,
     )
     if configured == saved.source:
@@ -277,7 +298,6 @@ def prepare_starter(
         provider,
         provider_starter,
         planned_notebook,
-        studio,
         view_names,
         selected,
         choices,
@@ -290,12 +310,10 @@ def prepare_starter(
             "Starter cell selection changed after notebook configuration was "
             "planned. Run the operation again."
         )
-    final_bindings = starter_bindings(planned_notebook, studio, planned.values())
     final_source = configured_notebook_source(
         notebook_path,
         default_view,
         workspace_provider_requirements(locations, starter),
-        final_bindings,
         source=saved.source,
     )
     if final_source != configured:
@@ -320,7 +338,6 @@ def prepare_starter(
 def _revalidate_prepared_starter(
     validated: ValidatedViewCreation,
     prepared: PreparedStarter,
-    inspect_notebook: NotebookInspector,
 ) -> PreparedStarter:
     saved = validated.saved_notebook
     current_revision = saved.notebook.revision
@@ -365,7 +382,6 @@ def _revalidate_prepared_starter(
             prepared.starter,
             prepared.provider,
             prepared.provider_starter,
-            inspect_notebook,
         )
     raise ConfigurationError(
         "Studio configuration changed while starter files were prepared. "
@@ -378,14 +394,13 @@ def _prepared_starter_for_plan(
     *,
     starter: str | Starter | None,
     choices: ViewChoices,
-    inspect_notebook: NotebookInspector,
     dry_run: bool,
     preplanned: PreparedStarter | None,
 ) -> PreparedStarter | None:
     if not validated.new_views:
         return None
     if preplanned is not None:
-        return _revalidate_prepared_starter(validated, preplanned, inspect_notebook)
+        return _revalidate_prepared_starter(validated, preplanned)
     if not dry_run:
         raise ConfigurationError(
             "The view catalog changed before starter planning completed. "
@@ -407,7 +422,6 @@ def _prepared_starter_for_plan(
         selected,
         provider,
         provider_starter,
-        inspect_notebook,
     )
 
 
@@ -415,8 +429,6 @@ def _configuration_transition(
     validated: ValidatedViewCreation,
     prepared: PreparedStarter | None,
     provider_requirements: tuple[str, ...],
-    bindings: Mapping[str, CellRef],
-    inspect_notebook: NotebookInspector,
 ) -> _ConfigurationTransition:
     studio = validated.studio
     saved = validated.saved_notebook
@@ -428,7 +440,6 @@ def _configuration_transition(
             notebook_path,
             validated.default_view,
             provider_requirements,
-            bindings,
             source=saved.source,
         )
         if prepared is not None:
@@ -459,7 +470,7 @@ def _configuration_transition(
     snapshot = validated.config_snapshot
     assert snapshot is not None
     expected.update(snapshot.expected_identities)
-    configured = cell_bindings_source(studio, bindings, source=snapshot.source)
+    configured = snapshot.source
     if validated.default_view != studio.default_view:
         configured = default_view_source(studio, configured, validated.default_view)
     write = (studio.config_path, configured) if configured != snapshot.source else None
@@ -507,14 +518,16 @@ def _new_project_writes(
             path = project_root / relative
             expected[path] = None
             writes[path] = payload
-        manifests[manifest] = encode_view_manifest(prepared.starter.provider)
-        owner_path, owner_source, owner_identity = view_owner_transition(
+        manifests[manifest] = encode_view_manifest(
+            prepared.starter.provider, prepared.provider_starter.capabilities
+        )
+        owner_writes, owner_expected = view_owner_transition(
             validated.locations.view_root,
             view_name,
             present=True,
         )
-        expected[owner_path] = owner_identity
-        writes[owner_path] = owner_source
+        expected.update(owner_expected)
+        writes.update(owner_writes)
     return _NewProjectWrites(
         writes, manifests, expected, tuple(new_directories), documents
     )
@@ -597,7 +610,6 @@ def build_view_creation_plan(
     *,
     starter: str | Starter | None = None,
     choices: ViewChoices = DEFAULT_VIEW_CHOICES,
-    inspect_notebook: NotebookInspector,
     dry_run: bool = False,
     preplanned: PreparedStarter | None = None,
     prepared_existing: PreparedExistingView | None = None,
@@ -607,7 +619,6 @@ def build_view_creation_plan(
         validated,
         starter=starter,
         choices=choices,
-        inspect_notebook=inspect_notebook,
         dry_run=dry_run,
         preplanned=preplanned,
     )
@@ -623,16 +634,6 @@ def build_view_creation_plan(
             "Run the operation again."
         )
 
-    plans = prepared.plans if prepared is not None else {}
-    bindings = (
-        starter_bindings(
-            prepared.planned_notebook,
-            validated.studio,
-            (plans[name] for name in validated.new_views),
-        )
-        if prepared is not None
-        else {}
-    )
     requirements = (
         workspace_provider_requirements(validated.locations, selected_starter)
         if validated.studio is None or validated.studio.uses_notebook_config
@@ -642,8 +643,6 @@ def build_view_creation_plan(
         validated,
         prepared,
         requirements,
-        bindings,
-        inspect_notebook,
     )
     projects = _new_project_writes(validated, prepared)
 

@@ -11,20 +11,17 @@ import pytest
 
 from marimo_studio._artifacts.paths import artifact_root, project_artifacts
 from marimo_studio._processes.supervisor import ProcessCleanupError
-from marimo_studio._server.development import source_changes
-from marimo_studio._server.development.source_changes import (
-    SourceChange,
-    SourceChangeProducer,
-)
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._providers.host.registry import provider_registry
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio._views.publication_hold import (
     acquire_publication_hold,
     publication_hold_path,
     release_publication_hold,
 )
+from marimo_studio._workspace_api import changes as source_changes
+from marimo_studio._workspace_api.changes import SourceChange, SourceChangeProducer
 from marimo_studio.errors import ConfigurationError
 from marimo_studio.view_providers import BuildInput, InspectionRequest
-from marimo_studio.view_providers._host import provider_registry
 
 from ..app_helpers import created_one_view
 from ..helpers import update_notebook_config
@@ -513,7 +510,7 @@ def test_config_change_refreshes_inventory_then_selected_project(
     producer = SourceChangeProducer(studio, "dashboard")
 
     def update(config: MutableMapping[str, object]) -> None:
-        config["show_cell_logs"] = False
+        config["hosts"] = ["server", "snapshot"]
 
     update_notebook_config(studio.notebook, update)
 

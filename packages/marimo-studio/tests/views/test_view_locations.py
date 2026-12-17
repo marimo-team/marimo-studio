@@ -14,31 +14,28 @@ from typing import Any
 
 import pytest
 from click.testing import CliRunner
-from starlette.testclient import TestClient
 
-import marimo_studio._views.create as create_module
 from marimo_studio._artifacts.lock import build_lock
 from marimo_studio._artifacts.repository import read_artifact_state
 from marimo_studio._artifacts.retention import lease_published_artifact
 from marimo_studio._artifacts.store import move_artifact_state, remove_artifact_state
-from marimo_studio._cli import cli
+from marimo_studio._cli.main import cli
 from marimo_studio._filesystem.files import FileTree
-from marimo_studio._validation.dependencies import diagnose_dependencies
-from marimo_studio._views.api import prepare_view
+from marimo_studio._providers.host.registry import provider_registry
 from marimo_studio._views.build import build_view_project_sync
+from marimo_studio._views.create import prepare_view
 from marimo_studio._views.remove import delete_view
 from marimo_studio._views.rename import rename_view
-from marimo_studio._workspace import load_studio
+from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.project_manifest import CatalogProject
+from marimo_studio._workspace.view_owners import view_owner_path
 from marimo_studio.errors import (
     ConfigurationError,
     ViewDeletionError,
-    WorkspaceGenerationConflictError,
 )
 from marimo_studio.view_providers import BuildRequest, BuildResult
-from marimo_studio.view_providers._host import provider_registry
 
-from ..app_helpers import created_one_view, edit_mode, marimo_app
+from ..app_helpers import created_one_view
 from ..helpers import update_notebook_config
 
 requires_git = pytest.mark.skipif(
@@ -77,17 +74,8 @@ def _configure(notebook: Path, view_root: str) -> None:
     )
 
 
-def _legacy_catalog(notebook: Path) -> Path:
+def _default_state_root(notebook: Path) -> Path:
     return notebook.parent / "__marimo__" / "studio" / notebook.stem
-
-
-def _move_to_legacy_catalog(notebook: Path) -> Path:
-    """Arrange the Studio 0.3 layout: views and their state in one folder."""
-    studio = load_studio(notebook)
-    legacy = _legacy_catalog(notebook)
-    shutil.copytree(studio.view_root, legacy, dirs_exist_ok=True)
-    shutil.rmtree(studio.view_root)
-    return legacy
 
 
 def _remove_configuration(notebook: Path) -> None:
@@ -162,12 +150,26 @@ def test_git_sees_view_sources_and_skips_build_state(
     assert (project.artifacts / "development.json").is_file()
     paths = _git_paths(repository)
     assert "studio/analysis/dashboard/view.toml" in paths
-    assert "studio/analysis/.owners/dashboard.toml" in paths
     assert not any(
-        part in {"__marimo__", ".artifacts", ".locks"}
+        part in {"__marimo__", ".artifacts", ".locks", ".owners"}
         for path in paths
         for part in path.split("/")
     )
+
+
+@requires_git
+def test_loading_views_keeps_owner_records_out_of_git(notebook_path: Path) -> None:
+    repository = notebook_path.parent
+    _git(repository, "init", "-q")
+    studio = created_one_view(notebook_path)
+    owners = view_owner_path(studio.view_root, "dashboard").parent
+    owners.joinpath(".gitignore").unlink()
+
+    load_studio(notebook_path)
+
+    paths = _git_paths(repository)
+    assert "studio/analysis/dashboard/view.toml" in paths
+    assert not any(".owners" in path.split("/") for path in paths)
 
 
 def test_build_state_moves_with_the_python_cache_prefix(
@@ -197,72 +199,9 @@ def test_a_configured_view_root_keeps_build_state_in_the_output_directory(
     _build(project)
 
     assert project.root == notebook_path.parent / "views" / "dashboard"
-    assert project.artifacts.is_relative_to(_legacy_catalog(notebook_path))
+    assert project.artifacts.is_relative_to(_default_state_root(notebook_path))
     assert (project.artifacts / "development.json").is_file()
     assert not project.root.joinpath(".artifacts").exists()
-
-
-def test_a_studio_03_catalog_keeps_its_views_and_builds(
-    notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    revision = _build(created_one_view(notebook_path).view("dashboard"))
-    legacy = _move_to_legacy_catalog(notebook_path)
-
-    studio = load_studio(notebook_path)
-    project = studio.view("dashboard")
-    builds = _count_provider_builds(monkeypatch, project)
-
-    assert studio.view_root == legacy
-    assert project.artifacts == legacy / "dashboard" / ".artifacts"
-    assert _build(project) == revision
-    assert builds == []
-
-    prepare_view(notebook_path, "report")
-
-    assert legacy.joinpath("report", "view.toml").is_file()
-    assert not notebook_path.parent.joinpath("studio", "analysis").exists()
-
-
-def test_moving_a_studio_03_catalog_into_studio_rebuilds_its_views(
-    notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _build(created_one_view(notebook_path).view("dashboard"))
-    legacy = _move_to_legacy_catalog(notebook_path)
-    current = notebook_path.parent / "studio" / "analysis"
-    shutil.move(legacy, current)
-
-    project = load_studio(notebook_path).view("dashboard")
-    builds = _count_provider_builds(monkeypatch, project)
-
-    assert project.root == current / "dashboard"
-    _build(project)
-    assert builds == ["dashboard"]
-    assert (project.artifacts / "development.json").is_file()
-
-
-def test_status_reports_a_studio_03_catalog_before_configuration(
-    notebook_path: Path,
-) -> None:
-    created_one_view(notebook_path)
-    legacy = _move_to_legacy_catalog(notebook_path)
-    _remove_configuration(notebook_path)
-
-    status = _status(notebook_path)
-
-    assert status["state"] == "unconfigured"
-    assert status["view_root"] == str(legacy)
-
-
-def test_views_in_both_default_folders_ask_which_folder_to_keep(
-    notebook_path: Path,
-) -> None:
-    studio = created_one_view(notebook_path)
-    shutil.copytree(studio.view_root, _legacy_catalog(notebook_path))
-
-    with pytest.raises(ConfigurationError, match="exist in both"):
-        load_studio(notebook_path)
 
 
 def test_status_reports_the_view_root_and_build_state_root(
@@ -274,7 +213,7 @@ def test_status_reports_the_view_root_and_build_state_root(
 
     expected = {
         "view_root": str(notebook_path.parent / "studio" / "analysis"),
-        "state_root": str(_legacy_catalog(notebook_path)),
+        "state_root": str(_default_state_root(notebook_path)),
     }
     assert {key: unconfigured[key] for key in expected} == expected
     assert {key: configured[key] for key in expected} == expected
@@ -345,47 +284,15 @@ def test_a_view_that_would_contain_build_state_is_rejected(
     notebook_path: Path,
 ) -> None:
     _configure(notebook_path, "__marimo__/studio")
-    view = _legacy_catalog(notebook_path)
+    view = _default_state_root(notebook_path)
     view.mkdir(parents=True)
     view.joinpath("view.toml").write_text(
-        'schema = 1\nprovider = "marimo-studio/vanilla"\n', encoding="utf-8"
+        'schema = 2\nprovider = "marimo-studio/vanilla"\ncapabilities = []\n',
+        encoding="utf-8",
     )
 
     with pytest.raises(ConfigurationError, match="contains Studio's view build state"):
         load_studio(notebook_path)
-
-
-def test_a_configured_view_root_rejects_a_studio_03_view_with_the_same_name(
-    notebook_path: Path,
-) -> None:
-    studio = created_one_view(notebook_path)
-    configured = notebook_path.parent / "views"
-    shutil.copytree(studio.view_root, configured)
-    legacy = _move_to_legacy_catalog(notebook_path)
-    update_notebook_config(
-        notebook_path, lambda config: config.update(view_root="views")
-    )
-
-    with pytest.raises(ConfigurationError, match="holds another view project"):
-        load_studio(notebook_path)
-
-    assert legacy.joinpath("dashboard", "view.toml").is_file()
-
-
-def test_a_configured_view_root_ignores_other_studio_03_views(
-    notebook_path: Path,
-) -> None:
-    studio = created_one_view(notebook_path)
-    configured = notebook_path.parent / "views"
-    shutil.copytree(studio.view_root, configured)
-    legacy = _move_to_legacy_catalog(notebook_path)
-    legacy.joinpath("dashboard").rename(legacy / "report")
-    update_notebook_config(
-        notebook_path, lambda config: config.update(view_root="views")
-    )
-
-    assert set(load_studio(notebook_path).views) == {"dashboard"}
-    assert legacy.joinpath("report", "view.toml").is_file()
 
 
 @pytest.mark.skipif(
@@ -419,7 +326,7 @@ def test_state_cleanup_keeps_a_directory_that_holds_a_view(
     # system can make two different spellings name one directory.
     authored = studio.locations.artifacts("report").parent
     authored.joinpath(".artifacts").mkdir(parents=True)
-    authored.joinpath("view.toml").write_text("schema = 1\n", encoding="utf-8")
+    authored.joinpath("view.toml").write_text("schema = 2\n", encoding="utf-8")
     receipt = authored / ".artifacts" / "development.json"
     receipt.write_text("{}", encoding="utf-8")
     elsewhere = studio.view("dashboard")
@@ -430,33 +337,6 @@ def test_state_cleanup_keeps_a_directory_that_holds_a_view(
 
     assert authored.joinpath("view.toml").is_file()
     assert receipt.read_text(encoding="utf-8") == "{}"
-
-
-def test_a_cache_prefix_leaves_state_inside_a_studio_03_view_in_place(
-    notebook_path: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    revision = _build(created_one_view(notebook_path).view("dashboard"))
-    legacy = _move_to_legacy_catalog(notebook_path)
-    in_place = legacy / "dashboard" / ".artifacts"
-    monkeypatch.setattr(sys, "pycache_prefix", str(tmp_path / "output"))
-    prefixed = load_studio(notebook_path).view("dashboard")
-
-    _build(prefixed)
-
-    assert (in_place / "development.json").is_file()
-    monkeypatch.setattr(sys, "pycache_prefix", None)
-    assert _build(load_studio(notebook_path).view("dashboard")) == revision
-
-
-def test_doctor_reports_views_in_both_default_folders(notebook_path: Path) -> None:
-    studio = created_one_view(notebook_path)
-    shutil.copytree(studio.view_root, _legacy_catalog(notebook_path))
-
-    report = diagnose_dependencies(notebook_path)
-
-    assert any("exist in both" in issue.message for issue in report.issues)
 
 
 def test_a_late_writer_cannot_recreate_state_for_a_removed_view(
@@ -472,72 +352,6 @@ def test_a_late_writer_cannot_recreate_state_for_a_removed_view(
         pass
 
     assert not project.artifacts.parent.exists()
-
-
-def test_studio_03_views_keep_their_state_through_rename_and_removal(
-    notebook_path: Path,
-) -> None:
-    created_one_view(notebook_path)
-    prepare_view(notebook_path, "report")
-    _build(load_studio(notebook_path).view("report"))
-    legacy = _move_to_legacy_catalog(notebook_path)
-
-    renamed = rename_view(load_studio(notebook_path), "report", "summary")
-    summary = legacy / "summary"
-
-    assert (summary / "view.toml").is_file()
-    assert (summary / ".artifacts" / "development.json").is_file()
-    delete_view(renamed, "summary")
-    assert not summary.exists()
-    assert (legacy / "dashboard" / "view.toml").is_file()
-
-
-def test_the_first_view_inventory_names_a_studio_03_catalog(
-    notebook_path: Path,
-) -> None:
-    created_one_view(notebook_path)
-    _move_to_legacy_catalog(notebook_path)
-    _remove_configuration(notebook_path)
-    app = marimo_app(notebook_path)
-    edit_mode(app)
-
-    with TestClient(app) as client:
-        payload = client.get("/_marimo-studio/views").json()
-
-    assert payload["view_root"] == "__marimo__/studio/analysis"
-
-
-def test_view_creation_rejects_a_catalog_that_moved_before_its_lock(
-    notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    validate = create_module._validate_view_creation
-    calls = 0
-
-    def validate_after_a_studio_03_view_appears(*args: Any, **kwargs: Any) -> Any:
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            view = _legacy_catalog(notebook_path) / "report"
-            view.mkdir(parents=True)
-            view.joinpath("view.toml").write_text(
-                'schema = 1\nprovider = "marimo-studio/vanilla"\n', encoding="utf-8"
-            )
-        return validate(*args, **kwargs)
-
-    monkeypatch.setattr(
-        create_module,
-        "_validate_view_creation",
-        validate_after_a_studio_03_view_appears,
-    )
-
-    original = notebook_path.read_bytes()
-
-    with pytest.raises(WorkspaceGenerationConflictError):
-        prepare_view(notebook_path)
-
-    assert notebook_path.read_bytes() == original
-    assert not tuple(notebook_path.parent.joinpath("studio").glob("*/*/view.toml"))
 
 
 def test_a_view_recreated_outside_studio_starts_unbuilt(notebook_path: Path) -> None:
@@ -863,27 +677,6 @@ def test_a_linked_notebook_folder_in_the_host_state_directory_is_rejected(
     assert list(outside.iterdir()) == []
 
 
-def test_the_host_state_directory_rebuilds_a_studio_03_catalog_elsewhere(
-    notebook_path: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _build(created_one_view(notebook_path).view("dashboard"))
-    legacy = _move_to_legacy_catalog(notebook_path)
-    in_view = legacy / "dashboard" / ".artifacts" / "development.json"
-    receipt = in_view.read_bytes()
-    host = tmp_path / "host-state"
-    monkeypatch.setenv("MARIMO_STUDIO_STATE_DIR", str(host))
-    project = load_studio(notebook_path).view("dashboard")
-    builds = _count_provider_builds(monkeypatch, project)
-
-    _build(project)
-
-    assert builds == ["dashboard"]
-    assert project.artifacts.is_relative_to(host.resolve())
-    assert in_view.read_bytes() == receipt
-
-
 def test_a_configured_catalog_rebuilds_state_left_inside_its_views(
     notebook_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1029,25 +822,6 @@ def test_other_accounts_cannot_read_a_notebook_state_folder(
 
     folder = project.locations.state_root
     assert stat.S_IMODE(folder.stat().st_mode) & 0o077 == 0
-
-
-@pytest.mark.skipif(
-    sys.platform == "win32", reason="symlink creation needs elevated Windows access"
-)
-def test_a_linked_manifest_in_the_studio_03_folder_names_no_view(
-    notebook_path: Path,
-    tmp_path: Path,
-) -> None:
-    created_one_view(notebook_path)
-    elsewhere = tmp_path / "elsewhere.toml"
-    elsewhere.write_text('schema = 1\nprovider = "marimo-studio/vanilla"\n')
-    stray = _legacy_catalog(notebook_path) / "report"
-    stray.mkdir(parents=True)
-    stray.joinpath("view.toml").symlink_to(elsewhere)
-
-    studio = load_studio(notebook_path)
-
-    assert studio.view_root == notebook_path.parent / "studio" / "analysis"
 
 
 def test_a_new_view_keeps_state_that_a_reader_still_holds(

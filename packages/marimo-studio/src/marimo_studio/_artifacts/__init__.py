@@ -6,6 +6,7 @@ validates the complete file tree and confirms that the authored source is
 still the source that started the build.
 
 A failed or superseded build leaves the last successful publication available.
-Leases retain the exact revision used by a presentation, browser response, or
-export until that work finishes, then unreferenced revisions can be removed.
+Leases retain the exact revision a served view, browser response, validation,
+or export uses until that work finishes, then unreferenced revisions can be
+removed.
 """

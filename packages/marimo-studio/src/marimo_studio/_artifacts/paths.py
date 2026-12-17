@@ -5,16 +5,16 @@ from __future__ import annotations
 import hashlib
 import os
 import stat
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, cast
 
-from marimo_studio._artifacts.limits import (
+from marimo_studio._artifacts.records import ArtifactFile
+from marimo_studio._filesystem.budgets import (
     ARTIFACT_OUTPUT_BUDGET,
     FileBudgetTracker,
 )
-from marimo_studio._artifacts.records import ArtifactFile
 from marimo_studio._filesystem.errors import UnsafePathError
 from marimo_studio._filesystem.files import FileTree
 from marimo_studio._filesystem.paths import validate_relative_path
@@ -98,7 +98,7 @@ def verified_secure_file(
     label: str,
     *,
     require_single_link: bool = False,
-) -> Iterator[tuple[BinaryIO, os.stat_result]]:
+) -> Generator[tuple[BinaryIO, os.stat_result]]:
     """Keep one contained file descriptor stable for a bounded operation.
 
     ``require_single_link`` refuses a file that shares its inode with another

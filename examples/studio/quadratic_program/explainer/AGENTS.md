@@ -58,11 +58,10 @@ needs row objects.
 
 ## Add dependencies
 
-`index.html` links the Inter and Newsreader stylesheets from jsDelivr, and its
-inline `<style>` holds the page's tokens and layout. The fonts require browser
-network access and a hosting content security policy with `style-src` and
-`font-src` access to jsDelivr. The stylesheet's fallback fonts keep the page
-readable without them.
+The inline stylesheet in `index.html` sets the page layout and loads Geist
+from jsDelivr. The fonts require network access and a hosting content security
+policy that allows `font-src` access to jsDelivr. The system font provides
+the fallback. `controls.css` styles the native radio group and slider on phones.
 
 Import browser-ready ESM modules at the top of the module script. Prefer a
 versioned URL for maintained project source:
@@ -133,9 +132,10 @@ native output subtrees. Follow the installed Studio skill's
 `references/projections.md` for the shared contract:
 
 ```python
-import marimo_studio
+import agent_plugins
 
-print(marimo_studio.agent.skill().file("references/projections.md").read_text())
+skill = agent_plugins.locate("marimo-studio").skill("marimo-studio")
+print(skill.file("references/projections.md").read_text())
 ```
 
 ## Maintain project ignore rules

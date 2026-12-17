@@ -1,0 +1,37 @@
+{
+  "name": "@marimo-studio/outputs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./Marimo": "./src/Marimo.ts",
+    "./Routed": "./src/Routed.ts",
+    "./Static": "./src/Static.ts"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "test": "vp test"
+  },
+  "dependencies": {
+    "@marimo-studio/notebook": "workspace:*",
+    "@marimo-studio/protocol": "workspace:*",
+    "@marimo-team/host-protocol": "catalog:",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@marimo-team/client": "catalog:",
+    "@marimo-team/frontend": "catalog:",
+    "@marimo-team/islands": "catalog:",
+    "@marimo-team/marimo-api": "catalog:",
+    "@marimo-team/smart-cells": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "jotai": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

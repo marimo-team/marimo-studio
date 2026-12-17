@@ -1,0 +1,31 @@
+/* The `<progress>` bars of notebook libraries, as marimo's editor shows them.
+   Its compiled stylesheet leaves them to the browser. */
+.marimo progress {
+  --progress-track: var(--color-slate-200, #e2e8f0);
+  --progress-fill: var(--color-blue-500, #3080ff);
+
+  appearance: none;
+  background: var(--progress-track);
+  border: none;
+  border-radius: 9999px;
+  height: 0.5rem;
+  margin-right: 0.25rem;
+  overflow: hidden;
+}
+
+.marimo.dark progress {
+  --progress-track: color-mix(in srgb, var(--accent) 60%, transparent);
+  --progress-fill: var(--primary);
+}
+
+.marimo progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.marimo progress::-webkit-progress-value {
+  background: var(--progress-fill);
+}
+
+.marimo progress::-moz-progress-bar {
+  background: var(--progress-fill);
+}

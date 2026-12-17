@@ -4,14 +4,14 @@ from typing import Any, cast
 
 import pytest
 
-from marimo_studio.errors import ConfigurationError
-from marimo_studio.view_providers._host.registry import (
+from marimo_studio._providers.host.registry import (
     ProviderCandidate,
     ProviderRegistry,
 )
-from marimo_studio.view_providers._host.requirements import (
+from marimo_studio._providers.host.requirements import (
     resolve_launch_requirements,
 )
+from marimo_studio.errors import ConfigurationError
 
 from ..provider_test_support import (
     EntryPointStub,

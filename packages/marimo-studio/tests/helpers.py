@@ -1,18 +1,24 @@
 from __future__ import annotations
 
-import json
 import os
 import re
 from collections.abc import Callable, MutableMapping
 from pathlib import Path
 from typing import Any
 
-import marimo
-import pytest
-
 from marimo_studio._workspace.locations import CatalogLocations
 from marimo_studio._workspace.project_manifest import CatalogProject, load_view_project
 from marimo_studio.view_providers import ViewProject
+
+
+def script_metadata(toml: str) -> str:
+    """The PEP 723 ``script`` block that declares ``toml``.
+
+    A block written at column 0 of a string literal is, to tools that read PEP
+    723 metadata, the test module's own, so tests build the block here.
+    """
+    lines = (f"# {line}" if line else "#" for line in toml.splitlines())
+    return "\n".join(("# /// script", *lines, "# ///")) + "\n"
 
 
 def link_directory(target: Path, link: Path) -> None:
@@ -50,7 +56,7 @@ def empty_notebook_source() -> str:
     return (
         "import marimo\n"
         "\n"
-        f'__generated_with = "{marimo.__version__}"\n'
+        '__generated_with = "0.0.0"\n'
         "app = marimo.App()\n"
         "\n"
         "\n"
@@ -63,7 +69,7 @@ def no_display_notebook_source() -> str:
     return (
         "import marimo\n"
         "\n"
-        f'__generated_with = "{marimo.__version__}"\n'
+        '__generated_with = "0.0.0"\n'
         'app = marimo.App(app_title="No display results")\n'
         "\n"
         "\n"
@@ -105,7 +111,7 @@ def notebook_source(marker: Path, *, dependencies: tuple[str, ...] = ()) -> str:
         f"{metadata}"
         "import marimo\n"
         "\n"
-        f'__generated_with = "{marimo.__version__}"\n'
+        '__generated_with = "0.0.0"\n'
         "app = marimo.App()\n"
         "\n"
         "\n"
@@ -119,7 +125,7 @@ def notebook_source(marker: Path, *, dependencies: tuple[str, ...] = ()) -> str:
         "\n"
         "\n"
         "@app.cell\n"
-        "def _(x):\n"
+        "def result(x):\n"
         "    doubled = x * 2\n"
         "    doubled\n"
         "    return (doubled,)\n"
@@ -145,27 +151,6 @@ def update_notebook_config(
     os.replace(temporary, path)
 
 
-def write_marimohub_context(
-    directory: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    **fields: object,
-) -> Path:
-    """Publish a marimohub session context and point the process at it."""
-    path = directory / "marimohub-context.json"
-    context = {
-        "schema_version": 1,
-        "public_url": "https://hub.example/proxy/token/",
-        "notebook_url": "https://hub.example/projects/p/notebooks/n",
-        "exposure_mode": "proxy",
-        "persistence_mode": "workspace",
-        "session_mode": "edit",
-        **fields,
-    }
-    path.write_text(json.dumps(context), encoding="utf-8")
-    monkeypatch.setenv("MARIMOHUB_CONTEXT_FILE", str(path))
-    return path
-
-
 def load_standalone_project(root: Path) -> CatalogProject:
     """Load a view project outside any catalog with its state inside it."""
     return load_view_project(
@@ -187,4 +172,5 @@ def catalog_project(project: ViewProject) -> CatalogProject:
         locations=CatalogLocations.inside_views(
             project.root.parent / "notebook.py", project.root.parent
         ),
+        capabilities=(),
     )

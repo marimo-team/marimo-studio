@@ -6,28 +6,35 @@ observe, then gives the cause and the next step.
 
 ## Launch and environment
 
-**`CompatibilityError: Studio requires the published marimo <version> release`.**
-Studio requires the exact marimo release named in the message. Launch that
-release with the command in
-[Bind to the intended notebook](../SKILL.md#bind-to-the-intended-notebook).
+**`no-host-record`: the marimo command did not publish a host record.**
+`open`, `view export`, `validate --level runtime`, and
+`notebook inspect --runtime` start `marimo edit` with the `--marimo` command
+when no running marimo serves the notebook. That marimo must serve the host protocol at `/api/marimo/v1`. Pass
+`--marimo` a command that runs such a marimo in the notebook's environment,
+such as `--marimo "uv run marimo"`. `details.cause` holds marimo's own
+output.
 
-**`starters()` reports React, Svelte, Reveal.js, or Notebook Kit as unavailable.**
-The server environment lacks the `deno` extra. Restart the server with
-`marimo-studio[deno]`. Starting every session with the `deno` extra avoids
-this restart.
+**Runtime validation reports `cell-runtime-incomplete` with `The running notebook holds no cell with this cell's saved source`.**
+The user has the notebook open in marimo with unsaved edits. Ask them to
+save, then validate again.
 
-**`starters()` reports Typst, Quarto, or LaTeX as unavailable.**
-Typst needs the `typst` extra in the server environment. Restart the server
-with `marimo-studio[typst]`. Quarto needs Quarto 1.9.38 or newer on `PATH` before
-the server starts. Install it from https://quarto.org/docs/get-started/ or with
-`pixi global install quarto`, then restart the server. When the reason says the
-environment is not activated, Quarto comes from a pixi or conda environment
-that the server started without activating. Activate that environment, for
-example with `pixi shell`, then restart the server. LaTeX needs Tectonic 0.15
-or newer. Declare it in the notebook's `[tool.pixi.dependencies]` and open the
-notebook with `--sandbox=pixi`, or install it with `pixi global install
-tectonic` and restart the server. When the reason says the notebook's pixi
-environment is unavailable, the rest of the reason is pixi's error. Check the result with
+**`starters` reports React, Svelte, Reveal.js, or Notebook Kit as unavailable.**
+The environment that runs Studio lacks the `deno` extra. Run the command with
+`marimo-studio[deno]`, for example
+`uvx --from "marimo-studio[deno]" marimo-studio starters --target notebook.py`.
+
+**`starters` reports Typst, Quarto, or LaTeX as unavailable.**
+Typst needs the `typst` extra in the environment that runs Studio. Run the
+command with `marimo-studio[typst]`. Quarto needs Quarto 1.9.38 or newer on
+`PATH`. Install it from https://quarto.org/docs/get-started/ or with
+`pixi global install quarto`, then run the command again. When the reason says
+the environment is not activated, Quarto comes from a pixi or conda environment
+that the command started without activating. Activate that environment, for
+example with `pixi shell`, then run the command again. LaTeX needs Tectonic
+0.15 or newer. Declare it in the notebook's `[tool.pixi.dependencies]`, or
+install it with `pixi global install tectonic`. When the reason says the
+notebook's pixi environment is unavailable, the rest of the reason is pixi's
+error. Check the result with
 `marimo-studio starters --target notebook.py --json`.
 
 **A Studio command reports that the notebook uses a pixi workspace.**
@@ -78,49 +85,22 @@ without an image form. These reads place the output as marimo shows it, such
 as a PNG for a cell that ends with a matplotlib figure. Read the figure's
 variable with `marimo_output()` or `\marimographics` for a vector PDF.
 
-**The editor reports that `index.html` is missing after hours of work.**
-A `uvx` server runs from uv's cache. Cleaning or pruning that cache deletes the
-running server's static files. Restart the server.
-
-## Code mode
-
-**`RuntimeWarning: coroutine ... was never awaited`.**
-Methods on workspace and view handles, such as `status()`, `build()`,
-`show()`, and `preview_url()`, are coroutines. Await each call.
-`current_workspace()` and `workspace.view()` return handles directly.
-
-**`No running session for notebook ...` from `marimo pair`.**
-A headless server starts a notebook's kernel when a browser opens it. Open the
-notebook's editor URL, such as `http://localhost:2718/?file=notebook.py` for a
-folder server, then retry. Keep that tab open while you work.
-
-**Variables or view handles disappear between executions.**
-Each `pair execute` runs in a fresh scratchpad. Reacquire handles as in
-[Bind to the intended notebook](../SKILL.md#bind-to-the-intended-notebook),
-and read a publication hold back as in [authoring](authoring.md).
-
 ## Views
 
 **`LastViewError: Studio keeps at least one view`.**
-To change a name, rename the view. To replace a view, create and show
-the replacement, then remove the old view, as in
-[Select or create the view](../SKILL.md#select-or-create-the-view). Removing
-the default view promotes the first remaining view to default.
-
-**`view-in-use` from `marimo-studio view remove` or `view rename`.**
-A running Studio server holds that view's artifacts. Remove or rename it from
-code mode in that notebook, for example with
-`await workspace.view("<name>").rename("<new-name>")`.
+To change a name, rename the view. To replace a view, create and build the
+replacement, then remove the old view, as in
+[authoring](authoring.md#rename-or-replace-a-view). Removing the default view
+promotes the first remaining view to default.
 
 **`PublicationHeldError` or `publication-held` from `hold_publication()` or a view rename.**
 Another publication hold is active on that view. Release it with its token as
 in [authoring](authoring.md), or wait for the expiry named in the message.
 
-**The starter lists targets such as `cell-1`, `cell-4`, and `cell-10`.**
-Starters place every displayable cell and bind a `cell-N` alias for each
-anonymous one. Replace those targets with names from the notebook. Name a cell
-with `ctx.edit_cell(cell_id, name="summary")` when the name belongs in the
-notebook, or bind an alias with `workspace.bind()`.
+**The starter leaves out a cell.**
+Starters place every displayable cell that has a name. Name the cell's
+function in the notebook file, then create the view again or add
+`<marimo-cell name="...">` for it.
 
 **A build fails with `path:line:column: message. Inspect the view to list 2 more diagnostics.`**
 The exception carries the first diagnostic. Read every diagnostic of the
@@ -139,41 +119,15 @@ view that uses it, and rebuild every view after changing a copy.
 
 ## Verification
 
-**`No Studio tab is connected to this notebook session`, or a preview waiting for `the Studio tab this preview follows`.**
-A server preview follows the Studio tab connected to the notebook session.
-Open or reload the notebook in Studio, then request a new preview URL.
+**`data-marimo-studio-state` is `error`.**
+The page's notebook connection failed for good, for example because
+`marimo-studio open` stopped. `marimoStudio.diagnostics()` lists the problem
+with scope `runtime`. Start `open` again and open the view from a link it
+prints.
 
-**The page is blank and `data-marimo-studio-state` is `error`.**
-A view script threw. The page shows the built file and position, such as
-`main.js:2:23: TypeError: <message>`, or `inline script` for a module script
-inside the HTML document. `marimoStudio.diagnostics()` lists it with the `view-script-error`
-code. Fix the view source, build the view, then reload the page.
-
-**The page shows `Latest build failed. Showing the previous build.`**
-The latest build failed, and the page keeps showing the previous build.
-`marimoStudio.diagnostics()` lists the build's first error, with its source
-location when it has one. Follow the diagnostic's hint, then build the view
-again.
-
-**A Prepared export stops at `Export verification requires Web Crypto SHA-256.`**
-The diagnostic code is `static-runtime-failed`. The page loaded over plain HTTP
-on a host other than a loopback name, where browsers withhold Web Crypto. Serve
-the folder over HTTPS. See
-[verification](verification.md#verify-at-the-origin-people-open).
-
-**Browser automation in the Studio tab cannot read the view.**
-The Studio tab renders the view in a sandboxed frame. Use frame-aware
-automation, or open the view's preview URL as in
-[verification](verification.md).
-
-**`ScreenshotError: Playwright is not installed.` from marimo code mode.**
-marimo's `ctx.screenshot()` from `marimo._code_mode` captures one notebook
-cell's output and needs Playwright in the kernel environment. Capture a view
-by opening its preview URL with an external browser tool.
-
-**Projected output still shows old content after a restart.**
-marimo can restore cells as stale. Run stale cells in the live notebook before
-checking projected output.
+**An exported folder opened from disk shows no notebook results.**
+Browsers block the folder's scripts on `file://` pages. Serve the folder over
+HTTP, for example with `python -m http.server --directory dist/dashboard`.
 
 ## Data in views
 
@@ -182,12 +136,6 @@ A projected JSON value must encode within 1,000,000 bytes and a projected
 dataframe within 64 MiB of Arrow IPC. Project tables as dataframes, filter or
 aggregate them in the notebook, or split the data into per-item values and
 select one at runtime, as in [projections](projections.md#select-targets).
-Runtime selection needs the Python or Browser runtime.
-
-**A value host fails with `response-too-large`.**
-The values a view projects from one cell share 1,000,000 bytes of JSON and
-128 MiB of Arrow, or 64 MiB of Arrow in the Browser runtime. Project fewer
-values from that cell, or move large tables into separate cells.
 
 **A click in custom view code needs to change a notebook computation.**
 Route the change through a native marimo control, as in
@@ -198,9 +146,16 @@ The host lacks `data-marimo-allow="*"`, so its mount accepts its authored
 selector alone. Add the wildcard to every host whose selector changes in the
 browser.
 
-## Share a result
+**`view export` fails with `export-error` for a host with `data-marimo-allow="*"`.**
+An export records only the values the page declares, and a wildcard host can
+read any value. Give each value the host shows its own literal host or a
+`[values.NAME]` entry in `view.toml`, then remove the wildcard.
 
-**`marimo export html` writes the notebook page when a view was expected.**
-Export the Studio view with `marimo-studio view export`, or
-`await view.export(path, runtime=...)` in code mode, after choosing the
-runtime in [delivery](delivery.md). Serve the output directory over HTTP.
+**A build fails with `view-values-invalid`, `value-undeclared`, or `value-not-acceptable`.**
+`view-values-invalid` means a `[values.NAME]` entry or `rules` path in
+`view.toml` is malformed or points to a missing `.py` file or function.
+`value-undeclared` means a host or render names a value that is neither a
+selector nor declared under `[values.NAME]`. `value-not-acceptable` means a
+host's read media types share no entry with the declared value's `accept`
+list: align `accept` in `view.toml` with the host, or remove `accept` from
+the declaration.

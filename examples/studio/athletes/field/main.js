@@ -355,16 +355,16 @@ const setMode = (mode) => {
 };
 
 const resize = () => {
-  const width = innerWidth;
-  const height = innerHeight;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
-  const narrow = width <= 760;
-  field.position.set(narrow ? 0 : 3.2, narrow ? 3.05 : 0, 0);
-  field.scale.setScalar(narrow ? 0.44 : 1);
-  material.size = narrow ? 0.15 : 0.075;
+  const narrow = width <= 760 || getComputedStyle(canvas).position === "static";
+  field.position.set(narrow ? 0 : 3.2, 0, 0);
+  field.scale.setScalar(narrow ? 0.88 * Math.min(camera.aspect, 1) : 1);
+  material.size = narrow ? 0.14 : 0.075;
   requestRender();
 };
 
@@ -474,6 +474,23 @@ for (const host of document.querySelectorAll("marimo-cell, marimo-output")) {
   host.addEventListener("keydown", (event) => event.stopPropagation());
 }
 
+// Shower turns a one-finger touchstart into a chapter change. Chapter text
+// scrolls on short screens and its sport control opens the native picker.
+document.querySelector(".slides").addEventListener("touchstart", (event) => {
+  if (event.touches.length === 1) event.stopPropagation();
+}, { passive: true });
+
+const formatCount = (host, value) => {
+  if (Number.isInteger(value)) host.textContent = numberFormat.format(value);
+};
+const slides = document.querySelector(".slides");
+slides.addEventListener("marimo-value-updated", (event) => {
+  formatCount(event.target, event.detail.value);
+});
+for (const host of slides.querySelectorAll("[mo-value]")) {
+  formatCount(host, host.marimoValue);
+}
+
 const shower = new Shower({ containerSelector: "#app-shell" });
 const updateControls = () => {
   const index = Math.max(0, shower.activeSlideIndex);
@@ -563,7 +580,8 @@ const stopValue = observeMarimoValue(source, {
 });
 
 resize();
-addEventListener("resize", resize);
+const canvasResize = new ResizeObserver(resize);
+canvasResize.observe(canvas);
 document.querySelector("#app-shell")?.setAttribute("data-ready", "");
 
 addEventListener(
@@ -573,7 +591,7 @@ addEventListener(
     stopSelection();
     if (animationFrame !== undefined) cancelAnimationFrame(animationFrame);
     animationFrame = undefined;
-    removeEventListener("resize", resize);
+    canvasResize.disconnect();
     reducedMotion.removeEventListener("change", updateMotionPreference);
     points?.geometry.dispose();
     orbitGuides.children.forEach((ring) => ring.geometry.dispose());

@@ -21,10 +21,10 @@ from marimo_studio._artifacts.repository import (
     read_build_state,
 )
 from marimo_studio._artifacts.retention import lease_published_artifact
+from marimo_studio._providers.host.registry import provider_registry
 from marimo_studio._views.build import publish_view as publish_artifact_lease
 from marimo_studio._workspace.project_manifest import CatalogProject
 from marimo_studio.errors import ConfigurationError, ViewProjectError
-from marimo_studio.view_providers._host import provider_registry
 
 from ..artifact_test_support import (
     profile_path as _profile_path,

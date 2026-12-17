@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import TypeVar
 
 from marimo_studio._processes.operation import ProviderCancellation
+from marimo_studio._processes.ownership import settle_ownership
+from marimo_studio._processes.supervisor import find_process_cleanup_error
+
+_T = TypeVar("_T")
 
 
 class _ProviderCancellationFacade(ProviderCancellation):
@@ -79,7 +85,7 @@ def current_provider_operation() -> ProviderOperationControl | None:
 @contextmanager
 def provider_cancellation(
     control: ProviderOperationControl | ProviderCancellation,
-) -> Iterator[None]:
+) -> Generator[None]:
     """Install one cancellation owner for a synchronous provider operation."""
     if isinstance(control, ProviderOperationControl):
         operation = control
@@ -94,3 +100,33 @@ def provider_cancellation(
     finally:
         _CURRENT_PROVIDER_OPERATION.reset(operation_token)
         _CURRENT_PROVIDER_CANCELLATION.reset(cancellation_token)
+
+
+async def run_provider_operation(
+    operation: Callable[[], _T],
+    *,
+    discard: Callable[[_T], None] | None = None,
+) -> _T:
+    """Cancel and drain provider work when its awaiting owner is cancelled."""
+    control = ProviderOperationControl()
+
+    def run() -> _T:
+        with provider_cancellation(control):
+            return operation()
+
+    worker = asyncio.create_task(asyncio.to_thread(run))
+    try:
+        return await asyncio.shield(worker)
+    except asyncio.CancelledError as cancellation:
+        control.cancel()
+        results, _repeated_cancellation = await settle_ownership(
+            asyncio.gather(worker, return_exceptions=True)
+        )
+        result = results[0]
+        if isinstance(result, BaseException):
+            cleanup = find_process_cleanup_error(result)
+            if cleanup is not None:
+                raise cleanup from cancellation
+        elif discard is not None:
+            discard(result)
+        raise cancellation

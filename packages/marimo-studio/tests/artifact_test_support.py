@@ -12,6 +12,7 @@ import pytest
 
 from marimo_studio._artifacts.paths import artifact_root
 from marimo_studio._artifacts.records import ViewArtifact
+from marimo_studio._providers.host.registry import provider_registry
 from marimo_studio._views.build import publish_view as publish_artifact_lease
 from marimo_studio._workspace.locations import CatalogLocations
 from marimo_studio._workspace.project_manifest import (
@@ -20,7 +21,6 @@ from marimo_studio._workspace.project_manifest import (
     load_view_project,
 )
 from marimo_studio.view_providers import BuildProfile, BuildRequest
-from marimo_studio.view_providers._host import provider_registry
 
 from .helpers import load_standalone_project
 
@@ -42,7 +42,7 @@ def project(tmp_path: Path, *, state_outside: bool = False) -> CatalogProject:
     root = tmp_path / "view"
     root.mkdir(parents=True)
     (root / "view.toml").write_text(
-        encode_view_manifest("marimo-studio/vanilla"),
+        encode_view_manifest("marimo-studio/vanilla", ()),
         encoding="utf-8",
     )
     (root / "index.html").write_text(

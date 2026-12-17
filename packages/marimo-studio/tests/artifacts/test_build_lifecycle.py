@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import shutil
-from collections.abc import Iterator
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
@@ -29,8 +29,9 @@ from marimo_studio._artifacts.repository import (
 from marimo_studio._artifacts.retention import ArtifactLease, lease_published_artifact
 from marimo_studio._filesystem.files import FileTree, Version
 from marimo_studio._processes.cancellation import ProviderOperationControl
+from marimo_studio._providers.host.registry import provider_registry
 from marimo_studio._views.build import publish_view as publish_artifact_lease
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio._workspace.generation import view_generation
 from marimo_studio._workspace.project_manifest import CatalogProject
 from marimo_studio._workspace.view_owners import (
@@ -51,7 +52,6 @@ from marimo_studio.view_providers import (
     ProviderAvailability,
     SourceLocation,
 )
-from marimo_studio.view_providers._host import provider_registry
 
 from ..artifact_test_support import (
     change_document as _change_document,
@@ -196,7 +196,7 @@ def test_build_content_hashing_finishes_before_the_mutation_lock(
     repository_files = repository_module.artifact_files
 
     @contextmanager
-    def observed_lock(view_root: Path, view_name: str) -> Iterator[None]:
+    def observed_lock(view_root: Path, view_name: str) -> Generator[None]:
         nonlocal inside_lock
         with mutation_lock(view_root, view_name):
             inside_lock = True

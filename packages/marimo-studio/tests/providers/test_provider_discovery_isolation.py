@@ -12,18 +12,18 @@ from pathlib import Path
 import pytest
 
 from marimo_studio._processes.cancellation import provider_cancellation
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._providers.host.operations.process import (
+    ProviderOperationCancelled,
+)
+from marimo_studio._providers.host.registry import (
+    ProviderCandidate,
+    ProviderRegistry,
+)
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio.errors import ConfigurationError
 from marimo_studio.view_providers import (
     ProviderAvailability,
     ProviderCancellation,
-)
-from marimo_studio.view_providers._host.operations.process import (
-    ProviderOperationCancelled,
-)
-from marimo_studio.view_providers._host.registry import (
-    ProviderCandidate,
-    ProviderRegistry,
 )
 
 from ..provider_test_support import inspection, provider_starter_context
@@ -254,9 +254,9 @@ def test_cancelled_parallel_catalog_probes_drain_every_provider_process(
     monkeypatch: pytest.MonkeyPatch,
     operation: str,
 ) -> None:
+    import marimo_studio._providers.host.registry as providers_module
     import marimo_studio._views.catalog as catalog_module
-    import marimo_studio.view_providers._host as providers_module
-    from marimo_studio._processes.provider_operation import run_provider_operation
+    from marimo_studio._processes.cancellation import run_provider_operation
 
     monkeypatch.setenv("PYTHONPATH", str(Path(__file__).parents[2]))
     marker = tmp_path / f"{operation}-pids"

@@ -9,17 +9,19 @@ Immediately before publication, Studio confirms that the live source still
 matches the snapshot that was built. Matching published output may be reused
 after the same check. A failed, cancelled, or superseded build records its
 diagnostics while preserving the last successful publication when one exists.
-This service backs direct builds, live development, presentation capture, and
+This service backs direct builds, live development, validation, serving, and
 static export.
 """
 
 from __future__ import annotations
 
+import asyncio
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import replace
 from functools import partial
+from pathlib import Path
 from typing import Protocol
 
 from marimo_studio._artifacts.codec import receipt_diagnostics
@@ -48,27 +50,32 @@ from marimo_studio._processes.cancellation import (
     ProviderOperationControl,
     current_provider_operation,
     provider_cancellation,
-)
-from marimo_studio._processes.provider_operation import (
-    raise_process_cleanup,
     run_provider_operation,
 )
 from marimo_studio._processes.provider_runner import (
     DEFAULT_PROVIDER_COMMAND_TIMEOUT,
     create_provider_runner,
 )
-from marimo_studio._processes.supervisor import ProcessCleanupError
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._processes.supervisor import (
+    ProcessCleanupError,
+    raise_process_cleanup,
+)
+from marimo_studio._providers.host.identity import ProviderProvenance
+from marimo_studio._providers.host.registry import provider_registry
 from marimo_studio._views.instrumentation import (
     authored_diagnostics,
     instrument_sites,
     missing_site_diagnostics,
     unknown_render_diagnostics,
 )
+from marimo_studio._views.plan import PlanError, load_plan
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio._views.provider_cache import provider_cache_root
 from marimo_studio._views.publication_hold import read_publication_hold
 from marimo_studio._views.records import DiagnosticsError, ViewBuild
 from marimo_studio._views.renders import Renderer, renderer_missing
+from marimo_studio._views.values import ValuesError, load_values
+from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.generation import view_generation
 from marimo_studio._workspace.mutation_lock import view_build_lock, view_mutation_lock
 from marimo_studio._workspace.project_manifest import (
@@ -76,6 +83,7 @@ from marimo_studio._workspace.project_manifest import (
     load_view_project,
 )
 from marimo_studio._workspace.tools import notebook_tools
+from marimo_studio._workspace.view_owners import require_view_generations
 from marimo_studio.errors import (
     ConfigurationError,
     ViewGenerationConflictError,
@@ -93,8 +101,6 @@ from marimo_studio.view_providers import (
     ViewProject,
 )
 from marimo_studio.view_providers._artifact_sites import render_sites
-from marimo_studio.view_providers._host import provider_registry
-from marimo_studio.view_providers._host.records import ProviderProvenance
 
 
 class BuildProvider(Renderer, Protocol):
@@ -319,7 +325,7 @@ def _stable_artifact_commit(
     expected_generation: str | None,
     *,
     build_started: bool,
-) -> Iterator[Callable[[], ProjectDiagnostic | None]]:
+) -> Generator[Callable[[], ProjectDiagnostic | None]]:
     """Keep Studio source writes out of the final identity and receipt transaction."""
     with view_mutation_lock(project.root.parent, project.name):
         _require_build_generation(project, expected_generation)
@@ -599,6 +605,18 @@ def _publish_locked(
                     revision,
                 )
             try:
+                load_plan(snapshot.root)
+            except PlanError as error:
+                record_build_failure(
+                    project, profile, (error.diagnostic,), started, revision
+                )
+            try:
+                declared = load_values(snapshot.root)
+            except ValuesError as error:
+                record_build_failure(
+                    project, profile, (error.diagnostic,), started, revision
+                )
+            try:
                 sites, insertions = instrument_sites(
                     snapshot.root,
                     snapshot_inspection.sites,
@@ -710,6 +728,7 @@ def _publish_locked(
                 revision,
                 started,
                 template=template,
+                declared=declared,
             )
             report = replace(
                 report,
@@ -836,4 +855,29 @@ async def build_view_project(
             profile=profile,
             expected_generation=expected_generation,
         ),
+    )
+
+
+async def build_view(
+    notebook: Path,
+    view: str,
+    *,
+    profile: BuildProfile = "development",
+    expected_catalog_generation: str | None = None,
+    expected_generation: str | None = None,
+) -> ViewBuild:
+    """Build the browser page for one view."""
+    if profile not in {"development", "production"}:
+        raise ValueError("profile must be development or production")
+    studio = await asyncio.to_thread(load_studio, notebook)
+    require_view_generations(
+        studio,
+        view,
+        expected_catalog_generation=expected_catalog_generation,
+        expected_generation=expected_generation,
+    )
+    return await build_view_project(
+        studio.view(view),
+        profile=profile,
+        expected_generation=expected_generation,
     )

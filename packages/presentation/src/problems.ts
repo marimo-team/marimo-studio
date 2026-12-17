@@ -1,0 +1,66 @@
+/**
+ * Describe a notebook failure for a page: a stable `code`, a message, and a
+ * hint when the person can act on it.
+ *
+ * @module
+ */
+import * as Client from "@marimo-studio/notebook/Client";
+import * as Notebook from "@marimo-studio/notebook/Notebook";
+import * as Problems from "@marimo-team/host-protocol/Problems";
+import { Cause, Option, Schema } from "effect";
+
+export interface Problem {
+  readonly code: string;
+  readonly message: string;
+  readonly hint?: string | undefined;
+}
+
+/** A problem the page finds itself, such as a name no cell binds. */
+export class PageError extends Schema.TaggedError<PageError>()("PageError", {
+  code: Schema.String,
+  message: Schema.String,
+  hint: Schema.optional(Schema.String),
+}) {}
+
+/** A failure a page describes: the notebook's, or one the page finds itself. */
+export type Failure = Notebook.StreamError | Notebook.CommandError | PageError;
+
+const PROBLEM_TYPE = /^urn:(?:marimo|marimo-studio):problem:/;
+
+const hints = new Map([
+  ["unauthorized", "Open a view link that `marimo-studio open` printed again."],
+  ["forbidden", "Add the capability to the view's `view.toml` to allow it."],
+]);
+
+const isPageError = Schema.is(PageError);
+const isLocal = Schema.is(Schema.Union([Notebook.NotebookError, Client.ClientError]));
+const isProblem = Schema.is(Problems.UnknownProblem);
+
+const unreachable = (cause: unknown): Problem => ({
+  code: "connection-failed",
+  message: cause instanceof Error ? cause.message : "Studio could not reach the notebook.",
+});
+
+const describeError = (error: Failure): Problem => {
+  if (isPageError(error)) {
+    return { code: error.code, message: error.message, hint: error.hint };
+  }
+  if (isLocal(error)) {
+    return { code: error.reason, message: error.message, hint: hints.get(error.reason) };
+  }
+  if (isProblem(error) && PROBLEM_TYPE.test(error.type)) {
+    const code = error.type.replace(PROBLEM_TYPE, "");
+    return { code, message: error.detail ?? error.title, hint: hints.get(code) };
+  }
+  return unreachable(error);
+};
+
+/**
+ * The problem `cause` describes: its failure, a host problem, a local
+ * refusal, or a transport failure, and for a defect a transport failure.
+ */
+export const describe = (cause: Cause.Cause<Failure>): Problem =>
+  Option.match(Cause.findErrorOption(cause), {
+    onNone: () => unreachable(Cause.squash(cause)),
+    onSome: describeError,
+  });

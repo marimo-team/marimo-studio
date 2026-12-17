@@ -7,8 +7,9 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from marimo_studio._artifacts.repository import read_profile_state
+from marimo_studio._providers.host.registry import ProviderRegistry
 from marimo_studio._views.build import build_view_project_sync
-from marimo_studio._views.inspection import inspect_view_project_sync
+from marimo_studio._views.project_inspection import inspect_view_project_sync
 from marimo_studio._workspace.project_manifest import (
     CatalogProject,
     encode_view_manifest,
@@ -35,7 +36,6 @@ from marimo_studio.view_providers._artifact_sites import (
     artifact_sites,
     inspection_sites,
 )
-from marimo_studio.view_providers._host.registry import ProviderRegistry
 from marimo_studio.view_providers._validation import accept_diagnostics
 
 from ..helpers import catalog_project
@@ -126,7 +126,9 @@ def _project(
     root = tmp_path / "view"
     root.mkdir()
     key = registry.ids[0]
-    root.joinpath("view.toml").write_text(encode_view_manifest(key), encoding="utf-8")
+    root.joinpath("view.toml").write_text(
+        encode_view_manifest(key, ()), encoding="utf-8"
+    )
     root.joinpath(ENTRY).write_bytes(page)
     project = ViewProject("dashboard", root, root / "view.toml", key, {})
     return catalog_project(project), provider

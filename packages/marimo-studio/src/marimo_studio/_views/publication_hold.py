@@ -12,13 +12,18 @@ from pathlib import Path
 from typing import Literal
 
 from marimo_studio._filesystem.files import FileTree
+from marimo_studio._workspace.config import load_studio_definition, validate_view_name
 from marimo_studio._workspace.generation import view_name_generation
-from marimo_studio._workspace.mutation_lock import view_mutation_lock
+from marimo_studio._workspace.mutation_lock import (
+    view_mutation_lock,
+    workspace_catalog_lock,
+)
 from marimo_studio.errors import (
     ConfigurationError,
     PublicationHeldError,
     ViewGenerationConflictError,
     ViewNotFoundError,
+    WorkspaceGenerationConflictError,
 )
 
 DEFAULT_PUBLICATION_HOLD_SECONDS = 300.0
@@ -212,3 +217,47 @@ def release_publication_hold(
         released = replace(current, released=True)
         _write_hold(root, released)
         return released
+
+
+def hold_view_publication(
+    notebook: Path,
+    view: str,
+    *,
+    owner: str,
+    ttl: float = DEFAULT_PUBLICATION_HOLD_SECONDS,
+    expected_generation: str | None = None,
+) -> PublicationHold:
+    """Retain the current publication during a bounded source-editing interval."""
+
+    validate_view_name(view)
+    root = load_studio_definition(notebook).view_root
+    with workspace_catalog_lock(root):
+        if load_studio_definition(notebook).view_root != root:
+            raise WorkspaceGenerationConflictError()
+        return acquire_publication_hold(
+            root / view,
+            owner=owner,
+            ttl=ttl,
+            expected_generation=expected_generation,
+        )
+
+
+def release_view_publication(
+    notebook: Path,
+    view: str,
+    token: str,
+    *,
+    expected_generation: str | None = None,
+) -> PublicationHold | None:
+    """Release a matching hold so current source can publish again."""
+
+    validate_view_name(view)
+    root = load_studio_definition(notebook).view_root
+    with workspace_catalog_lock(root):
+        if load_studio_definition(notebook).view_root != root:
+            raise WorkspaceGenerationConflictError()
+        return release_publication_hold(
+            root / view,
+            token,
+            expected_generation=expected_generation,
+        )

@@ -10,25 +10,34 @@ from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeAlias
 
 import tomlkit
 
 from marimo_studio._filesystem.errors import UnsafePathError
 from marimo_studio._filesystem.files import FileTree, Version
+from marimo_studio._filesystem.ignore import IGNORE_ALL, IGNORE_FILE
 from marimo_studio._filesystem.names import is_temporary_name, temporary_kind
 from marimo_studio._filesystem.paths import validate_portable_path_component
 from marimo_studio._workspace.models import (
     RESERVED_VIEW_NAMES,
     VIEW_NAME_MAX_BYTES,
     VIEW_PATTERN,
+    StudioWorkspace,
 )
 from marimo_studio._workspace.mutation_lock import (
     view_mutation_lock,
     workspace_catalog_lock,
 )
+from marimo_studio._workspace.project_manifest import CatalogProject
 from marimo_studio._workspace.toml import parse_toml
 from marimo_studio._workspace.transactions import write_file_transaction
-from marimo_studio.errors import ConfigurationError
+from marimo_studio.errors import (
+    ConfigurationError,
+    ViewGenerationConflictError,
+    ViewNotFoundError,
+    WorkspaceGenerationConflictError,
+)
 
 VIEW_OWNER_DIRECTORY = ".owners"
 _VIEW_OWNER_SCHEMA = 1
@@ -143,11 +152,30 @@ def view_owner_transition(
     name: str,
     *,
     present: bool,
-) -> tuple[Path, str, Version | None]:
+) -> tuple[dict[Path, str], dict[Path, Version | None]]:
     """Plan a fresh incarnation against the current owner identity."""
     path = view_owner_path(view_root, name)
     _owner, identity = view_owner_snapshot(view_root, name)
-    return path, encode_view_owner(present=present), identity
+    writes = {path: encode_view_owner(present=present)}
+    expected: dict[Path, Version | None] = {path: identity}
+    _ignore_owners(view_root, writes, expected)
+    return writes, expected
+
+
+def _ignore_owners(
+    view_root: Path,
+    writes: dict[Path, str],
+    expected: dict[Path, Version | None],
+) -> None:
+    """Add the owner directory's ignore file to a write plan when it has none.
+
+    Owner records are local state: a fresh checkout gets new ones, so the
+    directory keeps itself out of version control.
+    """
+    path = view_root / VIEW_OWNER_DIRECTORY / IGNORE_FILE
+    if FileTree(view_root.parent).stat(path) is None:
+        writes[path] = IGNORE_ALL
+        expected[path] = None
 
 
 def _owner_snapshots(
@@ -161,6 +189,8 @@ def _owner_snapshots(
         raise ConfigurationError(f"View owner path is not a directory: {owners_root}")
     owners: dict[str, tuple[ViewOwner, Version]] = {}
     for path in tree.children(owners_root):
+        if path.name == IGNORE_FILE:
+            continue
         if is_temporary_name(path.name):
             raise _ViewOwnerTransactionInProgress(path)
         try:
@@ -201,6 +231,8 @@ def reconcile_view_owners(
         if writes:
             with ExitStack() as locks:
                 for path in sorted(writes):
+                    if path.name == IGNORE_FILE:
+                        continue
                     locks.enter_context(
                         view_mutation_lock(
                             view_root,
@@ -281,6 +313,8 @@ def _view_owner_writes(
         path = view_owner_path(view_root, name)
         writes[path] = encode_view_owner(present=False)
         expected[path] = identity
+    if owners or writes:
+        _ignore_owners(view_root, writes, expected)
     return writes, expected
 
 
@@ -295,10 +329,91 @@ def ensure_present_view_owner(view_root: Path, name: str) -> ViewOwner:
             return owner
         path = view_owner_path(view_root, name)
         source = encode_view_owner(present=True)
-        with write_file_transaction(
-            view_root.parent,
-            {path: source},
-            expected={path: identity},
-        ):
+        writes = {path: source}
+        expected: dict[Path, Version | None] = {path: identity}
+        _ignore_owners(view_root, writes, expected)
+        with write_file_transaction(view_root.parent, writes, expected=expected):
             pass
         return decode_view_owner(source, path)
+
+
+@dataclass(frozen=True)
+class AbsentViewOwner:
+    """A catalog generation in which the observed view name was absent."""
+
+    catalog_generation: str
+
+    @property
+    def view_generation(self) -> None:
+        return None
+
+
+@dataclass(frozen=True)
+class PresentViewOwner:
+    """The catalog and view generations for one observed view incarnation."""
+
+    catalog_generation: str
+    view_generation: str
+
+
+ObservedViewOwner: TypeAlias = AbsentViewOwner | PresentViewOwner
+
+
+def observed_view_owner(
+    catalog_generation: str,
+    view_generation: str | None,
+) -> ObservedViewOwner:
+    """Return the owner for a view name observed in one catalog generation."""
+    if view_generation is None:
+        return AbsentViewOwner(catalog_generation)
+    return PresentViewOwner(catalog_generation, view_generation)
+
+
+def workspace_view_owner(studio: StudioWorkspace, name: str) -> ObservedViewOwner:
+    """Capture whether one view name is present in the current workspace."""
+    return observed_view_owner(
+        studio.catalog_generation,
+        studio.view_generations.get(name),
+    )
+
+
+def require_owned_view(
+    studio: StudioWorkspace,
+    name: str,
+    owner: PresentViewOwner | None,
+) -> CatalogProject:
+    """Return the named view for a catalog change its caller still owns.
+
+    A catalog change checks the catalog generation first, so a stale handle
+    reports a workspace conflict and the client reloads the whole catalog.
+    Without an owner the change acts on the current catalog.
+    """
+    if owner is not None:
+        if studio.catalog_generation != owner.catalog_generation:
+            raise WorkspaceGenerationConflictError()
+        generation = studio.view_generations.get(name)
+        if generation != owner.view_generation:
+            raise ViewGenerationConflictError(name, generation)
+    project = studio.views.get(name)
+    if project is None:
+        raise ViewNotFoundError(name, available=tuple(studio.views))
+    return project
+
+
+def require_view_generations(
+    studio: StudioWorkspace,
+    view: str | None,
+    *,
+    expected_catalog_generation: str | None,
+    expected_generation: str | None,
+) -> None:
+    """Check a view operation against its captured generations."""
+    if view is not None and expected_generation is not None:
+        current_generation = studio.view_generations.get(view)
+        if current_generation != expected_generation:
+            raise ViewGenerationConflictError(view, current_generation)
+    if (
+        expected_catalog_generation is not None
+        and studio.catalog_generation != expected_catalog_generation
+    ):
+        raise WorkspaceGenerationConflictError()

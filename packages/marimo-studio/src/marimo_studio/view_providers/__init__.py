@@ -28,6 +28,7 @@ with ``create_starter`` ships starter files as package data.
 through the same steps as Studio.
 """
 
+from marimo_studio._host.grant import ViewCapability
 from marimo_studio._notebook.records import (
     CellConfigSpec,
     CellKind,
@@ -42,6 +43,7 @@ from marimo_studio._processes.operation import (
     ProviderCommandResult,
     ProviderRunner,
 )
+from marimo_studio._processes.tools import find_tool
 from marimo_studio.view_providers._records import (
     BuildInput,
     BuildInputKind,
@@ -90,8 +92,8 @@ from marimo_studio.view_providers._starters import (
     script_json,
 )
 from marimo_studio.view_providers._toolkit import (
+    RUNTIME_MODULE,
     copy_inputs,
-    find_tool,
     probe_tool,
     project_files,
     project_path,
@@ -100,6 +102,7 @@ from marimo_studio.view_providers._toolkit import (
 from marimo_studio.view_providers._validation import parse_accept
 
 __all__ = [
+    "RUNTIME_MODULE",
     "BuildInput",
     "BuildInputKind",
     "BuildProfile",
@@ -148,6 +151,7 @@ __all__ = [
     "StarterMarkers",
     "StarterPlan",
     "StarterSetting",
+    "ViewCapability",
     "ViewProject",
     "ViewProvider",
     "copy_inputs",

@@ -100,6 +100,21 @@ figcaption,
   font-size: 0.92rem;
 }
 
+[mo-value^="seismic_analysis.weekly.period_"] {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+
+  &:empty::before {
+    visibility: hidden;
+    content: "0000-00-00";
+  }
+}
+
+[mo-value="seismic_analysis.weekly.days"]:empty::before {
+  visibility: hidden;
+  content: "0";
+}
+
 .figures-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -155,8 +170,19 @@ figcaption,
 
 .chart {
   width: 100%;
-  min-height: 12rem;
   font-family: "IBM Plex Sans", sans-serif;
+}
+
+.chart-map {
+  aspect-ratio: 2;
+}
+
+.chart-days {
+  min-height: 230px;
+}
+
+.chart-gutenberg {
+  min-height: 280px;
 }
 
 .chart svg {
@@ -224,6 +250,31 @@ marimo-cell + marimo-cell {
   padding-top: 0.4rem;
 }
 
+// The threshold summary's sentence is about as wide as the text column, so
+// its line count would follow the threshold and whether Source Serif 4 or the
+// fallback serif rendered it. Cap its measure at 30rem on wide panels so it
+// always takes two full lines, and reserve three on narrow phones, so the
+// warning below holds still.
+.frequency-panel {
+  container-type: inline-size;
+}
+
+marimo-cell[name="frequency_threshold_summary"] {
+  min-height: calc(2lh + 1.3rem);
+}
+
+@container (width >= 32.5rem) {
+  marimo-cell[name="frequency_threshold_summary"] {
+    padding-inline-end: calc(100% - 31.25rem);
+  }
+}
+
+@container (width < 22.5rem) {
+  marimo-cell[name="frequency_threshold_summary"] {
+    min-height: calc(3lh + 1.3rem);
+  }
+}
+
 // Citation entries in the margin carry long URLs.
 .csl-entry,
 .column-margin,
@@ -232,7 +283,25 @@ marimo-cell + marimo-cell {
 }
 
 @media (max-width: 640px) {
+  marimo-cell {
+    min-width: 0;
+    padding-inline: 1rem;
+  }
+
+  marimo-cell[name="magnitude_comparison"] {
+    min-height: 14.5rem;
+  }
+
   table.strongest {
-    font-size: 0.8rem;
+    font-size: 0.92rem;
+  }
+}
+
+@media (pointer: coarse) {
+  table.strongest a,
+  #TOC .nav-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 }

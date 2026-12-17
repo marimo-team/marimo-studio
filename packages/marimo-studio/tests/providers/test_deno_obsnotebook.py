@@ -8,9 +8,9 @@ import pytest
 
 from marimo_studio._artifacts.repository import read_build_state
 from marimo_studio._artifacts.retention import lease_published_artifact
+from marimo_studio._providers.builtin.deno_obsnotebook import provider
 from marimo_studio._views.build import build_view_project_sync, publish_view
 from marimo_studio.errors import ViewProjectError
-from marimo_studio.view_providers._builtin.deno_obsnotebook import provider
 
 from ..deno_provider_test_support import inspect_provider, project
 

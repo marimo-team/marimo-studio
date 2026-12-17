@@ -26,15 +26,15 @@ interface Layout {
   name: "wide" | "narrow";
   width: number;
   height: number;
-  nodes: readonly Node[];
-  edges: readonly Edge[];
+  nodes: ReadonlyArray<Node>;
+  edges: ReadonlyArray<Edge>;
 }
 
 const text: Record<NodeId, { title: string; detail: string }> = {
   project: { title: "View project", detail: "Your source files" },
   provider: { title: "View provider", detail: "build() and render()" },
   page: { title: "Page", detail: "HTML in the browser" },
-  session: { title: "Session", detail: "marimo runs analysis.py" },
+  session: { title: "marimo host", detail: "runs analysis.py" },
 };
 
 const edgeText: Record<EdgeId, string> = {
@@ -46,7 +46,7 @@ const edgeText: Record<EdgeId, string> = {
 
 // Two fixed drawings on an 8 px grid. CSS shows the narrow one in narrow
 // containers, so the labels keep their size instead of scaling down.
-const layouts: readonly Layout[] = [
+const layouts: ReadonlyArray<Layout> = [
   {
     name: "wide",
     width: 640,
@@ -99,7 +99,12 @@ const layouts: readonly Layout[] = [
 
 const modes: Record<
   Mode,
-  { label: string; nodes: readonly NodeId[]; edges: readonly EdgeId[]; steps: readonly string[] }
+  {
+    label: string;
+    nodes: ReadonlyArray<NodeId>;
+    edges: ReadonlyArray<EdgeId>;
+    steps: ReadonlyArray<string>;
+  }
 > = {
   build: {
     label: "Save view source",
@@ -109,7 +114,7 @@ const modes: Record<
       "You save `index.html` in Source, in your own editor, or through a coding agent.",
       "Studio copies the build inputs into a snapshot and calls the provider's `build()`.",
       "The provider writes the page: an HTML entry file and the files it loads, with empty hosts.",
-      "Preview shows the new page. The session is still running, so its results fill the hosts at once.",
+      "Preview reloads the new page. marimo is still running, so its results fill the hosts at once.",
     ],
   },
   rerun: {
@@ -118,9 +123,9 @@ const modes: Record<
     edges: ["results"],
     steps: [
       "A reader picks **South** in the dropdown that `<marimo-cell>` shows.",
-      "The browser sends the control's new value to the session.",
+      "The page sends the control's new value through Studio to marimo.",
       "marimo reruns `summary` and every other cell that reads the control.",
-      "Studio sends the new `summary.orders` to its host as JSON. No build runs.",
+      "The page reads the new `summary.orders` as JSON. No build runs.",
     ],
   },
   render: {
@@ -128,14 +133,14 @@ const modes: Record<
     nodes: ["session", "provider", "page"],
     edges: ["render", "page"],
     steps: [
-      "The session recomputes `summary.orders`, which a Typst view's `main.typ` reads.",
+      "marimo recomputes `summary.orders`, which a Typst view's `main.typ` reads.",
       "Studio calls the provider's `render()` with values as JSON and figures as media, such as images.",
       "The provider compiles a new `main.pdf` with its own tool.",
       "The page's render host shows the new PDF with a download link.",
     ],
   },
 };
-const order: readonly Mode[] = ["build", "rerun", "render"];
+const order: ReadonlyArray<Mode> = ["build", "rerun", "render"];
 
 const mode = ref<Mode>("build");
 const active = computed(() => modes[mode.value]);
@@ -144,7 +149,7 @@ const figure = ref<HTMLElement>();
 const wide = useWideFigure(figure);
 
 // Inline code and bold in step text, without a Markdown renderer.
-const parts = (step: string): { text: string; kind: "plain" | "code" | "strong" }[] =>
+const parts = (step: string): Array<{ text: string; kind: "plain" | "code" | "strong" }> =>
   step
     .split(/(`[^`]+`|\*\*[^*]+\*\*)/)
     .filter(Boolean)
@@ -259,10 +264,7 @@ const litEdge = (edge: EdgeId): boolean => active.value.edges.includes(edge);
     </ol>
 
     <figcaption :id="`${id}-caption`">
-      <slot>
-        The view project and the notebook meet in the page. Choose an event to see which parts take
-        part and what passes between them.
-      </slot>
+      <slot> Choose an event to see which parts run and what passes between them. </slot>
     </figcaption>
   </figure>
 </template>
@@ -303,7 +305,7 @@ const litEdge = (edge: EdgeId): boolean => active.value.edges.includes(edge);
   transition: stroke 0.25s ease;
 }
 
-/* The session runs the notebook, so it carries the notebook's chrome color. */
+/* The marimo host runs the notebook, so it carries the notebook's chrome color. */
 .studio-pipeline__node[data-node="session"] rect {
   fill: var(--studio-notebook-chrome);
 }

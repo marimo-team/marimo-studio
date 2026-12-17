@@ -25,6 +25,7 @@ from marimo_studio._artifacts.repository import (
 )
 from marimo_studio._artifacts.retention import lease_published_artifact
 from marimo_studio._filesystem.paths import PORTABLE_PATH_COMPONENT_MAX_BYTES
+from marimo_studio._providers.host.registry import provider_registry
 from marimo_studio._views.build import publish_view as publish_artifact_lease
 from marimo_studio._workspace.project_manifest import CatalogProject
 from marimo_studio.errors import ConfigurationError, ViewProjectError
@@ -32,7 +33,6 @@ from marimo_studio.view_providers import (
     BuildRequest,
     BuildResult,
 )
-from marimo_studio.view_providers._host import provider_registry
 
 from ..artifact_test_support import (
     add_provider_outputs,

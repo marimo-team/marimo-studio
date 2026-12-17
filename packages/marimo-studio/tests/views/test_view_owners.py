@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import shutil
-from collections.abc import Iterator
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -16,9 +16,8 @@ import marimo_studio._workspace.config as workspace_config
 import marimo_studio._workspace.generation as workspace_generation
 import marimo_studio._workspace.view_owners as owner_module
 from marimo_studio._filesystem.files import FileTree
-from marimo_studio._views.api import prepare_view
-from marimo_studio._workspace import load_studio
-from marimo_studio._workspace.config import load_studio_definition
+from marimo_studio._views.create import prepare_view
+from marimo_studio._workspace.config import load_studio, load_studio_definition
 from marimo_studio._workspace.locations import CatalogLocations
 from marimo_studio._workspace.view_owners import (
     decode_view_owner,
@@ -160,7 +159,7 @@ def test_owner_catalog_waits_for_an_in_flight_transaction_record(
     catalog_lock = owner_module.workspace_catalog_lock
 
     @contextmanager
-    def finish_transaction(view_root: Path) -> Iterator[None]:
+    def finish_transaction(view_root: Path) -> Generator[None]:
         with catalog_lock(view_root):
             temporary.unlink()
             yield
@@ -256,7 +255,7 @@ def test_materialization_rejects_a_mixed_same_name_replacement(
         if not raced:
             raced = True
             discovered["dashboard"].manifest.write_text(
-                'schema = 1\nprovider = "marimo-studio/svelte"\n',
+                'schema = 2\nprovider = "marimo-studio/svelte"\ncapabilities = []\n',
                 encoding="utf-8",
             )
             view_owner_path(view_root, "dashboard").write_text(
@@ -394,7 +393,7 @@ def test_multi_owner_reconciliation_rolls_back_together(
     transaction = owner_module.write_file_transaction
 
     @contextmanager
-    def fail_after_writes(*args: Any, **kwargs: Any) -> Iterator[None]:
+    def fail_after_writes(*args: Any, **kwargs: Any) -> Generator[None]:
         with transaction(*args, **kwargs):
             raise RuntimeError("forced owner reconciliation failure")
         yield
@@ -438,7 +437,7 @@ def test_provider_free_catalog_does_not_adopt_an_invalid_sibling_name(
     invalid = studio.view_root / "Bad"
     invalid.mkdir()
     invalid.joinpath("view.toml").write_text(
-        'schema = 1\nprovider = "marimo-studio/vanilla"\n',
+        'schema = 2\nprovider = "marimo-studio/vanilla"\ncapabilities = []\n',
         encoding="utf-8",
     )
     definition = load_studio_definition(notebook_path)

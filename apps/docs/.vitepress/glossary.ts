@@ -16,7 +16,7 @@ export type Glossary = Record<string, GlossaryEntry>;
 export const glossaryPage = "reference/glossary.md";
 
 const escapeHtml = (text: string): string =>
-  text.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
+  text.replaceAll(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
 
 /** Returns the glossary term that `href` links to from `page`, if any. */
 export const glossaryTerm = (href: string, page: string): string | undefined => {
@@ -33,7 +33,7 @@ export const glossaryTerm = (href: string, page: string): string | undefined => 
 
 // Hover cards hold text only, so links collapse to their label and heading
 // permalinks disappear.
-const inlineHtml = (tokens: readonly Token[]): string => {
+const inlineHtml = (tokens: ReadonlyArray<Token>): string => {
   let html = "";
   let permalink = false;
   for (const token of tokens) {
@@ -64,21 +64,27 @@ const inlineHtml = (tokens: readonly Token[]): string => {
  */
 export const readGlossary = (md: MarkdownRenderer, source: string): Glossary => {
   const tokens = md.parse(source, {});
-  const glossary: Glossary = {};
-  tokens.forEach((token, index) => {
-    const id = token.attrGet("id");
-    if (token.type !== "heading_open" || token.tag !== "h3" || !id) {
-      return;
-    }
-    const paragraph = tokens[index + 3];
-    const definition = tokens[index + 4];
-    glossary[id] = {
-      title: inlineHtml(tokens[index + 1]?.children ?? []),
-      definition:
-        paragraph?.type === "paragraph_open" ? inlineHtml(definition?.children ?? []) : "",
-    };
-  });
-  return glossary;
+  return Object.fromEntries(
+    tokens.flatMap((token, index): Array<[string, GlossaryEntry]> => {
+      const id = token.attrGet("id");
+      if (token.type !== "heading_open" || token.tag !== "h3" || !id) {
+        return [];
+      }
+      const paragraph = tokens[index + 3];
+      const definition = tokens[index + 4];
+      const title = inlineHtml(tokens[index + 1]?.children ?? []);
+      return [
+        [
+          id,
+          {
+            title,
+            definition:
+              paragraph?.type === "paragraph_open" ? inlineHtml(definition?.children ?? []) : "",
+          },
+        ],
+      ];
+    }),
+  );
 };
 
 /**
@@ -87,13 +93,17 @@ export const readGlossary = (md: MarkdownRenderer, source: string): Glossary => 
  */
 export const glossaryLinks = (md: MarkdownRenderer): void => {
   md.core.ruler.push("glossary_links", (state) => {
-    const page: string = state.env?.relativePath ?? "";
+    // SAFETY: VitePress renders each page with its `relativePath` in the env,
+    // and this rule keeps its tip count there.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const env = state.env as { relativePath?: string; glossaryTips?: number };
+    const page = env.relativePath ?? "";
     state.tokens.forEach((block, index) => {
       // Heading text feeds the page outline, so headings keep plain links.
       if (block.type !== "inline" || state.tokens[index - 1]?.type === "heading_open") {
         return;
       }
-      const children: Token[] = [];
+      const children: Array<Token> = [];
       let open = false;
       for (const token of block.children ?? []) {
         const term =
@@ -101,8 +111,8 @@ export const glossaryLinks = (md: MarkdownRenderer): void => {
             ? glossaryTerm(token.attrGet("href") ?? "", page)
             : undefined;
         if (term) {
-          state.env.glossaryTips = (state.env.glossaryTips ?? 0) + 1;
-          const tip = `glossary-tip-${state.env.glossaryTips}`;
+          env.glossaryTips = (env.glossaryTips ?? 0) + 1;
+          const tip = `glossary-tip-${env.glossaryTips}`;
           const wrapper = new state.Token("html_inline", "", 0);
           wrapper.content = `<GlossaryTerm term="${escapeHtml(term)}" tip="${tip}">`;
           token.attrSet("aria-describedby", tip);

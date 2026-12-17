@@ -36,11 +36,17 @@ from typing import TypeVar, cast
 
 from packaging.utils import canonicalize_name
 
-import marimo_studio.view_providers._host as host
 from marimo_studio._artifacts.retention import ArtifactLease, lease_published_artifact
-from marimo_studio._authoring.view_api import View
-from marimo_studio._authoring.workspace_api import open_workspace
 from marimo_studio._processes.operation import ProviderCancellation
+from marimo_studio._providers.host.identity import (
+    BUILTIN_PROVIDER_DISTRIBUTION,
+)
+from marimo_studio._providers.host.registry import (
+    ProviderCandidate,
+    ProviderRegistry,
+    provider_registry,
+    selected_registry,
+)
 from marimo_studio._views.records import (
     DiagnosticsError,
     StudioDiagnostic,
@@ -56,6 +62,7 @@ from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.project_manifest import (
     encode_view_manifest,
 )
+from marimo_studio.authoring import View, open_workspace
 from marimo_studio.errors import MarimoStudioError
 from marimo_studio.view_providers import (
     JsonValue,
@@ -67,13 +74,6 @@ from marimo_studio.view_providers import (
 )
 from marimo_studio.view_providers import __all__ as sdk
 from marimo_studio.view_providers._artifact_sites import read_sites
-from marimo_studio.view_providers._host.package_policy import (
-    BUILTIN_PROVIDER_DISTRIBUTION,
-)
-from marimo_studio.view_providers._host.registry import (
-    ProviderCandidate,
-    ProviderRegistry,
-)
 
 _Input = TypeVar("_Input")
 
@@ -83,7 +83,7 @@ app = marimo.App()
 
 
 @app.cell
-def _():
+def summary():
     metric = 42
     report = {"total": 42, "rows": [{"name": "north", "total": 42}]}
     metric
@@ -170,7 +170,7 @@ def _registry(provider: ViewProvider, key: str) -> ProviderRegistry:
 def _provider_module(provider: ViewProvider | str) -> str:
     if not isinstance(provider, str):
         return type(provider).__module__
-    module = host.provider_registry().entry_module(provider)
+    module = provider_registry().entry_module(provider)
     if module is None:
         raise ProviderCheckError(f"{provider} is not installed.")
     return module
@@ -259,10 +259,12 @@ async def _check(
                 f"{key} is unavailable: {availability.reason}{action}"
             )
         view = await workspace.create_view(f"check-{index}", starter=starter)
-        root = load_studio(notebook).view(view.name).root
+        project = load_studio(notebook).view(view.name)
+        root = project.root
         if options:
             (root / "view.toml").write_text(
-                encode_view_manifest(key, dict(options)), encoding="utf-8"
+                encode_view_manifest(key, project.capabilities, dict(options)),
+                encoding="utf-8",
             )
         before = _tree_digest(root)
         first = await _inspection(view, starter.id)
@@ -365,7 +367,7 @@ def _render(
         try:
             admit_render_inputs(sites, read_values, read_outputs, read_cells)
             bundle = run_render(
-                host.provider_registry().get(key),
+                provider_registry().get(key),
                 lease.copy_template,
                 source,
                 sites,
@@ -436,7 +438,7 @@ def check_provider(
         selected = (
             nullcontext()
             if isinstance(provider, str)
-            else host.selected_registry(_registry(provider, key))
+            else selected_registry(_registry(provider, key))
         )
         with selected:
             try:

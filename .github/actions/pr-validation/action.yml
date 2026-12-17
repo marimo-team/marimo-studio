@@ -1,53 +1,43 @@
-name: Select validation evidence
-description: Choose complete validation, changed-file validation, or exact-tree reuse.
+name: Select validation
+description: >-
+  Choose the contracts a workflow run validates: every contract, the contracts
+  the changed paths select, or none when a main push reuses the exact Git tree
+  its pull request validated.
 
 inputs:
   workflow:
-    description: Workflow filename to inspect.
+    description: Workflow filename whose earlier runs supply the evidence.
     required: true
+  contracts:
+    description: JSON list of filters.yml names that the changed paths select.
+    default: "[]"
+  deferred:
+    description: >-
+      JSON map from a contract name to the filters that select it after merge
+      and the filter that also runs it on a pull request, as
+      {"name":{"filter":["..."],"escalate":"..."}}.
+    default: "{}"
   reuse:
-    description: Reuse successful exact-tree PR evidence after merge.
-    required: false
+    description: Reuse successful exact-tree pull request evidence after merge.
     default: "true"
   pending:
     description: >-
       Validation mode while the comparison base is still running: full, or
       changed for workflows whose main runs outlast pull request updates.
-    required: false
     default: "full"
 
 outputs:
-  mode:
-    description: "Validation mode: full, changed, or reuse."
-    value: ${{ steps.resolve.outputs.mode }}
+  contracts:
+    description: JSON object from each contract name to whether this run validates it.
+    value: ${{ steps.select.outputs.contracts }}
 
 runs:
   using: composite
   steps:
-    - name: Record the tested pull request tree
-      id: tested-tree
-      if: github.event_name == 'pull_request' && inputs.reuse == 'true'
-      shell: bash
-      run: |
-        tree="$(git rev-parse 'HEAD^{tree}')"
-        if [[ ! "$tree" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
-          echo "The checked-out Git tree is invalid." >&2
-          exit 1
-        fi
-        path="$RUNNER_TEMP/pr-validation-tree"
-        printf '%s\n' "$tree" > "$path"
-        printf 'path=%s\n' "$path" >> "$GITHUB_OUTPUT"
-
-    - name: Publish the tested pull request tree
-      if: github.event_name == 'pull_request' && inputs.reuse == 'true'
-      continue-on-error: true
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+    - name: Set up Node.js
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
-        name: pr-validation-tree
-        path: ${{ steps.tested-tree.outputs.path }}
-        overwrite: true
-        retention-days: 7
-        if-no-files-found: error
+        node-version-file: package.json
 
     - name: Resolve validation evidence
       id: resolve
@@ -58,4 +48,35 @@ runs:
         VALIDATION_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         VALIDATION_REUSE: ${{ inputs.reuse }}
         VALIDATION_PENDING: ${{ inputs.pending }}
-      run: "$GITHUB_ACTION_PATH/resolve.sh"
+      run: node "$GITHUB_ACTION_PATH/resolve.ts"
+
+    - name: Publish the tested pull request tree
+      if: steps.resolve.outputs.tree != ''
+      continue-on-error: true
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: pr-validation-tree-${{ steps.resolve.outputs.tree }}
+        path: ${{ steps.resolve.outputs.tree-file }}
+        overwrite: true
+        retention-days: 7
+        if-no-files-found: error
+
+    - name: Classify changed files
+      id: filter
+      if: steps.resolve.outputs.mode == 'changed'
+      uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+      with:
+        token: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.token || '' }}
+        filters: .github/filters.yml
+        predicate-quantifier: some-with-excludes
+
+    - name: Select contracts
+      id: select
+      shell: bash
+      env:
+        VALIDATION_MODE: ${{ steps.resolve.outputs.mode }}
+        VALIDATION_EVENT: ${{ github.event_name }}
+        VALIDATION_FILTERS: ${{ inputs.contracts }}
+        DEFERRED_FILTERS: ${{ inputs.deferred }}
+        PATH_FILTERS_JSON: ${{ toJSON(steps.filter.outputs) }}
+      run: node "$GITHUB_ACTION_PATH/select.ts"

@@ -1,0 +1,976 @@
+{
+  "cases": [
+    {
+      "name": "unknown-version",
+      "target": "manifest",
+      "path": ["version"],
+      "value": 2
+    },
+    {
+      "name": "duplicate-alias",
+      "target": "manifest",
+      "path": ["states", 1, "names"],
+      "value": ["weekly"]
+    },
+    {
+      "name": "duplicate-vector",
+      "target": "manifest",
+      "path": ["states", 1, "inputs"],
+      "value": {
+        "days": 7
+      }
+    },
+    {
+      "name": "incomplete-inputs",
+      "target": "manifest",
+      "path": ["states", 0, "inputs"],
+      "value": {}
+    },
+    {
+      "name": "unknown-default",
+      "target": "manifest",
+      "path": ["default"],
+      "value": "monthly"
+    },
+    {
+      "name": "invalid-extension-namespace",
+      "target": "state",
+      "path": ["extensions"],
+      "value": {
+        "renders": {
+          "data": {},
+          "media": {}
+        }
+      }
+    },
+    {
+      "name": "missing-ready",
+      "target": "state",
+      "path": ["notebook"],
+      "value": [
+        {
+          "kind": "output",
+          "id": null,
+          "data": {
+            "output": {
+              "id": "total",
+              "execution_id": "execution",
+              "media": {
+                "mimetype": "text/plain",
+                "data": "42"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "duplicate-ready",
+      "target": "state",
+      "path": ["notebook"],
+      "value": [
+        {
+          "kind": "ready",
+          "data": {},
+          "id": "first"
+        },
+        {
+          "kind": "ready",
+          "data": {},
+          "id": "again"
+        }
+      ]
+    },
+    {
+      "name": "unsafe-logical-file",
+      "target": "state",
+      "path": ["files"],
+      "value": {
+        "../trend.svg": {
+          "sha256": "ad4d0026c5c322850f2f5d57b868d2d4e248ec0c14c414392b58335d48d899d7",
+          "size": 146,
+          "mimetype": "image/svg+xml",
+          "width": 80,
+          "height": 24
+        }
+      }
+    },
+    {
+      "name": "invalid-media-type",
+      "target": "state",
+      "path": ["reads", "total", "media", "mimetype"],
+      "value": "image"
+    },
+    {
+      "name": "invalid-pointer",
+      "target": "state",
+      "path": ["reads", "total", "pointer"],
+      "value": "/~3"
+    },
+    {
+      "name": "unknown-state-field",
+      "target": "state",
+      "path": ["unknown"],
+      "value": true
+    },
+    {
+      "name": "invalid-digest",
+      "target": "manifest",
+      "path": ["states", 0, "state", "sha256"],
+      "value": "abc"
+    },
+    {
+      "name": "control-name-mismatch",
+      "target": "state",
+      "path": ["controls"],
+      "value": {}
+    },
+    {
+      "name": "negative-asset-size",
+      "target": "state",
+      "path": ["reads", "total", "media", "size"],
+      "value": -1
+    },
+    {
+      "name": "negative-revision",
+      "target": "state",
+      "path": ["reads", "total", "revision", "update"],
+      "value": -1
+    },
+    {
+      "name": "unsafe-integer",
+      "target": "manifest",
+      "path": ["states", 0, "inputs", "days"],
+      "value": 9007199254740992
+    },
+    {
+      "name": "snapshot-reset",
+      "target": "state",
+      "path": ["notebook"],
+      "value": [
+        {
+          "kind": "reset",
+          "data": {},
+          "id": "invalidated"
+        },
+        {
+          "kind": "ready",
+          "data": {},
+          "id": "snapshot-end"
+        }
+      ]
+    },
+    {
+      "name": "duplicate-media-preference",
+      "target": "state",
+      "path": ["reads", "total", "accept"],
+      "value": ["application/json", "application/json"]
+    },
+    {
+      "name": "wildcard-return-type",
+      "target": "state",
+      "path": ["reads", "total", "media", "mimetype"],
+      "value": "*/*"
+    },
+    {
+      "name": "escaped-logical-file",
+      "target": "state",
+      "path": ["files"],
+      "value": {
+        "public/%2e%2e/chart.svg": {
+          "height": 24,
+          "mimetype": "image/svg+xml",
+          "sha256": "ad4d0026c5c322850f2f5d57b868d2d4e248ec0c14c414392b58335d48d899d7",
+          "size": 146,
+          "width": 80
+        }
+      }
+    },
+    {
+      "name": "widget-value-disagrees-with-state",
+      "target": "state",
+      "path": ["widgets", "values", "c1-0"],
+      "value": 14
+    },
+    {
+      "name": "accepted-outside-accept",
+      "target": "state",
+      "path": ["reads", "total", "accept"],
+      "value": ["text/plain"]
+    },
+    {
+      "name": "invalid-output-selection",
+      "target": "manifest",
+      "path": ["outputs"],
+      "value": "some"
+    },
+    {
+      "name": "duplicate-selected-cell",
+      "target": "manifest",
+      "path": ["outputs"],
+      "value": ["c2", "c2"]
+    },
+    {
+      "name": "empty-cell-id",
+      "target": "manifest",
+      "path": ["outputs"],
+      "value": [""]
+    },
+    {
+      "name": "output-in-reads-only-recording",
+      "target": "manifest",
+      "path": ["outputs"],
+      "value": []
+    },
+    {
+      "name": "output-owned-by-unselected-cell",
+      "target": "state",
+      "path": ["notebook", 9, "data", "output", "execution_id"],
+      "value": "e1"
+    },
+    {
+      "name": "output-with-unknown-owner",
+      "target": "state",
+      "path": ["notebook", 9, "data", "output", "execution_id"],
+      "value": "missing"
+    },
+    {
+      "name": "execution-record-without-object",
+      "target": "state",
+      "path": ["notebook", 5, "data", "execution"],
+      "value": "c1"
+    },
+    {
+      "name": "execution-with-empty-id",
+      "target": "state",
+      "path": ["notebook", 5, "data", "execution", "id"],
+      "value": ""
+    },
+    {
+      "name": "execution-with-invalid-cell-owner",
+      "target": "state",
+      "path": ["notebook", 5, "data", "execution", "cell_id"],
+      "value": 7
+    },
+    {
+      "name": "console-owned-by-unselected-cell",
+      "target": "state",
+      "path": ["notebook", 9],
+      "value": {
+        "kind": "console",
+        "id": null,
+        "data": {
+          "console": {
+            "id": "line",
+            "execution_id": "e1",
+            "seq": 1,
+            "content": {
+              "kind": "text",
+              "stream": "stdout",
+              "text": "first\n"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "read-name-with-media-and-problem",
+      "target": "state",
+      "path": ["read_problems"],
+      "value": {
+        "total": {
+          "variable": "summary",
+          "variable_id": "e-7-summary",
+          "pointer": "/missing",
+          "accept": ["application/json"],
+          "revision": {
+            "execution_id": "e-7",
+            "update": 0
+          },
+          "problem": {
+            "type": "urn:marimo:problem:not-found",
+            "title": "Not found",
+            "status": 404,
+            "detail": "The pointer selects no value."
+          }
+        }
+      }
+    },
+    {
+      "name": "recorded-server-failure",
+      "target": "state",
+      "path": ["read_problems"],
+      "value": {
+        "missing": {
+          "variable": "summary",
+          "variable_id": "e-7-summary",
+          "pointer": "/missing",
+          "accept": ["application/json"],
+          "revision": {
+            "execution_id": "e-7",
+            "update": 0
+          },
+          "problem": {
+            "type": "urn:marimo:problem:not-found",
+            "title": "Not found",
+            "status": 500,
+            "detail": "The pointer selects no value."
+          }
+        }
+      }
+    },
+    {
+      "name": "recorded-invalid-request",
+      "target": "state",
+      "path": ["read_problems"],
+      "value": {
+        "missing": {
+          "variable": "summary",
+          "variable_id": "e-7-summary",
+          "pointer": "/missing",
+          "accept": ["application/json"],
+          "revision": {
+            "execution_id": "e-7",
+            "update": 0
+          },
+          "problem": {
+            "type": "urn:marimo:problem:invalid-request",
+            "title": "Invalid request",
+            "status": 400,
+            "detail": "The read failed."
+          }
+        }
+      }
+    },
+    {
+      "name": "recorded-nondeterministic-read",
+      "target": "state",
+      "path": ["read_problems"],
+      "value": {
+        "missing": {
+          "variable": "summary",
+          "variable_id": "e-7-summary",
+          "pointer": "/missing",
+          "accept": ["application/json"],
+          "revision": {
+            "execution_id": "e-7",
+            "update": 0
+          },
+          "problem": {
+            "type": "urn:marimo-studio:problem:nondeterministic",
+            "title": "Nondeterministic",
+            "status": 409,
+            "detail": "The read failed."
+          }
+        }
+      }
+    },
+    {
+      "name": "accepted-unlike-media-type",
+      "target": "state",
+      "path": ["reads", "total"],
+      "value": {
+        "variable": "summary",
+        "variable_id": "e-7-summary",
+        "pointer": "/total",
+        "accept": ["image/png", "application/json"],
+        "revision": {
+          "execution_id": "e-7",
+          "update": 0
+        },
+        "media": {
+          "mimetype": "application/json",
+          "sha256": "73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049",
+          "size": 2
+        },
+        "accepted": "image/png"
+      }
+    },
+    {
+      "name": "wildcard-accepted-without-wildcard-preference",
+      "target": "state",
+      "path": ["reads", "total", "accepted"],
+      "value": "*/*"
+    },
+    {
+      "name": "read-without-accepted",
+      "target": "state",
+      "path": ["reads", "total"],
+      "value": {
+        "variable": "summary",
+        "variable_id": "e-7-summary",
+        "pointer": "/total",
+        "accept": ["application/json"],
+        "revision": {
+          "execution_id": "e-7",
+          "update": 0
+        },
+        "media": {
+          "mimetype": "application/json",
+          "sha256": "73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049",
+          "size": 2
+        }
+      }
+    },
+    {
+      "name": "read-problem-with-an-accepted-entry",
+      "target": "state",
+      "path": ["read_problems"],
+      "value": {
+        "missing": {
+          "variable": "summary",
+          "variable_id": "e-7-summary",
+          "pointer": "/missing",
+          "accept": ["application/json"],
+          "accepted": "application/json",
+          "revision": {
+            "execution_id": "e-7",
+            "update": 0
+          },
+          "problem": {
+            "type": "urn:marimo:problem:not-found",
+            "title": "Not found",
+            "status": 404,
+            "detail": "The pointer selects no value."
+          }
+        }
+      }
+    },
+    {
+      "name": "unknown-read-field",
+      "target": "state",
+      "path": ["reads", "total", "unknown"],
+      "value": true
+    },
+    {
+      "name": "null-transform",
+      "target": "state",
+      "path": ["reads", "total", "transform"],
+      "value": null
+    },
+    {
+      "name": "transform-without-digest",
+      "target": "state",
+      "path": ["reads", "total", "transform"],
+      "value": {
+        "language": "python"
+      }
+    },
+    {
+      "name": "transform-with-source",
+      "target": "state",
+      "path": ["reads", "total", "transform"],
+      "value": {
+        "language": "python",
+        "sha256": "7fca1b25d7b12e9b3181993608da506c34e00b556bbcd1c7502787c310278741",
+        "source": "lambda summary: summary"
+      }
+    },
+    {
+      "name": "uppercase-transform-language",
+      "target": "state",
+      "path": ["reads", "total", "transform"],
+      "value": {
+        "language": "Python",
+        "sha256": "7fca1b25d7b12e9b3181993608da506c34e00b556bbcd1c7502787c310278741"
+      }
+    },
+    {
+      "name": "invalid-transform-digest",
+      "target": "state",
+      "path": ["reads", "total", "transform"],
+      "value": {
+        "language": "python",
+        "sha256": "abc"
+      }
+    },
+    {
+      "name": "missing-provenance-rules",
+      "target": "manifest",
+      "path": ["provenance"],
+      "value": {
+        "notebook_id": "n1",
+        "source": "report.py",
+        "document_etag": "document-1"
+      }
+    },
+    {
+      "name": "rules-without-language",
+      "target": "manifest",
+      "path": ["provenance", "rules"],
+      "value": [
+        {
+          "sha256": "cdc5e90208640a6a348ffa8428d8cdf5dba2b542972ee49e4e28b3a2dee21add"
+        }
+      ]
+    },
+    {
+      "name": "rules-with-filename",
+      "target": "manifest",
+      "path": ["provenance", "rules"],
+      "value": [
+        {
+          "language": "python",
+          "sha256": "cdc5e90208640a6a348ffa8428d8cdf5dba2b542972ee49e4e28b3a2dee21add",
+          "filename": "rules.py"
+        }
+      ]
+    }
+  ],
+  "valid": [
+    {
+      "name": "book-page-using-cell-output",
+      "target": "state",
+      "path": ["reads"],
+      "value": {}
+    },
+    {
+      "name": "application-metadata",
+      "target": "manifest",
+      "path": ["extensions"],
+      "value": {
+        "org.example.book": {
+          "data": {
+            "chapter": 2
+          },
+          "media": {}
+        }
+      }
+    },
+    {
+      "name": "opaque-future-host-event",
+      "target": "state",
+      "path": ["notebook"],
+      "value": [
+        {
+          "kind": "example.result",
+          "data": {
+            "example.result": {
+              "quality": "measured"
+            }
+          },
+          "id": null
+        },
+        {
+          "kind": "ready",
+          "data": {},
+          "id": "end"
+        }
+      ]
+    },
+    {
+      "name": "empty-source-label",
+      "target": "manifest",
+      "path": ["provenance", "source"],
+      "value": ""
+    },
+    {
+      "name": "implicit-control-value",
+      "target": "state",
+      "path": ["widgets", "values"],
+      "value": {}
+    },
+    {
+      "name": "select-all-cells",
+      "target": "manifest",
+      "path": ["outputs"],
+      "value": "all"
+    },
+    {
+      "name": "selected-cells-with-no-output",
+      "target": "manifest",
+      "path": ["outputs"],
+      "value": ["c1", "c2"]
+    },
+    {
+      "name": "selected-inline-output",
+      "target": "state",
+      "path": ["notebook", 9, "data", "output", "media", "data"],
+      "value": "<svg><text>Inline SVG</text></svg>"
+    },
+    {
+      "name": "console-owned-by-selected-cell",
+      "target": "state",
+      "path": ["notebook", 9],
+      "value": {
+        "kind": "console",
+        "id": null,
+        "data": {
+          "console": {
+            "id": "line",
+            "execution_id": "e-7",
+            "seq": 1,
+            "content": {
+              "kind": "text",
+              "stream": "stdout",
+              "text": "total = 42\n"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "recorded-read-problem",
+      "target": "state",
+      "path": ["read_problems"],
+      "value": {
+        "missing": {
+          "variable": "summary",
+          "variable_id": "e-7-summary",
+          "pointer": "/missing",
+          "accept": ["application/json"],
+          "revision": {
+            "execution_id": "e-7",
+            "update": 0
+          },
+          "problem": {
+            "type": "urn:marimo:problem:not-found",
+            "title": "Not found",
+            "status": 404,
+            "detail": "The pointer selects no value."
+          }
+        }
+      }
+    },
+    {
+      "name": "recorded-not-acceptable-read",
+      "target": "state",
+      "path": ["read_problems"],
+      "value": {
+        "missing": {
+          "variable": "summary",
+          "variable_id": "e-7-summary",
+          "pointer": "/missing",
+          "accept": ["application/json"],
+          "revision": {
+            "execution_id": "e-7",
+            "update": 0
+          },
+          "problem": {
+            "type": "urn:marimo-studio:problem:not-acceptable",
+            "title": "Not acceptable",
+            "status": 406,
+            "detail": "builtins:str has no representation as image/png. Fix: accept \"text/plain\"."
+          }
+        }
+      }
+    },
+    {
+      "name": "recorded-oversized-read",
+      "target": "state",
+      "path": ["read_problems"],
+      "value": {
+        "missing": {
+          "variable": "summary",
+          "variable_id": "e-7-summary",
+          "pointer": "/missing",
+          "accept": ["application/json"],
+          "revision": {
+            "execution_id": "e-7",
+            "update": 0
+          },
+          "problem": {
+            "type": "urn:marimo-studio:problem:too-large",
+            "title": "Content too large",
+            "status": 413,
+            "detail": "Every acceptable representation exceeds the read limit."
+          }
+        }
+      }
+    },
+    {
+      "name": "display-answer-for-wildcard",
+      "target": "state",
+      "path": ["reads", "total"],
+      "value": {
+        "variable": "summary",
+        "variable_id": "e-7-summary",
+        "pointer": "/total",
+        "accept": ["text/plain", "*/*"],
+        "revision": {
+          "execution_id": "e-7",
+          "update": 0
+        },
+        "media": {
+          "mimetype": "application/json",
+          "sha256": "73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049",
+          "size": 2
+        },
+        "accepted": "*/*"
+      }
+    },
+    {
+      "name": "display-answer-for-empty-accept",
+      "target": "state",
+      "path": ["reads", "total"],
+      "value": {
+        "variable": "summary",
+        "variable_id": "e-7-summary",
+        "pointer": "/total",
+        "accept": [],
+        "revision": {
+          "execution_id": "e-7",
+          "update": 0
+        },
+        "media": {
+          "mimetype": "application/json",
+          "sha256": "73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049",
+          "size": 2
+        },
+        "accepted": "*/*"
+      }
+    },
+    {
+      "name": "transformed-read",
+      "target": "state",
+      "path": ["reads", "total", "transform"],
+      "value": {
+        "language": "python",
+        "sha256": "7fca1b25d7b12e9b3181993608da506c34e00b556bbcd1c7502787c310278741"
+      }
+    },
+    {
+      "name": "session-rules",
+      "target": "manifest",
+      "path": ["provenance", "rules"],
+      "value": [
+        {
+          "language": "python",
+          "sha256": "cdc5e90208640a6a348ffa8428d8cdf5dba2b542972ee49e4e28b3a2dee21add"
+        },
+        {
+          "language": "python",
+          "sha256": "1d7e85b7b20e7f71acc27b3e8e0ae3e4183b0e23ee240c802fecd4bb45391c0f"
+        }
+      ]
+    }
+  ],
+  "negotiate": [
+    {
+      "name": "first-acceptable-entry-wins",
+      "accept": ["image/png", "application/json"],
+      "offers": ["application/json", "image/png"],
+      "chosen": 1
+    },
+    {
+      "name": "later-entry-matches",
+      "accept": ["image/svg+xml", "application/json"],
+      "offers": ["application/json"],
+      "chosen": 0
+    },
+    {
+      "name": "wildcard-selects-the-display-answer",
+      "accept": ["*/*"],
+      "offers": ["application/json", "*/*"],
+      "chosen": 1
+    },
+    {
+      "name": "wildcard-skips-data-answers",
+      "accept": ["*/*"],
+      "offers": ["application/json"],
+      "chosen": null
+    },
+    {
+      "name": "concrete-type-skips-the-display-answer",
+      "accept": ["text/plain"],
+      "offers": ["*/*"],
+      "chosen": null
+    },
+    {
+      "name": "empty-accept-asks-for-display",
+      "accept": [],
+      "offers": ["application/json", "*/*"],
+      "chosen": 1
+    },
+    {
+      "name": "empty-accept-skips-data-answers",
+      "accept": [],
+      "offers": ["application/json"],
+      "chosen": null
+    },
+    {
+      "name": "earlier-wildcard-wins",
+      "accept": ["*/*", "application/json"],
+      "offers": ["application/json", "*/*"],
+      "chosen": 1
+    },
+    {
+      "name": "no-acceptable-offer",
+      "accept": ["image/png"],
+      "offers": ["application/json"],
+      "chosen": null
+    },
+    {
+      "name": "no-offers",
+      "accept": ["application/json"],
+      "offers": [],
+      "chosen": null
+    },
+    {
+      "name": "media-types-ignore-case",
+      "accept": ["Application/JSON"],
+      "offers": ["application/json"],
+      "chosen": 0
+    },
+    {
+      "name": "offers-ignore-case",
+      "accept": ["application/json"],
+      "offers": ["Application/JSON"],
+      "chosen": 0
+    },
+    {
+      "name": "type-range-matches-nothing",
+      "accept": ["image/*"],
+      "offers": ["image/png"],
+      "chosen": null
+    },
+    {
+      "name": "parameters-match-nothing",
+      "accept": ["application/json; charset=utf-8"],
+      "offers": ["application/json"],
+      "chosen": null
+    },
+    {
+      "name": "repeated-offer-chooses-the-first",
+      "accept": ["application/json"],
+      "offers": ["*/*", "application/json", "application/json"],
+      "chosen": 1
+    }
+  ],
+  "text": [
+    {
+      "media_type": "text/plain",
+      "text": true
+    },
+    {
+      "media_type": "text/html",
+      "text": true
+    },
+    {
+      "media_type": "TEXT/CSV",
+      "text": true
+    },
+    {
+      "media_type": "application/json",
+      "text": true
+    },
+    {
+      "media_type": "application/vnd.vegalite.v5+json",
+      "text": true
+    },
+    {
+      "media_type": "application/problem+json",
+      "text": true
+    },
+    {
+      "media_type": "image/svg+xml",
+      "text": true
+    },
+    {
+      "media_type": "application/xml",
+      "text": true
+    },
+    {
+      "media_type": "application/javascript",
+      "text": true
+    },
+    {
+      "media_type": "application/vnd.marimo+error",
+      "text": true
+    },
+    {
+      "media_type": "application/vnd.marimo+mimebundle",
+      "text": true
+    },
+    {
+      "media_type": "application/vnd.marimo+traceback",
+      "text": true
+    },
+    {
+      "media_type": "image/png",
+      "text": false
+    },
+    {
+      "media_type": "application/pdf",
+      "text": false
+    },
+    {
+      "media_type": "application/vnd.apache.arrow.stream",
+      "text": false
+    },
+    {
+      "media_type": "application/octet-stream",
+      "text": false
+    },
+    {
+      "media_type": "application/x-npy",
+      "text": false
+    },
+    {
+      "media_type": "application/vnd.marimo+widget",
+      "text": false
+    }
+  ],
+  "replay": [
+    {
+      "name": "recorded-answer-without-preferences",
+      "read": "total",
+      "accept": null,
+      "answer": "media"
+    },
+    {
+      "name": "data-answer-for-its-type",
+      "read": "total",
+      "accept": ["image/png", "application/json"],
+      "answer": "media"
+    },
+    {
+      "name": "data-answer-refuses-display",
+      "read": "total",
+      "accept": ["image/png", "*/*"],
+      "answer": "not-acceptable",
+      "available": ["application/json"]
+    },
+    {
+      "name": "display-answer-for-empty-preferences",
+      "read": "display",
+      "accept": [],
+      "answer": "media"
+    },
+    {
+      "name": "display-answer-refuses-its-media-type",
+      "read": "display",
+      "accept": ["text/plain"],
+      "answer": "not-acceptable",
+      "available": ["*/*"]
+    },
+    {
+      "name": "problem-for-its-first-preference",
+      "read": "missing",
+      "accept": ["application/json"],
+      "answer": "read-problem",
+      "available": []
+    },
+    {
+      "name": "problem-for-a-later-preference",
+      "read": "missing",
+      "accept": ["image/png", "text/plain"],
+      "answer": "read-problem",
+      "available": []
+    },
+    {
+      "name": "problem-refuses-other-types",
+      "read": "missing",
+      "accept": ["*/*"],
+      "answer": "not-acceptable",
+      "available": []
+    },
+    {
+      "name": "problem-without-preferences",
+      "read": "missing",
+      "accept": null,
+      "answer": "read-problem",
+      "available": []
+    }
+  ]
+}

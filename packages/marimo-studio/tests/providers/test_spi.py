@@ -9,9 +9,15 @@ from typing import Any, cast
 import pytest
 
 from marimo_studio._artifacts.inputs import project_input_paths
-from marimo_studio._artifacts.limits import FileBudget
+from marimo_studio._filesystem.budgets import FileBudget
 from marimo_studio._filesystem.paths import validate_relative_path
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._providers.host import _shapes as shapes_module
+from marimo_studio._providers.host import conformance as conformance_module
+from marimo_studio._providers.host import starters as starters_module
+from marimo_studio._providers.host.registry import (
+    ProviderRegistry,
+)
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio.errors import ConfigurationError
 from marimo_studio.view_providers import (
     BuildInput,
@@ -27,12 +33,6 @@ from marimo_studio.view_providers import (
     SourceDocument,
     SourceLocation,
     ViewProject,
-)
-from marimo_studio.view_providers._host import _shapes as shapes_module
-from marimo_studio.view_providers._host import conformance as conformance_module
-from marimo_studio.view_providers._host import starters as starters_module
-from marimo_studio.view_providers._host.registry import (
-    ProviderRegistry,
 )
 from marimo_studio.view_providers._targets import MAX_VALUE_TARGETS
 
@@ -127,7 +127,7 @@ def test_build_inputs_exclude_undeclared_dependency_directories(
     source.write_text("export default 1;\n", encoding="utf-8")
     dependency.write_text("generated dependency\n", encoding="utf-8")
     manifest = root / "view.toml"
-    manifest.write_text("schema = 1\n", encoding="utf-8")
+    manifest.write_text("schema = 2\n", encoding="utf-8")
     project = ViewProject("dashboard", root, manifest, "example/report", {})
     selected = replace(
         inspection(),
@@ -184,6 +184,19 @@ def test_starters_cannot_declare_overlapping_documents() -> None:
     )
 
     with pytest.raises(ConfigurationError, match="overlapping"):
+        starters_module.validate_starters("example/html", (starter,))
+
+
+def test_starters_declare_capabilities_from_the_view_vocabulary() -> None:
+    starter = ProviderStarter(
+        "default",
+        "Page",
+        "A page.",
+        (PurePosixPath("index.html"),),
+        capabilities=cast(Any, ("run", "teleport")),
+    )
+
+    with pytest.raises(ConfigurationError, match="teleport"):
         starters_module.validate_starters("example/html", (starter,))
 
 
@@ -295,7 +308,7 @@ def test_source_documents_can_stay_outside_build_inputs(tmp_path: Path) -> None:
         installed.key,
         {},
     )
-    project.manifest.write_text("schema = 1\n", encoding="utf-8")
+    project.manifest.write_text("schema = 2\n", encoding="utf-8")
     project.root.joinpath("index.html").write_text("<main></main>", encoding="utf-8")
     project.root.joinpath("AGENTS.md").write_text(
         "# Provider instructions\n", encoding="utf-8"
@@ -328,7 +341,7 @@ def test_provider_diagnostics_locate_manifest_and_input_errors(
         installed.key,
         {},
     )
-    project.manifest.write_text("schema = 1\n", encoding="utf-8")
+    project.manifest.write_text("schema = 2\n", encoding="utf-8")
     project.root.joinpath("index.html").write_text("<main></main>", encoding="utf-8")
     manifest_diagnostic = ProjectDiagnostic(
         "provider-option-invalid",
@@ -405,7 +418,7 @@ def test_inspection_errors_open_their_python_source_with_python_language(
     )
 
 
-def test_studio_adds_view_toml_and_guidance_to_every_inspection(
+def test_studio_adds_its_files_and_guidance_to_every_inspection(
     tmp_path: Path,
 ) -> None:
     provider = ProviderStub("example/html", "html")
@@ -425,6 +438,7 @@ def test_studio_adds_view_toml_and_guidance_to_every_inspection(
     assert [item.path.as_posix() for item in inspection.inputs] == [
         "index.html",
         "view.toml",
+        "states.yaml",
     ]
 
 

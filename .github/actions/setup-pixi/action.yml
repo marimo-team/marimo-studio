@@ -19,7 +19,7 @@ runs:
         locked: true
         cache: true
         cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
-        # Make and scripts/python-test.sh activate the environment through
+        # Make and scripts/test-python.ts activate the environment through
         # `pixi run` for the commands that need its tools.
         activate-environment: false
 
@@ -37,9 +37,8 @@ runs:
         path: ${{ runner.temp }}/tectonic
         key: >-
           tectonic-v1-${{ runner.os }}-${{ inputs.tex-cache }}-${{ hashFiles('pixi.lock',
-          'scripts/fetch-tex-packages.sh', 'examples/**/*.tex', 'examples/**/*.cls',
-          'examples/**/*.sty', 'apps/e2e/fixtures-provider/*.tex',
-          'packages/marimo-studio/src/marimo_studio/view_providers/_builtin/latex/**',
+          'scripts/tex-packages.ts', 'examples/**/*.tex', 'examples/**/*.cls',
+          'examples/**/*.sty', 'packages/marimo-studio/src/marimo_studio/_providers/builtin/latex/**',
           'packages/marimo-studio/tests/providers/test_latex.py') }}
         restore-keys: |
           tectonic-v1-${{ runner.os }}-${{ inputs.tex-cache }}-

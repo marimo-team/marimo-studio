@@ -34,15 +34,14 @@ const deckConfig = {
   width: 1440,
 } as const;
 
-const portraitReaderQuery = "(max-width: 56rem) and (orientation: portrait)";
-const subscribeToPortraitReader = (onChange: () => void) => {
-  const media = globalThis.matchMedia(portraitReaderQuery);
+const readerQuery = "(max-width: 56rem)";
+const subscribeToReader = (onChange: () => void) => {
+  const media = globalThis.matchMedia(readerQuery);
   media.addEventListener("change", onChange);
   return () => media.removeEventListener("change", onChange);
 };
-const portraitReaderSnapshot = () =>
-  globalThis.matchMedia(portraitReaderQuery).matches;
-const serverPortraitReaderSnapshot = () => false;
+const readerSnapshot = () => globalThis.matchMedia(readerQuery).matches;
+const serverReaderSnapshot = () => false;
 
 const LessonSlides = (
   { model }: { model: ReturnType<typeof createBriefingModel> },
@@ -68,10 +67,10 @@ export const App = () => {
   );
   const loading = analysisProjection.value === undefined &&
     !analysisProjection.error;
-  const usePortraitReader = useSyncExternalStore(
-    subscribeToPortraitReader,
-    portraitReaderSnapshot,
-    serverPortraitReaderSnapshot,
+  const useReader = useSyncExternalStore(
+    subscribeToReader,
+    readerSnapshot,
+    serverReaderSnapshot,
   );
 
   return (
@@ -109,7 +108,7 @@ export const App = () => {
           )
           : null}
 
-        {model.analysis && usePortraitReader
+        {model.analysis && useReader
           ? (
             <div className="briefing-reader">
               <header className="reader-header">

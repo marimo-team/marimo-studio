@@ -2,16 +2,19 @@ from __future__ import annotations
 
 import os
 import shutil
+from collections.abc import MutableMapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 import marimo_studio._filesystem.files as files
 import marimo_studio._workspace.config as workspace_config
-from marimo_studio._views.api import prepare_view
-from marimo_studio._views.inspection import inspection_request
-from marimo_studio._views.resolve import resolve_studio
-from marimo_studio._workspace import load_studio
+from marimo_studio._providers.host.registry import provider_registry
+from marimo_studio._views.create import prepare_view
+from marimo_studio._views.project_inspection import inspection_request, resolve_studio
+from marimo_studio._workspace.config import load_studio
+from marimo_studio._workspace.generation import unconfigured_catalog_generation
 from marimo_studio._workspace.locations import CatalogLocations
 from marimo_studio._workspace.mutation_lock import (
     view_mutation_lock,
@@ -24,7 +27,9 @@ from marimo_studio.errors import (
 )
 from marimo_studio.view_providers import ViewProject
 from marimo_studio.view_providers._artifact_sites import artifact_sites
-from marimo_studio.view_providers._host import provider_registry
+
+from ..app_helpers import configured
+from ..helpers import update_notebook_config
 
 
 def test_view_inventory_ignores_a_project_removed_during_load(
@@ -36,7 +41,7 @@ def test_view_inventory_ignores_a_project_removed_during_load(
         directory = root / name
         directory.mkdir(parents=True)
         (directory / "view.toml").write_text(
-            'schema = 1\nprovider = "marimo-studio/vanilla"\n',
+            'schema = 2\nprovider = "marimo-studio/vanilla"\ncapabilities = []\n',
             encoding="utf-8",
         )
         (directory / "index.html").write_text(
@@ -256,3 +261,37 @@ def test_workspace_lock_reports_a_removed_control_directory_while_held(
         workspace_catalog_lock(view_root),
     ):
         shutil.rmtree(view_root / ".locks")
+
+
+def test_unconfigured_creation_rechecks_state_under_the_catalog_lock(
+    notebook_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marimo_studio._views import create as create_module
+    from marimo_studio._views.create import create_view
+
+    prepare_view(notebook_path, "dashboard")
+    monkeypatch.setattr(create_module, "_studio_snapshot", lambda _notebook: None)
+
+    with pytest.raises(WorkspaceGenerationConflictError):
+        create_view(
+            notebook_path,
+            "report",
+            expected_catalog_generation=unconfigured_catalog_generation(notebook_path),
+        )
+
+
+def test_catalog_generation_tracks_default_without_replacing_views(
+    notebook_path: Path,
+) -> None:
+    studio = configured(notebook_path)
+    before = load_studio(studio.notebook)
+
+    def select_executive(config: MutableMapping[str, Any]) -> None:
+        config["default"] = "executive"
+
+    update_notebook_config(studio.notebook, select_executive)
+    after = load_studio(studio.notebook)
+
+    assert after.catalog_generation != before.catalog_generation
+    assert after.view_generations == before.view_generations

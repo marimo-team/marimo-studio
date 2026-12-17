@@ -1,203 +1,291 @@
 ---
 title: Errors and JSON
-description: Stable JSON result, JSON Lines progress and diagnostics, HTTP error, Python exception, and exit-status contracts.
+description: CLI JSON output, JSON Lines diagnostics and progress events, exit statuses, error codes, build diagnostics, export codes, and HTTP problem types.
 ---
 
 # Errors and JSON
 
-`--json` gives commands separate result and diagnostic channels. Keep them
-separate when another program reads the result:
+Every `marimo-studio` command accepts `--json`. On success, stdout receives one
+sorted-key JSON document and stderr receives JSON Lines diagnostics and
+progress events:
 
-- Standard output contains one JSON result after a successful operation.
-- Standard error contains one JSON object per progress or diagnostic line.
-- The process exit status identifies the failure category.
-
-```sh
-marimo-studio status --target analysis.py --json \
-  >status.json 2>diagnostics.jsonl
+```console
+marimo-studio view build dashboard --target analysis.py --json
 ```
-
-Every top-level result record has `schema: 1`. Each command's result shape
-matches the `to_dict()` contract of its Python record. See [Python
-API](python-api.md#public-records) for record fields.
-
-## Diagnostic events
-
-[JSON Lines](https://jsonlines.org/) stores one JSON object on each line, so a
-caller can process diagnostics as they arrive. An event has this shape:
 
 ```json
 {
+  "issues": [],
+  "profile": "development",
+  "revision": "sha256:fdb6a2d58e0fd685b6132fbabab32f7731c01606b21bcf12eed266a0b35c3126",
   "schema": 1,
+  "view": "dashboard"
+}
+```
+
+Results carry `"schema": 1`, except the startup summaries printed by `open` and
+`serve` (documented in [CLI](cli.md)).
+
+## Failures
+
+A failing command writes nothing to stdout, emits one diagnostic object to
+stderr, and exits with the error's status code:
+
+```json
+{
+  "code": "view-not-found",
+  "command": "view build",
+  "details": { "available_views": ["dashboard"], "view": "report" },
   "event": "diagnostic",
-  "command": "view create",
-  "severity": "info",
-  "code": "next-command",
-  "message": "uvx --with marimo-studio marimo edit analysis.py --sandbox --watch",
-  "details": {
-    "action": "edit"
-  }
-}
-```
-
-| Field       | Type                          | Contract                                                              |
-| ----------- | ----------------------------- | --------------------------------------------------------------------- |
-| `schema`    | integer                       | `1`                                                                   |
-| `event`     | string                        | `diagnostic`                                                          |
-| `command`   | string or `null`              | Parsed command path, such as `view build`                             |
-| `severity`  | `info`, `warning`, or `error` | Diagnostic severity                                                   |
-| `code`      | string                        | Stable machine-readable category                                      |
-| `message`   | string                        | Human-readable description                                            |
-| `exit_code` | integer, optional             | Process exit status associated with an error                          |
-| `status`    | string, optional              | Operation-specific state                                              |
-| `details`   | object, optional              | Structured paths, revisions, hints, recovery files, and other context |
-
-Provider or child process output that is not a valid trusted diagnostic event
-becomes a bounded `process-output` warning. Studio keeps the last 16,384
-characters of that text and reports omitted character counts in `details`.
-
-## Progress events
-
-Static preflight and export commands stream progress on standard error. A
-record has this shape:
-
-```json
-{
+  "exit_code": 3,
+  "message": "View 'report' does not exist. Available views: dashboard.",
   "schema": 1,
-  "event": "progress",
-  "command": "view export",
-  "progress": {
-    "view": "dashboard",
-    "runtime": "zero-python",
-    "source": "marimo-export",
-    "event": {
-      "kind": "state_finished",
-      "completed": 3,
-      "total": 12,
-      "state": "reviewed",
-      "cache": {
-        "authored_hits": 4,
-        "authored_misses": 1,
-        "projection_hits": 2,
-        "projection_misses": 0
-      },
-      "elapsed_seconds": 0.42,
-      "message": null
-    }
-  }
+  "severity": "error"
 }
 ```
 
-Each record includes the view, runtime, owning source, and nested event.
-Events owned by `marimo-export` keep its state counts, cache activity, elapsed
-time, and message unchanged. Consumers may stream, retain, or discard these
-records independently of the result, which stays one JSON object on standard
-output. A command that
-re-enters the notebook environment relays the same progress records, separate
-from process-output warnings.
+| Field       | Value                                                                                              |
+| ----------- | -------------------------------------------------------------------------------------------------- |
+| `schema`    | `1`                                                                                                |
+| `event`     | `"diagnostic"`                                                                                     |
+| `command`   | Command path, such as `"view build"`                                                               |
+| `severity`  | `"error"`, `"warning"`, or `"info"`                                                                |
+| `code`      | Stable code from the tables below                                                                  |
+| `message`   | Human-readable failure description                                                                 |
+| `exit_code` | Present on the terminal diagnostic                                                                 |
+| `status`    | `"fail"` or `"warn"` on validation issues and export warnings                                      |
+| `details`   | Structured error context, `hint` when a fix is known, and `transient: true` when retry may succeed |
 
-## Expected command failures
+Without `--json`, the same diagnostic prints to stderr as `Error: <message>`
+followed by `Hint: <hint>`.
 
-An expected `MarimoStudioError` produces one error diagnostic with its stable
-`code`, message, exit status, optional `hint`, optional `transient: true`, and
-`diagnostic_details()` fields. Its exit status follows the
-[CLI exit status](cli.md#exit-status) categories. Argument parsing errors use
-code `usage-error` and exit status `2`. An interrupted confirmation or command
-uses code `interrupted` and exit status `130`.
+### Progress events {#progress-events}
 
-## Python error contract
-
-Catch `MarimoStudioError` for expected failures:
-
-```python
-from marimo_studio.errors import MarimoStudioError
-
-try:
-    await view.build()
-except MarimoStudioError as error:
-    print(error.code, error.exit_code, error.transient)
-    print(error.diagnostic_details())
-```
-
-Every expected error exposes:
-
-| Attribute or method    | Contract                                        |
-| ---------------------- | ----------------------------------------------- |
-| `code`                 | Stable machine-readable category                |
-| `exit_code`            | CLI exit status                                 |
-| `status_code`          | HTTP status used by Studio routes               |
-| `transient`            | Whether a fresh read or later retry may succeed |
-| `public_hint`          | Repair action suitable for a public surface     |
-| `public_message()`     | Message safe for browser routes                 |
-| `diagnostic_details()` | JSON-compatible repair context                  |
-
-### Public error classes
-
-| Class                              | Code                                                                                                                           | Exit |                   HTTP | Recovery contract                                                       |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---: | ---------------------: | ----------------------------------------------------------------------- |
-| `MarimoStudioError`                | `marimo-studio-error`                                                                                                          |  `3` |                  `500` | Base class                                                              |
-| `ConfigurationError`               | `configuration-error`                                                                                                          |  `3` |                  `500` | Fix saved configuration or source                                       |
-| `NotebookSourceError`              | `notebook-source-error`                                                                                                        |  `3` |                  `500` | Fix the notebook problem the message names                              |
-| `ViewProjectError`                 | `view-project-error`                                                                                                           |  `3` |                  `500` | Fix the source-located provider diagnostic and rebuild                  |
-| `BindingError`                     | `binding-error`                                                                                                                |  `4` |                  `500` | Select a valid cell or alias                                            |
-| `ProtocolError`                    | `protocol-error`                                                                                                               |  `6` |                  `500` | Align installed Studio and marimo versions                              |
-| `CapabilityInputError`             | Supplied by the caller                                                                                                         |  `2` |                  `400` | Fix the field named in `details.field`                                  |
-| `RuntimeTimeoutError`              | `runtime-timeout`                                                                                                              |  `3` |                  `504` | Fix the blocking notebook operation or increase the timeout             |
-| `AgentRequestError`                | Supplied by the server                                                                                                         |  `5` | Supplied by the server | Use returned details and retry classification                           |
-| `DependencyError`                  | `dependency-error`                                                                                                             |  `7` |                  `500` | Repair target Python metadata or environment preparation                |
-| `StaticExportError`                | `static-export-error`, `static-delivery-preflight-failed`, or a `marimo-export` `destination_*` or `export_commit_failed` code |  `3` |                  `500` | Repair the source, reference, or destination named by the diagnostic    |
-| `PublicationError`                 | `zero-python-publication-error`, `zero-python-projection-*`, or the originating `marimo-export` code                           |  `3` |                  `409` | Repair the projected result or select another static runtime            |
-| `PublicationUnavailableError`      | `zero-python-publication-unavailable`                                                                                          |  `3` |                  `409` | Open the view in Studio to prepare its notebook state, then retry       |
-| `PublicationLimitError`            | `zero-python-state-limit`                                                                                                      |  `3` |                  `413` | Reduce the prepared state space                                         |
-| `RuntimeSelectionError`            | `runtime-unavailable`                                                                                                          |  `3` |                  `400` | Select a runtime listed by the workspace                                |
-| `RuntimeConfigTooLargeError`       | `runtime-config-too-large`                                                                                                     |  `3` |                  `413` | Bound projection targets or reduce notebook source                      |
-| `SourceNotFoundError`              | `source-not-found`                                                                                                             |  `3` |                  `404` | Read the current Source catalog and select an authorized path           |
-| `SourceEncodingError`              | `invalid-source-encoding`                                                                                                      |  `3` |                  `400` | Save the Source document as UTF-8                                       |
-| `SourceValidationError`            | `invalid-source-content`                                                                                                       |  `3` |                  `400` | Repair the affected source or manifest contract                         |
-| `SourceTooLargeError`              | `source-too-large`                                                                                                             |  `3` |                  `413` | Reduce the Source document size                                         |
-| `SourceConflictError`              | `source-conflict`                                                                                                              |  `3` |                  `412` | Read the current revision, merge, and retry                             |
-| `ViewNotFoundError`                | `view-not-found`                                                                                                               |  `3` |                  `404` | Choose an entry from `available_views`                                  |
-| `ProviderNotFoundError`            | `provider-not-found`                                                                                                           |  `3` |                  `404` | Install or choose an entry from `available_providers`                   |
-| `StarterNotFoundError`             | `starter-not-found`                                                                                                            |  `3` |                  `404` | Choose an entry from `available_starters`                               |
-| `ViewExistsError`                  | `view-exists`                                                                                                                  |  `3` |                  `409` | Choose another name or remove the existing view first                   |
-| `InvalidViewNameError`             | `invalid-view-name`                                                                                                            |  `3` |                  `400` | Choose a lowercase name that starts with a letter and is not reserved   |
-| `ViewRenameError`                  | `view-rename-error`                                                                                                            |  `3` |                  `409` | Close programs that use the view project, or resolve the named error    |
-| `ViewGenerationConflictError`      | `view-generation-conflict`                                                                                                     |  `3` |                  `409` | Reopen the workspace and reacquire the view                             |
-| `WorkspaceGenerationConflictError` | `workspace-generation-conflict`                                                                                                |  `3` |                  `409` | Open the workspace again                                                |
-| `WorkspaceMutationError`           | `workspace-mutation-incomplete`                                                                                                |  `3` |                  `409` | Inspect `recovery` and reload before retrying                           |
-| `ViewDeletionError`                | `view-deletion-error`                                                                                                          |  `3` |                  `500` | Inspect `cleanup` or `recovery` before another mutation                 |
-| `ViewInUseError`                   | `view-in-use`                                                                                                                  |  `3` |                  `409` | Rename or remove through the process in `details.processes`, or stop it |
-| `LastViewError`                    | `last-view`                                                                                                                    |  `3` |                  `409` | Create the replacement view, then remove this one                       |
-| `PublicationHeldError`             | `publication-held`                                                                                                             |  `3` |                  `409` | Release the hold named in `details.owner` or wait for it to expire      |
-
-Generation and incomplete-mutation errors marked `transient` require a fresh
-read before retry. A `configuration-error` marked `transient` reports a file
-that kept changing while Studio read it, such as a notebook during repeated
-saves, and the operation can be retried. `AgentRequestError` can also carry a
-server-supplied retry classification.
-
-## HTTP error responses
-
-Studio routes encode expected errors as JSON:
+Long-running commands emit `heartbeat` diagnostics every 5 seconds with `phase`
+and `elapsed_seconds` in `details`. `view export` emits one `progress` event
+per step:
 
 ```json
 {
-  "error": "source-conflict",
-  "message": "index.html changed on disk.",
-  "revision": "sha256:..."
+  "command": "view export",
+  "event": "progress",
+  "progress": {
+    "event": {
+      "completed": 28,
+      "elapsed_seconds": 1.59,
+      "kind": "state_recorded",
+      "message": "84fb2df679e0b8c2",
+      "total": 29
+    },
+    "host": "snapshot",
+    "source": "marimo-studio",
+    "view": "overview"
+  },
+  "schema": 1
 }
 ```
 
-The response status equals `error.status_code`. The `Marimo-Studio-Error`
-response header repeats the code, and expected error responses use
-`Cache-Control: no-store`. An available hint appears as `hint`. A retryable
-failure includes `transient: true`.
+[Export progress](python-api.md#export-progress) lists every `event.kind`.
 
-Python runtime routes use two synchronization codes. `runtime-sync-pending` is
-transient while the editor session applies changed cells, so the browser can
-retry the request. `runtime-sync-required` is terminal for the current
-notebook state. Run the changed cells in the editor, then retry the preview.
+## Exit statuses
 
-Authentication failures use route-owned codes such as
-`authentication-required`, `edit-access-required`, `missing-server-token`, and
-`invalid-server-token`.
+| Status | Meaning                                                                  |
+| ------ | ------------------------------------------------------------------------ |
+| 0      | Command succeeded                                                        |
+| 1      | `validate` or `doctor` reported a failing check                          |
+| 2      | Invalid CLI arguments or options (`usage-error`), or invalid input field |
+| 3      | Any other Studio error                                                   |
+| 6      | `protocol-error`                                                         |
+| 7      | `dependency-error`                                                       |
+| 130    | Interrupted (`interrupted`)                                              |
+
+When Studio reruns a command inside a notebook's uv environment and that
+subprocess exits non-zero without emitting a Studio diagnostic, Studio exits
+with that status and emits `notebook-environment-error`.
+
+## Command errors
+
+| Code                              | Exit | Condition                                                                                                        |
+| --------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------- |
+| `configuration-error`             | 3    | Invalid configuration, `view.toml`, or file budget                                                               |
+| `notebook-source-error`           | 3    | Notebook is not readable marimo source (`details.source` gives the line)                                         |
+| `view-project-error`              | 3    | View project or build breaks the view contract (carries the first diagnostic)                                    |
+| `view-not-found`                  | 3    | View does not exist (`details.available_views` lists existing views)                                             |
+| `view-exists`                     | 3    | A view or directory already uses that name                                                                       |
+| `invalid-view-name`               | 3    | View name breaks [naming rules](limits.md#names-and-files)                                                       |
+| `last-view`                       | 3    | Removing the view would leave zero views                                                                         |
+| `view-in-use`                     | 3    | Another process holds an artifact lease (`details.processes` lists PIDs)                                         |
+| `view-rename-error`               | 3    | View directory could not move                                                                                    |
+| `view-deletion-error`             | 3    | View removal failed or left files (`details.recovery` or `details.cleanup` names path)                           |
+| `view-generation-conflict`        | 3    | View changed since it was read (`transient: true`)                                                               |
+| `workspace-generation-conflict`   | 3    | View catalog changed since it was read (`transient: true`)                                                       |
+| `workspace-mutation-incomplete`   | 3    | Catalog mutation did not finish cleanly (`details.recovery` names recovery path)                                 |
+| `workspace-not-initialized`       | 3    | Notebook is configured and needs its first view                                                                  |
+| `publication-held`                | 3    | Active publication hold blocks builds (`details` holds `owner` and `expiry`)                                     |
+| `provider-not-found`              | 3    | No installed provider has that key                                                                               |
+| `starter-not-found`               | 3    | No installed starter has that ID                                                                                 |
+| `source-not-found`                | 3    | View has no such source document                                                                                 |
+| `source-read-only`                | 3    | Provider marks the document read-only                                                                            |
+| `source-conflict`                 | 3    | Document changed since it was read (`details.revision` holds the current revision)                               |
+| `invalid-source-encoding`         | 3    | Document is not valid UTF-8                                                                                      |
+| `invalid-source-content`          | 3    | Content breaks the document's validation rules                                                                   |
+| `source-too-large`                | 3    | Document exceeds 64 MiB                                                                                          |
+| `runtime-timeout`                 | 3    | Notebook run and reads exceeded `--runtime-timeout`                                                              |
+| `host-startup-error`              | 3    | Managed marimo host failed to launch or serve its catalog (`details.cause`, optional `host_code`, `host_status`) |
+| `no-host-record`                  | 3    | `--marimo` published no discovery record within 60 seconds (`details.command`, `cause`)                          |
+| `export-error`                    | 3    | Export failed (`details.code` refines the cause in [Export codes](#export-codes))                                |
+| `browser-configuration-too-large` | 3    | Browser export configuration exceeds 16 MiB                                                                      |
+| `artifact-integrity-failed`       | 3    | Published files do not match their recorded digests                                                              |
+| `prepared-states-invalid`         | 3    | `states.yaml` is invalid or uses view-owned keys                                                                 |
+| `protocol-error`                  | 6    | Record from marimo or a provider violates its contract                                                           |
+| `dependency-error`                | 7    | Notebook environment could not be prepared                                                                       |
+| `invalid-inspection-request`      | 2    | `notebook inspect` received an invalid `--limit`, `--cell`, or `--context`                                       |
+| `usage-error`                     | 2    | Invalid CLI arguments or options                                                                                 |
+| `interrupted`                     | 130  | Command interrupted by signal                                                                                    |
+
+Informational diagnostics: `next-command` suggests a follow-up command,
+`heartbeat` reports ongoing work, and `process-output` relays child process
+output.
+
+## Validation codes
+
+`validate` emits each issue on stderr with `status` set to `"fail"` or
+`"warn"`:
+
+| Code                                                                                                                   | Condition                                                        |
+| ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `runtime-assets`                                                                                                       | Studio browser assets are missing from the installation          |
+| `validation-page-unavailable`                                                                                          | View page could not be built for validation                      |
+| `validation-source-changed`, `validation-source-unavailable`                                                           | Source changed or disappeared during validation                  |
+| `projection-cell-not-found`, `projection-cell-ambiguous`                                                               | `<marimo-cell>` name matches zero cells or multiple cells        |
+| `projection-output-variable-not-found`, `projection-output-variable-ambiguous`                                         | Zero or multiple cells define an output host's variable          |
+| `projection-value-variable-not-found`, `projection-value-variable-ambiguous`                                           | Zero or multiple cells define a value host's variable            |
+| `projection-target-empty`, `projection-target-invalid`, `projection-target-too-large`, `projection-unpaired-surrogate` | Selector breaks the [selector grammar](projections.md#selectors) |
+| `projection-site-invalid`                                                                                              | Host targets are empty, duplicated, or exceed limits             |
+| `cell-disabled`                                                                                                        | Placed cell or an upstream dependency is disabled                |
+| `cell-runtime-incomplete`                                                                                              | Placed cell did not finish running                               |
+| `cell-execution-error`                                                                                                 | Placed cell or variable-defining cell raised an exception        |
+| `projected-cell-empty`                                                                                                 | Placed cell displayed no output                                  |
+| `missing-variable`, `value-path-unavailable`                                                                           | Value or output host variable or path has no runtime value       |
+| `value-too-large`, `not-json-serializable`                                                                             | Value exceeds 1,000,000 bytes or has no JSON representation      |
+| `output-too-large`, `output-format-error`                                                                              | Output exceeds 5,000,000 bytes or failed rendering               |
+| `runtime-check-failed`                                                                                                 | Runtime validation check itself failed                           |
+
+`doctor --dependencies` emits `missing-distribution`, `version-mismatch`,
+`unverified-source`, `unknown-extra`, `invalid-dependency`, `missing-import`,
+`undeclared-import`, `metadata-drift`, `provider-unavailable`, and
+`undeclared-provider`.
+
+## Build diagnostics {#build-diagnostics}
+
+Builds record diagnostics shown in `view inspect` and the Studio shell's Source
+pane. A failed `view build` exits with `view-project-error` carrying the first
+error diagnostic.
+
+| Code                                                                                                                    | Condition                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `provider-unavailable`                                                                                                  | Provider is missing a required tool or not installed                        |
+| `provider-inspection-failed`, `provider-snapshot-inspection-failed`, `source-inspection-failed`                         | Project inspection failed                                                   |
+| `provider-build-failed`                                                                                                 | Provider build failed                                                       |
+| `provider-options-invalid`                                                                                              | `[options]` in `view.toml` holds an undeclared or invalid option            |
+| `provider-error`                                                                                                        | Provider raised `ProviderError` with default code                           |
+| `view-manifest-invalid`                                                                                                 | `view.toml` violates schema 2                                               |
+| `view-build-failed`, `view-unbuilt`                                                                                     | View has no successful published build                                      |
+| `build-input-invalid`, `build-input-missing`                                                                            | Declared build input is invalid or missing                                  |
+| `source-document-invalid`                                                                                               | Source document breaks format rules                                         |
+| `project-changed-during-build`, `project-snapshot-changed`, `project-stability-check-failed`, `project-snapshot-failed` | View project changed while Studio snapshotted it. Save again                |
+| `publication-held`                                                                                                      | Active publication hold blocks replacement publication                      |
+| `build-cancelled`, `build-interrupted`                                                                                  | Build cancelled by a newer build or shutdown                                |
+| `artifact-document-missing`, `artifact-validation-failed`, `artifact-publication-failed`                                | Built page failed publication validation                                    |
+| `build-diagnostics-truncated`                                                                                           | Warning: build kept the first 512 diagnostics                               |
+| `projection-site-reserved`                                                                                              | Authored source sets reserved `data-marimo-studio-site`                     |
+| `projection-kind-conflict`                                                                                              | Single element declares two host kinds                                      |
+| `projection-host-nested`                                                                                                | Host nested inside another host                                             |
+| `projection-render-invalid`                                                                                             | Render host sets `value`, `accept`, or `data-marimo-allow`, or invalid path |
+| `projection-target-missing`                                                                                             | Host omits or blanks its target attribute                                   |
+| `projection-wildcard-invalid`                                                                                           | `data-marimo-allow` holds a value other than `*`                            |
+| `projection-accept-invalid`, `output-accept-conflict`                                                                   | Invalid `accept` list, or conflicting lists on one output target            |
+| `projection-site-missing`                                                                                               | Warning: site declared during inspection is missing from built HTML         |
+| `projection-host-inline`                                                                                                | Quarto `cell` or `output` shortcode placed inside a paragraph               |
+| `prepared-states-invalid`                                                                                               | `states.yaml` is invalid or sets view-owned keys                            |
+| `view-values-invalid`                                                                                                   | `view.toml` declares invalid values, transforms, or rules                   |
+| `value-undeclared`                                                                                                      | Host or render names a value neither declared nor a valid selector          |
+| `value-not-acceptable`                                                                                                  | Host or render accept list shares no entry with a declared value's `accept` |
+| `pixi-environment-unavailable`                                                                                          | Notebook pixi script environment could not be installed                     |
+| `render-unknown`, `renderer-missing`                                                                                    | Render host names no declared render, or provider lacks `render()`          |
+| `render-input-unavailable`, `render-value-not-json`, `render-target-not-allowed`                                        | Render read an unavailable or disallowed result                             |
+| `render-values-too-large`, `render-outputs-too-large`, `render-too-large`                                               | Render inputs or output files exceed budgets                                |
+| `render-failed`, `render-results-unavailable`                                                                           | Render failed or ran without notebook results                               |
+| `render-regions-invalid`, `render-regions-limited`                                                                      | Render regions broke validation rules or exceeded 4,096 regions             |
+
+Built-in provider codes:
+
+| Provider                                    | Codes                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| HTML                                        | `entry-document-invalid`, `local-resource-invalid`, `local-source-dependency`                                                                                                                                                                                                                                                                       |
+| React                                       | `react-entry-document-invalid`, `react-config-invalid`, `react-project-boundary-invalid`, `module-path-outside-project`, `module-path-outside-snapshot`, `react-module-graph-failed`, `react-module-graph-invalid`, `react-check-failed`, `react-staging-failed`, `react-build-failed`, `react-output-invalid`, `react-public-assets-invalid`       |
+| Svelte, Notebook Kit                        | `<prefix>-install-failed`, `<prefix>-native-dependency-invalid`, `<prefix>-staging-failed`, `<prefix>-build-failed`, `<prefix>-dependencies-invalid`, `<prefix>-public-assets-invalid` (`svelte` or `notebook-kit` prefix). Svelte adds `svelte-check-failed` and `svelte-check-<code>`                                                             |
+| React, Svelte, Notebook Kit source analysis | `source-read-failed`, `svelte-parse-failed`, `projection-accept-dynamic`, `projection-target-duplicate`, `projection-target-unbounded`, `projection-target-empty`, `projection-target-missing`, `projection-render-unavailable`, `projection-target-domain-invalid`, `notebook-source-invalid`, `notebook-html-invalid`, `provider-analysis-failed` |
+| Quarto                                      | `quarto-output-invalid`, `quarto-render-failed`                                                                                                                                                                                                                                                                                                     |
+| Typst                                       | `typst-compile-error`, `typst-compile-warning`, `typst-compile-failed`                                                                                                                                                                                                                                                                              |
+| LaTeX                                       | `latex-compile-error`, `latex-compile-warning`, `latex-compile-unfinished`, `latex-values-too-large`                                                                                                                                                                                                                                                |
+
+## Export codes {#export-codes}
+
+`export-error` sets `details.code` to one of:
+
+| `details.code`               | Condition                                                                  |
+| ---------------------------- | -------------------------------------------------------------------------- |
+| `record-timeout`             | Recording one state exceeded `--record-timeout`                            |
+| `unsupported-operation`      | View capabilities omit an operation required by the page or recording plan |
+| `not-found`                  | Host or plan names a variable the notebook does not define                 |
+| `invalid-control`            | Plan names a non-control variable or a value rejected by the control       |
+| `value-rejected`             | Control did not settle at the value given in the plan                      |
+| `too-large`                  | Recorded member exceeds `limits` in `states.yaml`                          |
+| `invalid-request`            | View transform or rules failed to load                                     |
+| `nondeterministic`           | Transform, rules, or representation produced differing bytes for one value |
+| `read-failed`                | Transform, rule, or value code raised an exception                         |
+| `render-results-unavailable` | View declares renders without readable notebook results                    |
+| Render diagnostic code       | Provider render failed during recording                                    |
+
+marimo-export's recorder emits `unsupported-operation` through `read-failed`
+plus host error codes such as `conflict` when the notebook changes during
+recording.
+
+Export warnings appear in `warnings` and on stderr: `prepared-state-failed`,
+`prepared-states-skip-control-values`, `value-missing` (unbound variable), and
+`value-unavailable` (`404`, `406`, or `413` state read problem).
+
+## HTTP problems {#http-problems}
+
+Studio's HTTP servers return errors as `application/problem+json` containing
+`type`, `status`, `title`, and `detail`:
+
+| `type`                                                    | Status | Condition                                                                                              |
+| --------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------ |
+| `urn:marimo:problem:invalid-request`                      | 400    | Malformed request, missing `Idempotency-Key` or `If-Match`, or body over limit                         |
+| `urn:marimo:problem:unauthorized`                         | 401    | Missing session, or invalid password or bearer token                                                   |
+| `urn:marimo:problem:forbidden`                            | 403    | View grant omits the operation or value name, or request came from a disallowed origin                 |
+| `urn:marimo:problem:not-found`                            | 404    | Unknown route, notebook, view, media handle, or file                                                   |
+| `urn:marimo:problem:method-not-allowed`                   | 405    | Route does not accept the HTTP method (valid methods listed in `Allow`)                                |
+| `urn:marimo-studio:problem:not-acceptable`                | 406    | Value has no representation in any requested type (`available` lists supported types)                  |
+| `urn:marimo:problem:conflict`                             | 409    | Request conflicts with current state, reused `Idempotency-Key` with different body, or value changed   |
+| `urn:marimo-studio:problem:nondeterministic`              | 409    | Value read produced differing bytes for one revision                                                   |
+| `urn:marimo:problem:no-runtime`                           | 409    | Notebook has no active runtime                                                                         |
+| `urn:marimo:problem:decision-required`                    | 409    | Forwarded from marimo                                                                                  |
+| `urn:marimo:problem:precondition-failed`                  | 412    | Forwarded from marimo                                                                                  |
+| `urn:marimo-studio:problem:source-conflict`               | 412    | Source document changed since read                                                                     |
+| `urn:marimo-studio:problem:view-generation-conflict`      | 412    | View changed since read                                                                                |
+| `urn:marimo-studio:problem:workspace-generation-conflict` | 412    | View catalog changed since read                                                                        |
+| `urn:marimo-studio:problem:too-large`                     | 413    | Every acceptable representation of a value exceeds the read limit                                      |
+| `urn:marimo-studio:problem:file-too-large`                | 413    | Output file exceeds Studio's size limit                                                                |
+| `urn:marimo-studio:problem:too-many-attempts`             | 429    | `serve` rate-limits an address after 10 wrong passwords within 60 seconds (`Retry-After` set)          |
+| `urn:marimo:problem:internal`                             | 500    | marimo failed to answer, Studio is stopping, all reader slots are full on an API call, or server error |
+| `urn:marimo-studio:problem:read-failed`                   | 500    | Value read transform, rule, or value code raised                                                       |
+| `urn:marimo:problem:unsupported-operation`                | 501    | Studio does not serve the operation for this host                                                      |
+
+When all `serve` reader slots are occupied, API calls return `500 internal` and
+browser page navigations return `503` with `Retry-After: 60`.
+
+See [Studio API](studio-api.md) for route contracts and
+[Codes](projections.md#codes) for how page code observes these problems.

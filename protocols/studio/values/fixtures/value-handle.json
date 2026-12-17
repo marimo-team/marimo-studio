@@ -1,0 +1,14 @@
+{
+  "variable_id": "v-sales",
+  "revision": {
+    "execution_id": "e14",
+    "update": 2
+  },
+  "accepted": "application/vnd.apache.arrow.stream",
+  "value": {
+    "kind": "handle",
+    "media_id": "m-7f3a",
+    "mimetype": "application/vnd.apache.arrow.stream",
+    "size": 20971520
+  }
+}

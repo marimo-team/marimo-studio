@@ -8,23 +8,41 @@ from typing import Any
 import pytest
 from click.testing import CliRunner
 
-from marimo_studio._cli import cli
+from marimo_studio._cli.main import cli
 from marimo_studio._filesystem.files import FileTree, Snapshot
 from marimo_studio.errors import ConfigurationError
 
 
+@pytest.fixture
+def analysis_dependency(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    site_packages = tmp_path / ".venv" / "lib" / "python3.10" / "site-packages"
+    metadata = site_packages / "analysis_dependency-1.0.dist-info"
+    metadata.mkdir(parents=True)
+    (metadata / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: analysis-dependency\nVersion: 1.0\n"
+    )
+    (metadata / "top_level.txt").write_text("analysis_dependency\n")
+    (site_packages / "analysis_dependency.py").write_text(
+        'raise RuntimeError("do not import")\n'
+    )
+    monkeypatch.syspath_prepend(str(site_packages))
+
+
+@pytest.mark.usefixtures("analysis_dependency")
 def test_dependency_doctor_reports_drift_and_missing_runtime_imports(
     tmp_path: Path,
 ) -> None:
     notebook = tmp_path / "analysis.py"
     notebook.write_text(
         "# /// script\n"
-        '# dependencies = ["marimo>=999", "absent-package-for-studio-test"]\n# ///\n'
-        "import marimo\nimport absent_module_for_studio_test\n"
+        '# dependencies = ["analysis-dependency>=999", "absent-studio-fixture"]\n'
+        "# ///\n"
+        "import analysis_dependency\nimport absent_module_for_studio_test\n"
         'raise RuntimeError("doctor must not execute notebook code")\n'
     )
     (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "analysis"\nversion = "0.1"\ndependencies = ["marimo"]\n'
+        '[project]\nname = "analysis"\nversion = "0.1"\n'
+        'dependencies = ["analysis-dependency"]\n'
     )
     result = CliRunner().invoke(
         cli, ["doctor", "--dependencies", "--target", str(notebook), "--json"]
@@ -43,28 +61,31 @@ def test_dependency_doctor_reports_drift_and_missing_runtime_imports(
     assert report["python"]
 
 
+@pytest.mark.usefixtures("analysis_dependency")
 def test_dependency_doctor_accepts_project_imports_and_inactive_markers(
     tmp_path: Path,
 ) -> None:
     notebook = tmp_path / "analysis.py"
-    notebook.write_text("import marimo\nimport local_analysis\nimport json\n")
+    source = "import analysis_dependency\nimport local_analysis\nimport json\n"
+    notebook.write_text(source)
     (tmp_path / "local_analysis.py").write_text('raise RuntimeError("do not import")\n')
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "analysis"\nversion = "0.1"\n'
-        'dependencies = ["marimo", "absent-package; python_version < \'2\'"]\n'
+        'dependencies = ["analysis-dependency", '
+        "\"absent-package; python_version < '2'\"]\n"
     )
     result = CliRunner().invoke(
         cli, ["doctor", "--dependencies", "--target", str(notebook), "--json"]
     )
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["ok"]
-    assert notebook.read_text() == "import marimo\nimport local_analysis\nimport json\n"
+    assert notebook.read_text() == source
 
 
 def test_dependency_doctor_checks_configured_provider_requirements(
     notebook_path: Path,
 ) -> None:
-    from marimo_studio._views.api import prepare_view
+    from marimo_studio._views.create import prepare_view
 
     prepare_view(notebook_path)
     notebook_path.write_text(
@@ -118,7 +139,9 @@ def test_dependency_doctor_reports_dependencies_when_studio_discovery_fails(
         monkeypatch.setattr(config_module, "FileTree", RemovedConfiguration)
     view = tmp_path / "studio" / "analysis" / "dashboard"
     view.mkdir(parents=True)
-    (view / "view.toml").write_text('schema = 1\nprovider = "marimo-studio/vanilla"\n')
+    (view / "view.toml").write_text(
+        'schema = 2\nprovider = "marimo-studio/vanilla"\ncapabilities = []\n'
+    )
 
     result = CliRunner().invoke(
         cli, ["doctor", "--dependencies", "--target", str(notebook), "--json"]
@@ -140,11 +163,13 @@ def test_dependency_doctor_reports_dependencies_when_studio_discovery_fails(
     assert not report["imports"][0]["available"]
 
 
+@pytest.mark.usefixtures("analysis_dependency")
 def test_dependency_doctor_rejects_unknown_distribution_extras(tmp_path: Path) -> None:
     notebook = tmp_path / "analysis.py"
     notebook.write_text(
-        '# /// script\n# dependencies = ["packaging[studio-missing-extra]"]\n# ///\n'
-        "import packaging\n"
+        '# /// script\n# dependencies = ["analysis-dependency[studio-missing-extra]"]\n'
+        "# ///\n"
+        "import analysis_dependency\n"
     )
     result = CliRunner().invoke(
         cli, ["doctor", "--dependencies", "--target", str(notebook), "--json"]
@@ -221,10 +246,11 @@ def test_dependency_doctor_accepts_the_owning_project_package(
 
 
 @pytest.mark.parametrize("view_root", [None, "views"])
+@pytest.mark.usefixtures("analysis_dependency")
 def test_dependency_doctor_resolves_provider_umbrella_extras(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, view_root: str | None
 ) -> None:
-    from marimo_studio.view_providers._host.registry import ProviderRegistry
+    from marimo_studio._providers.host.registry import ProviderRegistry
 
     from ..provider_test_support import ProviderStub, candidate, install_registry
 
@@ -234,7 +260,7 @@ def test_dependency_doctor_resolves_provider_umbrella_extras(
         "Metadata-Version: 2.1\nName: example-suite\nVersion: 1.0\n"
         "Provides-Extra: recommended\nProvides-Extra: render\n"
         'Requires-Dist: example-suite[render]; extra == "recommended"\n'
-        'Requires-Dist: packaging; extra == "render"\n'
+        'Requires-Dist: analysis-dependency; extra == "render"\n'
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     install_registry(
@@ -251,7 +277,7 @@ def test_dependency_doctor_resolves_provider_umbrella_extras(
         ),
     )
     notebook = tmp_path / "analysis.py"
-    notebook.write_text("import packaging\n")
+    notebook.write_text("import analysis_dependency\n")
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "analysis"\nversion = "0.1"\n'
         'dependencies = ["example-suite[recommended]"]\n'
@@ -264,7 +290,9 @@ def test_dependency_doctor_resolves_provider_umbrella_extras(
     )
     view = tmp_path / (view_root or "studio/analysis") / "dashboard"
     view.mkdir(parents=True)
-    (view / "view.toml").write_text('schema = 1\nprovider = "example-suite/report"\n')
+    (view / "view.toml").write_text(
+        'schema = 2\nprovider = "example-suite/report"\ncapabilities = []\n'
+    )
     result = CliRunner().invoke(
         cli, ["doctor", "--dependencies", "--target", str(notebook), "--json"]
     )
@@ -272,25 +300,28 @@ def test_dependency_doctor_resolves_provider_umbrella_extras(
     report = json.loads(result.stdout)
     assert report["ok"]
     assert report["declarations"]["providers"] == ["example-suite[render]"]
-    assert report["installed"]["packaging"]
+    assert report["installed"]["analysis-dependency"]
 
 
 @pytest.mark.deno
+@pytest.mark.usefixtures("analysis_dependency")
 def test_dependency_doctor_checks_the_combined_execution_environment(
     tmp_path: Path,
 ) -> None:
     notebook = tmp_path / "analysis.py"
     notebook.write_text(
         '# /// script\n# dependencies = ["polars"]\n# ///\n'
-        "import polars\nimport marimo\n"
+        "import polars\nimport analysis_dependency\n"
     )
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "analysis"\nversion = "0.1"\n'
-        'dependencies = ["marimo-studio[deno]"]\n'
+        'dependencies = ["analysis-dependency", "marimo-studio[deno]"]\n'
     )
     view = tmp_path / "studio" / "analysis" / "dashboard"
     view.mkdir(parents=True)
-    (view / "view.toml").write_text('schema = 1\nprovider = "marimo-studio/react"\n')
+    (view / "view.toml").write_text(
+        'schema = 2\nprovider = "marimo-studio/react"\ncapabilities = []\n'
+    )
     result = CliRunner().invoke(
         cli, ["doctor", "--dependencies", "--target", str(notebook), "--json"]
     )
@@ -325,6 +356,7 @@ def test_dependency_doctor_rejects_undeclared_packages_in_project_venv(
     assert {issue["code"] for issue in report["issues"]} == {"undeclared-import"}
 
 
+@pytest.mark.usefixtures("analysis_dependency")
 def test_dependency_doctor_accepts_conda_packages_a_pixi_workspace_declares(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -347,12 +379,12 @@ def test_dependency_doctor_accepts_conda_packages_a_pixi_workspace_declares(
         '[workspace]\nname = "analysis"\nchannels = ["conda-forge"]\n'
         'platforms = ["linux-64"]\n\n'
         '[dependencies]\npython = "3.12.*"\nconda-package = "*"\n\n'
-        '[pypi-dependencies]\nmarimo = "*"\n'
+        '[pypi-dependencies]\nanalysis-dependency = "*"\n'
     )
     notebook = tmp_path / "analysis.py"
     notebook.write_text(
         "# /// script\n# dependencies = []\n# ///\n"
-        "import marimo\nimport conda_package\n"
+        "import analysis_dependency\nimport conda_package\n"
     )
     result = CliRunner().invoke(
         cli, ["doctor", "--dependencies", "--target", str(notebook), "--json"]
@@ -360,7 +392,7 @@ def test_dependency_doctor_accepts_conda_packages_a_pixi_workspace_declares(
     assert result.exit_code == 0, result.output
     report = json.loads(result.stdout)
     assert report["project"] == str(tmp_path / "pixi.toml")
-    assert report["declarations"]["project"] == ["marimo"]
+    assert report["declarations"]["project"] == ["analysis-dependency"]
 
 
 @pytest.mark.parametrize(

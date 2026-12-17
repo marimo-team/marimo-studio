@@ -1,0 +1,47 @@
+{
+  "description": "The media types a page host that reads `host` reads a declared value in. A value whose view.toml entry lists accept (`fixed`) answers each type both lists hold, in the host's order. Entries match by equality, so `*/*`, which asks for the runtime's display form, matches only `*/*`, as a recording's replay matches it. An empty `shared` list is the build's value-not-acceptable diagnostic. shared_types in marimo_studio and sharedTypes in the browser host follow these cases.",
+  "cases": [
+    {
+      "name": "a value without accept reads in the host's types",
+      "declared": [],
+      "fixed": false,
+      "host": ["*/*"],
+      "shared": ["*/*"]
+    },
+    {
+      "name": "a data value read by a display host",
+      "declared": ["application/json"],
+      "fixed": true,
+      "host": ["*/*"],
+      "shared": []
+    },
+    {
+      "name": "a display value read by a display host",
+      "declared": ["application/json", "*/*"],
+      "fixed": true,
+      "host": ["*/*"],
+      "shared": ["*/*"]
+    },
+    {
+      "name": "a display value read by a data host",
+      "declared": ["*/*"],
+      "fixed": true,
+      "host": ["application/vnd.apache.arrow.stream", "application/json"],
+      "shared": []
+    },
+    {
+      "name": "a data value read by a data host",
+      "declared": ["application/json"],
+      "fixed": true,
+      "host": ["application/vnd.apache.arrow.stream", "application/json"],
+      "shared": ["application/json"]
+    },
+    {
+      "name": "image types in the host's order",
+      "declared": ["image/png", "image/svg+xml", "text/plain"],
+      "fixed": true,
+      "host": ["image/svg+xml", "image/jpeg", "image/png"],
+      "shared": ["image/svg+xml", "image/png"]
+    }
+  ]
+}

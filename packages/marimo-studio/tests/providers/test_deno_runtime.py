@@ -11,7 +11,20 @@ import pytest
 
 from marimo_studio._artifacts.paths import project_artifacts
 from marimo_studio._processes.supervisor import ProcessResult
-from marimo_studio._views.inspection import (
+from marimo_studio._providers.builtin import _deno
+from marimo_studio._providers.builtin._deno import analysis as _deno_analysis
+from marimo_studio._providers.builtin._deno import cache as _deno_cache
+from marimo_studio._providers.builtin._deno import project as _deno_project
+from marimo_studio._providers.builtin._deno import runtime as _deno_runtime
+from marimo_studio._providers.builtin._deno.project import (
+    copy_public_assets,
+    failure,
+)
+from marimo_studio._providers.builtin.deno_react import provider as react_provider
+from marimo_studio._providers.builtin.deno_svelte import (
+    provider as svelte_provider,
+)
+from marimo_studio._views.project_inspection import (
     inspect_view_project_sync,
     inspection_request,
 )
@@ -19,19 +32,6 @@ from marimo_studio.view_providers import (
     ProviderCancellation,
     ProviderCommandResult,
     ViewProject,
-)
-from marimo_studio.view_providers._builtin import _deno
-from marimo_studio.view_providers._builtin._deno import analysis as _deno_analysis
-from marimo_studio.view_providers._builtin._deno import cache as _deno_cache
-from marimo_studio.view_providers._builtin._deno import project as _deno_project
-from marimo_studio.view_providers._builtin._deno import runtime as _deno_runtime
-from marimo_studio.view_providers._builtin._deno.project import (
-    copy_public_assets,
-    failure,
-)
-from marimo_studio.view_providers._builtin.deno_react import provider as react_provider
-from marimo_studio.view_providers._builtin.deno_svelte import (
-    provider as svelte_provider,
 )
 
 from ..deno_provider_test_support import project as provider_project

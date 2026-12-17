@@ -1,14 +1,71 @@
 ---
 title: How Studio works
-description: See what the notebook, the view project, the view provider, and the session each do when someone opens a view, and which data passes between them.
+description: Follow one view end to end, from the files on disk through the marimo host, Studio's gateway, and the browser page.
 ---
 
 # How Studio works
 
-Studio joins two things you write: a [notebook](reference/glossary.md#notebook)
-and a [view project](reference/glossary.md#view-project). This page uses the
-view `dashboard` of `analysis.py` to show what each part does and which data
-passes between them.
+This page follows one view, `dashboard` for `analysis.py`, through its files
+on disk, the [marimo host](reference/glossary.md#marimo-host), Studio's
+[gateway](reference/glossary.md#gateway), the
+[view provider](reference/glossary.md#view-provider), and the browser page.
+
+## 1. The notebook and the view project
+
+Python computation and controls stay in `analysis.py`:
+
+```python
+@app.cell
+def region_control(mo):
+    region = mo.ui.dropdown(["North", "South"], value="North", label="Region")
+    region
+    return (region,)
+
+
+@app.cell
+def quarterly_section(mo, orders, plot_quarters, region):
+    quarterly_chart = plot_quarters(orders, region.value)
+    mo.vstack([mo.md("### Orders per quarter"), quarterly_chart])
+    return (quarterly_chart,)
+
+
+@app.cell
+def summary(orders, region):
+    rows = orders[orders["region"] == region.value]
+    summary = {"orders": len(rows)}
+    return (summary,)
+```
+
+Presentation lives in a [view project](reference/glossary.md#view-project)
+beside the notebook:
+
+```text
+analysis.py
+studio/analysis/
+  dashboard/
+    view.toml     provider, capabilities, and declared values
+    index.html    page source placing notebook results by name
+    AGENTS.md     instructions for coding agents
+```
+
+`index.html` places one cell, one output variable, and one value selector:
+
+```html
+<main id="app-shell">
+  <h1>Regional orders</h1>
+  <marimo-cell name="region_control"></marimo-cell>
+  <marimo-output value="quarterly_chart"></marimo-output>
+  <p>Orders: <strong mo-value="summary.orders"></strong></p>
+</main>
+```
+
+## 2. Builds and reruns
+
+Saving `index.html` runs the provider's `build()` on a snapshot of the project
+files and publishes a new [page](reference/glossary.md#page) with empty hosts.
+A build never runs Python. Moving the `Region` dropdown reruns dependent cells
+in marimo and updates the open page without rebuilding. A Typst or LaTeX view
+adds a `render()` path that recompiles a PDF whenever a result it reads changes.
 
 <llm-exclude>
 
@@ -27,189 +84,128 @@ view provider                build() and render()
     ▼
 page                         HTML in the browser, with hosts
     ▲
-    │ results by name
+    │ host protocol narrowed by grant, through Studio's gateway
     │
-session                      marimo runs analysis.py
+marimo host                  marimo runs analysis.py
 ```
 
 </llm-only>
 
-The page sits between two sources that change at different times. Saving view
-source runs a build and publishes a new page. Changing a control reruns
-notebook cells and sends new results to the page that is already open, with
-no build. A Typst or LaTeX view adds a third path, in which the provider
-compiles a new PDF from the new results.
+## 3. The gateway between page and marimo
 
-## The notebook runs in a session
+marimo owns the notebook [document](reference/glossary.md#document), its
+[runtime](reference/glossary.md#runtime), its reactive
+[runs](reference/glossary.md#run), and its cell
+[outputs](reference/glossary.md#output). Studio imports nothing from marimo.
 
-`analysis.py` is an ordinary marimo notebook. When someone opens the
-dashboard, marimo runs the notebook in a
-[session](reference/glossary.md#session) and keeps every cell's results. Three
-of its cells, abridged:
+Studio's gateway acts as a **[client](reference/glossary.md#client)** of the
+marimo host at `/api/marimo/v1` and as a **host** for each view at
+`/<view>/api/marimo/v1`. Under `marimo-studio open`, Studio binds OS-picked
+loopback origins: one for the Studio shell, one per view, and one for the full
+host API (published in a local [host record](reference/glossary.md#host-record)).
 
-```python
-@app.cell
-def region_control(mo):
-    region = mo.ui.dropdown(
-        ["North", "South"], value="North", label="Region"
-    )
-    region
-    return (region,)
-
-
-@app.cell
-def quarterly_section(mo, orders, plot_quarters, region):
-    quarterly_chart = plot_quarters(orders, region.value)
-    mo.vstack([
-        mo.md("### Orders per quarter"),
-        quarterly_chart,
-        mo.md("Source: order log"),
-    ])
-    return (quarterly_chart,)
-
-
-@app.cell
-def summary(orders, region):
-    rows = orders[orders["region"] == region.value]
-    summary = {"orders": len(rows)}
-    return (summary,)
-```
-
-The notebook holds every line of Python the dashboard depends on. Studio reads
-results from the session and leaves the cells as they are.
-
-## The view project holds the presentation
-
-The dashboard's files live in their own folder beside the notebook:
+When `dashboard` opens in the browser, it subscribes to its notebook
+[event stream](reference/glossary.md#event-stream). The host sends a
+[snapshot](reference/glossary.md#snapshot) of current
+[records](reference/glossary.md#record), ends with `ready` and a
+[cursor](reference/glossary.md#cursor), and sends replacement records as cells
+change:
 
 ```text
-analysis.py
-studio/analysis/
-  dashboard/
-    view.toml     names the provider that builds the view
-    index.html    the page source
-    AGENTS.md     conventions for coding agents
+event: cell
+data: {"cell":{"id":"c3","code":"x = 21","etag":"e1"}}
+
+id: 95
+event: ready
+data: {}
+
+id: 96
+event: cell
+data: {"cell":{"id":"c3","code":"x = 22","etag":"e2"}}
 ```
 
-The view project is an ordinary project in its
-[format](reference/glossary.md#format), here a plain HTML page. `index.html`
-lays out the page and names the notebook results it shows:
+The gateway relays each upstream frame as is, rewrites it one for one, or
+drops it. It never inserts or reorders frames, so marimo's cursors stay valid
+and Studio keeps no event log. Runs the gateway starts for its own emulation
+carry a private request key prefix, and the relay drops their events.
+[The host protocol and Studio](concepts/host-protocol.md) steps through
+snapshots, replacement records, and `Last-Event-ID` reconnects.
 
-```html
-<main id="app-shell">
-  <h1>Regional orders</h1>
-  <marimo-cell name="region_control"></marimo-cell>
-  <marimo-output value="quarterly_chart"></marimo-output>
-  <p>Orders: <strong mo-value="summary.orders"></strong></p>
-</main>
-```
+## 4. The grant
 
-`<marimo-cell>`, `<marimo-output>`, and the `mo-value` attribute are
-[hosts](reference/glossary.md#host): elements that mark where a notebook
-result goes. They belong to the page. The notebook never contains them.
-
-Edit the view project in Studio's Source pane, in your own editor, or with a
-coding agent. Studio watches the folder and builds again when you save a build
-input, such as `index.html`. A
-second view, such as a Typst `report`, gets its own folder beside
-`dashboard/`.
-
-## A view provider builds the page
-
-`view.toml` names the [view provider](reference/glossary.md#view-provider):
+`studio/analysis/dashboard/view.toml` declares the view's
+[capabilities](reference/glossary.md#capability):
 
 ```toml
-schema = 1
+schema = 2
 provider = "marimo-studio/vanilla"
+capabilities = ["run", "controls", "values"]
 ```
 
-A view provider is Python code that knows one format. For each
-[build](reference/glossary.md#build), it receives a copy of the view project's
-[build inputs](reference/glossary.md#build-input) and writes a
-[page](reference/glossary.md#page): an HTML entry
-file and the files it loads. The HTML provider copies the page. The React
-provider type-checks and bundles the app with Deno. The Typst provider prepares a document to
-compile.
+Studio translates those capabilities and the view's declared values into a
+[grant](reference/glossary.md#grant). On every `host` and `notebook` record, the
+gateway rewrites `operations` to what both the gateway serves and the grant
+allows. On every HTTP request, the gateway checks `501 unsupported-operation`
+first and `403 forbidden` second.
 
-A build never runs the notebook, so the page it writes holds empty hosts. A
-failed build leaves the last good page in Preview and shows the error beside
-the source.
-
-## Hosts receive results while the page is open
-
-When the page opens, Studio connects it to the session. For each host, Studio
-resolves the name to the cell that computes it, runs that cell and the cells
-it depends on, and sends the result to the host. Pick a region in either pane
-of this figure, or point at a host to find its cell:
+Toggle capabilities or modes to inspect the narrowed `notebook.operations`
+and request outcomes:
 
 <llm-exclude>
 
-<StudioResultMap />
+<StudioGrantFigure />
 
 </llm-exclude>
 
-| Host                                      | The page receives                                                                                                                             |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<marimo-cell name="region_control">`     | The cell as marimo renders it, with its live dropdown                                                                                         |
-| `<marimo-output value="quarterly_chart">` | The rich representation of the variable `quarterly_chart` alone, here a figure, or an image of it when the host sets `accept`                 |
-| `mo-value="summary.orders"`               | The value as JSON. Text, a number, or a boolean appears in the element as text, and page code reads any value from its `marimoValue` property |
+[Grants and capabilities](concepts/grants-and-capabilities.md) lists all five
+capabilities.
 
-A host for an output names a variable, so it can take one piece of what a cell
-shows. `quarterly_section` shows a stack with a heading, the chart, and a
-caption. `<marimo-output value="quarterly_chart">` places only the chart, while
-`<marimo-cell name="quarterly_section">` would place the whole stack.
+## 5. Controls and values on an open page {#hosts-receive-results-while-the-page-is-open}
 
-A dataframe reaches page code as a [Flechette](https://github.com/uwdata/flechette)
-`Table`, which Studio decodes from Arrow IPC. Python objects stay in the
-session.
+When a reader selects **South** in the `region_control` dropdown:
 
-When a reader picks **South**, the browser sends the dropdown's new value to
-the session. marimo reruns `quarterly_section` and `summary`, the cells that
-read it, and Studio sends their new results to the hosts that show them. Each
-view reads its results from the notebook, so every view agrees with it.
-[Place notebook results in a view](guide/notebook-results.md) covers each kind
-of host.
+1. The page sends `studio.widget.send` (`POST .../runtime/studio/widgets/send`)
+   through the gateway to marimo.
+2. marimo starts a reactive run, evaluates `quarterly_section` and `summary`,
+   and publishes replacement execution and variable records on the notebook
+   event stream.
+3. The `<marimo-output>` and `mo-value` hosts call `studio.value.read`
+   (`GET .../studio/values/...`) using only their declared name and `accept`
+   preferences. The browser never sends Python code, pointers, or transforms.
 
-## Renders turn results into files
+Studio resolves each experimental operation (`studio.value.read`,
+`studio.widget.send`, `studio.widget.read`, `studio.lens.read`) with one rule:
+**forward** when the marimo host offers it, **emulate** when Studio can satisfy
+it through [marimo-export](https://marimo-team.github.io/marimo-export/)'s host
+client, and **omit** otherwise.
 
-A PDF holds no live elements, so a Typst or LaTeX view reads results while it
-compiles:
+Trace how `studio.value.read` negotiates JSON, Arrow IPC media handles,
+rendered outputs, and `403` or `406` responses:
 
-```typst
-#import "marimo.typ": marimo_output, marimo_value
+<llm-exclude>
 
-The #marimo_value("region.value", default: "selected") region placed
-#marimo_value("summary.orders", default: 0) orders.
+<StudioValueReadFigure />
 
-#marimo_output("quarterly_chart", width: 100%)
-```
+</llm-exclude>
 
-The provider declares this file as a [render](reference/glossary.md#render).
-When a result the render reads changes, Studio calls the provider with values
-in their JSON form and outputs as media such as images, and the provider
-compiles a new PDF
-with its own tool. The view's page shows the PDF with a download link.
+[Typst](https://typst.app/) and [LaTeX](https://www.latex-project.org/) views
+compile to PDF. Whenever a result the document reads changes, Studio fetches the values as JSON and figures as
+media, calls the provider's `render()`, and updates `<marimo-output render="...">`
+with the new PDF and selectable [render regions](reference/glossary.md#render-region).
 
-The provider also reports where each result landed in the PDF, as
-[render regions](reference/glossary.md#render-region). Studio uses them to
-trace a figure or a table cell inside the PDF back to the cell that computed
-it, as [Select results with Lens](guide/lens.md) shows.
+## 6. Live, served, and exported
 
-## Where the session runs
+Every mode serves the same built page and selects a
+[result host](reference/glossary.md#result-host) for it:
 
-The [runtime](reference/glossary.md#runtime) decides where the notebook's
-Python runs: on a server through `marimo edit` or `marimo run`, in each
-visitor's browser through Pyodide, or on your machine during export. A
-prepared export runs no Python while visitors read it. The view project stays
-the same for each.
-[Run or export a view](guide/run-and-share.md) compares the runtimes.
+| Mode                        | Result host | Where Python runs                                        | Controls and edits                                                         |
+| --------------------------- | ----------- | -------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `marimo-studio open` / dock | `server`    | One marimo host on your machine                          | Live controls, live rebuilds on save, Lens dock                            |
+| `marimo-studio serve`       | `server`    | One private marimo host per reader on your server        | Live controls per reader, `edit` stripped, isolated folder copy            |
+| `marimo-studio view export` | `snapshot`  | Export time only (recorded through the same gateway)     | Controls switch between [recorded states](guide/recorded-states.md)        |
+| `host = "browser"`          | `browser`   | Each reader's browser in [Pyodide](https://pyodide.org/) | Live controls and runs in a browser worker, notebook source sent to client |
 
-## Next steps
-
-- [Getting started](guide/getting-started.md) builds a first view by hand.
-- [Choose a format](guide/formats.md) compares the built-in formats.
-- [Select results with Lens](guide/lens.md) traces any part of a view back to
-  its cell.
-- [Add a view provider](guide/view-providers.md) connects another framework or
-  tool.
-- The [glossary](reference/glossary.md) defines every term on this page.
+An export records through the same gateway and grant that a live page uses,
+so declared values, outputs, and error codes match between authoring and static
+delivery. [Studio API](reference/studio-api.md) documents every route and
+problem type.

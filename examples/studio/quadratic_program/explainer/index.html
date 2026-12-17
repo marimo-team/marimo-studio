@@ -4,13 +4,21 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Quadratic Programming · A Visual Explainer</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/geist@5/index.css">
+    <link rel="stylesheet" href="./controls.css">
     <style>
+      @font-face {
+        font-family: "Geist Variable";
+        font-style: normal;
+        font-weight: 100 900;
+        font-display: optional;
+        src: url("https://cdn.jsdelivr.net/npm/@fontsource-variable/geist@5/files/geist-latin-wght-normal.woff2") format("woff2");
+      }
+
       /* Projected Markdown sets headings at the text weight. A family whose
          only face is Geist SemiBold gives them heading weight through the
          heading font token. */
       @font-face {
-        font-display: swap;
+        font-display: optional;
         font-family: "Geist Heading";
         font-weight: 100 900;
         src: url("https://cdn.jsdelivr.net/npm/@fontsource/geist@5/files/geist-latin-600-normal.woff2") format("woff2");
@@ -90,6 +98,12 @@
         gap: 2.5rem;
       }
 
+      @media (min-width: 961px) {
+        html:not([data-marimo-studio-state="error"]) .reading[data-typesetting] {
+          visibility: hidden;
+        }
+      }
+
       .workbench {
         display: grid;
         gap: 2rem;
@@ -103,8 +117,10 @@
       }
 
       .figure {
+        aspect-ratio: 1;
         margin: 0;
         max-width: 34rem;
+        width: 100%;
       }
 
       .duals {
@@ -176,9 +192,72 @@
         max-width: 38rem;
       }
 
+      [data-loading] {
+        position: relative;
+      }
+
+      [data-loading]::after {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: #fafafa;
+        color: var(--muted);
+        content: attr(data-loading);
+        font-size: 0.875rem;
+      }
+
+      [data-loading] > marimo-cell {
+        visibility: hidden;
+      }
+
+      .sensitivity-figure {
+        aspect-ratio: 7 / 3.6;
+      }
+
+      .curvature {
+        min-height: 141px;
+      }
+
+      .direction {
+        min-height: 29px;
+      }
+
+      marimo-cell[name="solution_summary"] {
+        min-height: 3.75rem;
+      }
+
+      @media (max-width: 640px), (pointer: coarse) {
+        .curvature {
+          min-height: 124px;
+        }
+
+        .direction {
+          min-height: 72px;
+        }
+      }
+
+      @media (max-width: 640px) {
+        .masthead {
+          margin-bottom: 1.75rem;
+        }
+
+        .controls {
+          gap: 0.75rem;
+        }
+
+        marimo-cell[name="solution_summary"] {
+          min-height: 5rem;
+        }
+
+        .workbench {
+          gap: 1.25rem;
+        }
+      }
+
       @media (max-width: 960px) {
         #app-shell {
-          padding: 3rem 1.25rem 4rem;
+          padding: clamp(1.75rem, 5vw, 3rem) 1.25rem 4rem;
         }
 
         .explainer {
@@ -214,7 +293,7 @@
       </header>
 
       <div class="explainer">
-        <article class="reading">
+        <article class="reading" data-typesetting>
           <marimo-cell name="standard_form"></marimo-cell>
           <marimo-cell name="example_context"></marimo-cell>
           <marimo-cell name="objective_context"></marimo-cell>
@@ -225,10 +304,14 @@
 
         <aside class="workbench" aria-label="Interactive problem">
           <div class="controls">
-            <marimo-cell name="curvature"></marimo-cell>
-            <marimo-cell name="pull_direction"></marimo-cell>
+            <div class="curvature" data-loading="Loading curvature choices…">
+              <marimo-cell name="curvature"></marimo-cell>
+            </div>
+            <div class="direction" data-loading="Loading direction slider…">
+              <marimo-cell name="pull_direction"></marimo-cell>
+            </div>
           </div>
-          <figure class="figure">
+          <figure class="figure" data-loading="Loading level curves…">
             <marimo-cell name="level_curves"></marimo-cell>
           </figure>
           <marimo-cell name="solution_summary"></marimo-cell>
@@ -249,13 +332,17 @@
             </thead>
             <tbody id="duals"></tbody>
           </table>
-          <span id="solution-data" hidden mo-value="solution"></span>
+          <div hidden>
+            <span id="solution-data" hidden mo-value="solution"></span>
+          </div>
         </aside>
       </div>
 
       <section class="sensitivity">
         <marimo-cell name="sensitivity_context"></marimo-cell>
-        <marimo-cell name="sensitivity_plot"></marimo-cell>
+        <div class="sensitivity-figure" data-loading="Loading sensitivity plot…">
+          <marimo-cell name="sensitivity_plot"></marimo-cell>
+        </div>
       </section>
 
       <section class="closing">
@@ -320,6 +407,34 @@
         document.querySelector("#duals").replaceChildren(row);
         document.querySelector(".duals").setAttribute("aria-busy", "false");
       };
+
+      const whenLaidOut = (host) => new Promise((resolve) => {
+        const observer = new ResizeObserver(check);
+        function check() {
+          if (host.dataset.state !== "error" &&
+              !(host.dataset.state === "ready" && host.offsetHeight > 0)) return;
+          observer.disconnect();
+          host.removeEventListener("marimo-cell-ready", check);
+          host.removeEventListener("marimo-cell-error", check);
+          resolve();
+        }
+        observer.observe(host);
+        host.addEventListener("marimo-cell-ready", check);
+        host.addEventListener("marimo-cell-error", check);
+        check();
+      });
+
+      for (const box of document.querySelectorAll("[data-loading]")) {
+        whenLaidOut(box.querySelector("marimo-cell")).then(() => {
+          box.removeAttribute("data-loading");
+        });
+      }
+
+      const reading = document.querySelector(".reading");
+      Promise.all(Array.from(reading.children, whenLaidOut)).then(async () => {
+        await document.fonts.ready;
+        reading.removeAttribute("data-typesetting");
+      });
 
       const stop = observeMarimoValue(document.querySelector("#solution-data"), {
         onValue: renderDuals,
