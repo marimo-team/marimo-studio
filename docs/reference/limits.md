@@ -5,8 +5,9 @@ description: Every size, count, and timeout limit marimo Studio enforces across 
 
 # Limits
 
-Studio enforces the limits below. Exceeding a limit fails with the code or
-behavior in the last column, defined in [Errors and JSON](errors-and-json.md).
+Check these limits when you configure a view, serve readers, or record
+an export. The last column describes what happens at each limit. See
+[Errors and JSON](errors-and-json.md) for error codes.
 
 ## Names and files {#names-and-files}
 

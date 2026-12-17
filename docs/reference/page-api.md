@@ -5,8 +5,10 @@ description: The marimo-studio module imported by view page code, including conn
 
 # Page API
 
-Every page Studio serves or exports maps the bare module specifier
-`marimo-studio` to the page runtime through an import map:
+Use `connect()` in your page’s JavaScript to read Python variables, follow
+cell updates, or request a run. Give your view the `values` capability and
+add `<span mo-value="metrics.total"></span>` to the page. Wait for the page
+to display the total before reading it in JavaScript.
 
 ```js
 import { connect } from "marimo-studio";
@@ -15,31 +17,43 @@ const notebook = await connect();
 const unsubscribe = notebook.subscribe((snapshot) => {
   console.log(snapshot.cells);
 });
-await notebook.run(["summary"]);
+await globalThis.marimoStudio.ready();
 const { value } = await notebook.value("metrics.total");
+console.log(value);
 unsubscribe();
 notebook.close();
 ```
 
-Bundlers keep `marimo-studio` external (the built-in React, Svelte, and
-Notebook Kit providers configure this automatically). Every value returned is
-plain data. API failures reject with [`StudioError`](#studioerror), and aborted
-calls reject with `signal.reason`.
+Studio provides `marimo-studio` through an import map. Keep it external
+when bundling your page. The built-in React, Svelte, and Notebook Kit
+providers do this for you.
 
-## `connect(options?)`
+To rerun the `summary` cell in a live kernel, call `await notebook.run(["summary"])`
+on an open connection with the `run` capability. The promise resolves when
+marimo accepts the request. Use `subscribe()` to follow the cell’s execution.
+An immediate `value()` call can still return the previous value.
+
+API failures reject with [`StudioError`](#studioerror). Aborted calls
+reject with `signal.reason`.
+
+## `connect` {#connect}
 
 ```ts
 function connect(options?: RequestOptions): Promise<Notebook>;
+function connect(source: string, options?: RequestOptions): Promise<Notebook>;
 ```
 
-Connects to the page's notebook and resolves once the initial notebook state
-arrives. Shares the page's single notebook connection with `<marimo-cell>`,
-`<marimo-output>`, and `mo-value` hosts.
+Resolves when the selected notebook's initial state arrives. On a
+[site page](../guide/sites.md) that uses several notebooks, pass the source
+name, for example `await connect("lab")`. Each source shares its connection
+with the page elements that read it. Close each handle when you finish.
 
-- **Arguments:** `options.signal` (optional `AbortSignal`).
-- **Returns:** `Promise<Notebook>`.
-- **Errors:** Rejects with `StudioError` (`connection-failed`, `unauthorized`)
-  or `signal.reason` when aborted.
+- `source` selects a notebook declared by the view. You can omit it for a single source.
+- `options.signal` accepts an optional `AbortSignal`.
+- The promise resolves to a `Notebook` handle.
+- If you omit the source on a page with several notebooks, `connect()`
+  rejects with `source-required`. An undeclared name yields `unknown-source`.
+  See [diagnostic codes](projections.md#codes) for connection errors.
 
 ## `Notebook`
 
@@ -129,7 +143,7 @@ interface Media {
 
 - `connection` is `"reconnecting"` while recovering from a dropped stream, and
   `"failed"` once the stream stops for good. Both keep the last `cells`.
-- `runtime` is `null` when the notebook has no active runtime.
+- `runtime` is `null` when no kernel is attached to the notebook.
 - `status` is `"idle"` before a cell executes. `freshness` is `null` while the
   cell runs or has no result.
 - `Media.data` holds plain text for text media types and base64 for binary
@@ -176,8 +190,8 @@ type MarimoCell = string | number | bigint | boolean | object | null;
 `codec` defaults to `"json-v1"`. Pass `codec: "arrow-ipc-v1"` to read a table
 as a [Flechette](https://github.com/uwdata/flechette) `Table`, whose metadata
 symbol `Symbol.for("marimo-studio.data-source")` exposes its codec,
-fingerprint, and Arrow IPC bytes. [Value codecs](projections.md#value-codecs)
-lists size limits.
+fingerprint, and Arrow IPC bytes. See [Value codecs](projections.md#value-codecs)
+for size limits.
 
 ### Render records {#render-records}
 
@@ -259,5 +273,22 @@ interface SourceLocation {
 | `element.marimoValue`                   | Read-only decoded value on a `mo-value` host                                |
 | `host.marimoRender`                     | Current `RenderRecord` on a `<marimo-output render>` host                   |
 
-[Hosts, states, and events](projections.md) defines the host elements and DOM
+A `Diagnostic` identifies a problem with the notebook connection or a page
+host. For a host, `target` identifies the cell name, value selector, or render
+source when available. On a site page, `source` identifies the notebook
+that reported the problem.
+
+```ts
+interface Diagnostic {
+  readonly code: string;
+  readonly message: string;
+  readonly hint?: string | undefined;
+  readonly severity: "error" | "warning";
+  readonly scope: "runtime" | "cell" | "output" | "value";
+  readonly source?: string | undefined;
+  readonly target?: string | undefined;
+}
+```
+
+See [Hosts, states, and events](projections.md) for the host elements and DOM
 attributes.

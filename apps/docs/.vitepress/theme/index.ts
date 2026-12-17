@@ -13,7 +13,6 @@ import StudioPreparedStates from "./components/StudioPreparedStates.vue";
 import StudioResultMap from "./components/StudioResultMap.vue";
 import StudioStreamFigure from "./components/StudioStreamFigure.vue";
 import StudioValueReadFigure from "./components/StudioValueReadFigure.vue";
-import StudioViewMasonry from "./components/StudioViewMasonry.vue";
 import StudioLayout from "./StudioLayout.vue";
 // Load the box-drawing face before the latin faces so ordinary text matches
 // the latin subsets first.
@@ -40,6 +39,5 @@ export default {
     app.component("StudioExample", StudioExample);
     app.component("StudioExampleCard", StudioExampleCard);
     app.component("StudioFigure", StudioFigure);
-    app.component("StudioViewMasonry", StudioViewMasonry);
   },
 } satisfies Theme;

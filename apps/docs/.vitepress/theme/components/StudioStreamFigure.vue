@@ -158,7 +158,7 @@ const active = computed(() => steps.find((step) => step.key === selectedKey.valu
   <figure class="docs-figure stream-figure">
     <div class="docs-figure__section">
       <fieldset class="stream-figure__steps">
-        <legend class="docs-figure__label">Stream moment</legend>
+        <legend class="docs-figure__label">Stream event</legend>
         <label v-for="step in steps" :key="step.key">
           <input v-model="selectedKey" type="radio" :name="`${group}-step`" :value="step.key" />
           <span>{{ step.label }}</span>
@@ -211,8 +211,7 @@ data: {{ frame.data }}</pre>
     </div>
 
     <figcaption>
-      Step through how a view follows a notebook event stream, how replacement records update its
-      local copy, and how the gateway drops internal emulated runs without breaking cursors.
+      The gateway drops event 97. The view keeps cursor 96 and uses it to resume the stream.
     </figcaption>
   </figure>
 </template>

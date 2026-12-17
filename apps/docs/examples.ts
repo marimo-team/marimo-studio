@@ -124,6 +124,7 @@ export const documentationPosterViewports = {
 export interface DocumentationExampleView {
   key: string;
   label: string;
+  prompt: string;
   poster: DocumentationPosterShape;
   technologies: ReadonlyArray<DocumentationTechnology>;
 }
@@ -144,24 +145,28 @@ export const documentationExampleFamilies = [
       {
         key: "lecture",
         label: "Lecture",
+        prompt: "On slide 6, change the shape of the objective and watch the optimum move.",
         poster: "wide",
         technologies: [documentationTechnologies.react, documentationTechnologies.revealJs],
       },
       {
         key: "explainer",
         label: "Explainer",
+        prompt: "Move the direction slider and compare the plot with the solution table.",
         poster: "tall",
         technologies: [documentationTechnologies.vanillaHtml],
       },
       {
         key: "lab",
         label: "Lab",
+        prompt: "Turn the dial to see where the optimal solution meets a constraint.",
         poster: "wide",
         technologies: [documentationTechnologies.svelte, documentationTechnologies.d3],
       },
       {
         key: "report",
         label: "Report",
+        prompt: "Compare the constraints in the plot with their slack in the table.",
         poster: "tall",
         technologies: [documentationTechnologies.typst],
       },
@@ -175,18 +180,21 @@ export const documentationExampleFamilies = [
       {
         key: "overview",
         label: "Overview",
+        prompt: "Choose a sport to see its roster and medal counts.",
         poster: "tall",
         technologies: [documentationTechnologies.vanillaHtml],
       },
       {
         key: "explorer",
         label: "Explorer",
+        prompt: "Select an age range to compare athletes across sports.",
         poster: "tall",
         technologies: [documentationTechnologies.svelte, documentationTechnologies.mosaic],
       },
       {
         key: "field",
         label: "Field",
+        prompt: "Step through the presentation to regroup the athletes by sport and medal status.",
         poster: "wide",
         technologies: [
           documentationTechnologies.vanillaHtml,
@@ -197,6 +205,8 @@ export const documentationExampleFamilies = [
       {
         key: "paper",
         label: "Paper",
+        prompt:
+          "Choose a sport to see how the fitted relationship between height and mass changes.",
         poster: "tall",
         technologies: [documentationTechnologies.quarto, documentationTechnologies.katex],
       },
@@ -210,6 +220,7 @@ export const documentationExampleFamilies = [
       {
         key: "story",
         label: "Story",
+        prompt: "Scroll through a week of earthquakes and follow the epicenters on the map.",
         poster: "tall",
         technologies: [
           documentationTechnologies.vanillaHtml,
@@ -219,12 +230,14 @@ export const documentationExampleFamilies = [
       {
         key: "operations",
         label: "Operations",
+        prompt: "Raise the minimum magnitude to see which earthquakes stay on the map.",
         poster: "wide",
         technologies: [documentationTechnologies.react, documentationTechnologies.mapLibre],
       },
       {
         key: "briefing",
         label: "Briefing",
+        prompt: "Move the comparison slider to see how magnitude affects energy release.",
         poster: "wide",
         technologies: [
           documentationTechnologies.react,
@@ -235,6 +248,8 @@ export const documentationExampleFamilies = [
       {
         key: "bulletin",
         label: "Bulletin",
+        prompt:
+          "Change the magnitude threshold and compare the event counts with the fitted curve.",
         poster: "tall",
         technologies: [documentationTechnologies.quarto, documentationTechnologies.observablePlot],
       },
@@ -248,6 +263,7 @@ export const documentationExampleFamilies = [
       {
         key: "monitor",
         label: "Monitor",
+        prompt: "Change the sensor signal to compare readings over the same period.",
         poster: "tall",
         technologies: [
           documentationTechnologies.notebookKit,
@@ -257,18 +273,21 @@ export const documentationExampleFamilies = [
       {
         key: "pdf-report",
         label: "Field report",
+        prompt: "Choose a set of observations and inspect the room-use summary in the PDF.",
         poster: "tall",
         technologies: [documentationTechnologies.react, documentationTechnologies.pdfcn],
       },
       {
         key: "paper",
         label: "Journal paper",
+        prompt: "Compare the sensor readings with the occupancy score in the typeset paper.",
         poster: "tall",
         technologies: [documentationTechnologies.latex, documentationTechnologies.tectonic],
       },
       {
         key: "model-review",
         label: "Model review",
+        prompt: "Drag the threshold to compare false alarms with missed detections.",
         poster: "wide",
         technologies: [documentationTechnologies.react, documentationTechnologies.recharts],
       },

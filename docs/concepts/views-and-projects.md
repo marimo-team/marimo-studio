@@ -1,19 +1,23 @@
 ---
 title: Views, projects, and results
-description: The notebook holds the computation, a view project holds the presentation, and a view places cells, outputs, and values by name.
+description: Organize your view projects and reuse cell outputs and Python variables across views.
 ---
 
 # Views, projects, and results
 
-The notebook holds the computation. Each view project beside it holds one
-presentation:
+You can build several views from the same cell outputs and Python variables.
+Keep the calculations in your notebook. Each view has its own folder for
+layout, styling, and configuration.
+
+Here, a dashboard and a report share the [kernel](../reference/glossary.md#kernel)
+running `analysis.py`.
 
 ```text
 analysis.py                 Python cells, data loading, and controls
 studio/analysis/
   dashboard/                one view project (HTML, CSS, JS, or framework code)
     view.toml               provider, capabilities, and declared values
-    index.html              page source placing notebook results by name
+    index.html              dashboard layout and references to Python variables
     AGENTS.md               instructions for coding agents
   report/                   a second view project (for example, Typst or Quarto)
     view.toml
@@ -23,10 +27,15 @@ studio/analysis/
 Commit `studio/` with `analysis.py`. Build artifacts go under
 `__marimo__/studio/analysis/`.
 
+To draw on several kernels, [organize your views as a site](../guide/sites.md).
+Each page names the notebooks it uses and requests access to each separately.
+Two notebooks can define the same variable, and each page can display both values.
+
 ## Builds, reruns, and renders
 
-Saving a view file never runs Python, and moving a slider never rebuilds the
-view project:
+Save a layout change to rebuild the page. Change a control to rerun Python.
+If you use a variable in a PDF report, Studio also recompiles the report
+when that variable changes.
 
 <llm-exclude>
 
@@ -34,27 +43,22 @@ view project:
 
 </llm-exclude>
 
-- **Build (`view provider.build()`).** Runs when you save a
-  [build input](../reference/glossary.md#build-input) in the view project. The
-  provider reads a snapshot of your project files and writes a
-  [page](../reference/glossary.md#page) whose result hosts are still empty. If
-  a build fails, Preview keeps the last published
-  [revision](../reference/glossary.md#revision) and shows the diagnostic beside
-  your source.
-- **Rerun (marimo host).** Runs when a reader changes a control, edits a cell,
-  or calls `notebook.run()`. marimo evaluates dependent cells and publishes
-  replacement records on the notebook event stream. Open pages update their
-  hosts in place with no rebuild.
-- **Render (`view provider.render()`).** Used by document formats without a live
-  DOM, such as [Typst](https://typst.app/) and
-  [LaTeX](https://www.latex-project.org/). Whenever a result the document reads
-  changes, Studio fetches values as JSON and figures as media, calls `render()`,
-  and updates the PDF preview and download link.
+- **Build.** When you save a [build input](../reference/glossary.md#build-input),
+  Studio calls the provider’s `build()` with a snapshot of your project files.
+  If the build fails, Preview keeps the last published
+  [revision](../reference/glossary.md#revision) and shows the error beside your source.
+- **Rerun.** When you change a control, marimo reruns the cells that depend
+  on it. Studio updates open views in place. You can also request a run with
+  `notebook.run()`.
+- **Render.** For a [Typst](https://typst.app/) or
+  [LaTeX](https://www.latex-project.org/) report, Studio passes data and
+  figures to the provider’s `render()` method and updates the PDF in Preview.
 
-## Three kinds of notebook result
+## Choose what to display {#three-kinds-of-notebook-result}
 
-A view places notebook results by name. Each kind hands the page a different
-amount of control:
+Use a cell’s function name to display its full output, including any
+controls. Use a Python variable to display an individual result or read
+the underlying data.
 
 | Kind                                      | HTML host                                 | What the page receives                                                                         |
 | ----------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -62,8 +66,8 @@ amount of control:
 | [Output](../reference/glossary.md#output) | `<marimo-output value="quarterly_chart">` | One variable rendered with marimo's native renderer, or as an image when `accept` is set       |
 | [Value](../reference/glossary.md#value)   | `mo-value="summary.orders"`               | Data decoded as JSON or an Apache Arrow table for your own text, layout, or charts             |
 
-Pick a region or a result kind to trace how each host connects to its cell in
-`analysis.py`:
+Choose **South** to filter the orders. Select **Cell**, **Output**, or
+**Value** to match each part of the dashboard to its Python and HTML source.
 
 <llm-exclude>
 
@@ -71,22 +75,20 @@ Pick a region or a result kind to trace how each host connects to its cell in
 
 </llm-exclude>
 
-Format-specific views use the same three concepts in their own syntax: Quarto
-uses the `marimo` shortcode, Typst imports `marimo_output` and
-`marimo_value` from `marimo.typ`, and LaTeX loads `\marimographics`,
-`\marimonum`, and `\marimovalue` from `marimo.sty`.
+For [Quarto](https://quarto.org/) documents, use the `marimo` shortcode.
+For PDFs, use the functions in `marimo.typ` or the commands in `marimo.sty`.
+[Compare the formats](../guide/formats.md).
 
 ## View providers and starters
 
-Each view project names a
-[view provider](../reference/glossary.md#view-provider) in its `view.toml`, such
-as `marimo-studio/vanilla` or `marimo-studio/react`. A provider owns one
-[format](../reference/glossary.md#format):
+Choose a [view provider](../reference/glossary.md#view-provider) in
+`view.toml` to tell Studio how to build your view. For example, use
+`marimo-studio/vanilla` for plain HTML or `marimo-studio/react` for React.
 
 - Its **[starters](../reference/glossary.md#starter)** write the initial files
   and default capabilities when you create a view.
 - Its **inspection** declares which files appear in Source, which files trigger
-  builds, and where hosts and renders sit in source.
+  builds, and where your source references cells and variables.
 - Its **build** (and optional **render**) turns those source files into a
   published page or PDF.
 

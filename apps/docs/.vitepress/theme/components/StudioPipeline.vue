@@ -40,7 +40,7 @@ const text: Record<NodeId, { title: string; detail: string }> = {
 const edgeText: Record<EdgeId, string> = {
   build: "build",
   page: "files",
-  results: "results by name",
+  results: "outputs and values",
   render: "values as JSON",
 };
 
@@ -111,10 +111,10 @@ const modes: Record<
     nodes: ["project", "provider", "page"],
     edges: ["build", "page"],
     steps: [
-      "You save `index.html` in Source, in your own editor, or through a coding agent.",
+      "Save `index.html` in Source or your editor.",
       "Studio copies the build inputs into a snapshot and calls the provider's `build()`.",
-      "The provider writes the page: an HTML entry file and the files it loads, with empty hosts.",
-      "Preview reloads the new page. marimo is still running, so its results fill the hosts at once.",
+      "The provider builds the HTML page and its assets.",
+      "Preview reloads the page and displays the current cell outputs and variables.",
     ],
   },
   rerun: {
@@ -122,10 +122,10 @@ const modes: Record<
     nodes: ["page", "session"],
     edges: ["results"],
     steps: [
-      "A reader picks **South** in the dropdown that `<marimo-cell>` shows.",
+      "Choose **South** in the region dropdown.",
       "The page sends the control's new value through Studio to marimo.",
       "marimo reruns `summary` and every other cell that reads the control.",
-      "The page reads the new `summary.orders` as JSON. No build runs.",
+      "The order count updates in place with the new value of `summary.orders`.",
     ],
   },
   render: {
@@ -133,10 +133,10 @@ const modes: Record<
     nodes: ["session", "provider", "page"],
     edges: ["render", "page"],
     steps: [
-      "marimo recomputes `summary.orders`, which a Typst view's `main.typ` reads.",
+      "Use `summary.orders` in your Typst report. Change the region to recalculate the count.",
       "Studio calls the provider's `render()` with values as JSON and figures as media, such as images.",
-      "The provider compiles a new `main.pdf` with its own tool.",
-      "The page's render host shows the new PDF with a download link.",
+      "Typst compiles `main.pdf` with the new count.",
+      "Preview shows the updated PDF and a download link.",
     ],
   },
 };

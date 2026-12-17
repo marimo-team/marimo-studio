@@ -5,15 +5,15 @@ description: Definitions of the terms marimo Studio's documentation uses across 
 
 # Glossary
 
-Single definitions for terms used across Studio's documentation. Hovering over
-or focusing a glossary link on another page shows its first paragraph.
+Hover over a linked term or focus it with the keyboard to read its definition
+while you work.
 
 ## Notebook and protocol
 
 ### Notebook {#notebook}
 
-A [document](#document) together with its retained [execution](#execution) results on a [marimo host](#marimo-host).
-A notebook keeps its identity when its [runtime](#runtime) restarts, and [`notebook inspect`](cli.md#notebook-inspect) lists its cells.
+The Python file where you write cells. In the host protocol, a notebook includes the [document](#document) and the results the host retains across [kernel](#kernel) restarts.
+Use [`notebook inspect`](cli.md#notebook-inspect) to list the cells in the saved file.
 
 ### Document {#document}
 
@@ -21,17 +21,19 @@ The notebook's editable Python source, organized into ordered [cells](#cell), ea
 
 ### Cell {#cell}
 
-One function in a notebook's [document](#document), identified by its function name.
-Placed on a [view page](../guide/view-pages.md), a cell shows its output, console output, and error.
+A block of Python code in a notebook. In the saved file, a named cell is a function such as `def region_control(mo):`. Use `region_control` in `<marimo-cell>` to display its output. Functions named `_` represent unnamed cells.
+
+### Kernel {#kernel}
+
+The Python environment that runs your cells and holds the variables they define. A live view can read those variables through the marimo host, subject to the view’s [grant](#grant).
 
 ### Runtime {#runtime}
 
-The Python kernel attached to a notebook to evaluate code.
-A notebook has at most one attached runtime at a time, and keeps its document and retained results when the runtime stops.
+The host protocol’s record of the [kernel](#kernel) attached to a notebook and its status. A notebook can have at most one active runtime. The host can retain cell outputs after the kernel stops.
 
 ### Run {#run}
 
-One cycle of reactive work on a runtime, started by a client request or a user control change.
+One round of cell evaluations in the kernel, triggered by a request or a change to a control.
 If evaluating one cell triggers dependent cells, each evaluation has its own [execution](#execution) inside the same run.
 
 ### Execution {#execution}
@@ -42,7 +44,7 @@ A cell execution owns the [output](#output), console entries, input prompts, and
 ### Control {#control}
 
 An interactive marimo UI element that a cell creates with `mo.ui`, such as `mo.ui.slider` or `mo.ui.dropdown`.
-Changing a control starts a reactive run, which requires the `controls` [capability](../concepts/grants-and-capabilities.md).
+In a live view, changing a control triggers a run and requires the `controls` [capability](../concepts/grants-and-capabilities.md). In a recorded export, a control selects a saved state.
 
 ### marimo host {#marimo-host}
 
@@ -57,7 +59,7 @@ Studio acts as a client of the marimo host and as a host for each view page.
 ### Host protocol {#host-protocol}
 
 marimo's HTTP and [server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) contract at `/api/marimo/v1` between a host and its clients.
-Studio sits in front of it and serves a narrowed surface per view, explained in [The host protocol and Studio](../concepts/host-protocol.md) and [Studio API](studio-api.md#the-host-protocol).
+Studio limits each view to the operations its grant allows. See [The host protocol and Studio](../concepts/host-protocol.md) and [Studio API](studio-api.md#the-host-protocol).
 
 ### Operation {#operation}
 
@@ -98,8 +100,7 @@ The discovery file a marimo host or Studio writes under `~/.local/state/marimo/h
 
 ### Gateway {#gateway}
 
-Studio's server side that stands in front of a marimo host and serves each view the [host protocol](studio-api.md#the-host-protocol) narrowed to its grant.
-It rewrites advertised `operations` lists, checks each request (`501` then `403`), and relays streams one event for one so upstream cursors stay valid.
+The part of Studio that checks requests between a view and the marimo host. It limits the operations a view can discover and call, and filters events while preserving their order and cursors.
 
 ### Experimental operation {#experimental-operation}
 
@@ -110,33 +111,41 @@ Studio forwards each operation when the marimo host offers it, emulates it when 
 
 ### Result {#result}
 
-What a view takes from a notebook: a [cell](#cell), an [output](#output), or a [value](#value), placed through [page hosts](projections.md).
+A cell’s output, the rendered form of a variable, or data you read from a variable. Choose a [page element](projections.md) according to what you want to show.
 
 ### Output {#output}
 
-One notebook variable rendered the way marimo displays it, such as a figure or table, or as an accepted image media type in a [`<marimo-output>`](projections.md) host.
+What marimo displays when a cell runs. Use `<marimo-cell>` for the full cell output or `<marimo-output value="...">` to render a single Python variable.
 
 ### Value {#value}
 
-Data that a cell binds and a page reads by name as JSON or, for a table, as Apache Arrow through a [`mo-value`](projections.md#value-codecs) host or `notebook.value()`.
+Data you read from a Python variable, such as a number, a dictionary field, or a table. Use [`mo-value`](projections.md#value-codecs) or `notebook.value()` to read it as JSON or Apache Arrow.
 
 ### Declared value {#declared-value}
 
-A `[values.NAME]` entry in [`view.toml`](configuration.md#view-toml) that binds a name to a notebook variable with an optional [RFC 6901 JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901), transform, and accepted media types.
+A `[values.NAME]` entry in [`view.toml`](configuration.md#view-toml) that gives your view a name for a Python variable with an optional [RFC 6901 JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901), transform, and accepted media types.
 
 ### Selector {#selector}
 
-A `summary.total` style name of a variable or part of its value, written with `.name`, `[index]`, or `["key"]` steps as defined in [Hosts, states, and events](projections.md#selectors).
+A reference to a Python variable or part of it, such as `summary.total`. Combine `.name`, `[index]`, or `["key"]` steps as defined in [Hosts, states, and events](projections.md#selectors).
 
 ### Target {#target}
 
-What a host or render names: a cell name, a [declared value](#declared-value) name, or a [selector](#selector), resolved by [Hosts, states, and events](projections.md#value-names).
+The reference a host or render uses to look up its input, such as a cell name, a [declared value](#declared-value) name, or a [selector](#selector), resolved by [Hosts, states, and events](projections.md#value-names).
 
 ## Views and grants
 
 ### View {#view}
 
-One named presentation of a notebook, such as `dashboard`, with its own [view project](#view-project), provider, capabilities, and address, created with [`view create`](cli.md#view-create).
+A page, slide deck, or document you build from cell outputs and Python variables. Each view has its own [project folder](#view-project), permissions, and URL.
+
+### Site {#site}
+
+A collection of views that share navigation and draw on the notebooks named in [`studio.toml`](configuration.md#site). Each page has its own view project.
+
+### Notebook source {#notebook-source}
+
+The name a [site](#site) gives a notebook, such as `lab`. A page uses that name to select its results and request permissions. The same page can use a live kernel for one source and recorded results for another. See [Combine notebooks in a site](../guide/sites.md).
 
 ### View project {#view-project}
 
@@ -179,11 +188,11 @@ A view provider's distribution name and entry-point registration name joined by 
 
 ### Page {#page}
 
-The HTML document and assets a view's build serves in the browser at `/<view>/` or writes to an export folder, authored as described in [Place results on a page](../guide/view-pages.md).
+The HTML document and assets Studio serves at `/<view>/` or writes to an export folder. See [Display outputs and variables](../guide/view-pages.md).
 
 ### Host {#host}
 
-An element on a view page that Studio fills with a notebook result: `<marimo-cell>`, `<marimo-output>`, any element with `mo-value`, or a render host, specified in [Hosts, states, and events](projections.md).
+An HTML element that displays a cell’s output, a Python variable, or a rendered file. Use `<marimo-cell>`, `<marimo-output>`, any element with `mo-value`, or a render host, specified in [Hosts, states, and events](projections.md).
 
 ### App shell {#app-shell}
 
@@ -191,33 +200,37 @@ The single element with `id="app-shell"` in a built page that holds its hosts, v
 
 ### Render {#render}
 
-A file a view provider compiles from notebook results, such as a PDF from Typst or LaTeX, that rerenders when any result it reads changes, as described in [View provider API](provider-api.md#render-files-from-notebook-results).
+A file a view provider generates using cell outputs or Python variables, such as a PDF report. In a live view, Studio regenerates it when an input changes.
 
 ### Render region {#render-region}
 
-A rectangle on a rendered file, such as a figure on a PDF page or a video frame range, mapped to the notebook results it shows and its source line in [View provider API](provider-api.md#locate-parts-of-rendered-files).
+A rectangle on a rendered file, such as a figure on a PDF page or a video frame range, linked to the variables or cells it shows and its source line in [View provider API](provider-api.md#locate-parts-of-rendered-files).
 
 ### Result host {#result-host}
 
-Where a page's notebook runs: `server` (a marimo host behind Studio), `browser` ([Pyodide](https://pyodide.org/) in the reader's browser), or `snapshot` (results recorded at export), configured in [Configuration](configuration.md#tool-marimo-studio).
+The source of a page’s data. A live view uses `server` (a marimo host behind Studio) or `browser` ([Pyodide](https://pyodide.org/) in the reader's browser), and a recorded export uses `snapshot`. See [Configuration](configuration.md#tool-marimo-studio).
 
 ## Authoring and Lens
 
 ### Studio shell {#studio-shell}
 
-The authoring web app served by [`marimo-studio open`](cli.md#open) with Preview, Source, the Notebook pane, and Add view, covered in [Work in the Studio shell](../guide/work-in-studio.md).
+The authoring web app served by [`marimo-studio open`](cli.md#open) with Preview, Code, the Notebook pane, and Sources, covered in [Work in the Studio shell](../guide/work-in-studio.md).
 
 ### Preview {#preview}
 
 The pane of the [Studio shell](../guide/work-in-studio.md) that displays a view's published page and updates when new revisions publish.
 
-### Source {#source}
+### Sources {#sources}
+
+The [sheet](../guide/work-in-studio.md#inspect-notebook-results) listing each notebook’s variables, named cells, and latest previews.
+
+### Code {#source}
 
 The pane of the [Studio shell](../guide/work-in-studio.md) that lists and edits a view project's source documents alongside build diagnostics.
 
 ### Notebook pane {#notebook-pane}
 
-The pane of the [Studio shell](../guide/work-in-studio.md) that embeds the marimo editor of a marimo host Studio started, sharing one live session with every view.
+The pane of the [Studio shell](../guide/work-in-studio.md) that embeds the marimo editor of a marimo host Studio started, sharing the kernel with server-backed views.
 
 ### Dock {#dock}
 
@@ -225,7 +238,7 @@ Studio running inside `marimo edit` through marimo's server entry points so you 
 
 ### Lens {#lens}
 
-The [marimo-lens](https://github.com/marimo-team/marimo-lens) selection tool that lets you select part of a view or notebook result and hand it with its cells to a coding agent, covered in [Select results with Lens](../guide/lens.md).
+A [selection tool](https://github.com/marimo-team/marimo-lens) for sharing part of a view and its source with a coding agent. When you select a result, Lens includes the cells and control settings that produced it.
 Under `marimo-studio open`, Studio mounts the notebook's Lens dock on view pages that grant `controls`.
 
 ## Building and shipping
@@ -241,7 +254,7 @@ Saving a build input starts a new build.
 
 ### Source document {#source-document}
 
-A UTF-8 text file of a view project that the Source pane lists as editable or read-only, read and written through [`view read`](cli.md#view-read) and [`view write`](cli.md#view-write).
+A UTF-8 text file of a view project that the Code pane lists as editable or read-only, read and written through [`view read`](cli.md#view-read) and [`view write`](cli.md#view-write).
 
 ### Revision {#revision}
 
@@ -254,11 +267,11 @@ A timed lock taken with [`view hold`](cli.md#view-hold) that keeps a view's publ
 
 ### Export {#export}
 
-A folder of static files written by [`view export`](cli.md#view-export) containing a view's page with either a recorded notebook state for the `snapshot` result host or the notebook for the `browser` result host.
+A folder of static files that [`view export`](cli.md#view-export) writes for publication. It includes either recorded states or the notebook source and a Python runtime for the browser.
 
 ### Recorded state {#recorded-state}
 
-One combination of control values for which `view export` records notebook results, declared in [`states.yaml`](configuration.md#states-yaml) and covered in [Record states for an export](../guide/recorded-states.md).
+The cell outputs, variable values, and rendered files saved for one combination of control settings. Specify the combinations in [`states.yaml`](configuration.md#states-yaml).
 
 ### Reader {#reader}
 
@@ -284,7 +297,7 @@ A provider declares the option names it reads in `ProviderInfo.options`, and Stu
 
 ### Cell target {#cell-target}
 
-The marimo cell name a starter places in a `<marimo-cell>` host, passed through [`StarterCellTarget`](provider-api.md#starter-records).
+The name of the cell a starter displays in a `<marimo-cell>` host, passed through [`StarterCellTarget`](provider-api.md#starter-records).
 
 ### Projection site {#projection-site}
 
@@ -300,15 +313,15 @@ The private files a build writes beneath [`BuildRequest.template_root`](provider
 
 ### Render value {#render-value}
 
-A notebook value that a render reads in its JSON form, declared as a [`RenderValue`](provider-api.md#inspection-records).
+A Python value supplied to `render()` as JSON, declared as a [`RenderValue`](provider-api.md#inspection-records).
 
 ### Render output {#render-output}
 
-A notebook variable, such as a figure, that a render places as media in the first supported type of its accept list, declared as a [`RenderOutput`](provider-api.md#inspection-records).
+A Python variable, such as a figure, converted to the first supported media type in your accept list. Declare it as a [`RenderOutput`](provider-api.md#inspection-records).
 
 ### Render cell {#render-cell}
 
-A named notebook cell whose output a render places as media, declared as a [`RenderCell`](provider-api.md#inspection-records).
+A named cell whose output Studio supplies to `render()` as media, declared as a [`RenderCell`](provider-api.md#inspection-records).
 
 ### Rendered files {#rendered-files}
 

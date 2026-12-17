@@ -5,26 +5,14 @@ description: Declare control combinations in a view's states.yaml recording plan
 
 # Record states for an export
 
-Add a `states.yaml` file beside `view.toml` to record specific control
-combinations during `marimo-studio view export`, keeping those controls
-interactive on a static page with no Python running:
+Choose which settings readers can try in a static export. List the settings
+in `states.yaml` beside `view.toml`. Readers can switch between them even
+when there’s no kernel running.
 
-```yaml
-default_state: default
-states:
-  default: {}
-matrix:
-  minimum_magnitude: [2.5, 3.0, 4.0]
-  review_status:
-    - [All statuses]
-    - [reviewed]
-```
-
-This plan records the notebook's initial state (`default`) plus six control
-combinations. During `marimo-studio view export`, Studio sets the controls for
-each state, waits for marimo to rerun dependent cells, and records every host
-output and declared value. On the exported page, moving a recorded control
-loads the matching state so every host updates together:
+Set the minimum earthquake magnitude to **3.0**, then **3.5**.
+The chart stays at **3.0** because the export skips **3.5**.
+Switch to **Served view** to see the count a live kernel would compute
+at **3.5**.
 
 <llm-exclude>
 
@@ -32,15 +20,33 @@ loads the matching state so every host updates together:
 
 </llm-exclude>
 
+To include **3.5**, add it to the list of magnitudes and
+[export the view again](export.md).
+
+```yaml
+default_state: default
+states:
+  default: {}
+matrix:
+  minimum_magnitude: [2.5, 3.0, 3.5, 4.0]
+  review_status:
+    - [All statuses]
+    - [reviewed]
+```
+
+This plan records the initial state and eight combinations of
+magnitude and review status. For each one, Studio sets the controls,
+waits for the kernel to rerun dependent cells, and saves the results.
+
 `states.yaml` follows the
 [marimo-export recording plan](https://marimo-team.github.io/marimo-export/reference/recording-plan)
 format.
 
 ## Name the controls
 
-Each key names the notebook variable holding a control (such as
-`minimum_magnitude` for `minimum_magnitude = mo.ui.slider(2.5, 7.0, 0.5)`), and
-each value matches the wire format sent by that control's frontend:
+Use the Python variable that holds the control as the key. For example, if
+you defined `minimum_magnitude = mo.ui.slider(2.5, 7.0, 0.5)`, list the
+slider settings under `minimum_magnitude`.
 
 | Control                          | Value in `states.yaml`             |
 | -------------------------------- | ---------------------------------- |
@@ -49,13 +55,13 @@ each value matches the wire format sent by that control's frontend:
 | `mo.ui.radio`, `mo.ui.text`      | A string                           |
 | `mo.ui.checkbox`, `mo.ui.switch` | `true` or `false`                  |
 
-Export validates every control name and value against the live notebook. An
+During export, Studio checks each setting against the controls in the kernel. An
 unknown control or invalid value fails with `export-error`, naming the cause in
 `details.code`.
 
 ## Combine `matrix` and `states`
 
-`matrix` records the Cartesian product of the listed values. `states` records
+Use `matrix` to record every combination of the listed settings. `states` records
 explicit named combinations, leaving omitted controls at the notebook's default
 value. `default_state` sets the state shown on initial load:
 
@@ -92,8 +98,8 @@ Without `"controls"`, export fails with `export-error` and `details.code`
 
 ## What readers experience
 
-- Controls listed in `states.yaml` stay interactive. Moving one to a recorded
-  value switches every host atomically, never mixing results from two states.
+- When you select a recorded setting, the view updates all its outputs
+  and values together.
 - Controls omitted from `states.yaml` stay disabled.
 - Moving a control to an unrecorded value (such as an unlisted slider step)
   keeps the previous state visible and sets `data-marimo-studio-unrecorded` on
@@ -105,12 +111,24 @@ recorded states for client-side interactions.
 
 ## Size and timing budgets
 
-Identical recorded media bytes across states are deduplicated by SHA-256.
+Studio deduplicates identical recorded media bytes across states by SHA-256.
 `--record-timeout` (30 seconds by default) limits how long each state may take
-to rerun and record:
+to rerun and record. Run this example beside
+[`athletes.py`](../examples/athletes.md) to allow two minutes per state.
 
-```console
-marimo-studio view export overview --target athletes.py --output dist/overview --record-timeout 120
+```sh
+# uvx               Install the notebook’s dependencies
+# overview          View in the athletes example
+# --target          Notebook to run
+# --output          Write the site here
+# --record-timeout  Seconds to wait for each state
+
+uvx --with-requirements athletes.py \
+  marimo-studio view export \
+  overview \
+  --target athletes.py \
+  --output dist/overview \
+  --record-timeout 120
 ```
 
 By default, the recorder caps a single state document or recorded file at

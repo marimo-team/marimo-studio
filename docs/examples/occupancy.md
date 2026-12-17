@@ -1,6 +1,6 @@
 ---
 title: Building occupancy
-description: Compare a room monitor, a pdfcn PDF report, a LaTeX journal paper, and a model review backed by one room-sensor notebook.
+description: Compare sensor readings and test how changing an occupancy threshold affects false alarms and missed detections.
 sidebar: false
 aside: false
 outline: false
@@ -9,45 +9,37 @@ pageClass: studio-example-page
 
 # Building occupancy
 
+Can a room’s sensors tell you when someone is there?
 [`occupancy.py`](https://github.com/marimo-team/marimo-studio/blob/main/examples/occupancy.py)
-loads the UCI Occupancy Detection training split with [Polars](https://pola.rs/)
-and computes rolling sensor baselines, anomaly candidates, an occupancy score,
-and a threshold sweep.
+uses [Polars](https://pola.rs/), a Python library for working with tables, to
+compute an occupancy score for each reading in the training split of the
+[UCI Occupancy Detection dataset](https://doi.org/10.24432/C5X01N).
 
-## Compare the views
+<StudioExample id="compare-the-views" family="occupancy" />
 
-<StudioExample family="occupancy" />
+In **Monitor**, choose a set of observations and a sensor to compare readings.
+The export includes 12 combinations. The dashboard uses
+[Observable Notebook Kit](https://observablehq.com/notebook-kit/kit)
+for the layout and [Observable Plot](https://observablehq.com/plot/) for
+the charts.
 
-In **Monitor**, pick an observation scope and signal to switch among 12
-recorded states. [Observable Notebook Kit](https://observablehq.com/notebook-kit/kit)
-connects those results to [Observable Plot](https://observablehq.com/plot/)
-charts in a field-notebook layout.
+In **Field report**, choose a set of observations and download the PDF.
+The report uses `occupancy_analysis` to summarize room use and compare
+sensor readings. [pdfcn](https://github.com/shadcn-labs/pdfcn) supplies
+the page components and [Takumi](https://takumi.kane.tw/docs/pdf) creates
+the PDF in your browser.
 
-In **Field report**, choose one of three recorded scopes. This React view
-formats the notebook's `occupancy_analysis` value with
-[pdfcn](https://github.com/shadcn-labs/pdfcn) components as a room-use summary,
-sensor comparison, and occupancy-score evidence.
-[Takumi](https://takumi.kane.tw/docs/pdf), a WebAssembly layout engine, renders
-the three A4 pages to a vector PDF directly in the browser beside a download
-link.
+Open **Journal paper** to compare the plots and tables in a
+[LaTeX](https://www.latex-project.org/) paper. It uses the
+[IEEE TVCG](https://www.computer.org/csdl/journal/tg) template and
+[Tectonic](https://tectonic-typesetting.github.io/) compiler. In a live
+session, change **Scope** or **Occupancy threshold** to recompile the PDF.
 
-In **Journal paper**, the notebook presents the occupancy score as a
-[LaTeX](https://www.latex-project.org/) paper in the
-[IEEE TVCG](https://www.computer.org/csdl/journal/tg) template, compiled by
-[Tectonic](https://tectonic-typesetting.github.io/). It embeds matplotlib
-figures as column-width vector graphics, turns dataframes into LaTeX tables,
-formats numbers and dates in prose, and adapts wording when a scope has no
-occupied readings. Changing **Scope** or **Occupancy threshold** in a live
-session recompiles the paper.
+In **Model review**, drag the threshold to compare false alarms with missed
+detections. Watch how precision and recall change as you move across the
+17 settings on the [Recharts](https://recharts.org/) plot.
 
-In **Model review**, pick one of three recorded scopes and drag the threshold
-across 17 notebook-computed operating points. Accuracy, precision, recall,
-confusion counts, error evidence, and the
-[Recharts](https://recharts.org/) threshold curve update immediately in the
-browser.
-
-Open `occupancy.py` in the view caption to inspect the sensor calculations and
-threshold sweep.
+Open `occupancy.py` below the view to inspect the sensor calculations.
 
 ## Run locally
 
@@ -56,9 +48,16 @@ supplied by the repository's [pixi](https://pixi.prefix.dev/) environment. From
 a clone prepared as described in
 [Run an example locally](index.md#run-an-example-locally):
 
-```console
-pixi run uv run marimo-studio open examples/occupancy.py \
-  --marimo "uv run --no-project --with marimo==0.26.0 --with-requirements $PWD/examples/occupancy.py marimo"
+```sh
+# notebook  Notebook to open
+# pixi      Use the project’s tools
+# --marimo  Use the notebook’s packages
+
+notebook=examples/occupancy.py
+pixi run uv run \
+  marimo-studio open "$notebook" \
+  --marimo \
+    "uv run --no-project --with-requirements '$PWD/$notebook' marimo"
 ```
 
 Studio opens `monitor`, the default view. Switch among `monitor`, `pdf-report`,

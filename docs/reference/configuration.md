@@ -5,11 +5,12 @@ description: The [tool.marimo-studio] table, view.toml schema 2, the states.yaml
 
 # Configuration
 
-Studio reads three configuration files:
+Choose where to save a setting according to what it affects.
 
-| File                   | Owns                                                           | Location                                            |
+| Setting or file        | What you configure                                             | Location                                            |
 | ---------------------- | -------------------------------------------------------------- | --------------------------------------------------- |
 | `[tool.marimo-studio]` | The notebook's default view, result hosts, and directory paths | Notebook PEP 723 metadata block or `pyproject.toml` |
+| `studio.toml`          | Named notebooks, delivery settings and pages                   | Site root                                           |
 | `view.toml`            | One view's provider, capabilities, options, values, and rules  | Root of each view project                           |
 | `states.yaml`          | Recording plan of control values for static export             | Root of a view project (optional)                   |
 
@@ -17,12 +18,12 @@ Studio reads three configuration files:
 
 A standalone notebook stores `[tool.marimo-studio]` in its
 [PEP 723](https://peps.python.org/pep-0723/) `# /// script` TOML block.
-[`view create`](cli.md#view-create) adds this block when absent:
+You can declare the minimum Studio version alongside the default view.
 
 ```python
 # /// script
 # requires-python = ">=3.10,<3.15"
-# dependencies = ["marimo-studio==0.4.1"]
+# dependencies = ["marimo-studio>=0.4.1"]
 #
 # [tool.marimo-studio]
 # default = "dashboard"
@@ -42,7 +43,8 @@ A standalone notebook stores `[tool.marimo-studio]` in its
 Studio rejects unknown fields with `configuration-error`. Paths resolve from
 the file holding the table, must stay relative, and cannot start with `~`.
 
-`view create` pins the installed Studio version in `dependencies`, adding the
+[`view create`](cli.md#view-create) adds the block if needed and records
+the installed Studio version in `dependencies`. It adds the
 `deno` extra for React, Svelte, and Notebook Kit views and the `typst` extra
 for Typst views. Third-party providers record their exact version in both
 `dependencies` and `provider_dependencies`.
@@ -103,6 +105,21 @@ Studio selects the build state directory from the first match:
 
 `view_root` cannot sit inside the build state directory.
 
+## `studio.toml` {#site}
+
+A [site](../guide/sites.md) has a `title`, a `default` page, and named
+`[sources.NAME]` tables. Use lowercase names beginning with a letter
+and containing letters, digits, or hyphens. Each `[pages.NAME]` table
+sets the navigation `title` for the project in `views/NAME/`.
+Studio reserves `sources/` in each page's build output for the notebook
+connections and recordings. Put page assets in a different directory.
+
+| Source field | Meaning                                                                                                                                                                                            |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `notebook`   | Path to a notebook inside the site directory. Omit it when you supply a running notebook with `open --bind`. Serving and exporting require the file.                                               |
+| `observe`    | Set to `true` to follow a running notebook during authoring. Studio reads its streams and native read operations. The host controls execution. Values that need scratch execution are unavailable. |
+| `delivery`   | `"private"` gives each reader a private runtime on demand. `"recorded"` serves saved results. Static export records every source.                                                                  |
+
 ## `view.toml` {#view-toml}
 
 Every view project contains `view.toml` using schema 2:
@@ -125,27 +142,28 @@ accept = ["application/json"]
 
 ### Top-level fields
 
-| Field          | Type                 | Required | Behavior                                                                                                     |
-| -------------- | -------------------- | -------- | ------------------------------------------------------------------------------------------------------------ |
-| `schema`       | `2`                  | Yes      | Manifest schema version                                                                                      |
-| `provider`     | `"<package>/<name>"` | Yes      | Provider key that inspects and builds the view                                                               |
-| `capabilities` | Array of strings     | Yes      | Distinct words from `values`, `controls`, `run`, `edit`, `execute`. `[]` makes a read-only view              |
-| `options`      | Table                | No       | Provider options containing JSON scalars, finite numbers, arrays, or tables. Unknown keys fail validation    |
-| `values`       | Table of tables      | No       | Up to 256 declared values. Each name matches `[A-Za-z_][A-Za-z0-9_-]{0,127}`                                 |
-| `rules`        | Array of paths       | No       | Project-relative `.py` files (at most 1 MiB UTF-8 each) defining top-level `register(rules)` for value reads |
+| Field          | Type                 | Required   | Behavior                                                                                                                                           |
+| -------------- | -------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`       | `2`                  | Yes        | Manifest schema version                                                                                                                            |
+| `provider`     | `"<package>/<name>"` | Yes        | Provider key that inspects and builds the view                                                                                                     |
+| `sources`      | Table of tables      | Site pages | Each `[sources.NAME]` declares its own `capabilities`, optional `values` and `rules`. Put these fields at the top level for a standalone notebook. |
+| `capabilities` | Array of strings     | Per source | Distinct words from `values`, `controls`, `run`, `edit`, `execute`. `[]` makes a read-only view                                                    |
+| `options`      | Table                | No         | Provider options containing JSON scalars, finite numbers, arrays, or tables. Unknown keys fail validation                                          |
+| `values`       | Table of tables      | No         | Up to 256 declared values. Each name matches `[A-Za-z_][A-Za-z0-9_-]{0,127}`                                                                       |
+| `rules`        | Array of paths       | No         | Project-relative `.py` files (at most 1 MiB UTF-8 each) defining top-level `register(rules)` for value reads                                       |
 
 Studio rejects unknown top-level fields with `view-manifest-invalid` (or
 `configuration-error` during CLI loading).
 
 ### `[values.NAME]`
 
-Each `[values.NAME]` table declares a named read using the fields of a
-marimo-export
-[value read](https://marimo-team.github.io/marimo-export/reference/python-api#read-a-live-value):
+Use `[values.NAME]` to expose a Python variable or one of its fields under
+a name your view can read. Each entry defines a
+[marimo-export value read](https://marimo-team.github.io/marimo-export/reference/python-api#read-a-live-value).
 
 | Key         | Type             | Required | Default | Behavior                                                                                                                                                                         |
 | ----------- | ---------------- | -------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `variable`  | String           | Yes      |         | Notebook variable identifier (`[A-Za-z_][A-Za-z0-9_]*`)                                                                                                                          |
+| `variable`  | String           | Yes      |         | Python variable name (`[A-Za-z_][A-Za-z0-9_]*`)                                                                                                                                  |
 | `pointer`   | String           | No       | `""`    | [RFC 6901 JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) into the variable, such as `/rows/0`. Empty reads the whole variable                                             |
 | `transform` | String           | No       | Omitted | `"FILE.py:FUNCTION"` naming a top-level callable in a project-relative `.py` file (at most 1 MiB UTF-8), or one Python expression evaluating to a callable                       |
 | `accept`    | Array of strings | No       | Omitted | Non-empty list of allowed media types. Hosts receive the intersection of their accept list and `accept`, in the host's order. Entries match exactly, so `*/*` matches only `*/*` |
@@ -169,10 +187,10 @@ the requesting host asks for:
 | `value-undeclared`         | Host or render references a name that is neither a `[values.NAME]` entry nor a valid selector                                                                                |
 | `value-not-acceptable`     | Host or render accept list shares no entry with a declared value's `accept`. Names both lists and the type to add (such as `"*/*"` or an image type on `<marimo-output>`)    |
 
-Each built-in provider's `[options]` keys are listed in
-[Built-in view providers](built-in-providers.md).
-[Grants and capabilities](../concepts/grants-and-capabilities.md) walks through granting
-capabilities and declaring values.
+See [Built-in view providers](built-in-providers.md) for each built-in
+provider's `[options]` keys, and
+[Grants and capabilities](../concepts/grants-and-capabilities.md) to configure
+capabilities and declared values.
 
 ## `states.yaml` {#states-yaml}
 
@@ -202,18 +220,32 @@ matrix:
 | `include_code`  | Boolean                                         | `false`                                   | Include cell source code in the recording                                                             |
 | `limits`        | `manifest_bytes`, `member_bytes`, `total_bytes` | `16 MiB`, `64 MiB`, `512 MiB`             | Byte budgets enforced by the recorder                                                                 |
 
-Each control name is a Python identifier naming a notebook variable bound to a
-marimo control, and each value matches what the control's frontend sends (such
-as a number for a slider or a one-item list for a dropdown).
+For a [site](../guide/sites.md), put `states.NAME.yaml` beside `studio.toml`
+for each source you want to control in a recording. For example,
+`states.lab.yaml` records the lab's settings on pages that use it. Studio
+records each source independently. Pages that use a plan with controls
+need the `controls` capability for that source. Site recordings exclude
+cell code, so leave `include_code` at its default.
+
+Name the cells and values a recorded page can show. A wildcard
+(`data-marimo-allow="*"`) leaves the set of results open, so Studio refuses
+the recording. Some widgets, including [AnyWidget](https://anywidget.dev/)
+components, store model data for the whole kernel. If the recorder cannot
+isolate that data for the page, use a private kernel or set `widgets: false`
+in the source plan when the page can work with static output.
+
+Use the variable that holds the control as the key. For a slider, supply
+a number. For a dropdown, supply a one-item list.
 
 Studio rejects `states.yaml` keys owned elsewhere in a view project (`ordinary`,
 `reads`, `outputs`, `rules`) with `prepared-states-invalid` at that key's line.
 Declare value rules in `view.toml` under `rules = ["rules.py"]` so live pages
 and exports share them.
 
-Every build validates `states.yaml` with `prepared-states-invalid`, and export
-checks control names and values against the live notebook.
-[Record states for an export](../guide/recorded-states.md) shows the workflow.
+Studio checks the plan’s structure at build time and validates the settings
+against the controls in the running kernel at export time.
+See [Record states for an export](../guide/recorded-states.md) for the
+recording workflow.
 
 ## Environment variables
 

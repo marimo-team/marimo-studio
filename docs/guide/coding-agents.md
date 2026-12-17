@@ -1,33 +1,73 @@
 ---
 title: Work with coding agents
-description: Point a coding agent at Studio's bundled skill instructions, follow its CLI build and validation loop, and automate view operations from Python.
+description: Ask a coding agent to build a view, check its Python variables, and verify that controls update the page.
 ---
 
 # Work with coding agents
 
-Point a coding agent (such as Claude Code or Codex) at Studio's bundled skill
-instructions so it creates, builds, and validates views through the
-`marimo-studio` CLI or `marimo_studio.authoring` Python API:
+Ask your coding agent to read Studio’s bundled instructions and create
+a view for your notebook. For example, paste this request into Claude Code
+or Codex.
 
 ```text
 Run `uvx --with marimo-studio agent-plugins read marimo-studio` and build
-a Typst report of analysis.py that leads with the headline results.
+a view from the cell outputs and variables in analysis.py. Preview it
+and check that the results update when you change a control.
 ```
 
 [Agent Plugins](https://github.com/peter-gy/agent-plugins) prints the packaged
 skill and its reference file paths via [uv](https://docs.astral.sh/uv/)'s
-`uvx`. Without an existing notebook, ask the agent to write both the notebook
-and its views:
+`uvx`. You can also ask the agent to write the notebook and its views together.
 
 ```text
 Run `uvx --with marimo-studio agent-plugins read marimo-studio` and create
-a scrollytelling report and a slide deck explaining calculus basics.
+a marimo notebook that explains derivatives. Build a page where I can
+move a point along a curve and see how the slope changes.
 ```
+
+## Write a view request
+
+Specify the audience, the structure, and concrete checks:
+
+> Create a view named `briefing` for our quarterly review. Use the existing
+> `revenue` and `target` variables. Show how far we are above or below target,
+> and let readers adjust the target. Check that the difference updates when
+> you move the slider on both desktop and mobile.
+
+Keep Python in the notebook and layout in the view project
+([Project layout and the Studio shell](../what-is-studio.md#project-layout-and-the-studio-shell)).
+Ask the agent to record lasting decisions such as audience and visual direction
+in `DESIGN.md`.
+
+## Watch the agent work live
+
+Run `uvx --with "marimo>=0.26.0" marimo-studio open analysis.py -- --watch` with
+`watcher_on_save = "autorun"` in `analysis.py`
+([Open a notebook](work-in-studio.md#open-a-notebook)). As the agent edits
+files, **Code** displays **Updated from disk**, Preview reloads after each
+passing build, and views update as notebook cells rerun.
+
+## Find results across notebooks
+
+For a [site](sites.md) such as The Coin Lab, ask your agent to inspect the
+running notebooks before it edits a page.
+
+```sh
+site=studio-coin-lab  # Directory containing studio.toml
+
+uvx marimo-studio site sources "$site" \
+  --json  # Group previews and execution status by notebook
+```
+
+> Find `expected_heads` in both notebooks. Show both values on Compare
+> and check that moving the slider changes just the lab value.
 
 ## The command-line loop
 
-Each command targets a notebook via `--target`. Passing `--json` emits one
-result object on stdout and structured diagnostics on stderr as JSON Lines:
+Use these commands to check an agent’s work. Prefix `marimo-studio` with
+`uvx` to run it on demand. For commands that start a kernel, include
+[marimo and the packages your notebook imports](work-in-studio.md#open-a-notebook).
+Add [`--json`](../reference/errors-and-json.md) for structured results and diagnostics.
 
 | Step                              | Command                                                             |
 | --------------------------------- | ------------------------------------------------------------------- |
@@ -37,7 +77,7 @@ result object on stdout and structured diagnostics on stderr as JSON Lines:
 | List notebook cells and names     | `marimo-studio notebook inspect --target analysis.py`               |
 | Read and write view source        | `marimo-studio view read` and `view write`, or direct file edits    |
 | Build and read diagnostics        | `marimo-studio view build report` and `view inspect report`         |
-| Validate names against a run      | `marimo-studio validate report --level runtime`                     |
+| Check values in a running kernel  | `marimo-studio validate report --level runtime`                     |
 | Preview live                      | `marimo-studio open analysis.py`                                    |
 | Export static files               | `marimo-studio view export report --output dist/report`             |
 
@@ -46,41 +86,48 @@ The agent keeps computation in notebook cells and presentation in the
 `AGENTS.md` and `DESIGN.md`.
 
 `view write` checks the document revision, catalog generation, and view
-generation returned by `view read --json`, so an agent never silently
-overwrites edits you made in Source:
+generation returned by `view read --json`. Start by reading the file you
+plan to edit.
 
-```console
-marimo-studio view read report main.typ --target analysis.py --json
-marimo-studio view write report main.typ --target analysis.py \
-  --expected-revision <revision> --catalog-generation <catalog> \
-  --view-generation <view> --from main.typ
+```sh
+# report    Existing Typst view
+# main.typ  File inside the view folder
+# --target  Notebook for this view
+# --json    Include IDs for view write
+
+marimo-studio view read \
+  report \
+  main.typ \
+  --target analysis.py \
+  --json
 ```
 
-Across a multi-file edit, an agent can freeze the published preview with
-`marimo-studio view hold` and resume automatic builds with `view release`. See
-[CLI](../reference/cli.md#view-hold).
+Save your edits in a local `main.typ`. Replace the abbreviated identifiers
+with the full values returned by the read before running the write.
 
-## Watch the agent work live
+```sh
+# report                Existing Typst view
+# main.typ              File inside the view folder
+# --target              Notebook for this view
+# --expected-revision   revision from view read --json
+# --catalog-generation  catalog_generation from the same read
+# --view-generation     view_generation from the same read
+# --from                Local file with your edits
 
-Run `marimo-studio open analysis.py -- --watch` with
-`watcher_on_save = "autorun"` in `analysis.py`
-([Open a notebook](work-in-studio.md#open-a-notebook)). As the agent edits
-files, Source displays **Updated from disk**, Preview reloads after each
-passing build, and views reflect rerun notebook cells automatically.
+marimo-studio view write \
+  report \
+  main.typ \
+  --target analysis.py \
+  --expected-revision sha256:... \
+  --catalog-generation 0123... \
+  --view-generation abcd... \
+  --from main.typ
+```
 
-## Write an effective request
-
-Specify the audience, the structure, and concrete checks:
-
-> Create a view named `briefing` for a quarterly review. Use the notebook's
-> existing measures and controls. Lead with the headline results, then show
-> the evidence behind them. Check the view at desktop and phone widths, and
-> verify that moving a control updates its results.
-
-Keep Python in the notebook and layout in the view project
-([Project layout and the Studio shell](../what-is-studio.md#project-layout-and-the-studio-shell)).
-Ask the agent to record lasting decisions such as audience and visual direction
-in `DESIGN.md`.
+For a multi-file edit, an agent can keep the published preview in place with
+`marimo-studio view hold`. Release the hold with `view release` so the next
+build can publish the changes.
+Check hold flags and expiry in [CLI](../reference/cli.md#view-hold).
 
 ## Automate from Python
 

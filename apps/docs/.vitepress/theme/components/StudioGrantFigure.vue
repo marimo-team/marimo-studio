@@ -15,13 +15,14 @@ const modes: ReadonlyArray<{ key: Mode; label: string; detail: string }> = [
   {
     key: "serve",
     label: "marimo-studio serve",
-    detail: "Per-reader marimo hosts. serve strips edit from every reader grant and omits Lens.",
+    detail:
+      "Each reader gets a private kernel. Readers can’t edit cells, run arbitrary Python, or use Lens.",
   },
   {
     key: "attached",
     label: "open (attached)",
     detail:
-      "Attached to an existing marimo edit. Without editor credentials, widget and Lens operations are omitted.",
+      "Studio connects to a running marimo editor. Widget and Lens operations require editor credentials.",
   },
 ];
 
@@ -62,10 +63,13 @@ const gatewayExtended = computed<ReadonlyArray<string>>(() => {
   return ["studio.value.read"];
 });
 
+const withheld = (capability: Capability) =>
+  mode.value === "serve" && (capability === "edit" || capability === "execute");
+
 const grantedOperations = computed<ReadonlySet<string>>(() => {
   const ops = new Set<string>();
   for (const capability of selected.value) {
-    if (mode.value === "serve" && capability === "edit") {
+    if (withheld(capability)) {
       continue;
     }
     for (const op of grantedBy[capability]) {
@@ -81,7 +85,6 @@ const grantedOperations = computed<ReadonlySet<string>>(() => {
 interface OperationOutcome {
   readonly status: "allowed" | "403" | "501";
   readonly code: string;
-  readonly reason: string;
 }
 
 const checkOperation = (operation: string): OperationOutcome => {
@@ -97,30 +100,19 @@ const checkOperation = (operation: string): OperationOutcome => {
     return {
       status: "501",
       code: "501 unsupported-operation",
-      reason: "The gateway does not serve this operation in this mode.",
     };
   }
   if (!accepted.some((op) => grantedOperations.value.has(op))) {
-    if (
-      mode.value === "serve" &&
-      (operation === "notebook.edit" || operation === "notebook.save")
-    ) {
-      return {
-        status: "403",
-        code: "403 forbidden",
-        reason: "serve strips edit from every reader grant.",
-      };
-    }
     return {
       status: "403",
       code: "403 forbidden",
-      reason: "Served by the gateway, but left out of this view's grant.",
     };
   }
   return {
     status: "allowed",
-    code: operation === "studio.value.read" ? "200 OK" : "202 Accepted",
-    reason: "Served by the gateway and allowed by the grant.",
+    code: ["studio.value.read", "studio.lens.read", "notebook.edit"].includes(operation)
+      ? "200 OK"
+      : "202 Accepted",
   };
 };
 
@@ -132,8 +124,8 @@ const advertisedOperations = computed<ReadonlyArray<string>>(() => {
 const probes = computed(() =>
   [
     { operation: "studio.value.read", label: "Read a declared value" },
-    { operation: "studio.widget.send", label: "Move a slider or widget" },
-    { operation: "studio.lens.read", label: "Mount the Lens dock" },
+    { operation: "studio.widget.send", label: "Change a widget" },
+    { operation: "studio.lens.read", label: "Read Lens data" },
     { operation: "runtime.run", label: "Run notebook cells" },
     { operation: "notebook.edit", label: "Edit a cell" },
     { operation: "runtime.execute", label: "Run arbitrary Python" },
@@ -174,16 +166,13 @@ const probes = computed(() =>
             class="grant-figure__toggle"
             :class="{
               'is-off': !selected.includes(capability),
-              'is-stripped':
-                mode === 'serve' && capability === 'edit' && selected.includes(capability),
+              'is-stripped': withheld(capability) && selected.includes(capability),
             }"
           >
             <input v-model="selected" type="checkbox" :value="capability" />
             <span>"{{ capability }}",</span>
-            <small
-              v-if="mode === 'serve' && capability === 'edit' && selected.includes(capability)"
-            >
-              stripped by serve
+            <small v-if="withheld(capability) && selected.includes(capability)">
+              unavailable to readers
             </small>
           </label>
           <div>]</div>
@@ -203,7 +192,7 @@ const probes = computed(() =>
     </div>
 
     <div class="docs-figure__section grant-figure__probes" aria-live="polite">
-      <p class="docs-figure__label">Gateway response for each request (501 checked before 403)</p>
+      <p class="docs-figure__label">Gateway responses</p>
       <table>
         <thead>
           <tr>
@@ -227,8 +216,8 @@ const probes = computed(() =>
     </div>
 
     <figcaption>
-      Toggle capabilities in <code>view.toml</code> or switch how Studio runs to see how the gateway
-      rewrites <code>notebook.operations</code> and answers requests with 501 before 403.
+      Enable <code>edit</code> and <code>execute</code>, then switch to
+      <code>marimo-studio serve</code>. The gateway returns <code>403</code> for both actions.
     </figcaption>
   </figure>
 </template>

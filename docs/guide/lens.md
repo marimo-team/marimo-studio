@@ -1,16 +1,28 @@
 ---
 title: Select results with Lens
-description: Select elements of a view in Preview, including placed cells, charts drawn in JavaScript, and PDF regions, and hand them with their notebook cells to a coding agent.
+description: Share a selection in Preview and its source with a coding agent. Trace results to the Python cells and control settings that produced them.
 ---
 
 # Select results with Lens
 
-Install [marimo-lens](https://github.com/marimo-team/marimo-lens) in your
-notebook's Python environment to select any chart, value, or PDF region in
-Preview and hand it with its backing notebook cells to a coding agent:
+Select part of your view in Preview to show a coding agent what you want
+to change. Lens links results to the Python cells and control settings
+that produced them. For text or layout you wrote in the view, Lens points
+the agent to the page source.
 
-```console
-marimo-studio open analysis.py --marimo "uv run --no-project --with marimo==0.26.0 --with marimo-lens marimo"
+Use [uv](https://docs.astral.sh/uv/) to start Studio with
+[marimo-lens](https://github.com/marimo-team/marimo-lens) in the kernel’s
+Python environment.
+
+```sh
+# uvx          Run Studio with marimo
+# --with       Lets you select results in Preview
+# analysis.py  Notebook to open
+
+uvx --with "marimo>=0.26.0" \
+  --with marimo-lens \
+  marimo-studio open \
+  analysis.py
 ```
 
 In a uv project, run `uv add marimo-lens` and restart Studio. Connect a coding
@@ -22,7 +34,7 @@ note, and prompt the agent:
 
 ## Set up Lens
 
-When a cell imports `marimo`, marimo opens a Lens in the runtime. Under
+When a cell imports `marimo`, marimo starts Lens in the kernel. Under
 `marimo-studio open` and inside `marimo edit`, Studio mounts that Lens dock
 outside `#app-shell` at the bottom of every view page with the `controls`
 [capability](../concepts/grants-and-capabilities.md), without modifying view
@@ -34,19 +46,19 @@ inside marimo.
 - If a notebook constructs `marimo_lens.Lens()` explicitly, Studio uses that
   instance (oldest open Lens wins if multiple exist).
 - If `marimo-lens` is not installed in the notebook's environment, Studio omits
-  the dock until you install it and restart the notebook runtime.
+  the dock until you install it and restart the kernel.
 - Views without `controls`, `marimo-studio serve`, and
   `marimo-studio view export` omit the dock.
 
 ## What selections trace to
 
-Each host on a page tags its rendered DOM with its source cell and selector:
+What the agent receives depends on what you select in Preview.
 
 | Selected element               | Source in view                                          | Traced back to                                          |
 | ------------------------------ | ------------------------------------------------------- | ------------------------------------------------------- |
-| Placed cell                    | `<marimo-cell name="region_control">`                   | Cell `region_control`                                   |
-| Placed output                  | `<marimo-output value="quarterly_chart">`               | Variable `quarterly_chart` and its defining cell        |
-| Placed value                   | `<strong mo-value="summary.orders">`                    | Selector `summary.orders` and cell `summary`            |
+| Full cell output               | `<marimo-cell name="region_control">`                   | Cell `region_control`                                   |
+| Chart or figure                | `<marimo-output value="quarterly_chart">`               | Variable `quarterly_chart` and its defining cell        |
+| Inline value                   | `<strong mo-value="summary.orders">`                    | Selector `summary.orders` and cell `summary`            |
 | Chart drawn by page JavaScript | Element carrying `data-marimo-lens-inputs`              | Listed hosts with their selectors and defining cells    |
 | Region of a PDF or video       | [Render region](../reference/glossary.md#render-region) | Selector (such as `report.rows[2].orders`) and its cell |
 | Authored text or layout        | Element inside `data-marimo-lens-scope`                 | The view page itself, with no notebook cells            |
@@ -59,8 +71,7 @@ for the exact payload an agent receives.
 
 ## Automatic host attributes
 
-Every host displaying a result sets these attributes automatically with no
-extra markup:
+Every host displaying a result sets these attributes with no extra markup:
 
 - `data-marimo-lens-cell-id`: the cell whose execution produced the result.
 - `data-marimo-lens-selector`: the value name or selector on `mo-value` and
@@ -68,8 +79,9 @@ extra markup:
 - `data-marimo-lens-output-cell-id`: added on `<marimo-cell>` hosts so
   selections can capture an image of the cell's output.
 
-Empty hosts omit these attributes. Author-defined `data-marimo-lens-*`
-attributes (such as `data-marimo-lens-label`) are preserved. See
+Empty hosts omit these attributes, and Studio preserves author-defined
+`data-marimo-lens-*` attributes (such as `data-marimo-lens-label`). Check host
+states and attributes in
 [Hosts, states, and events](../reference/projections.md#states).
 
 ## Make custom JavaScript drawings selectable
@@ -103,7 +115,7 @@ the container while rendering and clear it once drawing completes.
 ## Select authored text and layout
 
 Add `data-marimo-lens-scope` with a CSS selector list so clicks on non-notebook
-text and layout snap to meaningful regions:
+text and layout snap to matched containers:
 
 ```html
 <main id="app-shell" data-marimo-lens-scope=".card, header, figure">
@@ -113,16 +125,16 @@ text and layout snap to meaningful regions:
 </main>
 ```
 
-Adding `data-marimo-lens-target` with a stable `id` lets Lens preserve a
-selection across view rebuilds. Selections of authored regions reference the
+With `data-marimo-lens-target` and a stable `id`, Lens preserves a selection
+across view rebuilds. Selections of authored regions reference the
 view page with no notebook cells, signaling the agent to edit the view.
 
 ## Mark selectable regions in PDFs
 
 The built-in [Typst](https://typst.app/) and
-[LaTeX](https://www.latex-project.org/) providers automatically emit render
-regions for every figure and cell output. Wrap value-driven text or table cells
-to make them selectable as well:
+[LaTeX](https://www.latex-project.org/) providers emit render regions for every
+figure and cell output. Wrap value-driven text or table cells to make them
+selectable:
 
 ::: code-group
 
@@ -143,6 +155,7 @@ Rooms in use: \marimoregion[Rooms in use]{summary.rooms}{\marimovalue{summary.ro
 Selectors may narrow a value with `.field` and `[index]` steps such as
 `rows[2].orders`. Keep each region on a single page (mark individual rows or
 cells of multi-page tables). Clicking a PDF outside named regions traces back
-to up to 64 results read by that render. Custom
-[view providers](view-providers.md) report regions from `render()`, documented
-in [Locate parts of rendered files](../reference/provider-api.md#locate-parts-of-rendered-files).
+to up to 64 results read by that render. Read
+[Locate parts of rendered files](../reference/provider-api.md#locate-parts-of-rendered-files)
+to report regions from a custom [view provider](view-providers.md)'s `render()`
+method.

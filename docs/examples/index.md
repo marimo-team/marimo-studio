@@ -9,36 +9,47 @@ pageClass: studio-example-page
 
 # Examples
 
-Each example is one [marimo](https://marimo.io/) notebook with several views.
-Open one to switch between them. Every view on this site is a static export, so
-changing a control listed in `states.yaml` switches to recorded results with no
-Python running.
+Pick a tab to preview a view, then open the image to try it. The examples
+use [recorded data](../guide/recorded-states.md), so you can try the
+controls in your browser. [Run an example locally](#run-an-example-locally)
+to edit the Python cells and explore the variables in your own kernel.
 
 <div class="studio-example-gallery">
-  <StudioExampleCard family="quadratic-programs">A lecture deck, a reading explainer, an interactive geometry lab, and a typeset Typst report.</StudioExampleCard>
-  <StudioExampleCard family="athletes">An overview report, a linked Mosaic explorer, a Three.js field presentation, and a Quarto paper.</StudioExampleCard>
-  <StudioExampleCard family="earthquakes">A scroll-driven story, an operations map, a Reveal.js briefing, and a Quarto bulletin.</StudioExampleCard>
-  <StudioExampleCard family="occupancy">A room monitor, a pdfcn PDF report, a LaTeX journal paper, and an interactive model review.</StudioExampleCard>
+  <StudioExampleCard family="quadratic-programs" />
+  <StudioExampleCard family="athletes" />
+  <StudioExampleCard family="earthquakes" />
+  <StudioExampleCard family="occupancy" />
 </div>
 
 ## Run an example locally
 
-Run any example from a clone of the
+To try editing a view with just [uv](https://docs.astral.sh/uv/),
+[open the sample dashboard](../guide/getting-started.md).
+
+To work on the examples in this gallery, clone the
 [repository](https://github.com/marimo-team/marimo-studio). Install the tools
 listed in
 [Contributing](https://github.com/marimo-team/marimo-studio/blob/main/CONTRIBUTING.md#set-up)
-and run `pnpm bootstrap` once from the repository root. Then open an example
-notebook:
+and run `pnpm bootstrap` once in the repository root. Then open an example
+notebook.
 
-```console
-pixi run uv run marimo-studio open examples/quadratic_program.py \
-  --marimo "uv run --no-project --with marimo==0.26.0 --with-requirements $PWD/examples/quadratic_program.py marimo"
+```sh
+# notebook  Notebook to open
+# pixi      Use the project’s tools
+# --marimo  Use the notebook’s packages
+
+notebook=examples/quadratic_program.py
+pixi run uv run \
+  marimo-studio open "$notebook" \
+  --marimo \
+    "uv run --no-project --with-requirements '$PWD/$notebook' marimo"
 ```
 
 `pixi run` puts the repository's Quarto and Tectonic on `PATH`, and
-`--with-requirements` installs the notebook's dependencies beside marimo.
-Replace `quadratic_program.py` with `athletes.py`, `earthquakes.py`, or
-`occupancy.py` in both places to open another example. Open the printed
-`Open Studio at` link to work in the Studio shell, or a `view` link to open one
-view alone. The examples fetch pinned datasets and load any remote fonts, maps,
-or modules referenced by their view source.
+`--with-requirements` reads the dependencies at the top of the notebook,
+including `marimo>=0.26.0`. To run another example, set `notebook` to
+`examples/athletes.py`, `examples/earthquakes.py`, or `examples/occupancy.py`.
+
+Follow the link after `Open Studio at` to work in the Studio shell, or choose
+a `view` link to open that view on its own. The examples fetch datasets and
+load remote fonts, maps, and JavaScript modules.

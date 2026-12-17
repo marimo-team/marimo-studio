@@ -2,836 +2,398 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
-    />
-    <meta name="theme-color" content="#efefec" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=optional"
-      rel="stylesheet"
-      crossorigin="anonymous"
-    />
-    <title>Earthquake Watch · One week of earthquakes</title>
-    <script
-      src="https://cdn.jsdelivr.net/npm/@unocss/runtime@66.10.5/uno.global.js"
-      integrity="sha384-iX+gEyr2u+Tmd8XxbySu2iimH7dOfTZn9xahADx38mJHYzAI2CJUCo5+PPGOSU2b"
-      crossorigin="anonymous"
-    ></script>
-    <script
-      defer
-      src="https://cdn.jsdelivr.net/npm/iconify-icon@3.0.3/dist/iconify-icon.min.js"
-      integrity="sha384-jypoV+nlFXLykSFUJkpVjPG/eid90inFxyvUI1corcUR778eMGexPBFzNC94eOc+"
-      crossorigin="anonymous"
-    ></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#111c26" />
+    <title>Where the Earth shook | Earthquake Watch</title>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <style>
-    :root {
-      color-scheme: light;
-      --paper: #fafaf8;
-      --ink: #171716;
-      --muted: #64615b;
-      --line: #d9dcd7;
-      --magma: #b45435;
-      --sulfur: #dc8c46;
-      --panel: #f8f7f2;
-      --atlas: #223530;
-      --atlas-elevated: #3a4d45;
-      --atlas-text: #f5f1e8;
-      --atlas-muted: #bdc7b6;
-      --text-font: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
-      --heading-font: "Source Serif 4", Georgia, serif;
-      --monospace-font:
-        "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-    }
-    * {
-      box-sizing: border-box;
-    }
-    #app-shell {
-      width: min(80rem, calc(100% - 2.25rem));
-      margin-inline: auto;
-    }
-    iconify-icon {
-      width: 1em;
-      height: 1em;
-    }
-    body {
-      margin: 0;
-      background: var(--paper);
-      color: var(--ink);
-      font-family: var(--text-font);
-    }
-    a {
-      color: inherit;
-      -webkit-tap-highlight-color: transparent;
-      touch-action: manipulation;
-    }
-    nav {
-      display: flex;
-      gap: 1.2rem;
-      padding: 1.2rem 0;
-      border-bottom: 1px solid var(--line);
-      font-family: var(--monospace-font);
-      font-size: 0.75rem;
-      font-weight: 600;
-      letter-spacing: 0.09em;
-      text-transform: uppercase;
-    }
-    nav a {
-      display: inline-flex;
-      align-items: center;
-      min-height: 44px;
-      gap: 0.5rem;
-      text-decoration: none;
-    }
-    nav a:hover,
-    nav a:focus-visible {
-      text-decoration: underline;
-      text-underline-offset: 0.25em;
-    }
-    nav a[aria-current="page"] {
-      color: var(--magma);
-    }
-    .hero {
-      display: grid;
-      align-content: center;
-      gap: 3rem;
-      min-height: 0;
-      padding: clamp(3rem, 7vw, 6rem) 0;
-      grid-template-columns: minmax(0, 1fr) minmax(16rem, 28rem);
-      border-bottom: 1px solid var(--line);
-    }
-    .eyebrow {
-      margin: 0 0 0.75rem;
-      color: var(--magma);
-      font-family: var(--monospace-font);
-      font-size: 0.75rem;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-    }
-    h1,
-    h2 {
-      font-family: var(--heading-font);
-      font-weight: 500;
-    }
-    h1 {
-      max-width: 10ch;
-      margin: 0;
-      font-size: clamp(2.8rem, 6vw, 5rem);
-      line-height: 1.02;
-      letter-spacing: -0.04em;
-    }
-    .hero-copy {
-      align-self: end;
-      padding-bottom: 1rem;
-      color: var(--muted);
-      font-family: var(--heading-font);
-      font-size: 1.1rem;
-      line-height: 1.55;
-    }
-    /* Hold a digit's width until the count arrives, so the sentence wraps
-       the same before and after. */
-    [mo-value="weekly_summary.tsunami_flags"]:empty::before {
-      content: "0";
-      visibility: hidden;
-    }
-    .story {
-      display: grid;
-      grid-template-columns: minmax(16rem, 0.36fr) minmax(0, 0.64fr);
-      gap: clamp(1.5rem, 4vw, 4rem);
-      padding: 5rem 0 8rem;
-    }
-    .steps {
-      grid-column: 1;
-      grid-row: 1;
-    }
-    .step {
-      display: grid;
-      align-content: center;
-      min-height: 0;
-      padding: clamp(3rem, 7vw, 6rem) 0;
-      padding-left: clamp(1rem, 2vw, 1.5rem);
-      border-left: 2px solid transparent;
-      transition: border-color 180ms ease;
-    }
-    .step[data-active="true"] {
-      border-color: var(--magma);
-    }
-    .step-number {
-      color: var(--magma);
-      font-family: var(--monospace-font);
-      font-size: 0.72rem;
-    }
-    .step h2 {
-      margin: 0.6rem 0 1rem;
-      font-size: clamp(1.8rem, 3vw, 2.65rem);
-      line-height: 1;
-    }
-    .step p {
-      max-width: 32rem;
-      color: var(--muted);
-      font-size: 1rem;
-      line-height: 1.7;
-    }
-    .visual {
-      position: sticky;
-      top: 1rem;
-      z-index: 1;
-      display: grid;
-      align-items: center;
-      margin: 0;
-      grid-column: 2;
-      grid-row: 1;
-      height: calc(100dvh - 2rem);
-      min-height: 34rem;
-      grid-template-rows: auto minmax(0, 1fr) auto;
-      padding: clamp(1rem, 3vw, 2.5rem);
-      border: 1px solid var(--atlas-elevated);
-      border-radius: 8px;
-      background: var(--atlas);
-      color: var(--atlas-text);
-    }
-    .visual-header {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 1rem;
-      padding-bottom: 1rem;
-      border-bottom: 1px solid var(--atlas-elevated);
-    }
-    .visual-header strong {
-      font-family: var(--heading-font);
-      font-size: 1.4rem;
-      font-weight: 500;
-    }
-    .visual-header span,
-    #status {
-      color: var(--atlas-muted);
-      font-family: var(--monospace-font);
-      font-size: 0.78rem;
-    }
-    #plot {
-      position: relative;
-      display: grid;
-      min-width: 0;
-      min-height: 20rem;
-      place-items: center;
-      overflow: hidden;
-    }
-    #plot > * {
-      max-width: 100%;
-      height: auto;
-    }
-    #plot > .plot-chart {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      opacity: 1;
-      transition: opacity 160ms ease-out;
-    }
-    #plot > .plot-chart[data-entering="true"],
-    #plot > .plot-chart[data-leaving="true"] {
-      opacity: 0;
-    }
-    #plot > .plot-chart[data-leaving="true"] {
-      pointer-events: none;
-    }
-    .atlas-loader {
-      width: 5rem;
-      height: 5rem;
-    }
-    .atlas-loader i {
-      position: absolute;
-      border: 1px solid var(--sulfur);
-      border-radius: 50%;
-      animation: earthquake-story-pulse 1.5s ease-in-out infinite;
-    }
-    .atlas-loader i:nth-child(1) {
-      width: 1rem;
-      height: 1rem;
-    }
-    .atlas-loader i:nth-child(2) {
-      width: 2.8rem;
-      height: 2.8rem;
-      animation-delay: 160ms;
-    }
-    .atlas-loader i:nth-child(3) {
-      width: 4.6rem;
-      height: 4.6rem;
-      animation-delay: 320ms;
-    }
-    .visual[data-state="error"] .atlas-loader i {
-      animation: none;
-      opacity: 0.25;
-    }
-    .visual-footer {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 0.5rem 1rem;
-      padding-top: 1rem;
-      min-height: 1.3rem;
-      border-top: 1px solid var(--atlas-elevated);
-    }
-    .visual-footer a {
-      color: var(--atlas-text);
-      font-size: 0.78rem;
-      text-underline-offset: 0.2em;
-    }
-    .source-note {
-      padding: 3rem 0 4rem;
-      border-top: 1px solid var(--line);
-    }
-    .source-note marimo-cell {
-      --marimo-cell-skeleton-height: 7rem;
-      --marimo-cell-skeleton-color: rgb(242 85 51 / 16%);
-      --marimo-cell-font: var(--text-font);
-      --marimo-cell-heading-font: var(--heading-font);
-      --marimo-cell-monospace-font: var(--monospace-font);
-      --marimo-cell-background: transparent;
-      --marimo-cell-foreground: var(--ink);
-      --marimo-cell-surface: var(--panel);
-      --marimo-cell-muted: #e3ddd2;
-      --marimo-cell-muted-foreground: var(--muted);
-      --marimo-cell-border-color: var(--line);
-      --marimo-cell-accent: var(--magma);
-      --marimo-cell-radius: 0;
-    }
-    .source-note marimo-cell:is(:not(:defined), [data-state="connecting"], [data-state="loading"]):empty::before {
-      animation: earthquake-story-cell-pulse 1.4s ease-in-out infinite;
-    }
-    @keyframes earthquake-story-pulse {
-      0%,
-      100% {
-        opacity: 0.18;
-        transform: scale(0.78);
+      @font-face {
+        font-family: "Hedvig Letters Serif";
+        src: url("https://cdn.jsdelivr.net/npm/@fontsource/hedvig-letters-serif@5.3.2/files/hedvig-letters-serif-latin-400-normal.woff2") format("woff2");
+        font-display: swap;
       }
-      50% {
-        opacity: 0.9;
-        transform: scale(1);
+      @font-face {
+        font-family: "Hedvig Letters Sans";
+        src: url("https://cdn.jsdelivr.net/npm/@fontsource/hedvig-letters-sans@5.3.2/files/hedvig-letters-sans-latin-400-normal.woff2") format("woff2");
+        font-display: swap;
       }
-    }
-    @keyframes earthquake-story-cell-pulse {
-      0%,
-      100% {
-        opacity: 0.3;
+      :root {
+        color-scheme: dark;
+        --sea: #111c26;
+        --paper: #f9f7ef;
+        --muted: #b6c3cc;
+        --gold: #ffcf82;
+        --display: "Hedvig Letters Serif", Georgia, serif;
+        --inset: clamp(1.25rem, 4.5vw, 5rem);
+        font: 100%/1.5 "Hedvig Letters Sans", Arial, sans-serif;
+        color: var(--paper);
+        background: var(--sea);
       }
-      50% {
-        opacity: 0.85;
-      }
-    }
-    @media (max-width: 52rem) {
-      .hero {
-        gap: 1.5rem;
-        min-height: 0;
-        grid-template-columns: 1fr;
-        padding: 2.5rem 0 3rem;
+      * { box-sizing: border-box; }
+      body, figure, h1, h2, p { margin: 0; }
+      a {
+        color: inherit;
+        text-decoration-thickness: 1px;
+        text-underline-offset: .25em;
       }
       .story {
-        --mobile-visual-height: clamp(17rem, 40svh, 23rem);
         display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        gap: 0;
-        padding: 1.5rem 0 5rem;
+        grid-template-columns: minmax(0, 35fr) minmax(0, 65fr);
+        column-gap: 3vw;
+        max-width: 108rem;
+        margin: auto;
+        padding-inline: var(--inset);
       }
-      .visual {
-        top: env(safe-area-inset-top);
-        grid-area: 1 / 1;
-        align-self: start;
-        height: var(--mobile-visual-height);
-        min-height: 0;
-        padding: 1rem;
+      .chapters { grid-area: 1 / 1; }
+      article {
+        display: flex;
+        flex-direction: column;
+        align-items: start;
+        justify-content: center;
+        min-height: 100svh;
+        padding-block: 2rem;
       }
-      #plot {
-        min-height: 0;
-        height: 100%;
+      .date {
+        color: var(--gold);
+        font-size: clamp(.9rem, 1.2vw, 1.1rem);
+        margin-bottom: 1.2rem;
       }
-      .steps {
-        grid-area: 1 / 1;
-        padding-top: var(--mobile-visual-height);
+      h1, h2 {
+        font-family: var(--display);
+        font-weight: 400;
+        letter-spacing: -.036em;
+        line-height: 1.04;
+        text-wrap: balance;
       }
-      .step {
-        display: block;
-        min-height: calc(85svh - var(--mobile-visual-height));
-        padding: 1.5rem 0;
-        border: 0;
+      h1 { font-size: clamp(3rem, 5.3vw, 6rem); }
+      h2 { font-size: clamp(2.25rem, 3.7vw, 4.2rem); }
+      article p:not(.date) {
+        color: var(--muted);
+        font-size: clamp(1rem, 1.4vw, 1.3rem);
+        line-height: 1.55;
+        margin-top: 1.25rem;
+        max-width: 34ch;
+        text-wrap: pretty;
       }
-      .step-copy {
-        width: 100%;
-        padding: 1.1rem;
-        border-top: 2px solid transparent;
-        background: var(--paper);
-      }
-      .step[data-active="true"] .step-copy {
-        border-color: var(--magma);
-      }
-      .step h2 {
-        font-size: clamp(2rem, 10vw, 3rem);
-      }
-
-      .visual-header {
-        align-items: center;
-        gap: 0.6rem;
-        padding-bottom: 0.5rem;
-      }
-      .visual-header strong {
-        font-size: 1.125rem;
-      }
-      #event-count {
-        max-width: 13ch;
-        text-align: right;
-      }
-      .visual-footer {
-        display: grid;
-        min-height: 5.5rem;
-        gap: 0;
-        align-content: start;
-        padding-top: 0.5rem;
-      }
-    }
-    @media (max-width: 52rem), (pointer: coarse) {
-      .visual-footer a {
+      article a { color: var(--paper); }
+      .next {
         display: inline-flex;
-        min-height: 2.75rem;
         align-items: center;
+        gap: .7rem;
+        margin-top: 2rem;
+        padding-block: .6rem;
+        font-size: .95rem;
+        text-decoration: none;
       }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      html {
-        scroll-behavior: auto;
+      .next::before { content: "↓"; color: var(--gold); font-size: 1.4em; }
+      .next:hover { text-decoration: underline; }
+      figure {
+        position: sticky;
+        top: 0;
+        grid-area: 1 / 2;
+        align-self: start;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        height: 100svh;
+        background: var(--sea);
+        z-index: 1;
       }
-      .step {
-        transition: none;
+      figcaption, .record {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: .5rem 1rem;
+        color: var(--muted);
+        font-size: clamp(.85rem, 1.1vw, 1rem);
+        font-variant-numeric: tabular-nums;
       }
-      #plot > .plot-chart {
-        transition: none;
+      #layer { color: var(--paper); }
+      .record { min-height: 3em; }
+      #event-link { color: var(--gold); text-wrap: pretty; }
+      #event-link::after { content: " ↗"; }
+      #reports, #event-count { white-space: nowrap; }
+      #plot {
+        display: grid;
+        place-items: center;
+        width: 100%;
+        aspect-ratio: 1.88;
+        max-height: 66svh;
+        margin-block: clamp(1rem, 4svh, 3.5rem);
+        color: var(--muted);
       }
-      .atlas-loader i,
-      .source-note marimo-cell::before {
-        animation: none !important;
-        opacity: 0.55;
+      #plot svg { display: block; }
+      .context {
+        border-top: 1px solid #354550;
+        padding: 3rem var(--inset);
       }
-    }
+      .context > * {
+        display: block;
+        max-width: 45rem;
+        margin-inline: auto;
+      }
+      marimo-cell {
+        --marimo-cell-foreground: var(--paper);
+        --marimo-cell-heading-font: var(--display);
+        --marimo-cell-font: "Hedvig Letters Sans", Arial, sans-serif;
+      }
+      .context nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .75rem 2rem;
+        margin-top: 2rem;
+      }
+      .context p { margin-top: 1.5rem; font-size: .875rem; }
+      @media (max-width: 48rem) {
+        .story {
+          --map-height: min(46svh, calc(51vw + 8rem));
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+        }
+        figure {
+          grid-area: 1 / 1;
+          height: var(--map-height);
+          padding-top: .75rem;
+        }
+        #plot {
+          max-height: calc(var(--map-height) - 6rem);
+          margin-block: .5rem;
+        }
+        figcaption, .record { font-size: .8rem; }
+        .record { gap: .5rem; }
+        .chapters { padding-top: var(--map-height); }
+        article {
+          min-height: calc(100svh - var(--map-height));
+          scroll-margin-top: var(--map-height);
+          justify-content: start;
+          padding: 1.75rem 0 3.5rem;
+        }
+        .date { margin-bottom: .8rem; }
+        h1 { font-size: clamp(2.85rem, 12vw, 3.5rem); }
+        article p:not(.date) { margin-top: 1rem; max-width: 42ch; }
+        .next { margin-top: 1rem; }
+      }
+      @media (max-height: 31rem) and (min-width: 34rem) {
+        .story { grid-template-columns: minmax(0, 40fr) minmax(0, 60fr); }
+        .chapters { padding-top: 0; }
+        article { justify-content: center; padding-block: 1.75rem; min-height: 100svh; scroll-margin: 0; }
+        h1, h2 { font-size: 2rem; }
+        article p:not(.date) { font-size: .95rem; }
+        figure { grid-area: 1 / 2; height: 100svh; }
+        #plot { max-height: 60svh; margin-block: .5rem; }
+        .record { flex-wrap: wrap; }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        html { scroll-behavior: smooth; }
+        #plot svg { animation: appear .35s ease-out; }
+        @keyframes appear { from { opacity: .7; } }
+      }
     </style>
   </head>
   <body>
     <main id="app-shell">
-      <nav class="relative z-4" aria-label="Earthquake views">
-        <a href="../story/index.html" aria-current="page"><iconify-icon inline icon="lucide:book-open" aria-hidden="true"></iconify-icon>Story</a
-        ><a href="../operations/index.html"><iconify-icon inline icon="lucide:map" aria-hidden="true"></iconify-icon>Operations</a
-        ><a href="../briefing/index.html"><iconify-icon inline icon="lucide:presentation" aria-hidden="true"></iconify-icon>Briefing</a>
-      </nav>
-      <header class="hero">
-        <div>
-          <p class="eyebrow">
-            USGS · Magnitude
-            <span mo-value="weekly_summary.catalog_minimum_magnitude"></span>+
-            · <span mo-value="weekly_summary.days"></span> days
-          </p>
-          <h1>One week of earthquakes</h1>
-        </div>
-        <p class="hero-copy">
-          The weekly record covers global activity, high-magnitude events, felt
-          reports, and
-          <span mo-value="weekly_summary.tsunami_flags"></span> tsunami flags.
-        </p>
-      </header>
-      <section class="story" aria-label="Earthquake story">
-        <figure
-          data-marimo-lens-inputs="events-data"
-          aria-busy="true"
-          class="visual"
-          aria-labelledby="visual-title"
-          data-state="loading"
-        >
-          <figcaption class="visual-header">
-            <strong id="visual-title">Weekly event map</strong
-            ><span id="event-count" data-marimo-lens-inputs="events-data" data-marimo-lens-label="Visible events" data-marimo-lens-detail="Browser selection · events">Loading weekly events</span>
+      <section class="story" aria-label="Earthquakes recorded by the US Geological Survey">
+        <figure data-marimo-lens-inputs="events-data" aria-busy="true">
+          <figcaption>
+            <span id="layer">All earthquakes</span>
+            <span id="event-count" aria-live="polite"></span>
           </figcaption>
-          <div id="plot">
-            <span class="atlas-loader relative grid place-items-center" aria-hidden="true">
-              <i></i><i></i><i></i>
-            </span>
-          </div>
-          <div class="visual-footer">
-            <div id="status" data-marimo-lens-inputs="events-data" data-marimo-lens-label="Current event summary" role="status">Loading weekly events.</div>
-            <a
-              id="source-link" data-marimo-lens-inputs="events-data" data-marimo-lens-label="Strongest event"
-              href="#"
-              target="_blank"
-              rel="noopener noreferrer"
-              hidden
-            ></a>
+          <div id="plot">Loading the map…</div>
+          <div class="record">
+            <a id="event-link" target="_blank" rel="noopener noreferrer" hidden></a>
+            <span id="reports"></span>
           </div>
         </figure>
-        <div class="steps">
-          <article
-            class="step"
-            data-step="0"
-            data-active="true"
-            aria-current="step"
-          >
-            <div class="step-copy">
-              <span class="step-number">01 / ALL EVENTS</span>
-              <h2>
-                <span mo-value="weekly_summary.source_events"></span> events in
-                one week
-              </h2>
-              <p>
-                The weekly feed records hundreds of earthquakes across every
-                major seismic region. Larger circles mark higher magnitudes.
-              </p>
-            </div>
+        <div class="chapters">
+          <article>
+            <p class="date">22–29 January 2024</p>
+            <h1>Where the Earth shook</h1>
+            <p>
+              The US Geological Survey recorded <span mo-value="weekly_summary.source_events"></span>
+              earthquakes in a week. See how the epicenters trace the rim of the Pacific Ocean.
+            </p>
+            <p>Larger circles mark stronger quakes. Point or tap to see the USGS record.</p>
+            <a class="next" href="#magnitude">Follow the strongest quakes</a>
           </article>
-          <article class="step" data-step="1">
-            <div class="step-copy">
-              <span class="step-number">02 / MAGNITUDE</span>
-              <h2>Large events are sparse</h2>
-              <p>
-                Only a small fraction of the weekly record reached magnitude 5
-                or greater.
-              </p>
-            </div>
+          <article id="magnitude">
+            <h2>The strongest shock was inland</h2>
+            <p>
+              Of the <span id="large-count" data-marimo-lens-inputs="events-data"></span> earthquakes of magnitude 5 or higher, the most powerful struck western China.
+            </p>
+            <p>
+              The <a href="https://earthquake.usgs.gov/earthquakes/eventpage/us7000lsze" target="_blank" rel="noopener noreferrer">magnitude 7.0 quake near Aykol</a>
+              drew 470 reports of shaking. A much smaller quake drew far more.
+            </p>
           </article>
-          <article class="step" data-step="2">
-            <div class="step-copy">
-              <span class="step-number">03 / FELT REPORTS</span>
-              <h2>Felt reports follow population</h2>
-              <p>
-                Reports concentrate near populated places. Magnitude and felt
-                reports point to different response priorities.
-              </p>
-            </div>
+          <article id="felt">
+            <h2>Who felt it?</h2>
+            <p>
+              The circles now show how many people reported shaking. A
+              <a href="https://earthquake.usgs.gov/earthquakes/eventpage/ci39756418" target="_blank" rel="noopener noreferrer">magnitude 4.2 quake near San Bernardino</a>
+              in California drew 16,326 reports, over 80% of the week’s total.
+            </p>
+            <p>These reports depend on who was nearby and chose to respond.</p>
           </article>
-          <article class="step" data-step="3">
-            <div class="step-copy">
-              <span class="step-number">04 / TSUNAMI FLAGS</span>
-              <h2>
-                <span mo-value="weekly_summary.tsunami_flags"></span> tsunami
-                flags
-              </h2>
-              <p>
-                USGS flags large oceanic events for tsunami assessment. A flag
-                does not mean that a tsunami occurred.
-              </p>
-            </div>
+          <article id="tsunami">
+            <h2>What does a tsunami flag mean?</h2>
+            <p>
+              The California quake and a
+              <a href="https://earthquake.usgs.gov/earthquakes/eventpage/us7000lt73" target="_blank" rel="noopener noreferrer">magnitude 6.3 quake near Vanuatu</a>
+              both carry a tsunami flag in the USGS feed.
+            </p>
+            <p>
+              A <a href="https://earthquake.usgs.gov/data/comcat/data-eventterms.php#tsunami" target="_blank" rel="noopener noreferrer">flag</a> points readers to tsunami information. It doesn’t tell us whether a tsunami occurred.
+            </p>
           </article>
         </div>
       </section>
-      <section class="source-note" aria-label="Weekly context">
+      <footer class="context">
         <marimo-cell name="weekly_conclusion"></marimo-cell>
-      </section>
-      <div hidden>
-        <span id="events-data" aria-hidden="true" hidden mo-value="events"></span>
-      </div>
+        <p>
+          Data from the <a href="https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php">USGS earthquake feed</a>,
+          magnitude <span mo-value="weekly_summary.catalog_minimum_magnitude"></span> and above.
+          Coastlines by <a href="https://www.naturalearthdata.com/">Natural Earth</a>.
+        </p>
+        <nav aria-label="Other earthquake views">
+          <a href="../operations/index.html">Operations</a>
+          <a href="../briefing/index.html">Briefing</a>
+          <a href="../bulletin/index.html">Bulletin</a>
+        </nav>
+      </footer>
+      <span id="events-data" hidden mo-value="events"></span>
       <script type="module">
-      import * as Plot from "https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6.17/+esm";
+        import * as Plot from "https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6.17/+esm";
+        import { feature } from "https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/+esm";
 
-      const source = document.querySelector("#events-data");
-      const plotRoot = document.querySelector("#plot");
-      const visual = document.querySelector(".visual");
-      const count = document.querySelector("#event-count");
-      const status = document.querySelector("#status");
-      const sourceLink = document.querySelector("#source-link");
-      const steps = [...document.querySelectorAll(".step")];
-      let rows = [];
-      let loaded = false;
-      let activeStep = 0;
-      let renderFrame;
-      let transitionFrame;
-      let transitionTimer;
-      let currentChart;
-      let renderedStep = -1;
-      let renderedWidth = 0;
-      let renderedHeight = 0;
-      let dataRevision = 0;
-      let renderedRevision = -1;
-      const reducedMotion = window.matchMedia(
-        "(prefers-reduced-motion: reduce)",
-      );
-      const filters = [
-        (row) => row,
-        (row) => row.magnitude >= 5,
-        (row) => Number(row.felt ?? 0) > 0,
-        (row) => row.tsunami === true,
-      ];
+        const source = document.querySelector("#events-data");
+        const plot = document.querySelector("#plot");
+        const figure = document.querySelector("figure");
+        const articles = [...document.querySelectorAll("article")];
+        const link = document.querySelector("#event-link");
+        const reports = document.querySelector("#reports");
+        const layers = [
+          { title: "All earthquakes", filter: () => true },
+          { title: "Magnitude 5 and above", filter: (event) => event.magnitude >= 5 },
+          { title: "Felt reports", filter: (event) => event.felt > 0 },
+          { title: "Tsunami flags", filter: (event) => event.tsunami },
+        ];
+        const places = new Map([
+          ["us7000lsze", "Aykol"],
+          ["ci39756418", "San Bernardino"],
+          ["us7000lt73", "Vanuatu"],
+        ]);
+        let events;
+        let land;
+        let active = 0;
 
-      const eventLabel = (row) =>
-        `M ${Number(row.magnitude).toFixed(1)} · ${row.place}`;
-      const eventTooltip = (row) => {
-        const feltReports = Number(row.felt ?? 0);
-        return [
-          eventLabel(row),
-          `${feltReports.toLocaleString()} felt ${
-            feltReports === 1 ? "report" : "reports"
-          }`,
-          `USGS status: ${row.status}`,
-          row.tsunami ? "Tsunami flag" : undefined,
-        ].filter(Boolean).join("\n");
-      };
-      const eventCountLabel = (value) =>
-        `${value} ${value === 1 ? "event" : "events"}`;
-      const sourceUrl = (row) => {
-        try {
-          const url = new URL(row.url);
-          return url.protocol === "https:" &&
-              url.hostname === "earthquake.usgs.gov"
-            ? url.href
-            : undefined;
-        } catch {
-          return undefined;
-        }
-      };
-
-      const mountChart = (chart, animate) => {
-        chart.classList.add("plot-chart");
-        const previous = currentChart;
-        currentChart = chart;
-
-        if (
-          previous === undefined ||
-          !animate ||
-          reducedMotion.matches
-        ) {
-          if (transitionFrame !== undefined) {
-            cancelAnimationFrame(transitionFrame);
-            transitionFrame = undefined;
-          }
-          if (transitionTimer !== undefined) {
-            clearTimeout(transitionTimer);
-            transitionTimer = undefined;
-          }
-          plotRoot.replaceChildren(chart);
-          return;
+        function showRecord(event) {
+          const url = URL.parse(event.url);
+          link.hidden = url?.origin !== "https://earthquake.usgs.gov";
+          if (link.hidden) link.removeAttribute("href");
+          else link.href = url.href;
+          const town = places.get(event.id);
+          const location = town ? `near ${town}` : `/ ${event.place}`;
+          link.textContent = `M${event.magnitude.toFixed(1)} ${location}`;
+          const n = event.felt ?? 0;
+          reports.textContent = `${n.toLocaleString("en-US")} felt ${n === 1 ? "report" : "reports"}`;
         }
 
-        for (const stale of plotRoot.querySelectorAll(".plot-chart")) {
-          if (stale !== previous) stale.remove();
-        }
-        previous.removeAttribute("data-entering");
-        previous.dataset.leaving = "true";
-        chart.dataset.entering = "true";
-        plotRoot.append(chart);
-        chart.getBoundingClientRect();
-
-        transitionFrame = requestAnimationFrame(() => {
-          transitionFrame = undefined;
-          if (currentChart === chart) chart.removeAttribute("data-entering");
-        });
-        transitionTimer = window.setTimeout(() => {
-          transitionTimer = undefined;
-          if (currentChart !== previous) previous.remove();
-        }, 180);
-      };
-
-      const render = () => {
-        renderFrame = undefined;
-        if (
-          !loaded ||
-          plotRoot.clientWidth <= 0 ||
-          plotRoot.clientHeight <= 0
-        ) {
-          return;
-        }
-        const width = Math.floor(plotRoot.clientWidth);
-        const height = Math.floor(plotRoot.clientHeight);
-        if (
-          currentChart !== undefined &&
-          renderedStep === activeStep &&
-          renderedWidth === width &&
-          renderedHeight === height &&
-          renderedRevision === dataRevision
-        ) {
-          return;
-        }
-        const visible = rows.filter(filters[activeStep]);
-        const maximumMagnitude = Math.max(
-          5,
-          ...rows.map((row) => Number(row.magnitude) || 0),
-        );
-        const chart = Plot.plot({
-          width,
-          height,
-          margin: 12,
-          projection: "equal-earth",
-          style: {
-            background: "transparent",
-            color: "#171716",
-            cursor: "crosshair",
-            fontFamily: '"IBM Plex Sans", sans-serif',
-          },
-          ariaLabel: "Map of earthquakes in the weekly USGS feed",
-          ariaDescription: `${eventCountLabel(visible.length)} shown for ${
-            steps[activeStep].querySelector("h2").textContent
-          }. Circle area represents magnitude.`,
-          r: { domain: [2.5, maximumMagnitude], range: width < 500 ? [1.5, 7] : [3, 18] },
-          marks: [
-            Plot.sphere({ stroke: "#7f936f", strokeWidth: 0.7 }),
-            Plot.graticule({ stroke: "#526348", strokeOpacity: 0.7 }),
-            Plot.dot(visible, {
-              x: "longitude",
-              y: "latitude",
-              r: "magnitude",
-              fill: activeStep === 3 ? "#dc8c46" : "#f25533",
-              fillOpacity: 0.66,
-              stroke: "#f5f1e8",
-              strokeOpacity: 0.55,
-              strokeWidth: 0.5,
-              ariaLabel: eventLabel,
-            }),
-            Plot.dot(
-              visible,
-              Plot.pointer({
-                x: "longitude",
-                y: "latitude",
-                r: "magnitude",
-                fill: "none",
-                stroke: "#f5f1e8",
-                strokeWidth: 1.8,
-                maxRadius: 42,
+        function draw() {
+          if (!events || !plot.clientWidth || !plot.clientHeight) return;
+          const layer = layers[active];
+          const visible = events.filter(layer.filter);
+          const byReports = active === 2;
+          const size = byReports ? "felt" : "magnitude";
+          const largest = visible.reduce((a, b) => a && a[size] > b[size] ? a : b, null);
+          const width = plot.clientWidth;
+          const scale = Math.min(1.2, width / 720);
+          const labeled = active === 3 ? visible : [largest].filter(Boolean);
+          const point = { x: "longitude", y: "latitude" };
+          const chart = Plot.plot({
+            width, height: plot.clientHeight, margin: 4,
+            projection: { type: "equal-earth", rotate: [-165, 0] },
+            ariaLabel: layer.title + " on a Pacific-centered world map",
+            style: { background: "transparent" },
+            r: {
+              type: "sqrt",
+              domain: byReports ? [0, largest?.felt || 1] : [2.4, 7],
+              range: byReports ? [2, 30 * scale] : [1.3, 10 * scale],
+            },
+            marks: [
+              Plot.sphere({ fill: "#162733", stroke: "#455763", strokeWidth: .7 }),
+              ...(land ? [Plot.geo(land, { fill: "#384c58" })] : []),
+              Plot.graticule({ stroke: "#93b0be", strokeOpacity: .16, strokeWidth: .6 }),
+              Plot.dot(visible, {
+                ...point, r: size, fill: "#ffbc63", fillOpacity: .75,
+                stroke: "#ffe0a4", strokeWidth: .7,
+                ariaLabel: (event) => `M${event.magnitude.toFixed(1)} ${event.place}`,
               }),
-            ),
-            Plot.tip(
-              visible,
-              Plot.pointer({
-                x: "longitude",
-                y: "latitude",
-                title: eventTooltip,
-                maxRadius: 42,
-                fill: "#f8f7f2",
-                stroke: "#171716",
-                strokeWidth: 0.8,
-                fontFamily: '"IBM Plex Mono", monospace',
-                fontSize: 11,
-                lineHeight: 1.25,
-                lineWidth: 30,
-                pathFilter: null,
+              Plot.text(labeled, {
+                ...point,
+                text: (event) => places.get(event.id),
+                dy: -(byReports ? 30 : 10) * scale - 11,
+                fill: "#f9f7ef", stroke: "#111c26", strokeWidth: 3,
+                fontFamily: '"Hedvig Letters Sans", sans-serif',
+                fontSize: width < 500 ? 11 : 14,
               }),
-            ),
-          ],
-        });
-        const animate = currentChart !== undefined &&
-          renderedStep !== activeStep &&
-          renderedWidth === width &&
-          renderedHeight === height &&
-          renderedRevision === dataRevision;
-        mountChart(chart, animate);
-        renderedStep = activeStep;
-        renderedWidth = width;
-        renderedHeight = height;
-        renderedRevision = dataRevision;
-        count.textContent = `${visible.length} of ${rows.length} events`;
-        status.textContent = visible.length
-          ? `${eventCountLabel(visible.length)} shown. Point or tap for details.`
-          : "No events match this step.";
-        const strongest = visible.reduce(
-          (current, row) =>
-            current === undefined || row.magnitude > current.magnitude
-              ? row
-              : current,
-          undefined,
-        );
-        const strongestUrl = strongest === undefined
-          ? undefined
-          : sourceUrl(strongest);
-        if (strongestUrl !== undefined) {
-          sourceLink.hidden = false;
-          sourceLink.href = strongestUrl;
-          sourceLink.textContent = `Open strongest event on USGS: ${
-            eventLabel(
-              strongest,
-            )
-          }`;
-        } else {
-          sourceLink.hidden = true;
-          sourceLink.removeAttribute("href");
-          sourceLink.textContent = "";
-        }
-      };
-
-      const scheduleRender = () => {
-        if (renderFrame !== undefined) cancelAnimationFrame(renderFrame);
-        visual.setAttribute("aria-busy", "true");
-        renderFrame = requestAnimationFrame(() => {
-          render();
-          visual.setAttribute("aria-busy", "false");
-        });
-      };
-
-      const observeMarimoValue = (host, { onValue, onError = () => {} }) => {
-        const sync = (event) => onValue(event.detail.value);
-        const fail = (event) => onError(event.detail);
-        host.addEventListener("marimo-value-updated", sync);
-        host.addEventListener("marimo-value-error", fail);
-        if (host.marimoValue !== undefined) onValue(host.marimoValue);
-        return () => {
-          host.removeEventListener("marimo-value-updated", sync);
-          host.removeEventListener("marimo-value-error", fail);
-        };
-      };
-
-      const stopValue = observeMarimoValue(source, {
-        onValue: (value) => {
-          rows = value.toArray();
-          dataRevision += 1;
-          loaded = true;
-          visual.dataset.state = "ready";
-          scheduleRender();
-        },
-        onError: () => {
-          visual.dataset.state = "error";
-          count.textContent = "Data unavailable";
-          status.textContent = "Weekly event data is unavailable.";
-        },
-      });
-
-      const activateNearestStep = () => {
-        const readingLine = window.innerHeight * 0.65;
-        const nearest = steps.reduce((current, step) => {
-          const bounds = step.getBoundingClientRect();
-          const distance = Math.max(
-            bounds.top - readingLine,
-            readingLine - bounds.bottom,
-            0,
-          );
-          return current === undefined || distance < current.distance
-            ? { step, distance }
-            : current;
-        }, undefined);
-        activeStep = Number(nearest.step.dataset.step);
-        steps.forEach((step, index) => {
-          step.dataset.active = String(index === activeStep);
-          if (index === activeStep) {
-            step.setAttribute("aria-current", "step");
-          } else step.removeAttribute("aria-current");
-        });
-        scheduleRender();
-      };
-      const observer = new IntersectionObserver(activateNearestStep, {
-        rootMargin: "-65% 0px -34% 0px",
-      });
-      steps.forEach((step) => observer.observe(step));
-      activateNearestStep();
-      const resizeObserver = new ResizeObserver(scheduleRender);
-      resizeObserver.observe(plotRoot);
-      window.addEventListener(
-        "pagehide",
-        () => {
-          stopValue();
-          observer.disconnect();
-          resizeObserver.disconnect();
-          if (renderFrame !== undefined) cancelAnimationFrame(renderFrame);
-          if (transitionFrame !== undefined) {
-            cancelAnimationFrame(transitionFrame);
+              Plot.dot(visible, Plot.pointer({
+                ...point, r: size, fill: "none", stroke: "white", strokeWidth: 2, maxRadius: 32,
+              })),
+            ],
+          });
+          chart.addEventListener("input", () => {
+            if (chart.value) showRecord(chart.value);
+          });
+          plot.replaceChildren(chart);
+          document.querySelector("#layer").textContent = layer.title;
+          document.querySelector("#event-count").textContent = `${visible.length} events`;
+          if (largest) showRecord(largest);
+          else {
+            link.hidden = true;
+            reports.textContent = "No events in this selection.";
           }
-          if (transitionTimer !== undefined) clearTimeout(transitionTimer);
-        },
-        { once: true },
-      );
+          figure.setAttribute("aria-busy", "false");
+        }
+
+        function readEvents(table) {
+          events = table.toArray();
+          document.querySelector("#large-count").textContent = events.filter(layers[1].filter).length;
+          draw();
+        }
+        source.addEventListener("marimo-value-updated", (event) => readEvents(event.detail.value));
+        source.addEventListener("marimo-value-error", () => {
+          events = undefined;
+          plot.textContent = "The weekly earthquake data is unavailable.";
+          link.hidden = true;
+          document.querySelector("#event-count").textContent = "";
+          document.querySelector("#large-count").textContent = "";
+          reports.textContent = "";
+          figure.setAttribute("aria-busy", "false");
+        });
+        if (source.marimoValue) readEvents(source.marimoValue);
+        fetch("https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/land-110m.json")
+          .then((response) => response.json())
+          .then((map) => {
+            land = feature(map, map.objects.land);
+            draw();
+          })
+          .catch(() => {
+            plot.setAttribute("aria-description", "Coastlines are unavailable. The points show epicenters.");
+          });
+
+        function followScroll() {
+          const space = parseFloat(getComputedStyle(articles[0]).scrollMarginTop) || 0;
+          const line = (innerHeight + space) / 2;
+          const next = articles.findLastIndex((chapter) => chapter.getBoundingClientRect().top <= line);
+          if (next < 0 || next === active) return;
+          active = next;
+          draw();
+        }
+        const resize = new ResizeObserver(draw);
+        resize.observe(plot);
+        window.addEventListener("resize", followScroll);
+        window.addEventListener("scroll", followScroll, { passive: true });
+        followScroll();
       </script>
     </main>
   </body>

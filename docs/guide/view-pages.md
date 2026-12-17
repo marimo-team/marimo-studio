@@ -1,13 +1,25 @@
 ---
-title: Place results on a page
-description: Place notebook cells, outputs, values, and rendered files on a view page with hosts, and connect page JavaScript with the marimo-studio module.
+title: Display outputs and variables
+description: Build a view from cell outputs and Python variables. Choose what marimo renders and what you format yourself in HTML or JavaScript.
 ---
 
-# Place results on a page
+# Display outputs and variables {#use-cells-and-variables-on-a-page}
 
-Place notebook results on a view [page](../reference/glossary.md#page) with
-HTML [hosts](../reference/glossary.md#host), and read notebook state from
-JavaScript with the `marimo-studio` module:
+Choose **South** in either dropdown. The chart in your view updates
+alongside the one in the notebook, and the order count changes from
+**534** to **430**.
+
+<llm-exclude>
+
+<StudioResultMap />
+
+</llm-exclude>
+
+In `index.html`, choose how to display each result.
+
+- **A cell’s output.** Use `marimo-cell` to show the whole `region_control` cell.
+- **A single variable.** Use `marimo-output` to show just the chart.
+- **A value in your own text.** Use `mo-value` to insert the order count.
 
 ```html
 <main id="app-shell">
@@ -17,16 +29,10 @@ JavaScript with the `marimo-studio` module:
 </main>
 ```
 
-Pick a region or result kind below to see how each host maps back to its cell
-in `analysis.py`:
+::: details See the Python behind the dashboard
 
-<llm-exclude>
-
-<StudioResultMap />
-
-</llm-exclude>
-
-The examples below refer to three cells in `analysis.py`:
+These excerpts from `analysis.py` assume you’ve defined `mo`, `orders`, and
+`plot_quarters` in other cells.
 
 ```python
 @app.cell
@@ -50,11 +56,13 @@ def summary(orders, region):
     return (summary,)
 ```
 
-Every host updates automatically when its notebook cell reruns, with no view
-rebuild. Keep all hosts inside the single `id="app-shell"` element created by
-each starter. The HTML provider rejects hosts outside `#app-shell`.
+:::
 
-## Place a cell
+When the kernel reruns a cell, Studio updates the corresponding [elements](../reference/glossary.md#host)
+in place. Keep them inside the starter’s `<main id="app-shell">` element.
+The HTML provider rejects hosts outside `#app-shell`.
+
+## Show a cell’s output {#place-a-cell}
 
 `<marimo-cell name="...">` displays a cell as marimo renders it: output, live
 controls, console output, and errors.
@@ -66,15 +74,14 @@ controls, console output, and errors.
 `name` matches the cell's Python function name (`region_control` for
 `def region_control(mo):`). Name a cell in marimo's **Name** field or by
 renaming the function in the file. Run
-`marimo-studio notebook inspect --target analysis.py` to list every cell and
-its name. Place each cell at most once per page. A second `<marimo-cell>` for
-the same cell reports `duplicate-cell-host`.
+`uvx marimo-studio notebook inspect --target analysis.py` to list every cell and
+its name. You can display the same cell in several places. Each copy updates
+when the cell runs.
 
-## Place one output
+## Render a single variable {#place-one-output}
 
-`<marimo-output value="...">` renders one variable using marimo's output
-renderer without the rest of the cell's output. Even though `quarterly_section`
-displays a heading and a chart, this host places only the chart:
+The `quarterly_section` cell displays a heading and a chart. To show just
+the chart, use the Python variable `quarterly_chart` with `<marimo-output>`.
 
 ```html
 <marimo-output value="quarterly_chart"></marimo-output>
@@ -89,16 +96,15 @@ renderer. The host displays the first listed media type the value supports:
 
 Supported image types are `image/svg+xml`, `image/png`, `image/jpeg`, and
 `image/gif`. Matplotlib figures and Altair charts served as PNG carry display
-metadata at 2x pixel density for sharp high-DPI rendering. SVGs render at their
+metadata at 2x pixel density for high-DPI displays. SVGs render at their
 intrinsic dimensions, and images with explicit display metadata (such as
 `IPython.display.Image(data, width=300)`) preserve that size and aspect ratio.
 
-## Place a value
+## Read a variable in HTML or JavaScript {#place-a-value}
 
-Add `mo-value` to any HTML element to display a notebook value inline or read
-it in JavaScript. The attribute takes a
-[selector](../reference/projections.md#selectors) or a
-[declared value](values.md) name from `view.toml`:
+Add `mo-value` to an HTML element to display data from your kernel. Use a
+[selector](../reference/projections.md#selectors) such as `summary.orders`
+or a [value you declared](values.md) in `view.toml`.
 
 ```html
 <p>
@@ -122,15 +128,16 @@ the decoded data in JavaScript, read `element.marimoValue` or listen for
 </script>
 ```
 
-Dataframes from pandas, Polars, or PyArrow arrive as Arrow IPC decoded into a
+Dataframes and lists of records normally arrive as [Apache Arrow](https://arrow.apache.org/)
+tables. Studio decodes them into a
 [Flechette](https://github.com/uwdata/flechette) `Table`. Other values arrive
 as JSON. See [Read and transform values](values.md) for selector syntax,
 transforms, conversion rules, and `data-marimo-allow="*"`.
 
 ## Show a rendered file
 
-`<marimo-output render="...">` displays files compiled by a view provider from
-notebook results, such as a PDF produced from `main.typ`:
+Use `<marimo-output render="...">` to show a file your view provider generates,
+such as a PDF compiled from `main.typ`.
 
 ```html
 <marimo-output render="main.typ"></marimo-output>
@@ -140,38 +147,40 @@ By default, the host renders PDFs page by page and displays images, video,
 audio, or HTML in a sandboxed frame with a toolbar and a **Download** link. A
 PDF also gets an **Open** link, which hands it to the browser's own viewer. On
 a phone the pages fill the width, and on any touch screen both links grow to
-thumb size.
-Placing child markup inside the host overrides the default viewer so page code
-can render the files from `host.marimoRender`. The built-in Typst and LaTeX
-providers generate this page automatically.
+thumb size. Placing child markup inside the host overrides the default viewer
+so page code can render the files from `host.marimoRender`. The built-in
+Typst and LaTeX providers generate a page with this host.
 
-## Read the notebook from page code
+## Rerun a cell with a button {#read-the-notebook-from-page-code}
 
-Every served page maps the `marimo-studio` module for programmatic access:
+Give your view the `values` and `run` capabilities. Use `mo-value` to show
+the order count and `notebook.run()` to rerun the `summary` cell when a
+reader clicks **Refresh orders**.
 
 ```html
+<p>Orders: <strong mo-value="summary.orders"></strong></p>
+<button id="refresh" type="button">Refresh orders</button>
 <script type="module">
   import { connect } from "marimo-studio";
 
   const notebook = await connect();
-  notebook.subscribe(() => {
-    console.log(notebook.cell("summary")?.status);
+  const refresh = document.querySelector("#refresh");
+  refresh.addEventListener("click", () => {
+    notebook.run(["summary"]).catch(console.error);
   });
-
-  const { value } = await notebook.value("summary.orders");
-  console.log(value);
-
-  document.querySelector("#refresh").addEventListener("click", () => {
-    notebook.run(["summary"]);
+  notebook.subscribe(() => {
+    const status = notebook.cell("summary")?.status;
+    refresh.disabled = status === "queued" || status === "running";
   });
 </script>
 ```
 
-`connect()` resolves once initial notebook state arrives. `notebook.value()`
-requires the `values` capability and a declared value name or selector.
-`notebook.run()` requires `run`. Calls outside the view's capabilities reject
-with a `StudioError` whose `code` is `forbidden`. See
-[Page API](../reference/page-api.md).
+`connect()` resolves when the initial notebook state arrives. `run()` resolves
+when marimo accepts the request. The button stays disabled while the cell
+is queued or running. When it finishes, `mo-value` displays the latest count.
+If your view lacks a required capability, the call rejects with
+`StudioError` and the code `forbidden`. See [Page API](../reference/page-api.md)
+for the full list of methods and errors.
 
 ## Wait until the page is ready
 
@@ -199,11 +208,22 @@ on a public deployment.
 
 ## Validate the page
 
-Check host names and value reads before sharing a view:
+Check cell names and variable references before sharing your view.
 
-```console
-marimo-studio validate dashboard --target analysis.py
-marimo-studio validate dashboard --target analysis.py --level runtime
+```sh
+# dashboard  View to check
+# --target   Notebook to check
+# --level    Check the values in a running kernel
+
+uvx marimo-studio validate \
+  dashboard \
+  --target analysis.py
+
+uvx --with "marimo>=0.26.0" \
+  marimo-studio validate \
+  dashboard \
+  --target analysis.py \
+  --level runtime
 ```
 
 The default `static` level checks every host name against the saved notebook's

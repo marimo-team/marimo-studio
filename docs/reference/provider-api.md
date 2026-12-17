@@ -5,27 +5,22 @@ description: Register a view provider that creates, inspects, builds, and render
 
 # View provider API
 
-Python API in `marimo_studio.view_providers` for registering a
-[view provider](glossary.md#view-provider) that creates, inspects, builds, and
-optionally renders [view projects](glossary.md#view-project) of one
-[format](glossary.md#format).
-
-Studio owns Source writes, build snapshots, artifact validation and
-publication, grants, and serving. marimo runs the notebook. See
-[Add a view provider](../guide/view-providers.md) for a walkthrough.
+Implement a [view provider](glossary.md#view-provider) in Python to add a
+format to Studio. Use `marimo_studio.view_providers` to create project files,
+inspect the source, build the page, and optionally render documents.
+Studio handles publication and access. The marimo kernel runs your Python
+cells. See [Add a view provider](../guide/view-providers.md) for a working example.
 
 ::: warning View providers are trusted code
-An installed provider runs Python and child commands with the current user's
-filesystem permissions, environment variables, and network access. Studio runs
-third-party calls in owned child processes to bound deadlines, output, and
-cleanup. That process boundary contains the lifecycle and is not a security
-sandbox. Review the provider package and its dependencies before installing it
-in an environment that contains credentials or private notebook source.
+Studio limits how long a provider runs and how much output it writes.
+Its child process has your filesystem permissions, environment variables,
+and network access. Review the package and its dependencies before
+installing it in an environment with credentials or private source code.
 :::
 
 ## Terms
 
-The [glossary](glossary.md) defines each term. The API names it with these
+Each term is defined in the [glossary](glossary.md) and maps to these API
 records and fields:
 
 | Term                                             | In the API                     |
@@ -77,12 +72,12 @@ produce `acme-views/report`. Moving a provider to another distribution changes
 its key, so existing views must name the new key in `view.toml`.
 
 One installed registration owns one provider key, and Studio rejects duplicate
-registrations. A view stores its provider key in `view.toml`, and Source writes
-preserve it. To switch a view to another provider, create a new view.
+registrations. A view stores its provider key in `view.toml`. Edits in **Code**
+preserve that key. To switch a view to another provider, create a new view.
 
 Test the provider against each Studio minor release before widening its
-`marimo-studio` dependency. [Compatibility and support](compatibility.md) owns
-the release policy.
+`marimo-studio` dependency. See [Compatibility and support](compatibility.md)
+for the release policy.
 
 ## Implement the protocol
 
@@ -109,7 +104,7 @@ class ViewProvider(Protocol):
 
 A provider that declares renders implements `RenderProvider`, which adds
 `render()`, described in
-[Render files from notebook results](#render-files-from-notebook-results).
+[Render files with Python data](#render-files-from-notebook-results).
 
 ```python
 class RenderProvider(ViewProvider, Protocol):
@@ -139,16 +134,16 @@ provider key to form the starter ID: starter key `default` from
 provider writes and must include each path in `ProviderStarter.documents`.
 Studio writes `view.toml` itself. Starter files cannot claim Studio paths such
 as `view.toml`, `.artifacts/`, `.locks/`, or `.gitignore`. A starter may ship
-`AGENTS.md` and `DESIGN.md` for coding agents, and Studio shows them in Source
+`AGENTS.md` and `DESIGN.md` for coding agents, and Studio shows them in Code
 when they exist.
 
-`StarterContext.notebook` is a detached `NotebookSpec` for the saved notebook.
+Use `StarterContext.notebook` to inspect a `NotebookSpec` built from the saved source before any cells run.
 Its ordered cells include source, kind, name, literal Markdown, configuration,
 definitions, references, and dependency edges. `create()` receives saved
 notebook code, so install a provider only when its package is trusted with that
 source.
 
-`StarterContext.cell_targets` maps each named cell to a `StarterCellTarget`
+`StarterContext.cell_targets` maps each named cell’s `CellRef` to a `StarterCellTarget`
 whose `target` is the cell's marimo name. `StarterContext.output_cells`
 returns, in notebook order, the targets for named cells that marimo runs and
 that may display output. It skips disabled cells and cells downstream of a
@@ -204,7 +199,7 @@ from marimo_studio.view_providers import ProviderStarter
 STARTER = ProviderStarter(
     key="default",
     title="Report",
-    summary="A paged report that lays out one notebook value.",
+    summary="A report that displays a Python variable.",
     documents=(PurePosixPath("main.typ"),),
     format="PDF",
     icon=resources.files(__name__).joinpath("icon.svg").read_text("utf-8"),
@@ -343,7 +338,7 @@ produce a JSON string literal that is safe inside a `<script>` element, and
 Studio watches the Source documents and the build inputs. The build inputs
 also decide the project revision and the contents of the build snapshot.
 Studio adds `view.toml` and `states.yaml` to the build inputs and lists
-`AGENTS.md` and `DESIGN.md` in Source when they exist. Leave a Source document
+`AGENTS.md` and `DESIGN.md` in Code when they exist. Leave a Source document
 out of the build inputs when editing it should skip a rebuild.
 
 For a project whose build inputs follow its directory layout,
@@ -355,9 +350,9 @@ beneath `request.cache_root`.
 
 ### Provider caches
 
-`request.cache_root` is the provider's cache, and inspections and builds of
-every view receive the same one. Each provider has its own, and it persists
-across processes.
+Each provider has its own persistent cache directory at `request.cache_root`,
+shared across processes and across inspections and builds of every view that
+uses it.
 The caches live in `providers/` beneath the absolute path in
 `MARIMO_STUDIO_CACHE_DIR` when it is set, and otherwise in:
 
@@ -471,7 +466,7 @@ are, so the built page contains:
 
 Keep each host and its `data-marimo-studio-site` attribute in the built output.
 A build that drops a host publishes with a `projection-site-missing` warning,
-and that host shows no notebook result. Studio reserves
+and the element stays empty. Studio reserves
 `data-marimo-studio-site`, and `html_sites()` reports `projection-site-reserved`
 when authored source contains it.
 
@@ -569,7 +564,7 @@ Studio serves the built page as its own document at the view's address,
 `/<view>/`. Under `open` each view has an origin of its own, and under `serve`
 every view shares the address readers open. The Studio shell shows the page in
 a frame, and `view export` writes it as the folder's `index.html`. The same
-build runs in all three:
+build runs in each:
 
 | Property         | Behavior                                                                                                                                         | Consequence for the page                                                                |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
@@ -583,45 +578,38 @@ Under `marimo-studio open`, a view's page that is open on its own reloads when
 the view publishes a new revision, and keeps its scroll position. A page in the
 shell's Preview frame is replaced by Preview instead.
 
-## Render files from notebook results
+## Render files with Python data {#render-files-from-notebook-results}
 
-A render turns notebook results into files with the provider's tools: a PDF
-compiled from Typst, a video encoded from a scene, or a Word document filled
-from a template. A render is named by the project file it starts from, and the
-page shows it with a render host for that file:
+Use `render()` to generate a PDF, video, or other file using Python variables
+and cell outputs. Refer to the source file in your HTML. For example, if
+your provider compiles `main.typ` to PDF, display the PDF with this element.
 
 ```html
 <marimo-output render="main.typ"></marimo-output>
 ```
 
-Studio runs the render for each reader whenever a result it reads changes,
-and the host shows the new files when they are ready.
-[Place results on a page](../guide/view-pages.md#show-a-rendered-file) describes the host. The
-built-in Typst and LaTeX providers render their entry document, such as
-`main.typ`.
-[Publish a rendered file](../guide/view-providers.md#publish-a-rendered-file)
-builds a provider step by step.
+In a live view, Studio regenerates the file when an input changes. A recorded
+export saves the file for each distinct state. See the
+[render host contract](../guide/view-pages.md#show-a-rendered-file) or
+[build a provider for an SVG card](../guide/view-providers.md#publish-a-rendered-file).
 
-1. `inspect()` declares each render as a `Render` with its source file, a
-   build input such as `main.typ`, and the results it reads: each value it
-   reads as JSON as a `RenderValue`, each value it places, such as a figure,
-   as a `RenderOutput`, and each named cell whose output it places as a
-   `RenderCell`. Each read carries its target and source location, and media
-   reads carry the types the render can place.
-2. `build()` writes the page beneath `request.staging_root` and the files
-   renders start from beneath `request.template_root`, such as a copy of the
-   project. Studio stores the template privately with the artifact. A build
-   that compiles the template can measure where it places each output and
-   return those sizes in `BuildResult.output_sizes`.
-3. While the view runs, Studio captures the results a render reads from the
-   reader's notebook, calls `render()` with the render's source and a
-   writable copy of the template, and publishes the files it returns. An
-   export calls it once for each distinct recorded state.
+1. In `inspect()`, declare a `Render` with its source file and inputs.
+   Use `RenderValue` for JSON data, `RenderOutput` for a variable to convert
+   to media, and `RenderCell` for a named cell’s displayed output. Supply
+   each target and its source location. For media, list accepted types in
+   order of preference.
+2. In `build()`, write the page to `request.staging_root` and copy the
+   files needed by `render()` to `request.template_root`. Studio stores
+   the template privately with the artifact. If you compile the template
+   during the build, return the dimensions reserved for each figure in
+   `BuildResult.output_sizes`.
+3. Studio reads the declared inputs and calls `render()` with the source
+   file and a writable copy of the template. Studio publishes the files you
+   return.
 
-Studio publishes the template a build returns, and readers render from it.
-Fail the build when a render source cannot render with absent results, so a
-broken source keeps the last published view. The built-in Typst and LaTeX
-providers compile each render source during the build.
+Check that the template compiles before any values are available. If it
+fails, report a build error so readers keep seeing the last working
+version. Both the Typst and LaTeX providers run this check.
 
 `render()` must depend only on the template and the request's `values`,
 `outputs`, and `cells`. Studio stores the files of each render by artifact
@@ -641,37 +629,32 @@ Return every file the reader receives in `RenderResult.files`, each with its
 media type, and name the file a reader opens and downloads in `main`. Name a
 companion that a page shows in its place, such as a video's poster image or a
 PDF of a Word document, in `preview`. Studio keeps the files' relative paths,
-so an HTML file loads its images and stylesheets.
+so an HTML file loads its relative assets.
 
-A source renders once for each set of notebook results, so one render returns
-every form of it that the view shows. A Typst render can return the report as
-`report.pdf`, a first-page thumbnail as `thumbnail.png`, and a slide image as
-`slides/cover.png`. The stock host shows the main file, and a page that places
-another form reads its URL from the host's
+Return all versions of a document in one call. For example, a Typst provider
+can return `report.pdf`, a thumbnail called `thumbnail.png`, and a slide
+image called `slides/cover.png`. The default viewer shows the main file.
+To display a thumbnail, read its URL from the host’s
 [render record](page-api.md#render-records). When the template cannot
 render with the supplied results, raise `ProviderError` or return error
 diagnostics, and the page keeps showing the last rendered files with the
 diagnostics beside them.
 
-Render values hold the
-[JSON form](projections.md#value-codecs) of each notebook
-value: a dataframe arrives as a list of row objects, a date as ISO 8601 text,
+Studio supplies data in [JSON form](projections.md#value-codecs). For example, a dataframe arrives as a list of row objects, a date as ISO 8601 text,
 and a step through `None` as `null`. A target without a current result is
 absent. Give `null` the same default as an absent target.
 
 Each render reads its targets on its own, so a page host and a render, or two
-renders, can read one figure in different media types and sizes. Studio
+renders, can read the same output in different media types and sizes. Studio
 captures a render's reads between two notebook runs, so one render never
 mixes results from different runs.
 
 ### Locate parts of rendered files
 
-Return `RenderResult.regions` to tell Studio which part of a rendered file
-each notebook result produced. A `RenderRegion` is a rectangle on one surface
-of a file: a PDF page, an image, or a video's frames between two times. The
-page places each region over the file as an element that names the results it
-shows, so a chart inside a PDF, or a shape in one frame of a video, leads back
-to the cells that computed it:
+Use `RenderResult.regions` to link parts of a file to the cells that
+produced them. Each `RenderRegion` marks a rectangle on an image, a PDF
+page, or a range of video frames. When you select the region in Lens,
+Studio can identify the variables and cells behind it.
 
 ```python
 from pathlib import PurePosixPath
@@ -702,30 +685,30 @@ RenderResult(
 `Rect` holds fractions of the surface's width and height, measured from its
 top left corner. The other fields are keyword arguments:
 
-| Field             | Meaning                                                                                                 | Default                                               |
-| ----------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `reads`           | Targets the part shows, as declared in `inspect()`, optionally narrowed by `.field` and `[index]` steps | Required, at least one                                |
-| `page`            | The PDF page, counted from 1. Required for a PDF                                                        | `None`                                                |
-| `start` and `end` | The seconds of a video during which the part shows                                                      | The whole video                                       |
-| `source`          | Where the render's source places the part, shown as the selection's rendering source                    | The source line where the render reads its first read |
-| `label`           | A readable name for the part                                                                            | The first read                                        |
+| Field             | Meaning                                                                                                 | Default                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `reads`           | Targets the part shows, as declared in `inspect()`, optionally narrowed by `.field` and `[index]` steps | Required, at least one             |
+| `page`            | The PDF page, counted from 1. Required for a PDF                                                        | `None`                             |
+| `start` and `end` | The seconds of a video during which the part shows                                                      | The whole video                    |
+| `source`          | Source location shown when you select this region                                                       | The source line of the first input |
+| `label`           | A readable name for the part                                                                            | The first read                     |
 
-A read such as `rows[3].total` names one cell of the `rows` table. Studio
-resolves each read through the render's read site to the cell that produced
-it. A video region names the frames a shape appears in:
+`rows[3].total` selects the `total` field in the fourth row. Studio links
+the selection to the cell that computed `rows`. For a video, specify the
+time interval when the object appears.
 
 ```python
 RenderRegion(
     PurePosixPath("scene.mp4"),
     Rect(x=0.4, y=0.3, width=0.2, height=0.25),
-    reads=("kernel",),
+    reads=("trajectory",),
     start=1.5,
     end=4.0,
 )
 ```
 
-Regions are evidence beside the files, and the files publish whatever the
-regions hold. Studio leaves out a region whose file the render did not publish,
+Rendered files publish regardless of what `regions` holds. Studio leaves out a
+region whose file the render did not publish,
 whose rectangle leaves its surface, or that names no result the render reads.
 It removes each read that names a result the render does not read and keeps
 the region. One `render-regions-invalid` warning reports both. A region that
@@ -752,9 +735,9 @@ raise ProviderError(
 
 `hint` names the author's next step. Put tool output, such as a compiler's
 error text, in the message. Studio strips surrounding whitespace from both,
-shows them beside `source` in Source, and keeps the last published view. When
-`inspect()` raises, Studio opens the `source` file in Source for repair. When a
-build error's `source` names a file outside Source, Studio puts that location
+shows them beside `source` in Code, and keeps the last published view. When
+`inspect()` raises, Studio opens the `source` file in Code for repair. When a
+build error's `source` names a file outside Code, Studio puts that location
 at the start of the message.
 
 Return diagnostics in `ProjectInspection.diagnostics`,
@@ -806,7 +789,7 @@ def availability(self):
     )
 ```
 
-Studio shows `reason` and `action` in the **New view** form and in
+Studio shows `reason` and `action` in the **New view** dialog and in
 `marimo-studio doctor`. Studio records the `availability()` version with each
 build, so a tool upgrade rebuilds the views that use the provider.
 
@@ -942,7 +925,7 @@ script_json(value: str) -> str
 
 `StarterContext.app_title` returns the notebook's configured app title or
 `None`, and `notebook_label` returns the app title or a readable form of the
-notebook filename. [Create starting files](#create-starting-files) describes
+notebook filename. See [Create starting files](#create-starting-files) for
 `output_cells`.
 
 `create_starter()` reads the files in `<package>/files`, replaces each marker
@@ -982,6 +965,7 @@ ProjectionSite(
     source: SourceLocation,
     offset: int,
     accept: tuple[str, ...] = (),
+    notebook: str | None = None,
 )
 
 Render(
@@ -991,11 +975,11 @@ Render(
     cells: tuple[RenderCell, ...] = (),
 )
 
-RenderValue(target: str, source: SourceLocation)
+RenderValue(target: str, source: SourceLocation, notebook: str | None = None)
 
-RenderOutput(target: str, source: SourceLocation, accept: tuple[str, ...])
+RenderOutput(target: str, source: SourceLocation, accept: tuple[str, ...], notebook: str | None = None)
 
-RenderCell(target: str, source: SourceLocation, accept: tuple[str, ...])
+RenderCell(target: str, source: SourceLocation, accept: tuple[str, ...], notebook: str | None = None)
 
 SourceLocation(path: PurePosixPath, line: int, column: int)
 ```
@@ -1003,6 +987,13 @@ SourceLocation(path: PurePosixPath, line: int, column: int)
 `SourceDocument.path` is a contained, project-relative POSIX path, `language`
 is the editor language ID, and `label` is an optional tab name. A directory
 `BuildInput` covers every file beneath it, within Studio's input limits.
+
+For a [site page](../guide/sites.md), `ProjectionSite.notebook` selects the
+source declared in `view.toml`. Set it when a page uses several sources.
+`source` identifies the location in your project where the host appears.
+Use page hosts for site pages. Server-side renders require a standalone
+notebook view.
+
 `ProjectionSite.targets` must be non-empty and unique, and `"*"` permits any
 valid target of `kind`. `Render.source` is a project-relative POSIX path
 covered by the build inputs, such as `main.typ`, and a view declares each
@@ -1056,7 +1047,7 @@ ProviderError(
 ```
 
 An error diagnostic blocks publication. Use a kebab-case `code` and a
-non-empty `message`, and add `source` and `hint` when a Source edit can repair
+non-empty `message`, and add `source` and `hint` when a Code edit can repair
 the problem. `ProviderError.diagnostic` holds the error diagnostic Studio
 shows.
 
@@ -1138,10 +1129,9 @@ intermediate files, and `cache_root` is the
 [provider cache](#provider-caches). Return
 `document=None` when diagnostics prevent publication.
 
-`BuildResult.output_sizes` maps a render's source, then an output target the
-render reads, to the
-[`Size`](https://marimo-team.github.io/marimo-export/reference/python/values#size),
-in points, at which the template places it: its width, its height, or both. A
+In `BuildResult.output_sizes`, map each render source and output target
+to the [`Size`](https://marimo-team.github.io/marimo-export/reference/python/values#size)
+your template reserves for the figure. Specify width, height, or both in points. A
 size with only a height keeps the figure's aspect ratio, as an image placed by
 height does. Studio then draws a matplotlib figure or a Vega-Lite chart
 at that size for every render, so its text keeps the point size the notebook
@@ -1175,8 +1165,8 @@ and `preview` name listed files, and `preview` differs from `main`. Return no
 `main`, with an error diagnostic, when the render fails. Warning diagnostics
 publish with the files.
 
-`RenderResult.regions` locates parts of the published files, as
-[Locate parts of rendered files](#locate-parts-of-rendered-files) defines.
+See [Locate parts of rendered files](#locate-parts-of-rendered-files) for the
+`RenderResult.regions` contract.
 
 ### Commands and cancellation
 
@@ -1398,14 +1388,15 @@ def test_report_provider() -> None:
     assert "index.html" in {path.as_posix() for path in view.published}
 ```
 
-`provider` is a provider object, checked in process under `key`, or an
-installed provider key, loaded the way Studio loads it. `notebook` defaults to
-a notebook that defines `metric` and `report`. `options` become the provider
-options of each view. `values`, `outputs`, and `cells` feed
-each declared render for the targets it reads, as Studio supplies them, and
-`renders` holds the files each render returned, by render source, with the
-regions Studio kept and the render's warnings. Each output
-and cell is a `Representation` in one of the media types the render accepts.
+Pass a provider object to test it in the current process under `key`,
+or an installed provider key to load it as Studio does. The default
+`notebook` defines `metric` and `report`. Set `options` to test your
+provider’s view settings.
+
+Supply the inputs for `render()` in `values`, `outputs`, and `cells`.
+The check uses these inputs without starting a kernel. For each output
+or cell, supply a `Representation` in an accepted media type. Look up
+the returned files, regions, and warnings by source file in `renders`.
 `CheckedView.starter` is the starter ID, `documents` lists the view's Source
 documents, and `warnings` lists the build's warning diagnostics.
 
@@ -1486,6 +1477,6 @@ case.
 
 ### Limits and built-in examples
 
-[Limits](limits.md#provider-records) lists provider record and file budgets.
-[Built-in view providers](built-in-providers.md) lists the built-in provider
+See [Limits](limits.md#provider-records) for provider record and file budgets,
+and [Built-in view providers](built-in-providers.md) for the built-in provider
 keys, starters, and provider options.

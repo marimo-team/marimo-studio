@@ -5,10 +5,10 @@ description: The marimo_studio and marimo_studio.authoring modules for inspectin
 
 # Python API
 
-Use `marimo_studio` to inspect saved notebooks statically, and
-`marimo_studio.authoring` to create, edit, build, validate, and export views
-from Python. Opening a workspace and selecting a view handle are synchronous.
-Operations such as `status()` and `build()` are asynchronous.
+Use `marimo_studio` to inspect the cells and variable definitions in a saved
+notebook. Use `marimo_studio.authoring` to work with views and inspect a
+running kernel. Opening a workspace and selecting a view handle are synchronous.
+All other `marimo_studio.authoring` operations are asynchronous.
 
 ```python
 import asyncio
@@ -45,7 +45,7 @@ def inspect_notebook(
 ) -> NotebookSpec: ...
 ```
 
-Parses the saved marimo notebook at `path` without executing it and returns a
+Reads the source at `path` without starting a kernel and returns a
 `NotebookSpec` carrying `path`, `revision`, `app_config`, and `cells`. Each
 `CellSpec` carries `ref`, `index`, `kind`, `name`, `source`, `code_sha256`,
 `preview`, `definitions`, `references`, `upstream`, `downstream`, `config`,
@@ -88,14 +88,14 @@ Reopen the workspace handle and retry.
 
 ### `Workspace`
 
-| Method                                                                                                                                                                                         | Returns               | Behavior                                                                                   |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------ |
-| `await status()`                                                                                                                                                                               | `StudioOverview`      | Configuration source, locations, default view, hosts, and view summaries                   |
-| `await starters()`                                                                                                                                                                             | `tuple[Starter, ...]` | Installed starters with availability                                                       |
-| `await create_view(name, *, starter=None, title=None, settings=None, make_default=False)`                                                                                                      | `View`                | Creates a view from `starter` (ID string or `Starter`) and returns its handle              |
-| `view(name)`                                                                                                                                                                                   | `View`                | Returns a handle for one view by non-empty `name`. Raises `ValueError` for an empty string |
-| `await inspect_notebook(*, runtime=False, include_code=False, selectors=(), output_expressions=False, context="selected", limit=None, runtime_timeout=60.0, marimo=("marimo",), arguments=())` | `InspectionResult`    | Static cell inventory, plus runtime execution and bound variables when `runtime=True`      |
-| `await validate(*, level="static", view=None, runtime_timeout=60.0, marimo=("marimo",), arguments=())`                                                                                         | `ValidationReport`    | Validates every view, or only `view`                                                       |
+| Method                                                                                                                                                                                         | Returns               | Behavior                                                                                              |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------- |
+| `await status()`                                                                                                                                                                               | `StudioOverview`      | Configuration source, locations, default view, hosts, and view summaries                              |
+| `await starters()`                                                                                                                                                                             | `tuple[Starter, ...]` | Installed starters with availability                                                                  |
+| `await create_view(name, *, starter=None, title=None, settings=None, make_default=False)`                                                                                                      | `View`                | Creates a view from `starter` (ID string or `Starter`) and returns its handle                         |
+| `view(name)`                                                                                                                                                                                   | `View`                | Returns a handle for one view by non-empty `name`. Raises `ValueError` for an empty string            |
+| `await inspect_notebook(*, runtime=False, include_code=False, selectors=(), output_expressions=False, context="selected", limit=None, runtime_timeout=60.0, marimo=("marimo",), arguments=())` | `InspectionResult`    | Lists saved cells. Set `runtime=True` for execution status and metadata about variables in the kernel |
+| `await validate(*, level="static", view=None, runtime_timeout=60.0, marimo=("marimo",), arguments=())`                                                                                         | `ValidationReport`    | Validates every view, or only `view`                                                                  |
 
 `settings` maps starter setting keys to `str` or `bool`. `marimo` is a sequence
 of command arguments, and `arguments` are appended to `marimo edit`.
@@ -155,6 +155,9 @@ Every result record implements `to_dict()` for JSON serialization.
 
 ### Export progress {#export-progress}
 
+Recorded exports report build, recording, and bundle progress. Browser
+exports skip the recording events.
+
 `View.export(progress=...)` invokes the callback with a `StaticExportProgress`
 holding `view`, `host`, and `event` (`kind`, plus `completed`, `total`,
 `elapsed_seconds`, and `message` where applicable):
@@ -182,5 +185,4 @@ def report(progress: StaticExportProgress) -> None:
 await view.export(Path("dist/dashboard"), force=True, progress=report)
 ```
 
-For authoring custom view providers, see the
-[View provider API](provider-api.md).
+To write a custom view provider, see [View provider API](provider-api.md).
