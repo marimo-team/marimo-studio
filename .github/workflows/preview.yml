@@ -2,7 +2,8 @@ name: Publish preview
 
 # A main commit publishes a preview wheel to the `preview` GitHub release once
 # CI, Platform acceptance, and GitHub Pages pass for it. The wheel is built and
-# attested as a release is.
+# attested as a release is. ci.yml publishes pull request previews to the same
+# release.
 on:
   workflow_run:
     workflows: [CI, Platform acceptance, GitHub Pages]

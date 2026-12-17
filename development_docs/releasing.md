@@ -3,7 +3,9 @@
 An annotated `vX.Y.Z` tag on `main` starts the trusted PyPI publication
 workflow, `release.yml`. The tag version must match
 `packages/marimo-studio/pyproject.toml`. Between releases, every validated
-`main` commit publishes a [preview build](#preview-builds).
+`main` commit publishes a [preview build](#preview-builds), and each pull
+request from this repository publishes a
+[pull request preview](#pull-request-previews) of its head.
 
 ## Release unit
 
@@ -308,8 +310,39 @@ below `0.2.4`.
 
 `node scripts/release.ts publish-preview` rewrites the release notes when its wheel is the
 newest, so a commit whose checks finish late leaves the notes on the newest
-build. It comments the install command on the merged pull request and keeps
-the newest 30 wheels.
+build. It writes the install command into the merged pull request's preview
+comment and keeps the newest 30 wheels from `main`.
+
+### Pull request previews
+
+A pull request from this repository publishes its head to the same `preview`
+release once its `CI gate` and `Browser acceptance gate` pass, so reviewers
+install the change before it merges:
+
+| Job (`ci.yml`) | Responsibility                                                                                                          |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `package`      | Stamp `X.Y.Za<pull>.dev<run>` from `node scripts/release.ts preview-version --pull-request --run`, then build the wheel |
+| `pr-preview`   | Run `node scripts/release.ts publish-preview --pull-request` to upload the wheel and write the pull request's comment   |
+
+`<pull>` is the pull request number and `<run>` the CI run number, so
+`0.2.4a243.dev17` sorts below `0.2.4` and apart from the `0.2.4.devN` builds
+of `main`. One comment on the pull request carries the install command. Each
+push replaces the wheel and edits that comment. A run for a head the pull
+request has moved past, or one older than a published run of the same pull
+request, publishes nothing. Pull request wheels leave the release notes and
+the 30 wheels kept from `main` alone.
+
+`pr-preview` publishes with the workflow's `GITHUB_TOKEN` and no environment,
+because the `preview` environment accepts `main` alone. Pull requests from
+forks build and test without publishing.
+
+`pr-preview.yml` expires the preview when the pull request closes:
+`node scripts/release.ts expire-preview` deletes its wheels and marks the
+comment expired. It runs on `pull_request_target`, so the base branch defines
+the workflow, and it runs the default branch's copy of the script, so the pull
+request cannot keep its preview alive. A pull request merged into
+`main` keeps its comment, and the `main` build of its merge commit rewrites
+the comment to that build and removes the pull request's wheels.
 
 The `preview` tag stays on the commit that created the release because the
 tag ruleset blocks tag updates. Download URLs depend on the tag name, and each
