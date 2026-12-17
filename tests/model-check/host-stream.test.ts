@@ -1,37 +1,12 @@
-import { readFile } from "node:fs/promises";
-import { check } from "tla";
 import { describe, expect, test } from "vite-plus/test";
 
-const [source, config] = await Promise.all([
-  readFile(new URL("HostStream.tla", import.meta.url), "utf8"),
-  readFile(new URL("HostStream.cfg", import.meta.url), "utf8"),
-]);
+import { model } from "./model.ts";
 
-const withConstants = (overrides: Readonly<Record<string, string>>): string => {
-  let next = config;
-  for (const [name, value] of Object.entries(overrides)) {
-    const pattern = new RegExp(`^(\\s*${name}\\s*=\\s*).*$`, "m");
-    if (!pattern.test(next)) {
-      throw new Error(`HostStream.cfg declares no constant ${name}.`);
-    }
-    next = next.replace(pattern, `$1${value}`);
-  }
-  return next;
-};
-
-/** Check that the model reaches `scenario`, and return the path to it. */
-const reach = async (scenario: string) => {
-  const result = await check({
-    source: source.replace(/^=+\s*$/m, `Witness == ~(${scenario})\n$&`),
-    config: `${config}\nINVARIANT Witness\n`,
-  });
-  expect(result).toMatchObject({ violation: { name: "Witness" } });
-  return result.violation?.trace ?? [];
-};
+const { verify, reach } = await model("HostStream");
 
 describe("a page following the host's notebook stream", () => {
   test("keeps its records and widget state true to the host", async () => {
-    const result = await check({ source, config });
+    const result = await verify();
 
     expect(result).toMatchObject({ status: "success", queuedStates: 0 });
   });
@@ -72,7 +47,7 @@ describe("a page following the host's notebook stream", () => {
 
 describe("a page that forgets too little", () => {
   test("forgetting only at reset keeps the state of a runtime a snapshot without a cursor no longer lists", async () => {
-    const result = await check({ source, config: withConstants({ Widgets: '"reset"' }) });
+    const result = await verify({ Widgets: "reset" });
 
     expect(result.violation?.name).toBe("SyncedNamesListedRuntime");
     const trace = result.violation?.trace ?? [];
@@ -84,10 +59,7 @@ describe("a page that forgets too little", () => {
   });
 
   test("forgetting only at runtime.removed keeps the state of a runtime a reset's snapshot no longer lists", async () => {
-    const result = await check({
-      source,
-      config: withConstants({ Widgets: '"removed"', Replacements: "FALSE" }),
-    });
+    const result = await verify({ Widgets: "removed", Replacements: false });
 
     expect(result.violation?.name).toBe("SyncedNamesListedRuntime");
     const trace = result.violation?.trace ?? [];
@@ -100,7 +72,7 @@ describe("a page that forgets too little", () => {
 
 describe("a host that replays past a forgotten cursor", () => {
   test("leaves a caught-up page without the events it missed", async () => {
-    const result = await check({ source, config: withConstants({ Resets: "FALSE" }) });
+    const result = await verify({ Resets: false });
 
     expect(result.violation?.name).toBe("CaughtUpRecordsMatchHost");
     const trace = result.violation?.trace ?? [];
