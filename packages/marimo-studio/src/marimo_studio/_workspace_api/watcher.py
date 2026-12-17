@@ -2,7 +2,8 @@
 
 The watcher runs a watchdog observer, shared by every watcher of the
 process, and calls its owner's `changed` on the event loop once for each
-burst of changes to the plan's files and roots.
+burst of changes to the plan's files and roots, and once when it starts
+watching a new plan.
 """
 
 from __future__ import annotations
@@ -430,8 +431,8 @@ class Watcher:
 
     Owner: the development loop, which enters it once and replaces its plan
     as views come and go. `changed` runs on the event loop that entered the
-    watcher, from the observer's thread, and must not block. Leaving the
-    context stops watching, and a change that arrives later is dropped.
+    watcher and must not block. Leaving the context stops watching, and a
+    change that arrives later is dropped.
     """
 
     def __init__(self, changed: Callable[[], None]) -> None:
@@ -453,7 +454,13 @@ class Watcher:
 
     async def replace(self, plan: ProjectWatchPlan) -> None:
         """Watch `plan` in place of the plan before. A watcher outside its
-        context watches nothing, so it ignores the plan."""
+        context watches nothing, so it ignores the plan.
+
+        A new plan reports one change once its observer starts, because the
+        observer cannot report a write that landed before it started. A plan
+        whose directories appear or vanish while its observer starts also
+        reports one change when the start fails, so the owner plans again
+        from what is on disk."""
         selected = ProjectWatchPlan(
             tuple(sorted({path.absolute() for path in plan.files}, key=str)),
             tuple(sorted({path.absolute() for path in plan.roots}, key=str)),
@@ -476,13 +483,22 @@ class Watcher:
         async with self._lock:
             if self._token is None:
                 return
-            if signature == self._signature and self._owner is not None:
+            if signature == self._signature:
                 return
             await self._stop()
-            self._owner = await anyio.to_thread.run_sync(
-                _watchdog_owner, selected, self._notify
-            )
+            try:
+                self._owner = await anyio.to_thread.run_sync(
+                    _watchdog_owner, selected, self._notify
+                )
+            except OSError:
+                # inotify refuses a directory removed after the targets were
+                # chosen. A failure on an unchanged plan, such as an exhausted
+                # watch limit, would fail again, so it reports nothing.
+                if _watchdog_targets(selected) != (recursive, shallow):
+                    self._changed()
+                raise
             self._signature = signature
+            self._changed()
 
     def _notify(self) -> None:
         token = self._token

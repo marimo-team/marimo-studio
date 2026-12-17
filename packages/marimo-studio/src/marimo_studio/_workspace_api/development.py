@@ -277,10 +277,23 @@ class Development:
             await self._signal.wait()
             await anyio.sleep(self._settle)
             self._signal = anyio.Event()
-            try:
-                await self.refresh()
-            except (MarimoStudioError, OSError) as error:
-                _LOGGER.warning("Studio could not follow a source change: %s", error)
+            # Polling consumes the notification. Retry outstanding changes
+            # after a transient failure, yielding to any fresh signal.
+            for delay in (0, 0.2, 0.4, 0.8):
+                if delay:
+                    with anyio.move_on_after(delay):
+                        await self._signal.wait()
+                    if self._signal.is_set():
+                        break
+                try:
+                    await self.refresh()
+                    break
+                except (MarimoStudioError, OSError) as error:
+                    _LOGGER.warning(
+                        "Studio could not follow a source change: %s", error
+                    )
+                if not self._owed:
+                    break
 
     async def refresh(self) -> None:
         """Poll every view now, publish what changed, and build what is stale."""

@@ -1,5 +1,6 @@
 """Check the development loop against random refreshes, catalog edits,
-retirements, builds, and page reads that interleave at every await.
+retirements, builds that fail and recover, and page reads that interleave
+at every await.
 
 The views are fakes. Every call the loop sends to a worker thread, every
 build, and every commit inside `retiring` waits until the machine releases
@@ -22,9 +23,11 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import invariant, precondition, rule
 
+from marimo_studio._protocol import workspace
 from marimo_studio._workspace_api import development as development_module
 from marimo_studio._workspace_api.changes import SourceChange
 from marimo_studio._workspace_api.development import Development, _Built
+from marimo_studio._workspace_api.feed import Change, Record, Removed
 from marimo_studio._workspace_api.port import Published
 from marimo_studio.errors import ConfigurationError
 
@@ -90,14 +93,25 @@ class World:
     def __init__(self) -> None:
         self.counter = 0
         self.sources: dict[str, int] = {}
+        # The views whose current sources fail to build.
+        self.broken: set[str] = set()
         self.published: dict[str, Artifact] = {}
         self.leases: list[Lease] = []
         self.errors: list[str] = []
         self.unreadable = False
 
-    def revise(self, name: str) -> None:
+    def revise(self, name: str, *, broken: bool = False) -> None:
         self.counter += 1
         self.sources[name] = self.counter
+        if broken:
+            self.broken.add(name)
+        else:
+            self.broken.discard(name)
+
+    def revert(self, name: str) -> None:
+        """Restore the sources of the view's publication."""
+        self.sources[name] = int(self.published[name].project_revision)
+        self.broken.discard(name)
 
     def publish(self, name: str) -> Artifact:
         revision = str(self.sources[name])
@@ -108,6 +122,7 @@ class World:
     def remove(self, name: str) -> None:
         self.sources.pop(name, None)
         self.published.pop(name, None)
+        self.broken.discard(name)
 
 
 class Producer:
@@ -140,7 +155,8 @@ class Producer:
 class DevelopmentLoop(PortalMachine):
     """A retiring view's commit finds no lease the loop holds, each view runs
     one build at a time, and every lease closes once. Once the callers stop,
-    one refresh serves each view at its current sources."""
+    one refresh serves each view at its current sources, or reports that
+    they fail to build."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -168,6 +184,8 @@ class DevelopmentLoop(PortalMachine):
             patch.object(anyio.to_thread, "run_sync", self.run_sync)
         )
         self.development = self.enter(Development(NOTEBOOK))
+        self.client = dict(map(_keyed, self.development.snapshot()))
+        self._stack.enter_context(self.development.feed.observe(self.follow))
         self.open = False
 
     # Fakes.
@@ -202,7 +220,7 @@ class DevelopmentLoop(PortalMachine):
             self.building[project.name] -= 1
 
     def build_sync(self, project: Project) -> _Built:
-        if project.name not in self.world.sources:
+        if project.name not in self.world.sources or project.name in self.world.broken:
             return _Built(None, ())
         artifact = self.world.publish(project.name)
         lease: Any = Lease(self.world, project.name, artifact)
@@ -216,6 +234,21 @@ class DevelopmentLoop(PortalMachine):
         if self.world.unreadable:
             raise OSError("The notebook is unreadable")
         return record(*args)
+
+    def follow(self, change: Change) -> None:
+        """Apply `change` as the Studio shell's state does."""
+        if not isinstance(change, Removed):
+            key, record = _keyed(change)
+            self.client[key] = record
+        elif change.kind == "view":
+            self.client = {
+                key: record
+                for key, record in self.client.items()
+                if key != ("view", change.id)
+                and getattr(record, "view", None) != change.id
+            }
+        else:
+            self.client.pop((change.kind, change.id), None)
 
     # Callers.
 
@@ -278,10 +311,15 @@ class DevelopmentLoop(PortalMachine):
     def reload(self) -> None:
         self.run(self.reloading)
 
-    @rule(name=NAMES)
-    def edit(self, name: str) -> None:
+    @rule(name=NAMES, broken=st.booleans())
+    def edit(self, name: str, broken: bool) -> None:
         if name in self.world.sources:
-            self.world.revise(name)
+            self.world.revise(name, broken=broken)
+
+    @rule(name=NAMES)
+    def revert(self, name: str) -> None:
+        if name in self.world.sources and name in self.world.published:
+            self.world.revert(name)
 
     @rule(name=NAMES)
     def create(self, name: str) -> None:
@@ -345,15 +383,35 @@ class DevelopmentLoop(PortalMachine):
             for view in self.development.views()
         }
         assert set(served) == set(self.world.sources)
+        builds = {str(build.view): build for build in self.development.builds()}
         for name, revision in self.world.sources.items():
             current = served[name]
+            if name in self.world.broken:
+                build = builds.get(name)
+                assert build is not None, f"{name} has no build of its sources"
+                assert isinstance(build.state, workspace.BuildCompleted)
+                assert isinstance(build.state.outcome, workspace.BuildFailed), (
+                    f"{name} reports a broken build as {build.state.outcome}"
+                )
+                continue
             assert isinstance(current, Published), f"{name} serves nothing"
             assert current.artifact.project_revision == str(revision), (
                 f"{name} serves an old revision"
             )
+        assert self.client == dict(map(_keyed, self.development.snapshot())), (
+            "a client that follows the feed disagrees with the snapshot"
+        )
         super().teardown()
         assert all(lease.closed for lease in self.world.leases)
         assert not self.world.errors, self.world.errors
+
+
+def _keyed(record: Record) -> tuple[tuple[str, str], Record]:
+    if isinstance(record, workspace.View):
+        return ("view", str(record.name)), record
+    if isinstance(record, (workspace.Document, workspace.Build)):
+        return (type(record).__name__.lower(), str(record.id)), record
+    return ("workspace", ""), record
 
 
 DevelopmentLoop.TestCase.settings = settings(
