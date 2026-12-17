@@ -43,8 +43,7 @@ const encodePosition = Schema.encodeSync(Position);
 /** Where a page saves its scroll position across a reload. */
 const scrollKey = (path: string) => `marimo-studio:scroll:${path}`;
 
-/** Save the window's scroll position for the page at `path`, then reload it. */
-export function reloadKeepingScroll(window: Window): void {
+function saveScroll(window: Window): void {
   try {
     window.sessionStorage.setItem(
       scrollKey(window.location.pathname),
@@ -53,6 +52,10 @@ export function reloadKeepingScroll(window: Window): void {
   } catch {
     // A browser that refuses storage reloads at the top of the page.
   }
+}
+
+export function reloadKeepingScroll(window: Window): void {
+  saveScroll(window);
   window.location.reload();
 }
 
@@ -66,4 +69,30 @@ export function takeScroll(window: Window): readonly [number, number] | null {
   } catch {
     return null;
   }
+}
+
+/** A new preview can start before its native outputs have measured their height. */
+export function previewScroll(window: Window): void {
+  const position = takeScroll(window);
+  window.addEventListener("scroll", () => saveScroll(window), { passive: true });
+  if (position === null) {
+    return;
+  }
+  const controller = new AbortController();
+  const observer = new ResizeObserver(() => {
+    window.scrollTo(...position);
+    if (window.scrollX === position[0] && window.scrollY === position[1]) {
+      stop();
+    }
+  });
+  const timer = window.setTimeout(stop, 5000);
+  function stop() {
+    window.clearTimeout(timer);
+    observer.disconnect();
+    controller.abort();
+  }
+  for (const event of ["wheel", "touchstart", "pointerdown", "keydown", "pagehide"]) {
+    window.addEventListener(event, stop, { passive: true, signal: controller.signal });
+  }
+  observer.observe(window.document.body);
 }

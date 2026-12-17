@@ -62,6 +62,11 @@ export interface Interface {
   readonly current: Effect.Effect<Option.Option<State.State>>;
   /** The records `current` reads, now and after each change of `state`. */
   readonly changes: Stream.Stream<State.State>;
+  readonly sources: Effect.Effect<typeof Api.SourceList.Type, CommandError>;
+  readonly addSource: (input: {
+    readonly etag: State.Workspace["etag"];
+    readonly request: typeof Api.AddSourceRequest.Type;
+  }) => Effect.Effect<typeof Api.SourceTarget.Type, CommandError>;
   readonly providers: Effect.Effect<typeof Api.ProviderList.Type, CommandError>;
   readonly starters: Effect.Effect<typeof Api.StarterList.Type, CommandError>;
   /** Create a view against the workspace `etag` the author saw. */
@@ -126,6 +131,14 @@ export const make: Effect.Effect<
     changes: AtomRegistry.toStream(registry, state).pipe(
       Stream.filterMap(Filter.fromPredicateOption(AsyncResult.value)),
     ),
+    sources: commands.owned(client.Workspace.listSources()),
+    addSource: ({ etag, request }) =>
+      keyed(["source.add", etag, request], (idempotencyKey) =>
+        client.Workspace.addSource({
+          headers: { idempotencyKey, ifMatch: etag },
+          payload: request,
+        }),
+      ),
     providers: commands.owned(client.Workspace.listProviders()),
     starters: commands.owned(client.Workspace.listStarters()),
     createView: ({ etag, request }) =>

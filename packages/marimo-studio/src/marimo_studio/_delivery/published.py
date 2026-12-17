@@ -33,6 +33,10 @@ class PublishedViews:
         self._leases = dict(leases)
         self.feed = Feed()
 
+    @property
+    def site(self) -> Site | None:
+        return self._studio if isinstance(self._studio, Site) else None
+
     def served(self, name: str) -> Served | None:
         lease = self._leases.get(name)
         return None if lease is None else Published(lease.artifact)

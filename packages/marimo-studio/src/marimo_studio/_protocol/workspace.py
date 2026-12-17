@@ -12,6 +12,12 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, NewType, TypeAlias
 from msgspec import UNSET, Meta, Struct, UnsetType
 
 
+class AddSourceRequest(Struct, frozen=True, forbid_unknown_fields=True):
+    alias: Annotated[str, Meta(min_length=1)]
+    host_id: Annotated[str, Meta(min_length=1)]
+    notebook_id: Annotated[str, Meta(min_length=1)]
+
+
 class Availability(Struct, frozen=True):
     action: (
         Annotated[
@@ -369,12 +375,26 @@ class SettingChoice(Struct, frozen=True):
     value: str
 
 
+class SourceItem(Struct, frozen=True):
+    kind: Literal["variable", "cell"]
+    name: str
+    preview: str
+    status: Literal["ready", "stale", "running", "error", "unrun", "unknown"]
+
+
 class SourceLocation(Struct, frozen=True):
     column: Annotated[int, Meta(ge=1)]
     line: Annotated[int, Meta(ge=1)]
     path: Annotated[
         str, Meta(description="The file, relative to the view's directory.")
     ]
+
+
+class SourceTarget(Struct, frozen=True):
+    host_id: Annotated[str, Meta(min_length=1)]
+    name: str
+    notebook_id: Annotated[str, Meta(min_length=1)]
+    path: str | None
 
 
 if TYPE_CHECKING:
@@ -732,6 +752,24 @@ class DocumentMessage(Struct, frozen=True):
     ) = UNSET
 
 
+class NotebookSource(Struct, frozen=True):
+    alias: str | None
+    editor: (
+        Annotated[
+            str,
+            Meta(
+                description="A Studio session path that opens the editor while the notebook Studio launched is active. Null for other sources."
+            ),
+        ]
+        | None
+    )
+    items: tuple[SourceItem, ...]
+    path: str | None
+    status: Literal["connected", "offline", "ambiguous", "unavailable"]
+    target: SourceTarget | None
+    views: tuple[str, ...]
+
+
 class Provider(Struct, frozen=True):
     availability: Availability
     key: ProviderKey
@@ -882,6 +920,11 @@ class SourceConflictProblem(
     instance: str | UnsetType = UNSET
     status: Literal[412] = 412
     title: str = "Source changed"
+
+
+class SourceList(Struct, frozen=True):
+    available: tuple[SourceTarget, ...]
+    sources: tuple[NotebookSource, ...]
 
 
 class Starter(Struct, frozen=True):

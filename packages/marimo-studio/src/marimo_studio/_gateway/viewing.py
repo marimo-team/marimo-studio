@@ -156,7 +156,6 @@ class ViewOrigin:
         operations: frozenset[str] | None = None,
         controls: frozenset[str] = frozenset(),
         browser: InBrowser | None = None,
-        site: Site | None = None,
         recordings: Path | None = None,
     ) -> None:
         self.views = views
@@ -165,8 +164,11 @@ class ViewOrigin:
         self._operations = operations
         self._controls = controls
         self._browser = browser
-        self.site = site
         self._recordings = recordings
+
+    @property
+    def site(self) -> Site | None:
+        return self.views.site
 
     def is_published_page(self, target: Target) -> bool:
         served = self.views.served(target.segment)
@@ -222,6 +224,8 @@ class ViewOrigin:
             if (
                 not isinstance(served, Published)
                 or alias not in served.artifact.sources
+                or self.site is None
+                or alias not in self.site.sources
             ):
                 await send_problem(
                     send, protocol.NotFoundProblem(detail="No such source")

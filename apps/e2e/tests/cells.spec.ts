@@ -46,7 +46,7 @@ test("a cell that raises shows its error", async ({ studio }) => {
   await page.close();
 });
 
-test("a second host for the same cell shows the duplicate error", async ({ studio }) => {
+test("a cell can appear twice on the same page", async ({ studio }) => {
   const page = await studio.open("runner");
   await expect(page.locator(host("summary"))).toHaveAttribute("data-state", "ready");
 
@@ -58,8 +58,14 @@ test("a second host for the same cell shows the duplicate error", async ({ studi
   });
 
   const second = page.locator("#second");
-  await expect(second).toHaveAttribute("data-state", "error");
-  await expect(second).toHaveAttribute("data-marimo-diagnostic-code", "duplicate-cell-host");
+  await expect(second).toHaveAttribute("data-state", "ready");
+  const outputs = page.locator(`${host("summary")} #summary`);
+  const before = await outputs.first().innerText();
+  await expect(outputs).toHaveText([before, before]);
+  await studio.run("summary");
+  await expect(outputs.first()).not.toHaveText(before);
+  const after = await outputs.first().innerText();
+  await expect(outputs).toHaveText([after, after]);
   await page.close();
 });
 

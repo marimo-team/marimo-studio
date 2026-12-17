@@ -8,9 +8,18 @@ to answer its Studio API from the recorded states. With `host = "browser"` in
 the workspace configuration the folder runs the notebook in the reader's
 browser instead, as [Browser host](browser-host.md) describes.
 
-```console
-marimo-studio view export dashboard --target analysis.py -o dist/dashboard
-python -m http.server --directory dist/dashboard
+```sh
+view=dashboard         # View created by marimo-studio demo
+target=analysis.py     # Notebook that supplies the results
+output=dist/dashboard  # Folder to publish
+
+marimo-studio view export "$view" \
+  --target "$target" \
+  --output "$output"
+
+python -m http.server \
+  --directory "$output" \
+  --bind 127.0.0.1  # Preview on this machine
 ```
 
 The page checks the recording's digests with Web Crypto, so open the folder at

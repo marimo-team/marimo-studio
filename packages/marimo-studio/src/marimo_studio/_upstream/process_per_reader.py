@@ -175,6 +175,14 @@ class RuntimePool(Generic[T]):
             for runtime in stopping:
                 await runtime.stopped.wait()
 
+    def reserve(self, capacity: int) -> None:
+        """Grow the pool to hold at least `capacity` concurrent runtimes."""
+        if self._closing or self._tasks is None:
+            raise Closed("Studio stopped serving readers")
+        while self._limit < capacity:
+            self._limit += 1
+            self._slots.release()
+
     def _admit(self, key: str) -> _Runtime[T]:
         """The live runtime for this key, or a new one starting. Synchronous, so
         no claim can arrive between choosing a runtime to evict and

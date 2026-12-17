@@ -289,11 +289,10 @@ const outcomeFailure = (outcome: typeof S.ExecutionOutcome.Type): Failure | null
   }
 };
 
-/** What a host for `name` shows, given the notebook's state and whether it owns `name`. */
+/** What a host for `name` shows, given the notebook's state. */
 export function observe(input: {
   readonly result: AsyncResult.AsyncResult<State.State, Notebook.StreamError>;
   readonly name: string | null;
-  readonly owner: boolean;
 }): Observation {
   const { result, name } = input;
   if (name === null || name === "") {
@@ -301,16 +300,6 @@ export function observe(input: {
       failure: {
         code: "cell-name-missing",
         message: "A <marimo-cell> needs the name of a notebook cell.",
-        traceback: null,
-      },
-    });
-  }
-  if (!input.owner) {
-    return Observation.Unavailable({
-      failure: {
-        code: "duplicate-cell-host",
-        message: `Another <marimo-cell> on this page already shows the cell ${name}.`,
-        hint: "Show each cell in one host.",
         traceback: null,
       },
     });

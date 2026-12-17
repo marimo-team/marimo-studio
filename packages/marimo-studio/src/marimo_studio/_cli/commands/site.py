@@ -6,6 +6,7 @@ import asyncio
 from pathlib import Path
 
 import click
+import msgspec
 
 from marimo_studio import _composition
 from marimo_studio._cli.diagnostics import json_option
@@ -96,5 +97,46 @@ def targets(json_output: bool) -> None:
     render_site_targets(found)
 
 
+@click.command("sources", cls=ColoredCommand)
+@click.argument("path", type=click.Path(exists=True, path_type=Path), default=".")
+@click.option(
+    "--bind",
+    "bindings",
+    nargs=3,
+    multiple=True,
+    metavar="NAME HOST_ID NOTEBOOK_ID",
+    help="Inspect this running notebook under NAME.",
+)
+@json_option
+def sources(
+    path: Path, bindings: tuple[tuple[str, str, str], ...], json_output: bool
+) -> None:
+    """List variables, named cells and their latest host previews.
+
+    PATH selects a notebook or a studio.toml site. Inspection reads the
+    running hosts' snapshots and leaves offline notebooks stopped.
+    """
+    bound = {name: (host, notebook) for name, host, notebook in bindings}
+    if len(bound) != len(bindings):
+        raise click.BadParameter("Use each source name once.", param_hint="--bind")
+    result = asyncio.run(_composition.site_sources(path.resolve(), bound))
+    if json_output:
+        echo_json({"schema": 1, **msgspec.to_builtins(result)})
+        return
+    for source in result.sources:
+        click.echo(f"{source.alias or source.path} ({source.status})")
+        for item in source.items:
+            preview = " ".join(item.preview.splitlines())
+            click.echo(f"  {item.kind} {item.name}  {item.status}  {preview}".rstrip())
+    if result.available:
+        click.echo("Available notebooks")
+        for target in result.available:
+            click.echo(
+                f"  {target.path or target.name}  "
+                f"{target.host_id}  {target.notebook_id}"
+            )
+
+
+site.add_command(sources)
 site.add_command(export)
 site.add_command(targets)

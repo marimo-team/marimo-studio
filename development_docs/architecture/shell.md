@@ -1,7 +1,7 @@
 # Studio shell
 
 The Studio shell is the author's workspace on the Studio origin: a view menu,
-the Source editor, Preview frames of the selected view, and, when Studio
+the Code editor, Preview frames of the selected view, and, when Studio
 started marimo, marimo's editor in the Notebook pane. It is a React 19
 application in `packages/studio`, with state in
 [`@effect/atom-react`](https://github.com/Effect-TS/effect) atoms over the
@@ -19,13 +19,16 @@ with the shell.
 | `src/Shell.ts`     | Atoms: workspace state, the chosen view in the `view` query parameter, the layout, open documents, preview frames, and commands         |
 | `src/Document.ts`  | Edits one source document and saves it with its revision as the precondition                                                            |
 | `src/Preview.ts`   | Preview frames. Each load starts with `view.launch`, the new frame loads behind the old one, and a newer launch supersedes an older one |
-| `src/Layout.ts`    | Notebook, Source, and Preview as a tree of panes, stored in `localStorage` under `marimo-studio:layout`                                 |
+| `src/Layout.ts`    | Notebook, Code, and Preview as a tree of panes, stored in `localStorage` under `marimo-studio:layout`                                   |
 | `src/ui/`          | React components. `SourceEditor.tsx` (CodeMirror) and its language packs load on demand                                                 |
 
 `apps/browser/src/studio.ts` calls `startStudio` with the brand marks, and the
 Studio origin serves the result at `/`. Atoms that own resources set their
-idle time explicitly: documents survive five minutes unmounted, preview
-frames none.
+idle time explicitly. Documents survive five minutes unmounted. Preview
+frames and the Sources poll stop when their panes close. While the Sources
+sheet is open, the shell refreshes the inventory every four seconds and
+when the tab becomes visible. It skips ticks during a read or while the tab
+is hidden.
 
 ## Lifecycle
 
@@ -38,9 +41,15 @@ shell loaded gets a new port and a loaded document's policy stays fixed. A
 link in a frame to another view's page goes to that view's origin, whose
 page tells the shell which view it shows. When the development
 loop publishes a revision, the view record changes and the preview loads the
-new revision behind the current frame. Saving a document writes it with the
-revision the editor observed, and a concurrent change answers `412` with the
-current document for the author to resolve.
+new revision behind the current frame. The shell switches frames when the
+new page announces its view on the expected origin. The launch request and
+the new page each have a 15-second deadline. If either expires, the shell
+keeps the previous preview visible and offers a retry.
+
+Saving a document sends the revision the editor observed. A concurrent
+change answers `412` with the current document for comparison. **Overwrite**
+applies to the displayed revision. If another edit arrives first, Studio
+keeps the draft and shows the new comparison.
 
 ## The dock in marimo's editor
 
@@ -60,14 +69,17 @@ so a shell that reloads still opens it.
 ## Layout
 
 The workspace record's `editor` and the shown view decide which surfaces the
-shell can show. `Layout.available` returns Source and Preview while a view is
+shell can show. `Layout.available` returns Code and Preview while a view is
 shown, plus Notebook when `editor` is a link. Every layout operation takes
 that set, and `Layout.tree` drops the panes of other surfaces, so a layout
 saved with the Notebook opens without it in a workspace whose `editor` is
-null, and a notebook without views shows the Notebook alone. The shell stores
-the layout the author arranges. Until they arrange one, `Layout.restore`
-shows Notebook beside Preview when Notebook is available, and Preview alone
-otherwise.
+null, and a notebook without views shows the Notebook alone. `Layout.restore`
+opens Preview beside Notebook when the editor is available and beside Code
+otherwise. `Layout.toggle` adds or hides a pane and restores the custom
+arrangement when the visible panes match it.
+The browser remembers the divider positions of each split,
+the custom arrangement, and the pane selected in narrow windows. The narrow
+selection can be any available pane and leaves the desktop layout intact.
 
 `Studio` renders one `Panes` for a notebook with views and without, and
 `Panes` mounts one pane per available surface and hides a pane the layout
@@ -82,10 +94,10 @@ view's.
 
 ## Tests
 
-| Invariant                                                                                | Test                                      |
-| ---------------------------------------------------------------------------------------- | ----------------------------------------- |
-| The workspace layer meets the stream contract                                            | `packages/studio/tests/Workspace.test.ts` |
-| Reducer, layout, preview transitions                                                     | `packages/studio/tests/`                  |
-| A layout shows only the surfaces its workspace can show, now and when reopened           | `packages/studio/tests/Layout.test.ts`    |
-| The Notebook frame stays in the document across layouts and the first and last view      | `packages/studio/tests/Studio.test.tsx`   |
-| Views, Source saves, conflicts, failed builds, view creation, layouts, reload on publish | `apps/e2e/tests/shell.spec.ts`            |
+| Invariant                                                                              | Test                                      |
+| -------------------------------------------------------------------------------------- | ----------------------------------------- |
+| The workspace layer meets the stream contract                                          | `packages/studio/tests/Workspace.test.ts` |
+| Reducer, layout, preview transitions                                                   | `packages/studio/tests/`                  |
+| A layout shows only the surfaces its workspace can show, now and when reopened         | `packages/studio/tests/Layout.test.ts`    |
+| The Notebook frame stays in the document across layouts and the first and last view    | `packages/studio/tests/Studio.test.tsx`   |
+| Views, Code saves, conflicts, failed builds, view creation, layouts, reload on publish | `apps/e2e/tests/shell.spec.ts`            |

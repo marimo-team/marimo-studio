@@ -14,6 +14,8 @@ WORKSPACE_ROUTES: tuple[Route, ...] = (
     Route("build.list", "GET", "/builds"),
     Route("workspace.events", "GET", "/events"),
     Route("provider.list", "GET", "/providers"),
+    Route("source.list", "GET", "/sources"),
+    Route("source.add", "POST", "/sources"),
     Route("starter.list", "GET", "/starters"),
     Route("starter.preview", "GET", "/starters/{starter_id}/preview"),
     Route("view.list", "GET", "/views"),

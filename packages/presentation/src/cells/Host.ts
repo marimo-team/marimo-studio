@@ -26,7 +26,6 @@ import { AtomRegistry } from "effect/reactivity";
 import type { Problem } from "../problems.ts";
 import type { Readiness } from "../Readiness.ts";
 import type { SelectSource } from "../Sources.ts";
-import type { Claims } from "./Claims.ts";
 
 import { dispatchHost } from "../Readiness.ts";
 import * as Lifecycle from "./Lifecycle.ts";
@@ -172,17 +171,12 @@ const makeParts = Effect.fnUntraced(function* (host: HTMLElement) {
 
 type Parts = Effect.Success<ReturnType<typeof makeParts>>;
 
-/**
- * Observe `name` in the notebook's state, and when another host releases it,
- * until interrupted. Each observation goes to `apply` in order.
- */
 const follow = Effect.fnUntraced(function* (options: {
   readonly host: HTMLElement;
   readonly name: string | null;
-  readonly claims: Claims;
   readonly apply: (observation: Lifecycle.Observation, parts: Parts) => Effect.Effect<void>;
 }) {
-  const { host, name, claims } = options;
+  const { host, name } = options;
   // The runtime can be built already and run this synchronously. Yield so
   // that no event fires before the code that inserted the host returns.
   yield* Effect.yieldNow;
@@ -196,15 +190,10 @@ const follow = Effect.fnUntraced(function* (options: {
       Lifecycle.observe({
         result: registry.get(notebook.state),
         name,
-        owner: name !== null && claims.owns(name, host),
       }),
     );
   yield* Effect.acquireRelease(
     Effect.sync(() => registry.subscribe(notebook.state, observe, { immediate: true })),
-    (stop) => Effect.sync(stop),
-  );
-  yield* Effect.acquireRelease(
-    Effect.sync(() => claims.subscribe(observe)),
     (stop) => Effect.sync(stop),
   );
   while (true) {
@@ -257,21 +246,16 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
         this.#unavailable(selected.failure);
         return;
       }
-      const { connection, cellClaims: claims, name: source } = selected.source;
+      const { connection, name: source } = selected.source;
       this.#source = source;
       const name = this.getAttribute("name");
       const lease = connection.hold();
-      const unclaim = name === null || name === "" ? () => {} : claims.claim(name, this);
-      this.#release = () => {
-        unclaim();
-        lease.release();
-      };
+      this.#release = () => lease.release();
       this.#write();
       lease.run(
         follow({
           host: this,
           name,
-          claims,
           apply: (observation, parts) =>
             this.#apply(Lifecycle.Message.Observed({ observation }), parts),
         }),

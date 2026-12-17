@@ -40,7 +40,7 @@ def _(FLIPS, head_probabilities):
 
 @app.cell
 def probability_chart(mo, probabilities, probability_chart_svg):
-    mo.Html(probability_chart_svg(probabilities, "#34705b"))
+    mo.Html(probability_chart_svg(probabilities, "#283345"))
     return
 
 

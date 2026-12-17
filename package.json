@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "bootstrap": "pnpm install --frozen-lockfile --filter @marimo-studio/scripts && node scripts/setup.ts",
-    "build": "pnpm --filter @marimo-studio/outputs build && pnpm --filter @marimo-studio/browser build && pnpm --filter @marimo-studio/hosts build && node scripts/package.ts assets",
+    "build": "pnpm --filter @marimo-studio/outputs build && pnpm --filter @marimo-studio/browser build && pnpm --filter @marimo-studio/hosts build && node scripts/package.ts demo && node scripts/package.ts assets",
     "format": "node scripts/check.ts format",
     "lint": "node scripts/check.ts lint",
     "typecheck": "node scripts/check.ts typecheck",

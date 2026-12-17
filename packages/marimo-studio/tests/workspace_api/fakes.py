@@ -26,6 +26,7 @@ class StaticViews:
     test owns and closes, or why a view has none."""
 
     def __init__(self, views: Mapping[str, ArtifactLease | Unpublished]) -> None:
+        self.site = None
         self._views = dict(views)
         self.feed = Feed()
 

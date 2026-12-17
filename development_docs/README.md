@@ -1,34 +1,31 @@
 # Contributor workflow
 
-Set up the workspace, run a notebook against the pinned marimo host, and run
-the checks that match your change. Read [Architecture](architecture.md)
-before changing an ownership boundary, and
-[Upstream relationship](upstream.md) before changing anything that touches
-marimo or marimo-export.
+[Set up the workspace](#install-the-workspace), [open an example](#run-an-example-notebook),
+then [run the checks for your change](#check-a-change).
 
-| Page                                       | Use it to                                                    |
-| ------------------------------------------ | ------------------------------------------------------------ |
-| [Architecture](architecture.md)            | Find the owner, lifecycle, and invariants of an area         |
-| [Upstream relationship](upstream.md)       | See what Studio emulates and how the pins go away            |
-| [Tests](testing.md)                        | Choose a test profile and the suite that protects a boundary |
-| [Frontend workflow](frontend.md)           | Change a TypeScript package, the build, or asset budgets     |
-| [Documentation workflow](documentation.md) | Change the public documentation site                         |
-| [Releasing](releasing.md)                  | Version, publish, and recover a release                      |
+| Page                                       | Use it to                                                           |
+| ------------------------------------------ | ------------------------------------------------------------------- |
+| [Architecture](architecture.md)            | Find the package responsible for a feature and the state it manages |
+| [Upstream relationship](upstream.md)       | Check which operations Studio implements and how to update marimo   |
+| [Tests](testing.md)                        | Choose a test profile and the suite that protects a boundary        |
+| [Frontend workflow](frontend.md)           | Change a TypeScript package, the build, or asset budgets            |
+| [Documentation workflow](documentation.md) | Change the public documentation site                                |
+| [Releasing](releasing.md)                  | Version, publish, and recover a release                             |
 
 ## External foundations
 
-| Foundation                                                                                                                | Role in Studio                                                            |
-| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| [marimo](https://docs.marimo.io/) and its [host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host) | Notebook execution, sessions, results, and the HTTP and event-stream API  |
-| [marimo-export](https://github.com/marimo-team/marimo-export)                                                             | Host client, recording format, and read program for values and exports    |
-| [Effect](https://effect.website/)                                                                                         | Schemas, the HTTP API contract, streams, and services in TypeScript       |
-| [uv](https://docs.astral.sh/uv/) and [PEP 723](https://peps.python.org/pep-0723/)                                         | Python environments and inline script dependencies stored in a notebook   |
-| [pixi](https://pixi.prefix.dev/) and [conda-forge](https://conda-forge.org/)                                              | System tools such as [Quarto](https://quarto.org/), Tectonic, and Bun     |
-| [Deno](https://docs.deno.com/)                                                                                            | The JavaScript toolchain of the React, Svelte, and Notebook Kit providers |
-| [ASGI](https://asgi.readthedocs.io/en/latest/)                                                                            | The interface between the gateway and the server that runs it             |
-| [Pyodide](https://pyodide.org/)                                                                                           | Python compiled to WebAssembly, for the browser host                      |
-| [Arrow IPC](https://arrow.apache.org/docs/format/Columnar.html#serialization-and-interprocess-communication-ipc)          | Columnar dataframe transfer from the kernel to page code                  |
-| [Agent Plugins](https://github.com/peter-gy/agent-plugins)                                                                | Packages `skills/marimo-studio` for coding agents                         |
+| Foundation                                                                                                                | Role in Studio                                                              |
+| ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| [marimo](https://docs.marimo.io/) and its [host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host) | Kernel execution, cell outputs, sessions, and the HTTP and event-stream API |
+| [marimo-export](https://github.com/marimo-team/marimo-export)                                                             | Host client, recording format, and read program for values and exports      |
+| [Effect](https://effect.website/)                                                                                         | Schemas, the HTTP API contract, streams, and services in TypeScript         |
+| [uv](https://docs.astral.sh/uv/) and [PEP 723](https://peps.python.org/pep-0723/)                                         | Python environments and inline script dependencies stored in a notebook     |
+| [pixi](https://pixi.prefix.dev/) and [conda-forge](https://conda-forge.org/)                                              | System tools such as [Quarto](https://quarto.org/), Tectonic, and Bun       |
+| [Deno](https://docs.deno.com/)                                                                                            | The JavaScript toolchain of the React, Svelte, and Notebook Kit providers   |
+| [ASGI](https://asgi.readthedocs.io/en/latest/)                                                                            | The interface between the gateway and the server that runs it               |
+| [Pyodide](https://pyodide.org/)                                                                                           | Python compiled to WebAssembly, for the browser host                        |
+| [Arrow IPC](https://arrow.apache.org/docs/format/Columnar.html#serialization-and-interprocess-communication-ipc)          | Columnar dataframe transfer from the kernel to page code                    |
+| [Agent Plugins](https://github.com/peter-gy/agent-plugins)                                                                | Packages `skills/marimo-studio` for coding agents                           |
 
 ## Install the workspace
 
@@ -39,10 +36,10 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/),
 ships without [Corepack](https://github.com/nodejs/corepack), which provides
 the pnpm version pinned in `package.json`, so install it and enable pnpm:
 
-```console
-npm install --global corepack
-corepack enable pnpm
-pnpm bootstrap
+```sh
+npm install --global corepack  # Install the package manager launcher
+corepack enable pnpm           # Use the pnpm version pinned by this repo
+pnpm bootstrap                 # Prepare the workspace and browser assets
 ```
 
 `pnpm bootstrap` installs the scripts package, which holds the repository's
@@ -76,19 +73,24 @@ The `all` and `pixi` test profiles and `pnpm test:tear` run through
 so Tectonic caches their TeX packages. Deno-backed providers use the
 executable from the `deno` Python extra.
 
-## Run a notebook against marimo 0.26.0
+## Run an example notebook
 
-```console
-uv run marimo-studio open examples/quadratic_program.py --marimo \
-  "uv run --no-project --with marimo==0.26.0 --with clarabel --with cvxpy-base --with matplotlib --with numpy marimo"
+```sh
+notebook=examples/quadratic_program.py  # Notebook to open
+requirements="$PWD/$notebook"           # Read packages from its script metadata
+
+uv run marimo-studio open "$notebook" \
+  --marimo "uv run --no-project --with-requirements '$requirements' marimo"
 ```
 
-`open` starts marimo 0.26.0 with the notebook's packages, prints a Studio
-link and one link per view, and serves until Ctrl+C. Ports come from the
-operating system: never pass a fixed port, because agents, worktrees, and the
-end-to-end suite share this machine. `--json` prints the links and the
-discovery record path as one object. A notebook that marimo already serves is
-attached through its discovery record.
+`uv` reads the notebook’s dependencies, including `marimo>=0.26.0`.
+Studio connects to the host already serving the notebook or starts marimo.
+It prints a Studio link and a link for each view. Let the operating system
+choose free ports so several sessions can run at once. Press Ctrl+C to stop
+Studio.
+
+For scripts, `--json` returns the links and the discovery record path in a
+single object.
 
 ## Check a change
 
@@ -125,9 +127,10 @@ first, from the marimo checkout that `pnpm bootstrap` prepared.
 Each workflow starts with a `changes` job. `.github/actions/pr-validation`
 selects the contracts a run validates from the paths `.github/filters.yml`
 classifies, and a `main` push whose Git tree its pull request already
-validated skips the CI jobs. Each workflow ends with one gate job that fails
-when a selected job fails: `CI gate`, `Platform gate`, and
-`Documentation gate` are the required checks.
+validated skips the CI jobs. Gate jobs fail when a job they cover fails:
+`CI gate`, `Browser acceptance gate`, `Platform gate`, and
+`Documentation gate` are the required checks. `Browser acceptance gate`
+covers the browser suite in `ci.yml`.
 
 `.github/actions/setup` installs Node.js and pnpm from `package.json`, the
 scripts package, and uv. Jobs that build or test

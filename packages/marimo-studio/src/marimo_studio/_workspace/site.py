@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import Literal
 
-from marimo_studio._filesystem.files import FileTree
+import tomlkit
+from tomlkit.items import AbstractTable
+
+from marimo_studio._filesystem.files import ConditionalWriteError, FileTree
 from marimo_studio._workspace.config import validate_view_name
 from marimo_studio._workspace.generation import directory_generation
 from marimo_studio._workspace.locations import CatalogLocations
@@ -18,7 +22,7 @@ from marimo_studio._workspace.project_manifest import (
     validate_source_alias,
 )
 from marimo_studio._workspace.toml import read_toml
-from marimo_studio.errors import ConfigurationError
+from marimo_studio.errors import ConfigurationError, WorkspaceGenerationConflictError
 
 
 @dataclass(frozen=True)
@@ -41,7 +45,7 @@ class Site:
     def validate_reload(self, current: Site) -> None:
         """Keep the launch bindings, page origins and navigation together."""
         if (
-            self.sources != current.sources
+            not self.sources.items() <= current.sources.items()
             or self.title != current.title
             or self.default_view != current.default_view
             or tuple(self.pages.items()) != tuple(current.pages.items())
@@ -152,3 +156,34 @@ def load_site(target: Path) -> Site:
             {name: directory_generation(view.root) for name, view in views.items()}
         ),
     )
+
+
+def add_source(site: Site, alias: str, notebook: Path | None, etag: str) -> Site:
+    """Save the alias, leaving each page's grants under its own manifest."""
+    validate_source_alias(alias, site.config_path)
+    tree = FileTree(site.root)
+    before = tree.read(site.config_path)
+    if hashlib.sha256(before.content).hexdigest() != etag:
+        raise WorkspaceGenerationConflictError()
+    current = load_site(site.config_path)
+    site.validate_reload(current)
+    if current.sources != site.sources:
+        raise ConfigurationError("The source list changed on disk. Reopen the site.")
+    if alias in current.sources:
+        raise ConfigurationError(f"Source {alias!r} already exists.")
+    document = tomlkit.parse(before.content.decode("utf-8"))
+    sources = document["sources"]
+    if not isinstance(sources, AbstractTable):
+        raise ConfigurationError("Declare sources in [sources.NAME] tables.")
+    entry: dict[str, str] = {}
+    if notebook is not None and notebook.is_relative_to(site.root):
+        entry["notebook"] = notebook.relative_to(site.root).as_posix()
+    _source(site.root, alias, entry)
+    sources[alias] = entry
+    try:
+        tree.write(
+            site.config_path, tomlkit.dumps(document).encode(), expect=before.version
+        )
+    except ConditionalWriteError as error:
+        raise WorkspaceGenerationConflictError() from error
+    return load_site(site.config_path)

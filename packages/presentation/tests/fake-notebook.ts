@@ -10,8 +10,8 @@ import { AtomRegistry } from "effect/reactivity";
 import type { Lease } from "../src/Connection.ts";
 import type { Declared } from "../src/values/Target.ts";
 
-import { Claims } from "../src/cells/Claims.ts";
 import { Connection } from "../src/Connection.ts";
+import { Claims } from "../src/outputs/Claims.ts";
 import { Readiness } from "../src/Readiness.ts";
 
 /** The notebook the fake host's catalog lists. */
@@ -75,7 +75,7 @@ export const fakeSource = (
   declared: Declared = new Map(),
   name: string | null = null,
 ) => ({
-  source: { name, connection, declared, cellClaims: new Claims(), outputClaims: new Claims() },
+  source: { name, connection, declared, outputClaims: new Claims() },
 });
 
 /** The fake host behind `lease`. */

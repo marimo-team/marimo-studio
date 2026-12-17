@@ -1,4 +1,4 @@
-import type { Layer } from "effect";
+import type { Effect, Layer } from "effect";
 import type { AtomRegistry } from "effect/reactivity";
 
 /**
@@ -13,6 +13,7 @@ import type { AtomRegistry } from "effect/reactivity";
  *
  * @module
  */
+import { Schedule, Stream } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import * as Document from "./Document.ts";
@@ -80,27 +81,42 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
   /** Whether the New view dialog is open, from Add view or from the dock. */
   const creating = Atom.make(false).pipe(Atom.keepAlive);
 
+  const command = <Input, Output>(
+    select: (
+      workspace: Workspace.Interface,
+    ) => (input: Input) => Effect.Effect<Output, Workspace.CommandError>,
+  ) => runtime.fn((input: Input) => Workspace.Service.use((workspace) => select(workspace)(input)));
+
+  const ticks = Atom.make(Stream.fromSchedule(Schedule.spaced("4 seconds")));
+  const sources = runtime.atom(Workspace.Service.use((service) => service.sources)).pipe(
+    Atom.transform((get, source) => {
+      const refresh = () => {
+        if (!document.hidden && !get.once(source).waiting) {
+          get.refresh(source);
+        }
+      };
+      get.subscribe(ticks, refresh);
+      get.subscribe(Atom.windowFocusSignal, refresh);
+      return get(source);
+    }),
+    Atom.setIdleTTL(0),
+  );
+
   return {
     state,
     shown,
     chosen,
     layout,
     creating,
+    sources,
+    addSource: command((workspace) => workspace.addSource),
     starters: runtime
       .atom(Workspace.Service.use((service) => service.starters))
       .pipe(Atom.setIdleTTL("30 seconds")),
-    createView: runtime.fn((input: Parameters<Workspace.Interface["createView"]>[0]) =>
-      Workspace.Service.use((service) => service.createView(input)),
-    ),
-    updateView: runtime.fn((input: Parameters<Workspace.Interface["updateView"]>[0]) =>
-      Workspace.Service.use((service) => service.updateView(input)),
-    ),
-    deleteView: runtime.fn((view: State.View) =>
-      Workspace.Service.use((service) => service.deleteView(view)),
-    ),
-    launchView: runtime.fn((view: State.View) =>
-      Workspace.Service.use((service) => service.launchView(view)),
-    ),
+    createView: command((workspace) => workspace.createView),
+    updateView: command((workspace) => workspace.updateView),
+    deleteView: command((workspace) => workspace.deleteView),
+    launchView: command((workspace) => workspace.launchView),
     /** Which document a view's Source pane shows, by path. */
     tab: Atom.family((_view: string) =>
       Atom.make<string | null>(null).pipe(Atom.setIdleTTL("5 minutes")),

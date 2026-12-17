@@ -46,6 +46,7 @@ from marimo_studio._workspace.config import (
     validate_view_name,
 )
 from marimo_studio._workspace.generation import (
+    directory_generation,
     provider_free_catalog_generation,
     view_name_generation,
 )
@@ -65,7 +66,10 @@ from marimo_studio._workspace.project_manifest import (
     decode_view_manifest,
     decode_view_provider,
 )
+from marimo_studio._workspace.site import Site, load_site
+from marimo_studio._workspace.toml import parse_toml
 from marimo_studio._workspace.view_owners import (
+    PresentViewOwner,
     ensure_present_view_owner,
     require_view_generations,
 )
@@ -78,6 +82,7 @@ from marimo_studio.errors import (
     SourceTooLargeError,
     SourceValidationError,
     ViewGenerationConflictError,
+    ViewNotFoundError,
     WorkspaceGenerationConflictError,
 )
 from marimo_studio.view_providers import (
@@ -155,7 +160,7 @@ def _revision(content: str) -> str:
 
 
 def _read(
-    studio: StudioWorkspace,
+    studio: StudioWorkspace | Site,
     project: ViewProject,
     spec: SourceDocumentSpec,
 ) -> ViewDocument:
@@ -163,7 +168,7 @@ def _read(
 
 
 def _read_snapshot(
-    studio: StudioWorkspace,
+    studio: StudioWorkspace | Site,
     project: ViewProject,
     spec: SourceDocumentSpec,
 ) -> tuple[ViewDocument, Version]:
@@ -171,7 +176,7 @@ def _read_snapshot(
 
 
 def _read_document(
-    studio: StudioDefinition,
+    studio: StudioDefinition | Site,
     view_name: str,
     root: Path,
     spec: SourceDocumentSpec,
@@ -180,7 +185,7 @@ def _read_document(
 
 
 def _read_document_snapshot(
-    studio: StudioDefinition,
+    studio: StudioDefinition | Site,
     view_name: str,
     root: Path,
     spec: SourceDocumentSpec,
@@ -258,7 +263,7 @@ def _read_view_manifest_snapshot_locked(
 
 
 def _conflict_revision(
-    studio: StudioDefinition,
+    studio: StudioDefinition | Site,
     view_name: str,
     root: Path,
     spec: SourceDocumentSpec,
@@ -310,7 +315,7 @@ def _require_source_owner(
     *,
     expected_catalog_generation: str | None,
     expected_generation: str | None,
-) -> None:
+) -> PresentViewOwner:
     catalog_generation, current_generation = _manifest_owner_generations(
         studio,
         view_name,
@@ -322,6 +327,7 @@ def _require_source_owner(
         and catalog_generation != expected_catalog_generation
     ):
         raise WorkspaceGenerationConflictError()
+    return PresentViewOwner(catalog_generation, current_generation)
 
 
 def _reload_source_owner(
@@ -368,6 +374,8 @@ def admit_source_owner(
 def read_view_manifest_with_owner(
     studio: StudioDefinition,
     view_name: str,
+    *,
+    owner: PresentViewOwner | None = None,
 ) -> OwnedViewDocument:
     """Read the core manifest with the owners observed under its view lock."""
     _validate_source_view_name(view_name)
@@ -378,23 +386,21 @@ def read_view_manifest_with_owner(
         current = load_studio_definition(studio.config_path)
         if current.view_root != studio.view_root:
             raise WorkspaceGenerationConflictError()
-        before_catalog, before_view = _manifest_owner_generations(
+        before = _require_source_owner(
             current,
             view_name,
+            expected_catalog_generation=owner.catalog_generation if owner else None,
+            expected_generation=owner.view_generation if owner else None,
         )
         document = _read_view_manifest_locked(current, view_name)
-        catalog_generation, view_generation = _manifest_owner_generations(
+        _require_source_owner(
             current,
             view_name,
+            expected_catalog_generation=before.catalog_generation,
+            expected_generation=before.view_generation,
         )
-        if view_generation != before_view:
-            raise ViewGenerationConflictError(view_name, view_generation)
-        if catalog_generation != before_catalog:
-            raise WorkspaceGenerationConflictError()
         return OwnedViewDocument(
-            document,
-            catalog_generation,
-            view_generation,
+            document, before.catalog_generation, before.view_generation
         )
 
 
@@ -545,14 +551,12 @@ def _current_project(
         current_studio = load_studio(studio.config_path)
     except WorkspaceInitializationError as error:
         raise ViewGenerationConflictError(expected.name, None) from error
-    current_generation = current_studio.view_generations.get(expected.name)
-    if expected_generation is not None and current_generation != expected_generation:
-        raise ViewGenerationConflictError(expected.name, current_generation)
-    if (
-        expected_catalog_generation is not None
-        and current_studio.catalog_generation != expected_catalog_generation
-    ):
-        raise WorkspaceGenerationConflictError()
+    require_view_generations(
+        current_studio,
+        expected.name,
+        expected_catalog_generation=expected_catalog_generation,
+        expected_generation=expected_generation,
+    )
     current = provider_registry().validate_project(_view(current_studio, expected.name))
     if (
         current.root != expected.root
@@ -610,7 +614,12 @@ def read_project_source_with_owner(
         workspace_catalog_lock(studio.view_root),
         view_mutation_lock(studio.view_root, project.name),
     ):
-        current_studio, current = _current_project(studio, project)
+        current_studio, current = _current_project(
+            studio,
+            project,
+            expected_catalog_generation=studio.catalog_generation,
+            expected_generation=studio.view_generations[project.name],
+        )
         document = _read(current_studio, current, spec)
         _current_project(
             current_studio,
@@ -697,7 +706,7 @@ def write_source(
 
 
 def write_project_source(
-    studio: StudioWorkspace,
+    studio: StudioWorkspace | Site,
     prepared: PreparedSourceWrite,
     content: str,
     expected_revision: str,
@@ -709,6 +718,8 @@ def write_project_source(
     project = prepared.project
     expected_spec = prepared.spec
     if expected_spec.path == VIEW_MANIFEST_PATH:
+        if isinstance(studio, Site):
+            return _write_site_manifest(studio, project, content, expected_revision)
         return write_view_manifest(
             studio,
             project.name,
@@ -743,12 +754,18 @@ def write_project_source(
         workspace_catalog_lock(studio.view_root),
         view_mutation_lock(studio.view_root, project.name),
     ):
-        current_studio, current_project = _current_project(
-            studio,
-            project,
-            expected_catalog_generation=expected_catalog_generation,
-            expected_generation=expected_generation,
-        )
+        if isinstance(studio, Site):
+            current_studio = studio
+            current_project = _site_project(studio, project.name)
+            if current_project != project:
+                raise SourceConflictError(expected_spec.path.as_posix(), None)
+        else:
+            current_studio, current_project = _current_project(
+                studio,
+                project,
+                expected_catalog_generation=expected_catalog_generation,
+                expected_generation=expected_generation,
+            )
         current_spec = source_spec(
             prepared.inspection,
             expected_spec.path.as_posix(),
@@ -856,50 +873,124 @@ def _authorization_inputs_match(
     )
 
 
+def _site_project(site: Site, name: str) -> CatalogProject:
+    if name not in site.views:
+        raise ViewNotFoundError(name)
+    current = load_site(site.config_path)
+    site.validate_reload(current)
+    if current.view_generations[name] != site.view_generations[name]:
+        raise SourceConflictError(VIEW_MANIFEST_PATH.as_posix(), None)
+    return provider_registry().validate_project(current.views[name])
+
+
+def _write_site_manifest(
+    site: Site, project: CatalogProject, content: str, revision: str
+) -> ViewDocument:
+    if len(content.encode()) > SOURCE_DOCUMENT_MAX_BYTES:
+        raise SourceTooLargeError("view.toml exceeds the source limit.")
+    with (
+        workspace_catalog_lock(site.view_root),
+        view_mutation_lock(site.view_root, project.name),
+    ):
+        current, version = _read_snapshot(site, project, VIEW_MANIFEST_DOCUMENT)
+        if (
+            current.revision != revision
+            or directory_generation(project.root) != site.view_generations[project.name]
+        ):
+            raise SourceConflictError(current.path.as_posix(), current.revision)
+        try:
+            manifest = decode_view_manifest(
+                parse_toml(content, project.manifest), project.manifest
+            )
+        except ConfigurationError as error:
+            raise SourceValidationError(str(error)) from error
+        provider = _current_view_provider(current.content, project.manifest)
+        if manifest.provider != (provider or project.provider):
+            raise SourceValidationError("A site page keeps its provider.")
+        if not manifest.sources or not manifest.sources.keys() <= site.sources.keys():
+            raise SourceValidationError("Use sources declared in studio.toml.")
+        if content == current.content:
+            return current
+        try:
+            FileTree(site.view_root).write(
+                project.manifest, content.encode(), expect=version
+            )
+        except ConditionalWriteError as error:
+            raise SourceConflictError(current.path.as_posix(), None) from error
+        written = _read(site, project, VIEW_MANIFEST_DOCUMENT)
+        if written.content != content:
+            raise SourceConflictError(written.path.as_posix(), written.revision)
+        return written
+
+
+def read_site_document(site: Site, view: str, path: PurePosixPath) -> ViewDocument:
+    project = site.views.get(view)
+    if project is None:
+        raise ViewNotFoundError(view)
+    if path == VIEW_MANIFEST_PATH:
+        return _read(site, project, VIEW_MANIFEST_DOCUMENT)
+    project = _site_project(site, view)
+    inspection = inspect_view_project_sync(project)
+    spec = source_spec(inspection, path.as_posix(), view)
+    return _read(site, project, spec)
+
+
+def write_site_document(
+    site: Site, view: str, path: str, content: str, *, expected_revision: str
+) -> ViewDocument:
+    project = site.views.get(view)
+    if project is None:
+        raise ViewNotFoundError(view)
+    if source_path(path) == VIEW_MANIFEST_PATH:
+        return _write_site_manifest(site, project, content, expected_revision)
+    project = _site_project(site, view)
+    inspection = inspect_view_project_sync(project)
+    spec = source_spec(inspection, path, view)
+    snapshot = project_revision_snapshot(
+        project, inspection, project_provenance(project)
+    )
+    return write_project_source(
+        site,
+        PreparedSourceWrite(
+            project, inspection, snapshot.revision, spec, snapshot.state
+        ),
+        content,
+        expected_revision,
+    )
+
+
 def read_document(
     notebook: Path,
     view: str,
     path: str | PurePosixPath,
     *,
-    expected_catalog_generation: str | None = None,
-    expected_generation: str | None = None,
+    owner: PresentViewOwner | None = None,
 ) -> ViewDocument:
-    """Read one authorized document and its current revision."""
-
-    name = str(path)
-    if PurePosixPath(name) == VIEW_MANIFEST_PATH:
-        if expected_catalog_generation is not None or expected_generation is not None:
-            admit_source_owner(
-                notebook,
-                view,
-                expected_catalog_generation=expected_catalog_generation,
-                expected_generation=expected_generation,
-            )
-        return read_view_manifest(load_studio_definition(notebook), view)
-    studio = load_studio(notebook)
-    require_view_generations(
-        studio,
-        view,
-        expected_catalog_generation=expected_catalog_generation,
-        expected_generation=expected_generation,
-    )
-    return read_source(studio, view, name)
+    """Read the document belonging to the observed view."""
+    return read_document_with_owner(notebook, view, path, owner=owner).document
 
 
 def read_document_with_owner(
     notebook: Path,
     view: str,
     path: str | PurePosixPath,
+    *,
+    owner: PresentViewOwner | None = None,
 ) -> OwnedViewDocument:
     """Read one authorized document with its current mutation owners."""
-
-    name = str(path)
-    if PurePosixPath(name) == VIEW_MANIFEST_PATH:
+    if PurePosixPath(path) == VIEW_MANIFEST_PATH:
         return read_view_manifest_with_owner(
-            load_studio_definition(notebook),
-            view,
+            load_studio_definition(notebook), view, owner=owner
         )
-    return read_source_with_owner(load_studio(notebook), view, name)
+    studio = load_studio(notebook)
+    if owner is not None:
+        require_view_generations(
+            studio,
+            view,
+            expected_catalog_generation=owner.catalog_generation,
+            expected_generation=owner.view_generation,
+        )
+    return read_source_with_owner(studio, view, str(path))
 
 
 def write_document(

@@ -39,7 +39,7 @@ PARITY = (
 # Commands that serve the Studio API until interrupted, not authoring steps.
 SERVING = frozenset({("demo",), ("open",), ("serve",)})
 # Site operations compose notebooks, which the Python authoring API doesn't.
-SITE = frozenset({("site", "export"), ("site", "targets")})
+SITE = frozenset({("site", "export"), ("site", "targets"), ("site", "sources")})
 
 
 def _leaf_paths(

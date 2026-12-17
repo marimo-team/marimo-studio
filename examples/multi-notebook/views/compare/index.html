@@ -3,224 +3,68 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Compare · The Coin Lab</title>
-    <style>
-      :root {
-        color-scheme: light;
-        --paper: #f7f4eb;
-        --ink: #222b24;
-        --muted: #525e53;
-        --rule: #d4d8cc;
-        --green: #255845;
-        --rust: #8d432d;
-        --serif: Georgia, serif;
-        --mono: ui-monospace, monospace;
-      }
-      body {
-        margin: 0;
-        background: var(--paper);
-        color: var(--ink);
-        font:
-          1rem/1.55 system-ui,
-          sans-serif;
-      }
-      main {
-        width: min(69rem, calc(100% - clamp(2rem, 8vw, 7rem)));
-        margin-inline: auto;
-        padding-block: clamp(2rem, 4.5vw, 3.75rem) 2.5rem;
-      }
-      h1,
-      h2,
-      p {
-        margin: 0;
-      }
-      h1,
-      h2 {
-        font-family: var(--serif);
-        font-weight: 400;
-      }
-      h1 {
-        font-size: clamp(2.6rem, 5vw, 4.5rem);
-        line-height: 1;
-        letter-spacing: -0.05em;
-      }
-      h2 {
-        font-size: clamp(1.55rem, 2.5vw, 2.1rem);
-        line-height: 1.1;
-      }
-      .eyebrow,
-      .figure-label {
-        color: var(--accent, var(--green));
-        font: 650 0.75rem/1.4 var(--mono);
-        letter-spacing: 0.09em;
-        text-transform: uppercase;
-      }
-      .hero {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.42fr);
-        align-items: end;
-        gap: clamp(1.5rem, 4vw, 3rem);
-        margin-bottom: clamp(1.5rem, 3vw, 2.5rem);
-      }
-      .hero h1 {
-        margin-block: 0.5rem 0.72rem;
-      }
-      .hero p:not(.eyebrow) {
-        max-width: 52ch;
-        color: var(--muted);
-      }
-      .prediction {
-        padding: 0.6rem 0 0.65rem 1rem;
-        border-left: 2px solid #a24f32;
-      }
-      .prediction .eyebrow {
-        --accent: var(--rust);
-        margin-bottom: 0.35rem;
-      }
-      .comparison {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 1rem;
-      }
-      .coin {
-        box-sizing: border-box;
-        min-width: 0;
-        padding: clamp(1rem, 2.4vw, 1.75rem);
-        border: 1px solid var(--rule);
-        border-top: 3px solid var(--accent);
-        background: #fcfbf6;
-      }
-      .theory {
-        --accent: var(--green);
-      }
-      .lab {
-        --accent: var(--rust);
-      }
-      .coin header {
-        margin-bottom: 1rem;
-      }
-      .coin h2 {
-        margin-top: 0.25rem;
-      }
-      .measure {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-        margin-bottom: 0.75rem;
-      }
-      .measure strong {
-        min-inline-size: 1.6ch;
-        color: var(--accent);
-        font: 400 2.65rem/1 var(--serif);
-        font-variant-numeric: tabular-nums;
-      }
-      [mo-value]:empty::before {
-        content: "…";
-      }
-      .measure span,
-      .caption {
-        color: var(--muted);
-        font-size: 0.85rem;
-      }
-      .caption {
-        margin-bottom: 0.2rem;
-      }
-      marimo-cell {
-        display: block;
-      }
-      marimo-cell[name="probability_chart"]:empty {
-        aspect-ratio: 418 / 186;
-      }
-      .coin footer {
-        margin-top: 0.75rem;
-        padding-top: 0.75rem;
-        border-top: 1px solid var(--rule);
-      }
-      .reference {
-        color: var(--muted);
-        font-size: 0.9rem;
-      }
-      .takeaway {
-        display: grid;
-        grid-template-columns: max-content minmax(0, 1fr);
-        gap: 0.5rem 1.25rem;
-        align-items: baseline;
-        margin-top: 1rem;
-        padding: 1rem clamp(1rem, 2.4vw, 1.75rem);
-        background: #e8ede2;
-      }
-      .takeaway p:last-child {
-        max-width: 78ch;
-        font-size: 0.94rem;
-      }
-      @media (max-width: 44rem) {
-        .hero,
-        .comparison {
-          grid-template-columns: minmax(0, 1fr);
-        }
-        .hero {
-          gap: 1rem;
-        }
-        .takeaway {
-          grid-template-columns: minmax(0, 1fr);
-        }
-      }
-    </style>
+    <title>Compare | The Coin Lab</title>
+    <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
     <main id="app-shell">
-      <header class="hero">
-        <div>
-          <p class="eyebrow">01 / Compare</p>
-          <h1>How many heads?</h1>
-          <p>
-            What head counts are likely in ten flips? Compare a fair coin with one whose chance of
-            heads you can change.
-          </p>
-        </div>
-        <aside class="prediction" aria-label="Prediction">
-          <p class="eyebrow">Make a prediction</p>
-          <p>Can you set the adjustable coin so its bars match the fair coin’s?</p>
-        </aside>
+      <header class="intro">
+        <h1>How many heads?</h1>
+        <p>Flip a coin ten times. Move the slider to see which head count is most likely.</p>
       </header>
 
       <section class="comparison" aria-label="Compare the coins">
-        <article class="coin theory" aria-labelledby="fair-title">
+        <article aria-labelledby="fair-title">
           <header>
-            <p class="figure-label">A / Fixed reference</p>
             <h2 id="fair-title">The fair coin</h2>
+            <code>theory.py</code>
           </header>
           <p class="measure">
             <strong mo-value="expected_heads" mo-source="theory"></strong>
-            <span>expected heads<br />per ten flips</span>
+            expected heads
           </p>
-          <p class="caption">Chance of each head count</p>
           <marimo-cell source="theory" name="probability_chart"></marimo-cell>
-          <footer class="reference">Each flip has a fixed 50% chance of heads.</footer>
+          <p class="reference">Each flip has a <strong>50%</strong> chance of heads.</p>
         </article>
 
-        <article class="coin lab" aria-labelledby="adjustable-title">
+        <article aria-labelledby="adjustable-title">
           <header>
-            <p class="figure-label">B / Live experiment</p>
             <h2 id="adjustable-title">The adjustable coin</h2>
+            <code>lab.py</code>
           </header>
           <p class="measure">
             <strong mo-value="expected_heads" mo-source="lab" aria-live="polite"></strong>
-            <span>expected heads<br />per ten flips</span>
+            expected heads
           </p>
-          <p class="caption">Chance of each head count</p>
           <marimo-cell source="lab" name="probability_chart"></marimo-cell>
-          <footer><marimo-cell source="lab" name="coin_bias"></marimo-cell></footer>
+          <marimo-cell source="lab" name="coin_bias"></marimo-cell>
         </article>
       </section>
 
-      <aside class="takeaway" aria-label="Reading the charts">
-        <p class="eyebrow">Read the bars</p>
-        <p>
-          Each bar gives the chance of getting exactly that many heads. The expected count is the
-          average over many sets of ten flips, so it can be fractional.
-        </p>
-      </aside>
+      <p class="note">
+        Each bar shows the chance of getting that many heads in ten flips. The expected count is an
+        average across many rounds, so it can fall between whole numbers.
+      </p>
+
+      <svg class="toss" viewBox="0 0 400 146" aria-hidden="true">
+        <defs>
+          <g id="coin" fill="white" stroke="currentColor" stroke-width="1.6">
+            <circle cy="4" r="43" fill="currentColor" />
+            <circle r="43" />
+            <circle r="37" stroke-dasharray="1 3" stroke-width="4" />
+            <path stroke-width="8" d="M-12 -20V20 M12 -20V20" />
+            <path stroke-width="3" d="M-12 0H12 M-22 -20h20 M2 -20h20 M-22 20h20 M2 20h20" />
+          </g>
+        </defs>
+        <use href="#coin" transform="translate(42 110) rotate(-32) scale(1 .32)" />
+        <use href="#coin" transform="translate(86 83) rotate(-25) scale(1 .14)" />
+        <use href="#coin" transform="translate(133 64) rotate(-16) scale(1 .52)" />
+        <use href="#coin" transform="translate(181 54) rotate(-6) scale(1 .83)" />
+        <use href="#coin" transform="translate(230 52)" />
+        <use href="#coin" transform="translate(275 61) rotate(15) scale(1 .86)" />
+        <use href="#coin" transform="translate(318 81) rotate(26) scale(1 .55)" />
+        <use href="#coin" transform="translate(356 110) rotate(35) scale(1 .18)" />
+      </svg>
     </main>
   </body>
 </html>

@@ -295,6 +295,44 @@ export const StarterList = Schema.Struct({
   }),
 }).annotate({ identifier: "StarterList" });
 
+export const SourceItem = Schema.Struct({
+  kind: Schema.Literals(["variable", "cell"]),
+  name: Schema.String,
+  status: Schema.Literals(["ready", "stale", "running", "error", "unrun", "unknown"]),
+  preview: Schema.String,
+}).annotate({ identifier: "SourceItem" });
+
+export const SourceTarget = Schema.Struct({
+  host_id: Text,
+  notebook_id: Text,
+  name: Schema.String,
+  path: Schema.NullOr(Schema.String),
+}).annotate({ identifier: "SourceTarget" });
+
+export const NotebookSource = Schema.Struct({
+  alias: Schema.NullOr(Schema.String),
+  path: Schema.NullOr(Schema.String),
+  target: Schema.NullOr(SourceTarget),
+  editor: Schema.NullOr(Schema.String).annotateKey({
+    description:
+      "A Studio session path that opens the editor while the notebook Studio launched is active. Null for other sources.",
+  }),
+  status: Schema.Literals(["connected", "offline", "ambiguous", "unavailable"]),
+  items: Schema.Array(SourceItem),
+  views: Schema.Array(Schema.String),
+}).annotate({ identifier: "NotebookSource" });
+
+export const SourceList = Schema.Struct({
+  sources: Schema.Array(NotebookSource),
+  available: Schema.Array(SourceTarget),
+}).annotate({ identifier: "SourceList" });
+
+export const AddSourceRequest = Schema.Struct({
+  alias: Text,
+  host_id: Text,
+  notebook_id: Text,
+}).annotate({ identifier: "AddSourceRequest" });
+
 export const ViewList = Schema.Struct({ views: Schema.Array(View) }).annotate({
   identifier: "ViewList",
 });
@@ -546,6 +584,22 @@ export const ReadStarterPreview = HttpApiEndpoint.get(
     "Answers with the image a starter shows in a picker, or `not-found`\nfor a starter without one.\n",
   );
 
+export const ListSources = HttpApiEndpoint.get("listSources", "/sources", {
+  success: [SourceList.pipe(HttpApiSchema.status(200))],
+  error: Common,
+})
+  .annotate(OpenApi.Identifier, "source.list")
+  .annotate(OpenApi.Summary, "Inspect notebook results and discover running notebooks");
+
+export const AddSource = HttpApiEndpoint.post("addSource", "/sources", {
+  headers: preconditioned("The workspace etag the author saw."),
+  payload: AddSourceRequest,
+  success: [SourceTarget.pipe(HttpApiSchema.status(201))],
+  error: [...Mutation, WorkspaceChangedProblem],
+})
+  .annotate(OpenApi.Identifier, "source.add")
+  .annotate(OpenApi.Summary, "Bind a discovered notebook to a source name");
+
 export const ListViews = HttpApiEndpoint.get("listViews", "/views", {
   success: [ViewList.pipe(HttpApiSchema.status(200))],
   error: Common,
@@ -702,6 +756,8 @@ const makeGroup = <E extends Schema.Constraint>(events: E) =>
     ListProviders,
     ListStarters,
     ReadStarterPreview,
+    ListSources,
+    AddSource,
     ListViews,
     CreateView,
     ReadView,

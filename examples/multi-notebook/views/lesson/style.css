@@ -1,0 +1,157 @@
+:root {
+  color-scheme: light;
+  --ink: #18202d;
+  --blue: #205ae4;
+  --muted: #5d687b;
+  --gap: clamp(1rem, 4.8vw, 4.5rem);
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: var(--ink);
+  background: white;
+}
+body,
+h1,
+h2,
+p {
+  margin: 0;
+}
+body [data-studio-navigation],
+main {
+  margin-inline: auto;
+  width: min(66rem, calc(100% - 2 * var(--gap)));
+}
+body [data-studio-navigation] {
+  border: 0;
+  padding: 0.75rem 0;
+  font-size: 0.9rem;
+  font-family: inherit;
+  color: var(--muted);
+}
+body [data-studio-navigation] strong {
+  font-size: 1.05rem;
+  letter-spacing: -0.045em;
+  color: var(--ink);
+}
+body [data-studio-navigation] :is(a:hover, [aria-current]) {
+  color: var(--blue);
+  text-decoration: none;
+}
+main {
+  padding-bottom: 3rem;
+}
+.intro {
+  padding-block: clamp(1.5rem, 4vw, 4.5rem) clamp(2.25rem, 5.5vw, 5rem);
+}
+h1 {
+  font-size: clamp(2.35rem, 5.5vw, 4.4rem);
+  font-weight: 500;
+  letter-spacing: -0.05em;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+.intro p {
+  max-width: 47ch;
+  margin-top: 1rem;
+  font-size: clamp(1rem, 1.6vw, 1.18rem);
+  line-height: 1.5;
+  letter-spacing: -0.015em;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+h2 {
+  font-size: clamp(1.125rem, 2.1vw, 1.5rem);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+code {
+  color: var(--muted);
+  font:
+    0.8rem/1.5 ui-monospace,
+    monospace;
+}
+.measure {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+  margin-block: 1rem;
+}
+.measure strong {
+  font-size: clamp(2.5rem, 4.8vw, 3.75rem);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.055em;
+  color: var(--blue);
+}
+[mo-value]:empty::before {
+  content: "…";
+}
+marimo-cell {
+  display: block;
+}
+marimo-cell[name="probability_chart"]:empty {
+  aspect-ratio: 418 / 186;
+}
+.lesson {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: max(2.5rem, var(--gap));
+  line-height: 1.55;
+}
+section header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.3rem;
+  margin-bottom: 1rem;
+}
+.sequence {
+  display: flex;
+  gap: 1%;
+  margin-block: 1.4rem;
+}
+.sequence > * {
+  width: 9%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font:
+    500 clamp(0.75rem, 1.4vw, 1rem)/1 ui-monospace,
+    monospace;
+  color: var(--muted);
+  background: #edf1f6;
+}
+.sequence b {
+  color: white;
+  background: var(--blue);
+}
+.equation {
+  margin-block: 1.25rem;
+  font-size: clamp(1.45rem, 2.7vw, 2rem);
+  letter-spacing: -0.045em;
+}
+.equation strong,
+summary {
+  color: var(--blue);
+  font-weight: 500;
+}
+marimo-cell[name="coin_bias"] {
+  margin-block: 2rem;
+}
+details {
+  margin-top: 2rem;
+}
+summary {
+  width: fit-content;
+  cursor: pointer;
+}
+details p {
+  margin-top: 0.75rem;
+}
+@media (max-width: 43rem) {
+  .lesson {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,6 +1,6 @@
 import type { FormEvent } from "react";
 
-import { XIcon } from "lucide-react";
+import { FolderIcon, XIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import type { Starter } from "../State.ts";
@@ -8,9 +8,9 @@ import type { Notice } from "./Notice.tsx";
 import type { ViewDraftModel } from "./useViewDraft.ts";
 
 import { NoticeActions } from "./Notice.tsx";
-import { StarterDetails } from "./StarterDetails.tsx";
+import { StarterDetails, StarterFiles, StarterSetup } from "./StarterDetails.tsx";
 import { StarterList } from "./StarterList.tsx";
-import { isViewName, VIEW_NAME_MAX_BYTES, VIEW_NAME_PATTERN } from "./useViewDraft.ts";
+import { isViewName } from "./useViewDraft.ts";
 import { ViewSettings } from "./ViewSettings.tsx";
 
 const MESSAGE_ROLES = {
@@ -56,6 +56,38 @@ const CatalogNotice = ({
   return null;
 };
 
+const CreationStatus = ({
+  message,
+  starter,
+  folder,
+}: {
+  message: Notice | undefined;
+  starter: Starter | undefined;
+  folder: string;
+}) => {
+  if (message) {
+    return (
+      <p
+        className="studio-form-message"
+        data-state={message.state}
+        role={MESSAGE_ROLES[message.state]}
+      >
+        {message.text}
+        <NoticeActions notice={message} />
+      </p>
+    );
+  }
+  if (starter && !starter.availability.available) {
+    return <StarterSetup starter={starter} />;
+  }
+  return (
+    <div className="studio-view-folder" title={folder}>
+      <FolderIcon aria-hidden="true" />
+      <code>{folder}</code>
+    </div>
+  );
+};
+
 export interface CreateViewDialogProps {
   open: boolean;
   busy: boolean;
@@ -89,6 +121,7 @@ export const CreateViewDialog = ({
   onSubmit,
 }: CreateViewDialogProps) => {
   const dialog = useRef<HTMLDialogElement>(null);
+  const pane = useRef<HTMLDivElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const pressedBackdrop = useRef(false);
   const selected = draft.selected;
@@ -101,7 +134,7 @@ export const CreateViewDialog = ({
     }
     if (open && !element.open) {
       element.showModal();
-      nameInput.current?.focus();
+      nameInput.current?.focus({ preventScroll: true });
       nameInput.current?.select();
     } else if (!open && element.open) {
       element.close();
@@ -163,9 +196,8 @@ export const CreateViewDialog = ({
         <form className="studio-create-view-form" aria-busy={busy} onSubmit={onSubmit}>
           <header className="studio-create-view-header">
             <h2 id="studio-create-view-title">New view</h2>
-            <p id="studio-create-view-description">
-              Pick a starter. Studio copies its files into the view folder and builds the first
-              preview.
+            <p id="studio-create-view-description" className="studio-visually-hidden">
+              Choose a starter and name your view. Studio creates the files and builds a preview.
             </p>
             <button
               type="button"
@@ -189,66 +221,30 @@ export const CreateViewDialog = ({
                   onRetry={onRetryCatalog}
                 />
               }
-              onSelect={(starter) => draft.update({ starter })}
+              onSelect={(starter) => {
+                pane.current?.scrollTo({ top: 0 });
+                draft.update({ starter });
+              }}
             />
-            <div className="studio-starter-pane">
+            <div ref={pane} className="studio-starter-pane">
               {selected ? (
-                <div className="studio-starter-pane-content">
-                  <StarterDetails
-                    starter={selected}
-                    previewUrl={previewUrl(selected)}
-                    folder={folder}
-                  />
-                  <ViewSettings
-                    draft={draft}
-                    starter={selected}
-                    firstView={firstView}
-                    busy={busy}
-                  />
+                <StarterDetails
+                  starter={selected}
+                  previewUrl={previewUrl(selected)}
+                  folder={folder}
+                />
+              ) : null}
+              {!selected && catalog.phase === "loading" ? (
+                <div className="studio-starter-details" aria-hidden="true">
+                  <div className="studio-starter-preview" />
                 </div>
               ) : null}
+              <ViewSettings draft={draft} firstView={firstView} busy={busy} nameInput={nameInput} />
+              {selected ? <StarterFiles key={selected.id} starter={selected} /> : null}
             </div>
           </div>
           <footer className="studio-create-view-footer">
-            <div className="studio-view-name">
-              <label htmlFor="studio-view-name">Name</label>
-              <span className="studio-view-name-field">
-                <span aria-hidden="true">{viewRoot ? `${viewRoot}/` : null}</span>
-                <input
-                  ref={nameInput}
-                  id="studio-view-name"
-                  name="name"
-                  type="text"
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  aria-describedby="studio-view-name-hint"
-                  pattern={VIEW_NAME_PATTERN}
-                  placeholder="executive-report"
-                  maxLength={VIEW_NAME_MAX_BYTES}
-                  required
-                  disabled={busy}
-                  value={draft.value.name}
-                  onChange={(event) => draft.update({ name: event.target.value })}
-                />
-              </span>
-            </div>
-            {message ? (
-              <p
-                key="message"
-                id="studio-view-name-hint"
-                className="studio-form-message"
-                data-state={message.state}
-                role={MESSAGE_ROLES[message.state]}
-              >
-                {message.text}
-                <NoticeActions notice={message} />
-              </p>
-            ) : (
-              <p key="hint" id="studio-view-name-hint" className="studio-form-hint">
-                Lowercase letters, digits, and hyphens
-              </p>
-            )}
+            <CreationStatus message={message} starter={selected} folder={folder} />
             <div className="studio-form-actions">
               <button type="button" className="studio-control" disabled={busy} onClick={onCancel}>
                 Cancel

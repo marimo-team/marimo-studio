@@ -3,9 +3,16 @@
 Read when adding or changing notebook computation. Inspect the saved producers
 before editing:
 
-```console
-uvx marimo-studio notebook inspect --target notebook.py \
-  --cell summary --context upstream --include-code --json
+```sh
+target=notebook.py  # Notebook to inspect
+cell=summary        # Name of a saved cell
+
+uvx marimo-studio notebook inspect \
+  --target "$target" \
+  --cell "$cell" \
+  --context upstream \
+  --include-code \
+  --json  # Return cell source and dependencies as JSON
 ```
 
 The result lists each selected cell's definitions, references, and upstream
@@ -15,9 +22,15 @@ notebook open in marimo, ask them to save first.
 
 Check that the edited cells run, and what they bound, on a marimo host:
 
-```console
-uvx marimo-studio notebook inspect --target notebook.py --cell summary \
-  --runtime --json
+```sh
+target=notebook.py  # Notebook to inspect
+cell=summary        # Name of a saved cell
+
+uvx marimo-studio notebook inspect \
+  --target "$target" \
+  --cell "$cell" \
+  --json \
+  --runtime  # Include the last run and its variables
 ```
 
 Each selected cell gains `runtime`: its `status`, `outcome`, `errors`, the

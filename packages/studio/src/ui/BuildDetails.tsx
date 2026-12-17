@@ -41,7 +41,11 @@ export const buildLabel = (status: State.BuildStatus): string => DISPLAY[status.
 /** The view's build state in the Source header, with how Preview relates to it. */
 export const BuildDetails = ({ view, status }: { view: State.View; status: State.BuildStatus }) => {
   const menu = useDisclosureMenu();
-  const { phase, label, icon: Icon } = DISPLAY[status.kind];
+  const {
+    phase,
+    label,
+    icon: Icon,
+  } = DISPLAY[status.kind === "unbuilt" && view.revision !== null ? "succeeded" : status.kind];
   const [diagnostic] = State.diagnostics(status);
   return (
     <>

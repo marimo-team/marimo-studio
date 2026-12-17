@@ -6,12 +6,12 @@ import * as Lifecycle from "../src/cells/Lifecycle.ts";
 
 const { Message, Observation } = Lifecycle;
 
-const Failure = Schema.Literals(["execution-failed", "duplicate-cell-host"]);
+const Failure = Schema.Literals(["execution-failed", "cell-name-missing"]);
 const failures: Record<typeof Failure.Type, Lifecycle.Failure> = {
   "execution-failed": { code: "execution-failed", message: "ValueError: x", traceback: null },
-  "duplicate-cell-host": {
-    code: "duplicate-cell-host",
-    message: "Another host shows c1.",
+  "cell-name-missing": {
+    code: "cell-name-missing",
+    message: "Choose a cell name.",
     traceback: null,
   },
 };

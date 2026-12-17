@@ -47,6 +47,10 @@ from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._views.plan import load_plan
 from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.models import StudioWorkspace
+from marimo_studio._workspace.view_owners import (
+    PresentViewOwner,
+    require_view_generations,
+)
 from marimo_studio.errors import ExportError
 
 OpenSnapshot: TypeAlias = Callable[
@@ -60,6 +64,7 @@ async def export_view(
     view: str,
     output: Path,
     *,
+    owner: PresentViewOwner | None = None,
     force: bool,
     open_snapshot: OpenSnapshot,
     progress: Callable[[StaticExportProgress], None] | None = None,
@@ -83,8 +88,15 @@ async def export_view(
     are older than its sources.
     """
     report = progress or (lambda _event: None)
-    await anyio.to_thread.run_sync(validate_browser_sources)
     studio = await anyio.to_thread.run_sync(load_studio, notebook)
+    if owner is not None:
+        require_view_generations(
+            studio,
+            view,
+            expected_catalog_generation=owner.catalog_generation,
+            expected_generation=owner.view_generation,
+        )
+    await anyio.to_thread.run_sync(validate_browser_sources)
     host: StaticHost = "browser" if studio.default_host == "browser" else "snapshot"
 
     def step(kind: StaticExportStepKind, message: str | None = None) -> None:
@@ -98,7 +110,12 @@ async def export_view(
     project = studio.view(view)
     step("build_started")
     lease = await run_provider_operation(
-        partial(build_view_project_sync, project, profile="production"),
+        partial(
+            build_view_project_sync,
+            project,
+            profile="production",
+            expected_generation=studio.view_generations[view],
+        ),
         discard=lambda built: built.close(),
     )
     if host == "browser":

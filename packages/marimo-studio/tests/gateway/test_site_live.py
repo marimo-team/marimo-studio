@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import anyio
 import httpx
 import pytest
 
@@ -74,6 +75,27 @@ async def test_observe_requires_a_running_target(
         ):
             pytest.fail("The site opened with a missing target")
     assert not await targets(env)
+
+
+async def test_launch_rejects_a_rebound_notebook_during_discovery(
+    observer: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = observer / "studio.toml"
+    initial = config.read_text().replace("observe = true", "observe = false")
+    config.write_text(initial)
+    (observer / "other.py").write_text(SMALL)
+    env = environment(tmp_path / "state")
+
+    async def discover(**_kwargs: object) -> tuple[()]:
+        config.write_text(initial.replace("data.py", "other.py"))
+        return ()
+
+    monkeypatch.setattr(_composition, "targets", discover)
+    with pytest.raises(ConfigurationError, match="Reopen the site"):
+        async with _composition.compose_site(
+            observer, command=MARIMO, environment=env, serve=serving
+        ):
+            pytest.fail("The site opened with a different source")
 
 
 async def test_observer_cannot_start_a_kernel_on_the_authors_host(
@@ -219,3 +241,69 @@ async def test_directory_host_exposes_distinct_notebooks_to_one_page(
                 wrong = f"/results/sources/lab/api/marimo/v1/notebooks/{theory.id}"
                 assert (await http.get(f"{wrong}/events")).status_code == 404
         assert len(await targets(env)) == 2
+
+
+async def test_running_site_serves_a_source_added_on_disk(
+    observer: Path, tmp_path: Path
+) -> None:
+    env = environment(tmp_path / "state")
+    theory = observer / "theory.py"
+    theory.write_text(SMALL)
+    async with (
+        start_upstream(observer, command=MARIMO, environment=env, copy=False) as (
+            host,
+            _,
+        ),
+        _composition.compose_site(
+            observer, command=MARIMO, serve=serving, environment=env
+        ) as site,
+    ):
+        origin = site.views[0].origin
+        shell = str(httpx.URL(site.studio).copy_with(path="/", fragment=None))
+        async with (
+            httpx.AsyncClient(
+                base_url=origin,
+                trust_env=False,
+                headers={"Origin": origin, "Sec-Fetch-Site": "same-origin"},
+            ) as page,
+            httpx.AsyncClient(
+                base_url=shell,
+                trust_env=False,
+                headers={"Origin": shell.rstrip("/"), "Sec-Fetch-Site": "same-origin"},
+            ) as studio,
+        ):
+            await _composition._open_session(page, site.url)
+            await _composition._open_session(studio, site.studio)
+            lab = await source_notebook(page, "lab")
+            config = observer / "studio.toml"
+            config.write_text(
+                config.read_text()
+                + '[sources.theory]\nnotebook = "theory.py"\nobserve = true\n'
+            )
+            with anyio.fail_after(15):
+                while True:
+                    response = await studio.get("/api/sources")
+                    response.raise_for_status()
+                    if any(
+                        source["alias"] == "theory"
+                        for source in response.json()["sources"]
+                    ):
+                        break
+                    await anyio.sleep(0.1)
+            path = "/results/sources/theory/api/marimo/v1/events"
+            assert (await page.get(path)).status_code == 404
+            manifest = observer / "views/results/view.toml"
+            manifest.write_text(
+                manifest.read_text() + '[sources.theory]\ncapabilities = ["run"]\n'
+            )
+            with anyio.fail_after(20):
+                while True:
+                    async with page.stream("GET", path) as stream:
+                        if stream.status_code != 404:
+                            assert stream.status_code == 200, await stream.aread()
+                            break
+                    await anyio.sleep(0.1)
+            added = await source_notebook(page, "theory")
+            assert added.id == await host.resolve(theory)
+            assert "runtime.run" not in added.operations
+            assert (await source_notebook(page, "lab")).id == lab.id
