@@ -1,15 +1,14 @@
 name: Publish package
 
 # A vX.Y.Z tag publishes that release to PyPI. A main commit publishes a preview
-# wheel to the `preview` GitHub release once CI, Browser acceptance, Platform
-# acceptance, and GitHub Pages pass for it. Both channels build and attest the
-# package the same way.
+# wheel to the `preview` GitHub release once CI, Platform acceptance, and GitHub
+# Pages pass for it. Both channels build and attest the package the same way.
 on:
   push:
     tags:
       - "v[0-9]*.[0-9]*.[0-9]*"
   workflow_run:
-    workflows: [CI, Browser acceptance, Platform acceptance, GitHub Pages]
+    workflows: [CI, Platform acceptance, GitHub Pages]
     types: [completed]
     branches: [main]
 
@@ -17,7 +16,7 @@ permissions:
   actions: read
   contents: read
 
-# Releases publish one at a time. Each main commit queues its four workflow
+# Releases publish one at a time. Each main commit queues its three workflow
 # completions so a pending check never replaces the one that publishes.
 concurrency:
   group: >-
@@ -48,9 +47,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up uv
-        if: github.event_name == 'push'
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - name: Set up the scripts package
+        uses: ./.github/actions/setup
+        with:
+          workspace: scripts
 
       - name: Verify release commit
         id: release
@@ -58,7 +58,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ./scripts/check-release.sh
+          node scripts/release.ts check-tag
           printf 'channel=release\ncommit=%s\nversion=%s\npublish=true\n' \
             "$GITHUB_SHA" "${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
@@ -70,9 +70,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="$(./scripts/preview-version.sh "$COMMIT")"
+          version="$(node scripts/release.ts preview-version "$COMMIT")"
           printf 'channel=preview\ncommit=%s\nversion=%s\n' "$COMMIT" "$version" >> "$GITHUB_OUTPUT"
-          if ! ./scripts/require-release-checks.sh "$COMMIT"; then
+          if ! node scripts/release.ts require-checks "$COMMIT"; then
             echo "::notice::The $version preview waits until every main workflow passes for $COMMIT."
             echo "publish=false" >> "$GITHUB_OUTPUT"
           elif assets="$(gh release view preview --json assets --jq '.assets[].name' 2>/dev/null)" &&
@@ -96,28 +96,19 @@ jobs:
           ref: ${{ needs.resolve.outputs.commit }}
           persist-credentials: false
 
-      - name: Set up uv
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: uv.lock
+      - name: Set up the workspace
+        uses: ./.github/actions/setup
 
       - name: Set the preview version
         if: needs.resolve.outputs.channel == 'preview'
         env:
           VERSION: ${{ needs.resolve.outputs.version }}
-        run: uv version --package marimo-studio --no-sync "$VERSION"
-
-      - name: Install Python dependencies
-        run: uv sync --locked
-
-      - name: Set up JavaScript workspace
-        uses: ./.github/actions/setup-js
-        with:
-          prepare-marimo-frontend: "true"
+        run: |
+          uv version --package marimo-studio --no-sync "$VERSION"
+          uv sync --locked
 
       - name: Build and verify distributions
-        run: make package
+        run: pnpm package
 
       - name: Upload distributions
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -216,7 +207,7 @@ jobs:
           dist/marimo_studio-*.whl
           dist/marimo_studio-*.tar.gz
 
-  verify-pypi:
+  installed-release:
     name: Verify PyPI release
     needs: [resolve, pypi]
     runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
@@ -227,17 +218,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up uv
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - name: Set up the scripts package
+        uses: ./.github/actions/setup
+        with:
+          workspace: scripts
 
       - name: Verify the public PyPI release
         env:
           VERSION: ${{ needs.resolve.outputs.version }}
-        run: ./scripts/verify-pypi.sh "$VERSION"
+        run: node scripts/package.ts verify-published "$VERSION"
 
   release-notes:
     name: Release notes
-    needs: [pypi, verify-pypi]
+    needs: [pypi, installed-release]
     runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
     timeout-minutes: 10
     permissions:
@@ -312,9 +305,14 @@ jobs:
           name: dist
           path: dist
 
+      - name: Set up the scripts package
+        uses: ./.github/actions/setup
+        with:
+          workspace: scripts
+
       - name: Publish the preview wheel
         env:
           COMMIT: ${{ needs.resolve.outputs.commit }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-        run: ./scripts/publish-preview.sh dist/marimo_studio-*.whl "$COMMIT"
+        run: node scripts/release.ts publish-preview dist/marimo_studio-*.whl "$COMMIT"
