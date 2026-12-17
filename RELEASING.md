@@ -3,7 +3,7 @@
 Maintainers request a release with an authenticated GitHub CLI:
 
 ```sh
-./scripts/release.sh patch
+gh release-control request patch
 ```
 
 Accepts `patch`, `minor`, `major`, or a stable `X.Y.Z` version.

@@ -143,9 +143,11 @@ checkout and forward what Studio emulates today.
   `pnpm lint` fails when `_protocol` is stale.
 - `scripts/` holds one Effect command per file, with tests beside them:
   `setup.ts`, `check.ts`, `protocol.ts`, `test-python.ts`, `tex-packages.ts`,
-  and `package.ts`. `node scripts/<command>.ts --help` lists each command's
-  flags and subcommands. Scripts that belong to one package live in that
-  package's `scripts/` folder.
+  `package.ts`, and `release.ts`. `node scripts/<command>.ts --help` lists
+  each command's flags and subcommands. `version.ts` reads and sets the
+  release version with Node.js builtins alone, because the release tooling
+  runs it in a checkout without `node_modules`. Scripts that belong to one
+  package live in that package's `scripts/` folder.
 
 ## Live acceptance
 
