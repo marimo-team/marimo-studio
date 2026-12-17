@@ -87,11 +87,17 @@ export interface Interface {
     view: State.View,
   ) => Effect.Effect<typeof Api.ViewLaunch.Type, CommandError>;
   readonly readDocument: (document: Address) => Effect.Effect<State.DocumentContent, CommandError>;
-  /** Replace a document's text, when it still has `revision`. */
+  /**
+   * Replace a document's text, when it still has `revision`. A `retry`
+   * resends a write whose answer was lost, under that write's key. Any other
+   * write draws a new key, because revisions name their text: an undo and a
+   * redo repeat an earlier request whose receipt the gateway still holds.
+   */
   readonly writeDocument: (input: {
     readonly document: Address;
     readonly revision: State.DocumentContent["revision"];
     readonly content: string;
+    readonly retry: boolean;
   }) => Effect.Effect<State.Document, CommandError>;
 }
 
@@ -134,7 +140,8 @@ export const make: Effect.Effect<
   const keyed = <A, E>(
     request: ReadonlyArray<unknown>,
     send: (idempotencyKey: string) => Effect.Effect<A, E>,
-  ) => commands.keyed(JSON.stringify(request), send);
+    options?: { readonly fresh?: boolean },
+  ) => commands.keyed(JSON.stringify(request), send, options);
 
   return Service.of({
     state,
@@ -191,13 +198,16 @@ export const make: Effect.Effect<
       commands
         .owned(client.Workspace.readDocument({ params: { viewName: view, path } }))
         .pipe(retryTransport),
-    writeDocument: ({ document, revision, content }) =>
-      keyed(["document.write", document.view, document.path, revision, content], (idempotencyKey) =>
-        client.Workspace.writeDocument({
-          params: { viewName: document.view, path: document.path },
-          headers: { idempotencyKey, ifMatch: revision },
-          payload: { content },
-        }),
+    writeDocument: ({ document, revision, content, retry }) =>
+      keyed(
+        ["document.write", document.view, document.path, revision, content],
+        (idempotencyKey) =>
+          client.Workspace.writeDocument({
+            params: { viewName: document.view, path: document.path },
+            headers: { idempotencyKey, ifMatch: revision },
+            payload: { content },
+          }),
+        { fresh: !retry },
       ),
   });
 });
