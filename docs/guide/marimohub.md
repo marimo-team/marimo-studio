@@ -8,7 +8,7 @@ description: Add Studio to a marimohub notebook, open the Studio panel in the hu
 [marimohub](https://marimohub.docs.marimo.io/) is a self-hosted platform that
 stores marimo notebooks and runs each editor session in a sandbox. When a
 notebook depends on `marimo-studio`, the hub installs it in the sandbox, and
-the Studio panel appears on the right edge of the hub's editor. Preview and
+the **Studio** rail appears on the right edge of the hub's editor. Preview and
 the notebook share the sandbox's kernel, so moving a control in a view reruns
 the notebook's cells.
 
@@ -38,11 +38,11 @@ describe.
 
 ## Build views in the hub's editor
 
-Open the notebook and click **Add view** on the right edge of the editor.
-Studio creates the view, writes its settings under `[tool.marimo-studio]` in
-the script block, and shows the shell beside the notebook. The first time
-the panel opens, Studio runs the cells that have not run. The editor keeps
-those settings when it saves the notebook.
+Open the notebook, click **Studio** on the right edge of the editor, and
+click **Add view**. Studio creates the view, writes its settings under
+`[tool.marimo-studio]` in the script block, and shows the shell beside the
+notebook. The first time the panel opens, Studio runs the cells that have
+not run. The editor keeps those settings when it saves the notebook.
 
 Everything in [Work in the Studio shell](work-in-studio.md) works the same
 way: edit a view's source in **Code**, and Preview loads each new build.
