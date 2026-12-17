@@ -2,168 +2,96 @@
 name: marimo-studio
 description: >-
   Create, inspect, and refine views of a marimo notebook. Use for Studio
-  view source, live notebook projections, browser verification, selected
-  feedback, and running or exporting a named view.
+  view source, notebook projections, declared values, builds, validation,
+  Lens selections, and static exports.
 ---
 
 # Author Studio views
 
-Studio turns one reactive notebook into named views. The notebook owns
-computation, data, controls, and domain decisions. A view owns its presentation
-and browser interaction. Studio owns view projects, builds, and delivery.
+Studio presents one reactive marimo notebook through named views. The
+notebook owns computation, data, controls, and domain decisions. Each view
+owns presentation and browser interaction. Studio owns view projects, builds,
+and the gateway that serves each view in front of a marimo host under that
+view's grant.
 
 ## Choose the requested work
 
-| Request                                                                | Start with                                                                          |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Explain or inspect a view                                              | Inspect its source and notebook producers. Keep the task read-only.                 |
-| Create a dashboard or presentation                                     | Inspect existing views, choose a starter, build and show a first result.            |
-| Build views about a topic that has no notebook                         | Start a new notebook, write its cells through code mode, then create each view.     |
-| Change an existing view                                                | Read its project instructions and affected documents, then edit and verify.         |
-| Address a [Lens](https://marimo-team.github.io/marimo-lens/) selection | Read [Lens in Studio](references/lens.md) and the installed Lens skill.             |
-| Run, publish, or export                                                | Read [delivery](references/delivery.md) before designing controls or exposing data. |
-| Recover from a failed command, build, or browser check                 | Match the symptom in [gotchas](references/gotchas.md).                              |
+| Request                                                | Start with                                                                               |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Explain or inspect a view                              | Inspect its source and notebook producers. Keep the task read-only.                      |
+| Create a new view or slide deck                        | Inspect existing views, check `starters`, create, build, and validate a first result.    |
+| Build views for a topic that has no notebook yet       | Write the notebook file first, then create each view.                                    |
+| Change an existing view                                | Read its `AGENTS.md` and affected documents, then edit, build, and validate.             |
+| Read a transformed or custom-formatted notebook value  | Declare it under `[values.NAME]` (and optional `rules`) in `view.toml`, then project it. |
+| Show views or use Lens with the user                   | Run `marimo-studio open` and share the printed links. Read [lens](references/lens.md).   |
+| Share a view as static files                           | Run `marimo-studio view export` and hand over the output folder.                         |
+| Recover from a failed command, build, or browser check | Match the symptom in [gotchas](references/gotchas.md).                                   |
 
-This core contains the ordinary authoring workflow. Read conditional references
-when the task needs their detail. Reuse this briefing while the Python
-environment and Studio installation remain unchanged.
+This page covers the core authoring workflow. Read the linked references only
+when the task needs their detail.
 
-## Choose the CLI or code mode
+## Work from the saved notebook
 
-| Work                                                                  | Use                                                                                    | Requires                                    |
-| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------- |
-| Create, build, inspect, or validate a view of a saved notebook        | `marimo-studio view` commands and `marimo-studio validate` with `--target notebook.py` | The saved notebook file                     |
-| Read live values, run changed cells, or activate a view with `show()` | `marimo pair execute` with this guide's Python examples                                | A running notebook with its Studio tab open |
-
-Saved-notebook work runs from the terminal with no server, browser, or session:
+Studio operates on the saved notebook file. Authoring commands take
+`--target` and need no running marimo host:
 
 ```console
+uvx marimo-studio status --target notebook.py
 uvx marimo-studio view create dashboard --target notebook.py
 uvx marimo-studio view build dashboard --target notebook.py
 uvx marimo-studio view inspect dashboard --target notebook.py
 uvx marimo-studio validate dashboard --target notebook.py
 ```
 
-An agent already paired with the notebook can stay in code mode for this work.
-`marimo-studio view show dashboard --target notebook.py --server <URL>` also
-activates a view from the terminal.
+Add `--json` for machine-readable stdout. Diagnostics and progress write to
+stderr as JSON Lines.
 
-## Bind to the intended notebook
-
-Live Studio work runs in the notebook's kernel through marimo code mode.
-marimo's chat sidebar in **Code Mode** already runs there. A terminal agent
-pairs with the running notebook through the `marimo pair` CLI. Run it with
-`--with marimo-studio` so uv resolves the marimo release that Studio pins, the
-same release the Studio server runs. Read the help once, then list running
-notebooks:
-
-```console
-uvx --with marimo-studio marimo pair --help
-uvx --with marimo-studio marimo pair notebook list
-```
-
-Pick the user's notebook and pass its server URL and its session's
-`session_id` to every execution. Run each Python example below as one
-execution:
-
-```console
-uvx --with marimo-studio marimo pair execute --url <URL> --session <SESSION_ID> --code-file - <<'PY'
-import marimo_studio
-print(await marimo_studio.agent.current_workspace().status())
-PY
-```
-
-The list shows local servers started with `--no-token`. For a server that
-requires a token, ask the user for its URL and a token file. List that server
-to read the notebook's `session_id`, and pass `--token-file <PATH>` to every
-`pair` command:
-
-```console
-uvx --with marimo-studio marimo pair notebook list --url <URL> --token-file <PATH>
-```
-
-In a [marimohub](https://marimo-team.github.io/marimo-studio/guide/marimohub)
-sandbox, attach to the hub's server as [setup](references/setup.md#marimohub-sandboxes)
-describes.
-
-Outside marimohub, when the notebook is not running, start it in the background.
-For a topic with no notebook, choose a new file name and marimo creates the
-file. marimo opens a Studio tab in the user's browser, and the notebook appears
-in the list once that tab connects:
-
-```console
-uvx --with "marimo-studio[deno]" marimo edit notebook.py --sandbox --watch --no-token
-```
-
-`--watch` reloads the notebook in Studio after you or another tool edits the
-file. `--no-token` serves the editor on localhost without an access token,
-which lets `pair notebook list` find it. Studio needs `marimo-studio` in the
-marimo server's environment, as in that command or the notebook project's
-dependencies. Its `deno` extra enables the React, Reveal.js, Svelte, and
-Notebook Kit starters. For a starter that `starters()` reports unavailable,
-follow its `availability.action` and the matching entry in
-[gotchas](references/gotchas.md).
-`help(marimo._code_mode)` then lists Studio as the `studio` capability, and
-sandboxed kernels import the same Studio as the server. For views across
-several notebooks, serve their folder as
-[setup](references/setup.md#serve-several-notebooks) describes. Create, edit,
-and run cells through `marimo._code_mode`, following the `pair --help`
-workflow.
-
-Inside notebook code mode, combine connection with the first inspection:
+The Python API binds the same notebook with `open_workspace()`. Handle
+methods are coroutines run in one event loop:
 
 ```python
-import marimo_studio
+import asyncio
 
-workspace = marimo_studio.agent.current_workspace()
-status = await workspace.status()
-print(status)
+from marimo_studio.authoring import open_workspace
+
+
+async def main() -> None:
+    workspace = open_workspace("notebook.py")
+    print(await workspace.status())
+
+
+asyncio.run(main())
 ```
 
-Reimport and reacquire the workspace and view in every code-mode execution.
-Scratch variables and handles may not survive between calls. Use the user's
-intended notebook and view, including when another view is currently visible.
+Python snippets below show the body of such a `main()`. See
+[setup](references/setup.md) for environment selection and dependency checks.
 
-From a terminal, preview URL lookup needs the running `server` URL or
-`--server`. See [setup](references/setup.md) for connection, environment
-selection, or missing capabilities.
+`marimo-studio notebook inspect` and `workspace.inspect_notebook()` read
+saved source. Add `--runtime` (or `runtime=True`) to include each cell's
+latest execution and bound variables from a marimo host.
 
-`workspace.inspect_notebook()` inspects saved source. Its optional runtime
-inspection executes an isolated process. Neither is a snapshot of the live
-kernel, even when the workspace comes from code mode. Use the notebook's
-code-mode integration to inspect live values and execute changed cells.
+## Select or create a view
 
-## Select or create the view
+Reuse an existing view when the user asks to edit it. Create a new view only
+when needed, and build the starter early so a working result exists before
+refining layout or styling.
 
-Reuse the requested existing view. Create a view only when the task calls for
-one. For a first view, build and show the starter before substantial analysis
-or visual refinement so the user can follow the result as it develops.
+Check installed starters and availability before choosing a framework or
+document format:
 
-When a frontend or presentation framework is requested, inspect installed
-starters and their availability:
-
-```python
-import marimo_studio
-
-workspace = marimo_studio.agent.current_workspace()
-starters = await workspace.starters()
-for starter in starters:
-    print(starter.id, starter.title, starter.availability)
+```console
+uvx marimo-studio starters --target notebook.py
 ```
 
-Pass the selected returned `starter.id` as `starter=` to `create_view()`.
-`starter.settings` lists the values the starter accepts, such as a paper size.
-Pass the requested ones as `settings={"paper": "us-letter"}`, the title the starter writes
-into the view as `title=`, and `make_default=True` when the user asks for the new view to
-open at the notebook's main route.
-Build a slide deck from the starter titled `Reveal.js slides`. Resolve
-unavailable requirements before building. For an ordinary dashboard,
-the default starter creates an editable HTML page with notebook output hosts:
+Pass the starter ID to `view create --starter`. Pass starter settings as
+`--setting key=value` (for example `--setting paper=us-letter`), the display
+title as `--title`, and `--make-default` to serve the view at `/`. Build a
+slide deck from the starter titled `Reveal.js slides`. Resolve unavailable
+requirements before building. The default starter creates an editable HTML
+page with notebook result hosts:
 
 ```python
-import marimo_studio
-
-workspace = marimo_studio.agent.current_workspace()
+workspace = open_workspace("notebook.py")
 status = await workspace.status()
 if any(item.name == "dashboard" for item in status.views):
     view = workspace.view("dashboard")
@@ -172,41 +100,22 @@ else:
 await view.build()
 ```
 
-Use the requested name in place of `dashboard`. Finish that execution, then
-activate the view in a fresh code-mode call:
-
-```python
-import marimo_studio
-
-await marimo_studio.agent.current_workspace().view("dashboard").show()
-```
-
-To rename a view or move it to another starter, read
+To rename a view or replace its starter, read
 [authoring](references/authoring.md#rename-or-replace-a-view).
 
-For a notebook outside a Python project, the first view adds a
-[PEP 723](https://peps.python.org/pep-0723/) script header, the notebook's
-inline dependency list, and declares `marimo-studio` there. A `--sandbox`
-launch installs only those dependencies, and marimo records package installs
-there only in sandboxed sessions. After creating that view from an unsandboxed
-session, declare the notebook's own packages with
-`uv add --script notebook.py <package>`.
-`marimo-studio doctor --dependencies --target notebook.py` lists imports the
-header does not cover.
+For a standalone notebook outside a Python project, creating the first view
+adds a [PEP 723](https://peps.python.org/pep-0723/) inline script header with
+`marimo-studio`. Declare notebook packages with
+`uv add --script notebook.py <package>` and check missing declarations with
+`marimo-studio doctor --dependencies --target notebook.py`.
 
-`show()` activates the user's Studio tab. If build or activation fails, repair
-the reported problem before expanding the view. Terminal workflows use the
-view's preview URL to open the result.
+## Inspect and edit view source
 
-## Inspect and edit the owning source
-
-Acquire the view and inspect its editable documents:
+Inspect the view's editable documents and read its project instructions
+first:
 
 ```python
-import marimo_studio
-
-workspace = marimo_studio.agent.current_workspace()
-view = workspace.view("dashboard")
+view = open_workspace("notebook.py").view("dashboard")
 inspection = await view.inspect()
 print(inspection.root)
 for document in inspection.documents:
@@ -215,96 +124,110 @@ if any(doc.path.as_posix() == "AGENTS.md" for doc in inspection.documents):
     print((await view.read("AGENTS.md")).content)
 ```
 
-The project's `AGENTS.md` owns its actual source structure, adapters,
-dependencies, and toolchain. Preserve its accumulated decisions. Record durable
-audience, analytical goals, interaction priorities, and design choices there.
-Keep transient task status out of project instructions.
-Use the user's visual direction, then `DESIGN.md` if inspection lists it, then
+Preserve accumulated decisions in the project's `AGENTS.md`. For visual
+direction, follow the user's brief, then `DESIGN.md` if present, then
 [marimo's design guidance](https://raw.githubusercontent.com/marimo-team/marimo/refs/heads/main/DESIGN.md).
-Read the chosen design source before styling. Native notebook output is an
-opaque subtree, so theme it through projection variables on its host:
-`--marimo-cell-font`, `--marimo-cell-heading-font`, `--marimo-cell-foreground`,
-`--marimo-cell-accent` for links and marimo controls, and
-`--marimo-cell-font-size` for Markdown. The
-[styling guide](https://marimo-team.github.io/marimo-studio/guide/styling.md)
-lists the complete set.
+Theme native marimo output through CSS variables on its host
+(`--marimo-cell-font`, `--marimo-cell-heading-font`,
+`--marimo-cell-foreground`, `--marimo-cell-accent`,
+`--marimo-cell-font-size`). See the
+[styling guide](https://marimo-team.github.io/marimo-studio/guide/styling).
 
-Discover available cells with a compact inventory, then inspect the relevant
-producers before changing notebook results or projecting them:
+Inspect notebook cells before editing producers or adding hosts:
 
-```python
-import marimo_studio
-
-workspace = marimo_studio.agent.current_workspace()
-notebook = await workspace.inspect_notebook()
-for cell in notebook.cells:
-    print(cell.name, cell.definitions, cell.has_output_expression)
+```console
+uvx marimo-studio notebook inspect --target notebook.py
+uvx marimo-studio notebook inspect --target notebook.py \
+  --cell summary --include-code --context upstream
 ```
 
-Print selected fields. The full inspection record also contains the complete
-saved notebook. Read code for the chosen selector:
+Read [notebook analysis](references/notebook-analysis.md) before changing
+analytical cells. Keep data loading, transformations, controls, and shared
+results in notebook cells.
+
+Use guarded writes for existing editable documents:
 
 ```python
-import marimo_studio
-
-workspace = marimo_studio.agent.current_workspace()
-producer = await workspace.inspect_notebook(
-    selectors=("summary",), include_code=True, context="upstream"
-)
-for cell in producer.cells:
-    print(cell.name, cell.definitions, cell.code)
-```
-
-Substitute a selector discovered in the notebook. For analytical changes, read
-[notebook analysis](references/notebook-analysis.md). Keep data loading,
-transformations, controls, and shared results in notebook cells.
-
-Use guarded writes for existing editable documents. This example changes a
-heading in a Vanilla view after reading its current content:
-
-```python
-import marimo_studio
-
-view = marimo_studio.agent.current_workspace().view("dashboard")
+view = open_workspace("notebook.py").view("dashboard")
 document = await view.read("index.html")
 updated = document.content.replace("Current heading", "Quarterly revenue")
 await view.write("index.html", updated, expected_revision=document.revision)
 ```
 
-Confirm the intended text exists before replacing it. A `SourceConflictError`
-requires a fresh read and reconciliation with the concurrent edit. Filesystem
-tools can also edit `inspection.root`. Inspect again after external changes.
-Studio keeps build state in `<state_root>/<view>/.artifacts/`, and
-`workspace.status()` reports `state_root`. When `state_root` equals
-`view_root`, the build state sits in `.artifacts/` inside `inspection.root`.
-Leave `.artifacts/` and `.locks/` to Studio. Run Studio commands with the same
-`MARIMO_STUDIO_STATE_DIR` value as the Studio server, so both read one build
-state.
+A `SourceConflictError` means another edit landed first: read again, merge,
+and write against the new revision. You can also edit files under
+`inspection.root` directly, then inspect again. Leave `.artifacts/` and
+`.locks/` to Studio, and keep `MARIMO_STUDIO_STATE_DIR` consistent across
+commands. For new files, manifest edits, and publication holds, read
+[authoring](references/authoring.md).
 
-For new files, manifest changes, multi-file edits, or recovery, read
-[authoring](references/authoring.md). Publication holds delay artifact
-replacement but do not make source writes atomic. Keep source organized around
-focused components and use the project's formatter when available.
-
-Add browser packages as the project's `AGENTS.md` describes. An HTML view
-references a pinned URL with a `<script src>` tag or a module `import`. React,
-Svelte, Reveal.js, and Notebook Kit views build with a frozen `deno.lock`, so a
-new package needs one intentional update from the view root with the Deno that
-Studio builds with. From code mode, run it through the kernel's Python with the
-project's flags, such as `--package-json` for Svelte, then build:
+To add browser packages to a Deno-backed view (React, Svelte, Reveal.js,
+Notebook Kit), update `deno.lock` from `inspection.root` with the same Python
+environment's Deno module, using the project's flags (such as
+`--package-json` for Svelte), then build:
 
 ```python
 import subprocess
 import sys
 
-import marimo_studio
-
-view = marimo_studio.agent.current_workspace().view("dashboard")
+view = open_workspace("notebook.py").view("dashboard")
 root = (await view.inspect()).root
 add = ["add", "--frozen=false", "--save-exact", "npm:vega-embed@6"]
 subprocess.run([sys.executable, "-m", "deno", *add], cwd=root, check=True)
 await view.build()
 ```
+
+## Grant capabilities and declare values
+
+`view.toml` names the provider, what the page may do with the notebook, and
+any declared values or representation rules:
+
+```toml
+schema = 2
+provider = "marimo-studio/vanilla"
+capabilities = ["run", "controls", "values"]
+rules = ["rules.py"]
+
+[values.order-counts]
+variable = "orders"
+pointer = "/rows"
+transform = "transforms.py:count_by_region"
+accept = ["application/json"]
+```
+
+| Capability | The page may                                                       |
+| ---------- | ------------------------------------------------------------------ |
+| `run`      | Start the notebook's runtime and run cells                         |
+| `controls` | Set marimo controls and anywidget models in projected cells        |
+| `values`   | Read values for `mo-value`, `<marimo-output value>`, and page code |
+| `edit`     | Change and save the notebook source                                |
+| `execute`  | Run arbitrary code in the notebook's kernel                        |
+
+Starters grant `["run", "controls", "values"]`. Without `controls`, marimo
+controls render read-only and Lens does not appear. An empty `capabilities`
+list makes a read-only view.
+
+Use `[values.NAME]` when a view needs a transformed, narrowed, or
+type-pinned value from a notebook variable without sending code from the
+browser:
+
+- `variable` (required) names the notebook variable to read.
+- `pointer` (optional) is an
+  [RFC 6901 JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) into that
+  variable (for example `"/rows/0"`).
+- `transform` (optional) runs after the pointer: `"FILE.py:FUNCTION"` in the
+  view project directory, or one Python expression that evaluates to a
+  callable.
+- `accept` (optional) restricts the media types the value answers in (use
+  `"*/*"` for marimo's own display rendering). A page host whose read types
+  share no entry with `accept` fails the build with `value-not-acceptable`.
+- `rules` (optional top-level list) names `.py` files in the view project
+  that define `register(rules)` to register data and media converters ahead
+  of the defaults.
+
+Reference a declared value by its `NAME` in `mo-value="order-counts"`,
+`<marimo-output value="order-counts">`, or
+`await notebook.value("order-counts")`.
 
 ## Project notebook results
 
@@ -313,109 +236,176 @@ await view.build()
 | Complete displayed cell, including controls and errors   | `<marimo-cell name="summary"></marimo-cell>`        |
 | One Python object rendered by marimo                     | `<marimo-output value="chart"></marimo-output>`     |
 | JSON-compatible data or eager dataframe for browser code | `<strong mo-value="metrics.total"></strong>`        |
-| Files a provider renders, such as a Typst PDF            | `<marimo-output render="main.typ"></marimo-output>` |
+| Files a provider renders, such as a Typst or LaTeX PDF   | `<marimo-output render="main.typ"></marimo-output>` |
 
-Read a cell's `name`, `definitions`, and `has_output_expression` before choosing
-its projection. Prefer the exact existing cell name. Bind an alias with
-`workspace.bind()` only for an anonymous cell that needs a stable target. If a
-cell defines an object but does not display it, project the object with
-`marimo-output`. Check runtime output before projecting a cell with no output
-expression.
+Check each cell's `name`, `definitions`, and `has_output_expression` first.
+Name an anonymous cell's function in the notebook before projecting it with
+`<marimo-cell>`. Project a bound object that a cell does not display using
+`<marimo-output value="...">` or `mo-value="..."`.
 
-Never copy notebook-derived values or analytical claims into frontend source.
-Project metrics, dates, categories, chart inputs, and analytical prose from
-named notebook results. Literal UI copy and design constants can stay in the
-view. Keep native marimo output subtrees opaque and authored hosts inside
-`#app-shell`.
+Never hard-code notebook-derived numbers, dates, categories, or analytical
+claims in view source. Keep native marimo output subtrees opaque and mount
+authored hosts inside `#app-shell`.
 
-Custom renderers must consume current projections, subscribe to updates, and
-link every kernel input to the rendered region. Keep labels and source
-references on authored regions. Read [projections](references/projections.md)
-for adapters, Arrow tables, dynamic selectors, and the complete source-linking
-contract. These conventions apply even when Lens is not installed.
+Browser code reaches the same notebook through the `marimo-studio` external
+import:
 
-Keep state only the view reads, such as an open panel or a slide number, in
-the URL fragment, and state Python reads in `mo.query_params()`. In `marimo
-run`, a different query selects a different Python session, even with
-`preserve_session`, and a fragment change stays in the current document and
-session. In `marimo edit`, tabs share one kernel.
-[Link views and keep state](https://marimo-team.github.io/marimo-studio/guide/navigation-and-sessions.md)
-has the complete URL contract.
+```js
+import { connect } from "marimo-studio";
 
-## Build, show, and verify
-
-After editing, build and check source freshness in the same call:
-
-```python
-import marimo_studio
-
-view = marimo_studio.agent.current_workspace().view("dashboard")
-build = await view.build()
-inspection = await view.inspect()
-print(build.revision, inspection.freshness)
-for issue in build.issues:
-    print(issue.severity, issue.code, issue.source, issue.message, issue.hint)
-print(await view.preview_url(runtime="server"))
+const notebook = await connect();
+notebook.subscribe((snapshot) => console.log(snapshot.cells));
+await notebook.run(["summary"]);
+const { value } = await notebook.value("order-counts");
 ```
 
-`build.issues` lists the warnings of a successful build. `marimo-studio view
-build` prints each as `warning <code>: <message>`, returns them under `issues`
-with `--json`, and exits with status 0. `view inspect` repeats the development
-build's warnings. Resolve or explain each warning before browser checks, because a build that only warned
-can still crash. A `svelte-check-store-rune-conflict` warning can build
-successfully and then fail the page with `view-script-error`.
+`connect()` resolves once notebook state arrives and shares the page's
+connection with its hosts. `notebook.cell(name)` returns a cell's latest
+`status`, `output`, `freshness`, and `error`. `run()` requires `run`, and
+`value()` requires `values` plus a declared value or selector. Failures
+reject with `StudioError` carrying a stable `code`.
 
-`inspect()` reports development freshness. For a run-mode server, build with
-`profile="production"`, request `preview_url(runtime="server", exact=True)`, and
-verify the displayed revision and application using [verification](references/verification.md).
-Failed builds retain the last successful artifact. Repair diagnostics before
-accepting a working preview as evidence of the edited source.
+Read [projections](references/projections.md) for Flechette Arrow tables,
+dynamic selectors (`data-marimo-allow="*"`), and linking custom charts to
+their producers for Lens. Keep view-only UI state in the URL fragment and
+Python-read state in `mo.query_params()`. See
+[Work in the Studio shell](https://marimo-team.github.io/marimo-studio/guide/work-in-studio).
 
-Building a view does not execute changed notebook Python. Run changed cells
-in the live notebook before checking their results. Static validation checks
-saved source. `view.validate(level="runtime")` runs isolated execution and
-cannot prove that the live session updated.
+## Build and validate
 
-Finish code-mode execution before opening its preview URL or waiting on the
-browser. Kernel-dependent browser interactions and waits belong in an external
-tool or interpreter. Keep the edit-mode notebook session open.
+After editing, build and inspect freshness and warnings:
 
-Wait for `html[data-marimo-studio-state="ready"]`, then verify the actual
-application. Studio readiness does not prove a chart rendered or a control's
-dependent values updated. For exact URLs, authentication, revision comparison,
-stalled readiness, plain-HTTP origins, or iPhone and Safari checks, read
-[verification](references/verification.md).
+```console
+uvx marimo-studio view build dashboard --target notebook.py
+uvx marimo-studio view inspect dashboard --target notebook.py
+```
 
-Exercise affected controls and navigation. Check projected values, analytical
-prose, and custom charts after a relevant input changes. Inspect wide and
-narrow screenshots with an image-capable tool for legible text, usable controls,
-and overflow. Report unavailable visual checks accurately. Leave the requested
-view visible after verification.
+`view build` prints warnings as `warning <code>: <message>` (and under
+`issues` with `--json`) while exiting 0. Resolve or explain every warning
+before handing off. A failed build retains the previous published artifact,
+so repair diagnostics before trusting a working page.
 
-Before delivery, choose [the runtime](references/delivery.md). The Python runtime keeps
-source and credentials on the server while sending projected outputs to
-visitors. The Browser runtime sends notebook source and browser-accessible data
-to visitors. The Prepared runtime sends prepared outputs and public files,
-including unselected states. Keep secrets out of browser delivery. A live preview does not prove
-an exported site's behavior. Verify the actual export over HTTP at the origin
-visitors open, as [verification](references/verification.md#verify-at-the-origin-people-open)
-shows.
+Building never runs notebook Python. Validate saved source and projection
+declarations first, then validate against a live run:
 
-Report the notebook, view, changed source, artifact revision, checks
-performed, and each build warning you kept with its reason. Keep the notebook
-and view runnable.
+```console
+uvx marimo-studio validate dashboard --target notebook.py
+uvx marimo-studio validate dashboard --target notebook.py --level runtime
+```
+
+Runtime validation checks that every projected cell ran and displayed output,
+every projected variable is bound, every value reads in the media types the
+page requests, and no producing cell failed. Failures carry codes such as
+`cell-execution-error`, `missing-variable`, `projected-cell-empty`, or
+`not-json-serializable`. See [verification](references/verification.md) for
+the Python API.
+
+### How commands reach a marimo host
+
+`validate --level runtime`, `notebook inspect --runtime`, `open`, and
+`view export` connect to a marimo host:
+
+- If a running marimo host already serves the notebook, `validate`,
+  `notebook inspect`, and `open` attach to it and read its current results
+  (ask the user to save unsaved edits first, or cells report
+  `cell-runtime-incomplete`).
+- Otherwise they start `marimo edit --headless` with `--marimo` (default
+  `marimo`) and run every cell once. `view export` always starts a private
+  host on a copy of the notebook folder.
+- Pass notebook packages in `--marimo` and extra marimo flags after `--`:
+
+```console
+uvx marimo-studio validate dashboard --target notebook.py --level runtime \
+  --marimo "uv run --with polars marimo" -- --sandbox
+```
+
+`--runtime-timeout` bounds runtime validation and inspection (60 seconds by
+default). `validate`, `notebook inspect`, and `view export` stop any host
+they started before returning.
+
+## Open views and use Lens
+
+```console
+uvx marimo-studio open notebook.py
+```
+
+`open` builds any unbuilt views, rebuilds on source edits, and prints the
+Studio shell link plus one link per view (or one JSON object with `studio`
+and `views[].url` under `--json`). Give the user those links. Run it in the
+background and stop it with Ctrl+C or `SIGTERM`.
+
+With `marimo-lens` installed in the notebook's environment, every view under
+`open` whose `view.toml` grants `controls` mounts the notebook's Lens dock
+automatically outside `#app-shell`. Read [lens](references/lens.md) to enable
+Lens, link custom charts or authored regions, and address selections.
+
+## Export a view as static files
+
+```console
+uvx marimo-studio view export dashboard --target notebook.py -o dist/dashboard
+```
+
+With the default `server` host, `view export` builds the view for
+production, runs the notebook on a private marimo host, and records cells,
+projected outputs, declared values, controls, and renders into a
+marimo-export recording (`recording.json`, `states/`, `media/`) beside the
+view page. The destination must be empty unless `--force` is passed, and is
+replaced atomically.
+
+Serve the exported folder over HTTPS or at `localhost` (for example
+`python -m http.server --directory dist/dashboard`) because the page verifies
+SHA-256 digests with Web Crypto. With `host = "browser"` in workspace
+configuration, `view export` writes a Pyodide browser-host bundle instead of
+a recording.
+
+To let readers switch controls between recorded states, add `states.yaml`
+beside `view.toml` and grant `controls`:
+
+```yaml
+default_state: default
+states:
+  default: {}
+matrix:
+  threshold: [0.25, 0.5, 0.75]
+  region: [[North], [South]]
+```
+
+Each key names a notebook variable holding a control, and each value matches
+what its frontend sends (such as a one-item list for a dropdown). Omit
+`reads`, `outputs`, and `rules` from `states.yaml`: Studio takes those from
+the view's hosts and `view.toml`.
+
+Export caveats:
+
+- A wildcard host (`data-marimo-allow="*"`) fails `view export` with
+  `export-error`: replace it with literal hosts or `[values.NAME]` entries.
+- An unbound variable warns with `value-missing` and an unavailable
+  representation warns with `value-unavailable`, while a failing read (such
+  as a broken transform or nondeterministic value) fails the export.
+
+From Python:
+
+```python
+from pathlib import Path
+
+result = await view.export(Path("dist/dashboard"))
+print(result.output, result.files, [warning.code for warning in result.warnings])
+```
+
+Report the notebook, view, changed files, artifact revision, checks run, and
+any kept build warnings with their reasons.
 
 ## Read a conditional reference
 
-Read a packaged reference from the same installation:
+Read a packaged reference from the installed package:
 
 ```python
-import marimo_studio
+import agent_plugins
 
-print(marimo_studio.agent.skill().file("references/projections.md").read_text())
+skill = agent_plugins.locate("marimo-studio").skill("marimo-studio")
+print(skill.file("references/projections.md").read_text())
 ```
 
-Use `help(view)` for operation signatures and
-`marimo_studio.agent.plugin()` for the complete plugin bundle. The
+Use `help(view)` for method signatures and the
 [documentation index](https://marimo-team.github.io/marimo-studio/llms.txt)
-routes broader guides. Check published APIs against the installed version.
+for full guides.

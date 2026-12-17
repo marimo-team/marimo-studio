@@ -5,15 +5,17 @@ from __future__ import annotations
 import asyncio
 from contextlib import suppress
 from functools import partial
+from pathlib import Path
 
 from marimo_studio._artifacts.inputs import build_input_state, project_source_snapshot
 from marimo_studio._artifacts.repository import read_artifact_state
-from marimo_studio._processes.provider_operation import (
-    raise_process_cleanup,
-    run_provider_operation,
+from marimo_studio._processes.cancellation import run_provider_operation
+from marimo_studio._processes.supervisor import raise_process_cleanup
+from marimo_studio._views.project_inspection import (
+    inspect_view_project,
+    project_provenance,
 )
-from marimo_studio._projections.resolved import ProjectionDiagnostic
-from marimo_studio._views.inspection import inspect_view_project, project_provenance
+from marimo_studio._views.projections.studio import ProjectionDiagnostic
 from marimo_studio._views.publication_hold import read_publication_hold
 from marimo_studio._views.records import (
     StudioDiagnostic,
@@ -22,12 +24,14 @@ from marimo_studio._views.records import (
     ViewInspection,
     ViewSourceFile,
 )
+from marimo_studio._workspace.config import load_studio, load_studio_definition
 from marimo_studio._workspace.generation import view_generation
 from marimo_studio._workspace.models import StudioDefinition, StudioWorkspace
 from marimo_studio._workspace.project_manifest import (
     VIEW_MANIFEST_DOCUMENT,
     load_view_project,
 )
+from marimo_studio._workspace.view_owners import require_view_generations
 from marimo_studio.errors import (
     ConfigurationError,
     MarimoStudioError,
@@ -118,10 +122,14 @@ def inspect_view_manifest(
     )
 
 
+def _failed(inspection: ProjectInspection) -> bool:
+    return any(item.severity == "error" for item in inspection.diagnostics)
+
+
 async def inspect_view(studio: StudioWorkspace, name: str) -> ViewInspection:
     """Inspect one provider project against the current notebook graph."""
-    from marimo_studio._views.resolve import resolve_studio
-    from marimo_studio.view_providers._host import provider_registry
+    from marimo_studio._providers.host.registry import provider_registry
+    from marimo_studio._views.project_inspection import resolve_studio
 
     project = studio.view(name)
     generation = await asyncio.to_thread(view_generation, project)
@@ -133,9 +141,11 @@ async def inspect_view(studio: StudioWorkspace, name: str) -> ViewInspection:
         project = await asyncio.to_thread(
             partial(load_view_project, project.root, locations=project.locations)
         )
-        project = provider_registry().validate_project(project)
+        project = await run_provider_operation(
+            lambda: provider_registry().validate_project(project)
+        )
         inspection = await inspect_view_project(project)
-        failed = any(item.severity == "error" for item in inspection.diagnostics)
+        failed = _failed(inspection)
         # Provenance can install the notebook's pixi environment, which the
         # provider operation cancels with this request.
         source = await run_provider_operation(
@@ -149,21 +159,20 @@ async def inspect_view(studio: StudioWorkspace, name: str) -> ViewInspection:
         # document discovery describe the same files as the returned revisions.
         confirmed = await inspect_view_project(project)
         if inspection != confirmed:
-            if not any(
-                item.severity == "error" for item in confirmed.diagnostics
-            ) or any(item.severity == "error" for item in inspection.diagnostics):
+            # Two passes that succeed on the same files agree, so differing
+            # successes mean the source changed. A failed pass, such as a
+            # provider command over its budget or a download that failed, is
+            # the result to report.
+            if not _failed(inspection) and not _failed(confirmed):
                 raise ConfigurationError(
                     "View source changed during inspection. Inspect again."
                 )
-            # Only the confirming pass failed, for example when a provider
-            # command exceeded its budget. Report that failure itself.
-            inspection = confirmed
-            source = await asyncio.to_thread(
-                project_source_snapshot, project, inspection, None
-            )
-        files_complete = not any(
-            item.severity == "error" for item in inspection.diagnostics
-        )
+            if _failed(confirmed):
+                inspection = confirmed
+                source = await asyncio.to_thread(
+                    project_source_snapshot, project, inspection, None
+                )
+        files_complete = not _failed(inspection)
     except (MarimoStudioError, OSError, UnicodeError, ValueError) as error:
         raise_process_cleanup(error)
         inspection = ProjectInspection(
@@ -184,7 +193,7 @@ async def inspect_view(studio: StudioWorkspace, name: str) -> ViewInspection:
         )
     state = await asyncio.to_thread(read_artifact_state, project, "development")
     projection_diagnostics: tuple[ProjectionDiagnostic, ...] = ()
-    if not any(item.severity == "error" for item in inspection.diagnostics):
+    if not _failed(inspection):
         resolved = await asyncio.to_thread(
             resolve_studio,
             studio,
@@ -290,3 +299,59 @@ def _projection_diagnostic(
         line=diagnostic.line,
         column=diagnostic.column,
     )
+
+
+async def inspect_notebook_view(
+    notebook: Path,
+    view: str,
+    *,
+    expected_catalog_generation: str | None = None,
+    expected_generation: str | None = None,
+) -> ViewInspection:
+    """Inspect source documents, diagnostics, and build state."""
+    from marimo_studio._providers.host.registry import provider_registry
+    from marimo_studio._views.sources import admit_source_owner
+
+    try:
+        studio = await asyncio.to_thread(load_studio, notebook)
+    except ConfigurationError as workspace_error:
+
+        def repair_inspection(
+            load_error: ConfigurationError = workspace_error,
+        ) -> ViewInspection:
+            definition = load_studio_definition(notebook)
+            try:
+                project = load_view_project(
+                    definition.view_root / view,
+                    locations=definition.locations,
+                )
+                provider_registry().validate_project(project)
+            except MarimoStudioError as error:
+                admit_source_owner(
+                    notebook,
+                    view,
+                    expected_catalog_generation=expected_catalog_generation,
+                    expected_generation=expected_generation,
+                )
+                result = inspect_view_manifest(definition, view, error)
+                if (
+                    expected_generation is not None
+                    and result.generation != expected_generation
+                ):
+                    raise ViewGenerationConflictError(view, result.generation) from None
+                if (
+                    expected_catalog_generation is not None
+                    and result.catalog_generation != expected_catalog_generation
+                ):
+                    raise WorkspaceGenerationConflictError() from None
+                return result
+            raise load_error from None
+
+        return await run_provider_operation(repair_inspection)
+    require_view_generations(
+        studio,
+        view,
+        expected_catalog_generation=expected_catalog_generation,
+        expected_generation=expected_generation,
+    )
+    return await inspect_view(studio, view)

@@ -6,12 +6,9 @@ import ast
 import hashlib
 import textwrap
 from collections import Counter
-from collections.abc import Iterable, Mapping
-from typing import TypeVar
+from collections.abc import Iterable
 
 from marimo_studio._notebook.records import CellRef
-
-_T = TypeVar("_T")
 
 
 def _is_marimo_markdown_call(value: ast.Call) -> bool:
@@ -140,73 +137,3 @@ def cell_refs(codes: Iterable[str]) -> tuple[CellRef, ...]:
         )
         occurrences[fingerprint] += 1
     return tuple(refs)
-
-
-def cell_ref_candidates(
-    ref: CellRef,
-    candidates: Iterable[tuple[CellRef, _T]],
-) -> tuple[_T, ...]:
-    """Return the semantic match or every layout-equivalent candidate."""
-    available = tuple(candidates)
-    semantic = tuple(
-        value
-        for candidate, value in available
-        if candidate.fingerprint == ref.fingerprint
-        and candidate.occurrence == ref.occurrence
-    )
-    if semantic:
-        return semantic
-    return tuple(
-        value
-        for candidate, value in available
-        if candidate.layout_fingerprint == ref.layout_fingerprint
-    )
-
-
-def safe_cell_ref_matches(
-    bindings: Mapping[str, CellRef],
-    candidates: Iterable[tuple[CellRef, str]],
-) -> dict[str, str]:
-    """Return unique matches that preserve distinct configured bindings."""
-    available = tuple(candidates)
-    resolved = {
-        alias: matches[0]
-        for alias, ref in bindings.items()
-        if len(matches := cell_ref_candidates(ref, available)) == 1
-    }
-    aliases_by_id: dict[str, list[str]] = {}
-    for alias, runtime_id in resolved.items():
-        aliases_by_id.setdefault(runtime_id, []).append(alias)
-    for aliases in aliases_by_id.values():
-        if len({bindings[alias] for alias in aliases}) > 1:
-            for alias in aliases:
-                resolved.pop(alias)
-    return resolved
-
-
-def safe_cell_ref_updates(
-    bindings: Mapping[str, CellRef],
-    updates: Mapping[str, CellRef],
-) -> dict[str, CellRef]:
-    """Return automatic updates that keep distinct bindings distinct."""
-    accepted = dict(updates)
-    while True:
-        effective = dict(bindings)
-        effective.update(accepted)
-        aliases_by_ref: dict[CellRef, list[str]] = {}
-        for alias, ref in effective.items():
-            aliases_by_ref.setdefault(ref, []).append(alias)
-
-        blocked: set[str] = set()
-        for aliases in aliases_by_ref.values():
-            original_refs = {bindings[alias] for alias in aliases if alias in bindings}
-            if len(original_refs) > 1:
-                blocked.update(
-                    alias
-                    for alias in aliases
-                    if alias in accepted and accepted[alias] != bindings.get(alias)
-                )
-        if not blocked:
-            return accepted
-        for alias in blocked:
-            accepted.pop(alias)

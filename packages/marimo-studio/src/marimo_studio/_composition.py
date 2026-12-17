@@ -1,327 +1,1020 @@
-"""Assemble pinned Marimo integrations behind Studio-owned contracts.
-
-This module is the construction point for server, kernel, browser,
-code-mode, notebook-inspection, runtime-probe, and export adapters. The rest of
-Studio asks for its own interfaces and records instead of importing private
-Marimo APIs throughout the product.
-
-Every factory validates the required Marimo release before exposing an
-adapter, and the browser projector checks that packaged assets identify the
-same release. Opening several lifecycle adapters is all-or-nothing: a partial
-setup is closed before the original startup failure returns to its owner.
-"""
+"""Assemble Studio's adapters behind the ports their consumers declare."""
 
 from __future__ import annotations
 
-import logging
+import asyncio
 import os
-from collections.abc import Iterable
+import shlex
+import shutil
+import socket
+import sys
+import tempfile
+from collections.abc import (
+    AsyncGenerator,
+    Awaitable,
+    Callable,
+    Mapping,
+    Sequence,
+)
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import TypeAlias, TypeVar
+from urllib.parse import parse_qs, quote, urlsplit
 
-import marimo_studio._delivery.assets as _assets
-from marimo_studio._browser_client.ports import CodeModeBridge
-from marimo_studio._compat.layout import (
-    MARIMO_FRONTEND_PATCH_SHA256,
-    MARIMO_RELEASE_COMMIT,
-    MARIMO_VERSION,
-    assert_pinned_release,
-)
-from marimo_studio._compat.patch import CompositeCloseHandle
-from marimo_studio._delivery.browser_ports import BrowserRuntimeProjector
-from marimo_studio._delivery.ports import ExportAdapters
-from marimo_studio._hosts.marimohub import sandbox_context
-from marimo_studio._notebook.ports import (
-    EnvironmentFlagBuilder,
-    LiveNotebookRunner,
-    NotebookWriteLock,
-    ScriptEnvironments,
-    StaticNotebookLoader,
-)
-from marimo_studio._server.cell_alias_policy import CellAliasSourcePolicy
-from marimo_studio._server.ports import (
-    AdapterLifecycle,
-    ASGIMiddlewareFactory,
-    CloseHandle,
-    ServerAdapters,
-)
-from marimo_studio._server.route_policy import StudioRoutePolicy
-from marimo_studio._server.security import (
-    ALLOWED_EMBED_ORIGINS_ENV,
-    TRUSTED_SERVER_RUNTIME_ENV,
-    SecurityPolicy,
-    parse_allowed_embed_origins,
-    parse_trusted_server_runtime,
+import anyio
+import httpx
+from marimo_export.host import (
+    CopyLimitError,
+    HostClient,
+    HostError,
+    hosts_directory,
+    measure_copy,
 )
 
-_LOGGER = logging.getLogger("marimo.studio")
+from marimo_studio._artifacts.retention import ArtifactLease
+from marimo_studio._capabilities.lens.client import ClientLens
+from marimo_studio._capabilities.lens.routes import routes as lens_routes
+from marimo_studio._capabilities.media.held import HeldMedia
+from marimo_studio._capabilities.media.routes import handles, output_files
+from marimo_studio._capabilities.values.client import ClientValueReader
+from marimo_studio._capabilities.values.port import ValueReader
+from marimo_studio._capabilities.values.routes import routes as value_routes
+from marimo_studio._capabilities.widgets.client import ClientWidgets
+from marimo_studio._capabilities.widgets.routes import routes as widget_routes
+from marimo_studio._delivery import workflow
+from marimo_studio._delivery.asgi_client import PageRequests, client_for
+from marimo_studio._delivery.export import ExportResult
+from marimo_studio._delivery.pages.assets import (
+    browser_assets_path,
+    validate_browser_sources,
+)
+from marimo_studio._delivery.pages.browser import BrowserWheel
+from marimo_studio._delivery.progress import StaticExportProgress
+from marimo_studio._delivery.published import PublishedViews
+from marimo_studio._delivery.recording import RECORD_TIMEOUT, Snapshot
+from marimo_studio._filesystem.errors import FolderTooLargeError
+from marimo_studio._gateway.app import Gateway, InBrowser, ViewSite
+from marimo_studio._gateway.auth import new_token
+from marimo_studio._gateway.files import Assets
+from marimo_studio._gateway.listeners import Serve, ViewListeners, loopback_socket
+from marimo_studio._gateway.origin import Public
+from marimo_studio._gateway.protocol.api import Upstream
+from marimo_studio._gateway.protocol.grants import serves
+from marimo_studio._gateway.protocol.relay import PING_INTERVAL
+from marimo_studio._gateway.record import HostRecordFile
+from marimo_studio._gateway.serving import ServingGateway
+from marimo_studio._gateway.startup import Failed, OpenRun
+from marimo_studio._gateway.studio import Studio
+from marimo_studio._host import operations
+from marimo_studio._host.adapter import StudioAdapter
+from marimo_studio._host.capability import Capability, Receive, Scope, Send
+from marimo_studio._host.grant import READS, Grant
+from marimo_studio._host.keys import new_shared_key
+from marimo_studio._host.operations import API_BASE
+from marimo_studio._host.values import Values
+from marimo_studio._notebook.host_runner import HostNotebookRunner
+from marimo_studio._notebook.ports import LiveNotebookRunner
+from marimo_studio._processes.cancellation import run_provider_operation
+from marimo_studio._processes.ownership import (
+    propagate_cancellation,
+    settle_ownership,
+)
+from marimo_studio._protocol import protocol
+from marimo_studio._renders.service import Renders
+from marimo_studio._upstream.connection import open_upstream, start_upstream
+from marimo_studio._upstream.discovery import process_liveness
+from marimo_studio._upstream.marimo import MarimoHost
+from marimo_studio._upstream.port import Credentials, UpstreamHost
+from marimo_studio._upstream.process_per_reader import ProcessPerReader
+from marimo_studio._views.build import build_view_project_sync
+from marimo_studio._workspace.config import discover_studio_definition, load_studio
+from marimo_studio._workspace.locations import ARTIFACT_DIRECTORY
+from marimo_studio._workspace.models import StudioWorkspace
+from marimo_studio._workspace.view_owners import VIEW_OWNER_DIRECTORY
+from marimo_studio._workspace_api.authoring import Authoring
+from marimo_studio._workspace_api.development import Development
+from marimo_studio._workspace_api.port import Views
+from marimo_studio._workspace_api.watcher import Watcher
+from marimo_studio.errors import (
+    ConfigurationError,
+    ExportError,
+    MarimoStudioError,
+    NoHostRecordError,
+)
+
+HOST_NAME = "Marimo Studio"
+_COPY_EXCLUDE = (ARTIFACT_DIRECTORY, ".locks", VIEW_OWNER_DIRECTORY)
+T = TypeVar("T")
+
+App: TypeAlias = Callable[[Scope, Receive, Send], Awaitable[None]]
 
 
-class _PrivateAdapterLifecycle:
-    def __init__(self, installers: Iterable[AdapterLifecycle]) -> None:
-        self._installers = tuple(installers)
+@dataclass(frozen=True)
+class Listener:
+    """A bound loopback socket and the ASGI app that answers it. The
+    composition owns the socket, and a server listens on it."""
 
-    def open(self) -> CloseHandle:
-        handles: list[CloseHandle] = []
-        try:
-            for installer in self._installers:
-                handles.append(installer.open())
-        except BaseException as setup_error:
-            try:
-                CompositeCloseHandle(handles).close()
-            except BaseException as cleanup_error:
-                raise setup_error from cleanup_error
-            raise
-        return CompositeCloseHandle(handles)
+    sock: socket.socket
+    app: App
 
 
-def create_browser_runtime_projector() -> BrowserRuntimeProjector:
-    """Construct the browser projector for the pinned Marimo release."""
-    validate_marimo_release()
-    from marimo_studio._compat.browser_runtime import PrivateBrowserRuntimeProjector
+@dataclass(frozen=True)
+class ViewLink:
+    """The link that opens one view in a browser, on the view's `origin`.
+    Under `open` its launch key establishes the view session once."""
 
-    validate_packaged_browser_release()
-    return PrivateBrowserRuntimeProjector(
-        version=MARIMO_VERSION,
-        commit=MARIMO_RELEASE_COMMIT,
-    )
+    view: str
+    origin: str
+    url: str
 
 
-def marimo_release_identity() -> dict[str, str]:
-    """Return the Marimo release required by every Studio adapter."""
-    return {
-        "version": MARIMO_VERSION,
-        "commit": MARIMO_RELEASE_COMMIT,
-    }
+@dataclass(frozen=True)
+class Assembly:
+    """A gateway in front of one upstream host and the record that will
+    publish it, served on loopback origins.
 
-
-def validate_packaged_browser_release() -> str:
-    """Validate packaged browser assets against the pinned Marimo release."""
-
-    _assets.validate_runtime_marimo_release(
-        version=MARIMO_VERSION,
-        commit=MARIMO_RELEASE_COMMIT,
-        patch_sha256=MARIMO_FRONTEND_PATCH_SHA256,
-    )
-    return MARIMO_VERSION
-
-
-def create_server_adapters() -> ServerAdapters:
-    """Construct Marimo adapters for one Studio server application."""
-    validate_marimo_release()
-    from marimo_studio._compat.kernel_values.authorization_key import (
-        initialize_projection_authorization_key,
-    )
-
-    initialize_projection_authorization_key()
-    from marimo_studio._compat.code_mode_adapter import PrivateCodeModeBridge
-    from marimo_studio._compat.kernel_values.host import PrivateKernelProjectionHost
-    from marimo_studio._compat.server.document_transaction import (
-        PrivateDocumentTransactionEvidence,
-    )
-    from marimo_studio._compat.server.editor_runtime import (
-        PrivateEditorRuntimeBootstrap,
-    )
-    from marimo_studio._compat.server.existing_session import (
-        PrivateExistingSessionAttachment,
-    )
-    from marimo_studio._compat.server.gateway import PrivateServerGateway
-    from marimo_studio._compat.server.notebook_save import (
-        PrivateNotebookSaveTransform,
-    )
-    from marimo_studio._compat.server.peer_state import PrivatePeerCommandRelay
-    from marimo_studio._compat.server.sandbox_runtime import PrivateSandboxRuntime
-    from marimo_studio._compat.server.session_cache import (
-        PrivateSessionCachePublication,
-    )
-    from marimo_studio._compat.server.session_replay import PrivateSessionReplay
-    from marimo_studio._compat.server.session_state import PrivateSessionState
-    from marimo_studio._compat.server.usage import PrivateUsageRoute
-
-    sessions = PrivateExistingSessionAttachment()
-    replay = PrivateSessionReplay()
-    persistence = PrivateNotebookSaveTransform(
-        CellAliasSourcePolicy(create_notebook_write_lock())
-    )
-    peer_commands = PrivatePeerCommandRelay()
-    session_cache = PrivateSessionCachePublication()
-    usage = PrivateUsageRoute()
-    sandbox_runtime = PrivateSandboxRuntime()
-    code_mode = PrivateCodeModeBridge()
-    return ServerAdapters(
-        server=PrivateServerGateway(),
-        editor_runtime=PrivateEditorRuntimeBootstrap(),
-        document_transactions=PrivateDocumentTransactionEvidence(),
-        session_state=PrivateSessionState(),
-        sessions=sessions,
-        replay=replay,
-        persistence=persistence,
-        projections=PrivateKernelProjectionHost(),
-        peer_commands=peer_commands,
-        browser=create_browser_runtime_projector(),
-        code_mode=code_mode,
-        lifecycle=_PrivateAdapterLifecycle(
-            (
-                sessions,
-                replay,
-                persistence,
-                peer_commands,
-                session_cache,
-                usage,
-                sandbox_runtime,
-                code_mode,
-            )
-        ),
-    )
-
-
-def create_security_policy() -> SecurityPolicy:
-    """Load the process security policy for one server composition.
-
-    Without an explicit trusted runtime setting, marimohub's proxy exposure
-    enables it: the hub already serves notebook output from its own origin, and
-    opaque preview frames would lack the hub sign-in cookie.
+    `origin` serves the host surface. For a notebook file, `studio_origin`
+    serves the Studio shell, `studio` is the link that opens it, and `views`
+    holds a link for each view on the view's own origin as the gateway
+    started. `opened` is the run that gives the notebook its results, and
+    None for a directory or a notebook whose views run in the browser.
+    `notebook` opens the marimo editor of a host Studio started, which shares
+    the views' session, and is None for a host Studio attached to.
+    `controls` reports whether the Studio API reads and sends widget state.
     """
-    policy = parse_allowed_embed_origins(os.environ.get(ALLOWED_EMBED_ORIGINS_ENV, ""))
-    trusted = parse_trusted_server_runtime(
-        os.environ.get(TRUSTED_SERVER_RUNTIME_ENV, "")
-    )
-    if trusted is None:
-        context = sandbox_context()
-        trusted = context is not None and context.host_origin
-        if trusted:
-            _LOGGER.info(
-                "marimohub proxy exposure serves this session on the hub origin, "
-                "so Server runtime views share it. Set %s=0 to keep them isolated.",
-                TRUSTED_SERVER_RUNTIME_ENV,
-            )
-    return SecurityPolicy(policy.allowed_embed_origins, trusted)
+
+    gateway: Gateway
+    record: HostRecordFile
+    origin: str
+    studio_origin: str | None = None
+    studio: str | None = None
+    views: tuple[ViewLink, ...] = ()
+    opened: OpenRun | None = None
+    notebook: str | None = None
+    controls: bool = False
+
+    @property
+    def url(self) -> str:
+        return self.record.record.url
 
 
-def install_presentation_authorization() -> CloseHandle:
-    """Install the process-wide Marimo presentation authorization adapter."""
-    validate_marimo_release()
-    from marimo_studio._compat.server.presentation_auth import (
-        PrivatePresentationAuthorization,
-    )
-
-    return PrivatePresentationAuthorization().open()
-
-
-def create_static_notebook_loader() -> StaticNotebookLoader:
-    """Construct the saved-notebook loader for the pinned Marimo release."""
-    validate_marimo_release()
-    from marimo_studio._compat.notebook import load_static_notebook
-
-    return load_static_notebook
-
-
-def create_notebook_write_lock() -> NotebookWriteLock:
-    """Construct Marimo's notebook lock for Studio's own notebook writes."""
-    validate_marimo_release()
-    from marimo_studio._compat.notebook import notebook_write_lock
-
-    return notebook_write_lock
-
-
-def create_runtime_probe() -> LiveNotebookRunner:
-    """Construct the isolated runtime probe for the pinned Marimo release."""
-    validate_marimo_release()
-    from marimo_studio._notebook.runtime_process import probe_runtime_isolated
-
-    return probe_runtime_isolated
-
-
-def create_worker_runtime_probe() -> LiveNotebookRunner:
-    """Construct the Marimo probe used inside an owned runtime worker."""
-    validate_marimo_release()
-    from marimo_studio._compat.runtime_probe import probe_runtime_in_worker
-
-    return probe_runtime_in_worker
-
-
-def create_environment_flag_builder() -> EnvironmentFlagBuilder:
-    """Construct notebook environment flags for the pinned Marimo release."""
-    validate_marimo_release()
-    from marimo_studio._compat.environment import inline_environment_flags
-
-    return inline_environment_flags
-
-
-def create_script_environments() -> ScriptEnvironments:
-    """Construct pixi script environments for the pinned Marimo release."""
-    validate_marimo_release()
-    from marimo_studio._compat.pixi_environment import PixiScriptEnvironments
-
-    return PixiScriptEnvironments()
-
-
-def create_code_mode_bridge() -> CodeModeBridge:
-    """Construct the bridge to the active Marimo code-mode request."""
-    validate_marimo_release()
-    from marimo_studio._compat.code_mode_adapter import PrivateCodeModeBridge
-
-    return PrivateCodeModeBridge()
-
-
-def create_export_adapters() -> ExportAdapters:
-    """Construct Marimo adapters for static browser export."""
-    validate_marimo_release()
-    _assets.validate_runtime_sources()
-    from marimo_studio._compat.static_export import static_runtime_config
-
-    return ExportAdapters(
-        browser=create_browser_runtime_projector(),
-        runtime_config=static_runtime_config,
-    )
-
-
-def programmatic_middleware(
+@asynccontextmanager
+async def compose_host(
     notebook: Path,
-    security_policy: SecurityPolicy | None = None,
     *,
-    route_policy: StudioRoutePolicy | None = None,
-) -> ASGIMiddlewareFactory:
-    """Construct Marimo middleware, using an explicit policy when supplied.
+    command: Sequence[str],
+    serve: Serve,
+    arguments: Sequence[str] = (),
+    environment: Mapping[str, str] | None = None,
+    report: Callable[[str], None] | None = None,
+) -> AsyncGenerator[Assembly]:
+    """Compose the Studio API for `notebook`, served through `serve` on
+    loopback ports the operating system picks.
 
-    The environment policy is read only when ``security_policy`` is omitted.
-    Host applications that compose Studio programmatically therefore own the
-    complete policy they pass to this boundary.
+    The upstream host is a running host that serves the notebook, or one
+    `command` starts with `arguments` added to `marimo edit`. The host
+    surface grants every operation the gateway serves and every value, on an
+    origin of its own. For a notebook file, the gateway also serves each
+    view from its current publication on an origin of the view's own, which
+    opens when the view appears and closes when it goes, and the Studio
+    shell and the workspace API on the Studio origin. The gateway renders
+    each view's renders from the notebook's results, except when the
+    notebook's host is `browser`: each view's page then runs the notebook in
+    a worker, its render hosts report `render-results-unavailable`, and the
+    upstream host runs no cells. A view without a publication is built
+    first, and a view whose build inputs change is built again while the
+    gateway serves. Otherwise a notebook without a live runtime gets one,
+    and its cells run once while the gateway serves. `report` receives the
+    message when that fails, and defaults to standard error. The context
+    returns once every origin serves, and the caller writes `record`.
+
+    Leaving the context ends that run, then closes the Studio origin, then
+    each view's origin, then the host surface, each ending its requests
+    before its listener stops. It then stops the development loop and
+    releases the views, closes the upstream connection and whatever the
+    locator started for it, and withdraws the record. Raises
+    `NoHostRecordError` when the started host publishes no record,
+    `ConfigurationError` when the host does not serve the notebook file, and
+    `ProtocolError` when a source checkout's browser assets are older than
+    its sources.
     """
-    validate_marimo_release()
-    _assets.validate_runtime_sources()
-    from marimo_studio._compat.server.programmatic import programmatic_middleware
+    environment = dict(os.environ if environment is None else environment)
+    if notebook.is_file():
+        await anyio.to_thread.run_sync(validate_browser_sources)
+    token = new_token()
+    async with AsyncExitStack() as stack:
+        host_socket = stack.enter_context(
+            await anyio.to_thread.run_sync(loopback_socket)
+        )
+        port = host_socket.getsockname()[1]
+        record = HostRecordFile(
+            hosts_directory(environment),
+            name=HOST_NAME,
+            url=f"http://127.0.0.1:{port}{API_BASE}",
+            token=token,
+        )
+        stack.callback(record.remove)
+        upstream, offered, capabilities = await _upstream(
+            stack, notebook, command, arguments, environment
+        )
+        editor = (
+            upstream.client.editor_url if isinstance(upstream, MarimoHost) else None
+        )
+        served = await _serve_notebook(
+            stack,
+            notebook,
+            upstream,
+            offered,
+            capabilities,
+            serve=serve,
+            token=token,
+            host=host_socket,
+            editor=editor,
+            framed_by=None,
+            in_editor=False,
+        )
+        if served.opened is not None:
+            tasks = await stack.enter_async_context(anyio.create_task_group())
+            stack.callback(tasks.cancel_scope.cancel)
+            tasks.start_soon(_open, served.opened, report or _to_stderr)
+        shell = served.shell
+        yield Assembly(
+            served.gateway,
+            record,
+            served.gateway.origin.url,
+            None if shell is None else shell.origin.url,
+            None if shell is None else shell.launch_link(),
+            served.views,
+            served.opened,
+            editor,
+            controls={operations.WIDGET_READ, operations.WIDGET_SEND}
+            <= {
+                operation
+                for capability in capabilities
+                for operation in capability.operations
+            },
+        )
 
-    return programmatic_middleware(
+
+@dataclass(frozen=True)
+class Attached:
+    """Studio for one notebook of the marimo host it runs in, served on
+    loopback origins. `launch` issues a link that opens the Studio shell at
+    a loopback name and establishes the Studio session once."""
+
+    launch: Callable[[str], str]
+
+
+@asynccontextmanager
+async def compose_attached(
+    notebook: Path,
+    upstream: UpstreamHost,
+    *,
+    serve: Serve,
+    framed_by: int,
+    report: Callable[[str], None],
+) -> AsyncGenerator[Attached]:
+    """Compose Studio for notebook file `notebook` in front of `upstream`,
+    a connection to the running marimo host Studio runs in, whose editor
+    page on loopback port `framed_by` frames the Studio shell.
+
+    Studio serves the views and the shell as `compose_host` serves them for
+    a notebook file, with no host surface and no Notebook pane, since the
+    shell runs beside marimo's editor. The shell's pages and the views'
+    pages name the editor's origin among their frame ancestors.
+
+    Studio never starts the notebook's runtime: the author's editor page
+    starts it when it connects, so marimo's editor never resumes a session
+    Studio started. The first launch link redeemed, which the dock does
+    when the author opens Studio's panel, gives the notebook results once:
+    Studio waits for the editor's runtime and runs the cells that have not
+    run in it, unless the views run the notebook in the browser. `report`
+    receives the message when that fails.
+
+    Leaving the context ends the open step, closes the Studio origin, then
+    each view's origin, stops the development loop, and closes `upstream`.
+    Raises `ConfigurationError` when `notebook` is not a file the host
+    serves, and `ProtocolError` when a source checkout's browser assets are
+    older than its sources.
+    """
+    async with AsyncExitStack() as stack:
+        stack.push_async_callback(upstream.aclose)
+        if not notebook.is_file():
+            raise ConfigurationError(f"{notebook} is not a notebook file")
+        await anyio.to_thread.run_sync(validate_browser_sources)
+        offered, capabilities = await _capabilities(stack, upstream, lens=True)
+        served = await _serve_notebook(
+            stack,
+            notebook,
+            upstream,
+            offered,
+            capabilities,
+            serve=serve,
+            token=new_token(),
+            host=None,
+            editor=None,
+            framed_by=framed_by,
+            in_editor=True,
+        )
+        if served.shell is None:
+            raise ConfigurationError(f"The marimo host does not serve {notebook}")
+        if served.opened is not None:
+            tasks = await stack.enter_async_context(anyio.create_task_group())
+            stack.callback(tasks.cancel_scope.cancel)
+            tasks.start_soon(_open_when_shown, served.shell, served.opened, report)
+        yield Attached(served.shell.launch_link)
+
+
+@dataclass(frozen=True)
+class _Served:
+    """What Studio serves for one notebook: the gateway, the Studio shell
+    for a notebook file, the link of each view as the gateway started, and
+    the step that gives the notebook its results, which the caller begins."""
+
+    gateway: Gateway
+    shell: Studio | None
+    views: tuple[ViewLink, ...]
+    opened: OpenRun | None
+
+
+async def _serve_notebook(
+    stack: AsyncExitStack,
+    notebook: Path,
+    upstream: UpstreamHost,
+    offered: frozenset[str],
+    capabilities: Sequence[Capability],
+    *,
+    serve: Serve,
+    token: str,
+    host: socket.socket | None,
+    editor: str | None,
+    framed_by: int | None,
+    in_editor: bool,
+) -> _Served:
+    """Serve `notebook` in front of `upstream` until `stack` closes.
+
+    `host`, when given, serves the gateway's host surface. For a notebook
+    file, Studio also serves the views, each on an origin of its own, and
+    the Studio shell, whose workspace links marimo's editor at `editor`.
+    `framed_by`, when given, is the loopback port of marimo's editor page,
+    which frames the shell. A notebook file whose views read the host's
+    results gets an open step, `in_editor` when marimo's editor owns its
+    runtime.
+    """
+    studio_socket = (
+        stack.enter_context(await anyio.to_thread.run_sync(loopback_socket))
+        if notebook.is_file()
+        else None
+    )
+    opened = notebook_id = browser = None
+    if notebook.is_file():
+        notebook_id = await upstream.resolve(notebook)
+        if notebook_id is None:
+            raise ConfigurationError(f"The marimo host does not serve {notebook}")
+        browser = await anyio.to_thread.run_sync(_in_browser, notebook)
+    if notebook_id is not None and browser is None:
+        opened = OpenRun(upstream, notebook_id, in_editor=in_editor)
+    site = development = None
+    if notebook_id is not None and studio_socket is not None:
+        development = await stack.enter_async_context(
+            Development(notebook, watching=Watcher, editor=editor)
+        )
+        studio_port = studio_socket.getsockname()[1]
+        site = ViewSite(
+            notebook_id,
+            development,
+            browser_assets_path(),
+            framing=(studio_port,) if framed_by is None else (studio_port, framed_by),
+            renders=None
+            if browser is not None
+            else await _renders(
+                stack, upstream, offered, notebook_id, development, notebook
+            ),
+            browser=browser,
+        )
+    # A gateway without a host surface serves only the views' origins.
+    port = 0 if host is None else host.getsockname()[1]
+    gateway = _gateway(upstream, offered, capabilities, token, port, site)
+    if host is None:
+        stack.push_async_callback(gateway.aclose)
+    else:
+        await _served(stack, serve, gateway, host)
+    shell = None
+    views: list[ViewLink] = []
+    if development is not None and studio_socket is not None:
+        authoring = Authoring(development)
+        listeners = await stack.enter_async_context(
+            ViewListeners(gateway, authoring, serve)
+        )
+        for view in development.views():
+            origin = await listeners.serving(view.name)
+            if origin is not None:
+                views.append(
+                    ViewLink(view.name, origin.origin.url, origin.launch_link())
+                )
+        shell = Studio(
+            authoring,
+            port=studio_socket.getsockname()[1],
+            assets=Assets(browser_assets_path()),
+            launch=listeners.launch,
+            ping=PING_INTERVAL,
+            framed_by=framed_by,
+        )
+        await _served(stack, serve, shell, studio_socket)
+    return _Served(gateway, shell, tuple(views), opened)
+
+
+async def _served(
+    stack: AsyncExitStack, serve: Serve, app: Gateway | Studio, sock: socket.socket
+) -> None:
+    """Serve `app` on `sock` until `stack` closes, which ends the app's
+    requests before its listener stops."""
+    await stack.enter_async_context(serve(app, sock))
+    stack.push_async_callback(app.aclose)
+
+
+def _in_browser(notebook: Path) -> InBrowser | None:
+    """The notebook and the marimo wheel its pages run it with, when its host is
+    `browser`. Its views' pages then run it in a worker of their own."""
+    definition = discover_studio_definition(notebook)
+    if definition is None or definition.default_host != "browser":
+        return None
+    return InBrowser(notebook, BrowserWheel.read(browser_assets_path()))
+
+
+@asynccontextmanager
+async def _open_snapshot(
+    notebook: Path,
+    studio: StudioWorkspace,
+    view: str,
+    lease: ArtifactLease,
+    controls: frozenset[str],
+    member_bytes: int,
+    *,
+    command: Sequence[str],
+    arguments: Sequence[str] = (),
+    environment: Mapping[str, str] | None = None,
+) -> AsyncGenerator[Snapshot]:
+    """Serve a view in process against a private notebook run for recording."""
+    environment = dict(os.environ if environment is None else environment)
+    async with AsyncExitStack() as stack:
+        view_socket = stack.enter_context(
+            await anyio.to_thread.run_sync(loopback_socket)
+        )
+        port = view_socket.getsockname()[1]
+        upstream, ids = await _enter_host(
+            stack,
+            command,
+            start_upstream(
+                notebook,
+                command=command,
+                arguments=arguments,
+                environment=environment,
+                copy=True,
+                exclude=_COPY_EXCLUDE,
+            ),
+        )
+        notebook_id = _file_id(notebook, ids)
+        offered, capabilities = await _capabilities(
+            stack, upstream, value_bytes=member_bytes
+        )
+        published = PublishedViews(studio, {view: lease})
+        renders = await _renders(
+            stack, upstream, offered, notebook_id, published, notebook
+        )
+        site = ViewSite(
+            notebook_id,
+            published,
+            browser_assets_path(),
+            exported=READS | {operations.WIDGET_SEND} if controls else READS,
+            controls=controls,
+            renders=renders,
+        )
+        gateway = _gateway(upstream, offered, capabilities, new_token(), port, site)
+        stack.push_async_callback(gateway.aclose)
+        outcome = await OpenRun(upstream, notebook_id).run()
+        if isinstance(outcome, Failed):
+            raise ExportError(
+                f"Studio could not run the notebook's cells: {outcome.message}"
+            )
+        origin = gateway.view(view, port)
+        async with client_for(origin, port=port) as (http, transport):
+            await _open_session(http, origin.launch_link())
+            session = "; ".join(
+                f"{cookie.name}={cookie.value}" for cookie in http.cookies.jar
+            )
+            surface = HostClient(
+                f"{origin.origin.url}/{quote(view, safe='')}{API_BASE}",
+                session,
+                key_factory=new_shared_key,
+                transport=PageRequests(transport, origin.origin.url, session),
+                adapters=(StudioAdapter(),),
+            )
+            async with surface:
+                yield Snapshot(surface, http, renders)
+
+
+async def export_view(
+    notebook: Path,
+    view: str,
+    output: Path,
+    *,
+    force: bool,
+    command: Sequence[str],
+    arguments: Sequence[str] = (),
+    environment: Mapping[str, str] | None = None,
+    progress: Callable[[StaticExportProgress], None] | None = None,
+    record_timeout: float = RECORD_TIMEOUT,
+) -> ExportResult:
+    """Build and export a static view of `notebook`."""
+    return await workflow.export_view(
         notebook,
-        create_server_adapters,
-        security_policy if security_policy is not None else create_security_policy(),
-        route_policy=route_policy,
+        view,
+        output,
+        force=force,
+        open_snapshot=partial(
+            _open_snapshot,
+            command=command,
+            arguments=arguments,
+            environment=environment,
+        ),
+        progress=progress,
+        record_timeout=record_timeout,
     )
 
 
-def own_programmatic_lifespans(app: Any) -> Any:
-    """Bind mounted Marimo resources to the returned application lifespan."""
-    validate_marimo_release()
-    from marimo_studio._compat.server.programmatic import (
-        own_programmatic_lifespans as own,
+def create_notebook_runner(
+    command: Sequence[str],
+    *,
+    arguments: Sequence[str] = (),
+    environment: Mapping[str, str] | None = None,
+) -> LiveNotebookRunner:
+    """The runner that gives a notebook results on a running host that serves
+    it, or on one `command` starts with `arguments` added to `marimo edit`.
+    Raises `NoHostRecordError` when the started host publishes no record."""
+    return HostNotebookRunner(
+        lambda notebook: _connect(notebook, command, arguments, environment),
+        _reader,
     )
 
-    return own(app)
+
+async def _open_session(http: httpx.AsyncClient, link: str) -> None:
+    """Redeem a launch link as its launch page does, so `http` holds the
+    view session."""
+    parts = urlsplit(link)
+    key = parse_qs(parts.fragment)["key"][0]
+    origin = f"{parts.scheme}://{parts.netloc}"
+    response = await http.post(
+        f"{parts.path}?{parts.query}",
+        json={"key": key},
+        headers={"Origin": origin, "Sec-Fetch-Site": "same-origin"},
+    )
+    if response.status_code != 204:
+        raise ExportError(f"Studio could not open the view: {response.status_code}")
 
 
-def _construct_kernel_lifespan(value: None) -> Any:
-    from marimo_studio._compat.kernel_values.kernel import kernel_lifespan as construct
-
-    return construct(value)
-
-
-def kernel_lifespan(value: None) -> Any:
-    """Construct the Marimo kernel integration for one kernel lifespan."""
-    validate_marimo_release()
-    return _construct_kernel_lifespan(value)
+def _missing_program(program: str) -> ConfigurationError:
+    return ConfigurationError(
+        f"{program!r} is not on PATH. Pass --marimo the full command that runs marimo."
+    )
 
 
-def validate_marimo_release() -> str:
-    """Validate every private capability against the pinned release."""
-    return assert_pinned_release()
+def _folder_too_large(error: CopyLimitError) -> FolderTooLargeError:
+    return FolderTooLargeError(
+        f"{error.path} needs at least {error.size / 1_000_000:,.0f} MB copied "
+        f"for each reader. The limit is {error.limit / 1_000_000:,.0f} MB. "
+        "Raise --max-copy-size, move read-only data out of the folder, or set "
+        "TMPDIR to a folder on the notebook's filesystem if it can clone files.",
+        path=error.path,
+        size=error.size,
+        limit=error.limit,
+    )
+
+
+def _file_id(
+    notebook: Path, ids: tuple[protocol.NotebookId, ...]
+) -> protocol.NotebookId:
+    if len(ids) != 1:
+        raise ConfigurationError(f"The marimo host does not serve {notebook}")
+    return ids[0]
+
+
+class HostStartupError(MarimoStudioError):
+    """Report a managed launch or readiness failure."""
+
+    code = "host-startup-error"
+
+    def __init__(
+        self,
+        command: str,
+        cause: str,
+        *,
+        host_code: str | None = None,
+        host_status: int | None = None,
+    ) -> None:
+        super().__init__(f"The marimo host did not become ready. {cause}")
+        self.command = command
+        self.cause = cause
+        self.host_code = host_code
+        self.host_status = host_status
+        if host_code == "unsupported-protocol":
+            self.public_hint = NoHostRecordError.public_hint
+
+    def diagnostic_details(self) -> dict[str, object]:
+        details: dict[str, object] = {"command": self.command, "cause": self.cause}
+        if self.host_code is not None:
+            details["host_code"] = self.host_code
+        if self.host_status is not None:
+            details["host_status"] = self.host_status
+        return details
+
+
+async def _enter_host(
+    stack: AsyncExitStack,
+    command: Sequence[str],
+    host: AbstractAsyncContextManager[T],
+) -> T:
+    try:
+        return await stack.enter_async_context(host)
+    except FileNotFoundError as error:
+        if error.filename != command[0]:
+            raise
+        raise _missing_program(command[0]) from None
+    except CopyLimitError as error:
+        raise _folder_too_large(error) from None
+    except HostError as error:
+        if error.code == "no-host-record":
+            raise NoHostRecordError(shlex.join(command), str(error)) from error
+        raise HostStartupError(
+            shlex.join(command),
+            str(error),
+            host_code=error.code,
+            host_status=error.status,
+        ) from error
+    except RuntimeError as error:
+        raise HostStartupError(shlex.join(command), str(error)) from error
+    except ValueError as error:
+        raise ConfigurationError(str(error)) from error
+
+
+@asynccontextmanager
+async def _connect(
+    notebook: Path,
+    command: Sequence[str],
+    arguments: Sequence[str],
+    environment: Mapping[str, str] | None,
+) -> AsyncGenerator[UpstreamHost]:
+    async with AsyncExitStack() as stack:
+        yield await _enter_host(
+            stack,
+            command,
+            open_upstream(
+                notebook, command=command, arguments=arguments, environment=environment
+            ),
+        )
+
+
+async def _upstream(
+    stack: AsyncExitStack,
+    notebook: Path,
+    command: Sequence[str],
+    arguments: Sequence[str],
+    environment: Mapping[str, str],
+) -> tuple[UpstreamHost, frozenset[str], list[Capability]]:
+    upstream = await stack.enter_async_context(
+        _connect(notebook, command, arguments, environment)
+    )
+    offered, capabilities = await _capabilities(stack, upstream, lens=True)
+    return upstream, offered, capabilities
+
+
+async def _capabilities(
+    stack: AsyncExitStack,
+    upstream: UpstreamHost,
+    *,
+    value_bytes: int | None = None,
+    lens: bool = False,
+) -> tuple[frozenset[str], list[Capability]]:
+    """The operations `upstream` offers, and the capabilities `stack` owns
+    in front of it. `lens` adds the notebook's Lens dock, which authoring
+    pages under `open` show, beside the widgets that drive it, when the
+    upstream host runs scratch code."""
+    offered = frozenset(await upstream.operations())
+    held = HeldMedia() if value_bytes is None else HeldMedia(budget=value_bytes)
+    stack.callback(held.clear)
+    client = _client(upstream)
+    capabilities: list[Capability] = []
+    reader = _reader(upstream, offered, max_bytes=value_bytes)
+    if reader is not None:
+        capabilities.append(
+            Capability({**value_routes(reader, held), **handles(held, upstream)})
+        )
+    editor = upstream.credentials is Credentials.EDITOR
+    if editor:
+        capabilities.append(Capability({}, output_files(upstream)))
+    if client is not None and (
+        editor or {operations.WIDGET_SEND, operations.WIDGET_READ} <= offered
+    ):
+        capabilities.append(Capability(widget_routes(ClientWidgets(client))))
+        if lens and operations.RUNTIME_EXECUTE in offered:
+            capabilities.append(Capability(lens_routes(ClientLens(client))))
+    return offered, capabilities
+
+
+def _client(upstream: UpstreamHost) -> HostClient | None:
+    """The host client behind a connection to a marimo host."""
+    return upstream.client if isinstance(upstream, MarimoHost) else None
+
+
+def _reader(
+    upstream: UpstreamHost, offered: frozenset[str], *, max_bytes: int | None = None
+) -> ValueReader | None:
+    client = _client(upstream)
+    if (
+        client is None
+        or not {operations.VALUE_READ, operations.RUNTIME_EXECUTE} & offered
+    ):
+        return None
+    return ClientValueReader(client, max_bytes=max_bytes)
+
+
+async def _renders(
+    stack: AsyncExitStack,
+    upstream: UpstreamHost,
+    offered: frozenset[str],
+    notebook_id: protocol.NotebookId,
+    views: Views,
+    notebook: Path,
+) -> Renders | None:
+    """The render service `stack` owns for the views of `notebook`, or None
+    when the upstream host offers no way to read values."""
+    reader = _reader(upstream, offered)
+    if reader is None:
+        return None
+    return await stack.enter_async_context(
+        Renders(upstream, reader, notebook_id, views, notebook)
+    )
+
+
+def _gateway(
+    upstream: UpstreamHost,
+    offered: frozenset[str],
+    capabilities: Sequence[Capability],
+    token: str,
+    port: int,
+    site: ViewSite | None,
+) -> Gateway:
+    return Gateway(
+        upstream,
+        offered=offered,
+        capabilities=capabilities,
+        grant=Grant(
+            serves(op for capability in capabilities for op in capability.operations),
+            Values(any_selector=True),
+        ),
+        token=token,
+        port=port,
+        site=site,
+    )
+
+
+async def _open(opened: OpenRun, report: Callable[[str], None]) -> None:
+    outcome = await opened.run()
+    if isinstance(outcome, Failed):
+        report(f"Studio could not run the notebook's cells: {outcome.message}")
+
+
+async def _open_when_shown(
+    shell: Studio, opened: OpenRun, report: Callable[[str], None]
+) -> None:
+    """`_open` once a launch link first establishes the shell's session."""
+    await shell.sessions.established.wait()
+    await _open(opened, report)
+
+
+def _to_stderr(message: str) -> None:
+    sys.stderr.write(message + "\n")
+
+
+@dataclass(frozen=True)
+class ReaderAssembly:
+    """A serving gateway for readers and the listener that serves it.
+
+    `url` is where readers open the views, the public origin and base path,
+    and `views` holds each view's address below it.
+    """
+
+    gateway: ServingGateway
+    listener: Listener
+    url: str
+    views: tuple[ViewLink, ...]
+
+
+@dataclass(frozen=True, kw_only=True)
+class _ReaderUpstream(Upstream):
+    alive: Callable[[], bool]
+
+
+@asynccontextmanager
+async def compose_readers(
+    notebook: Path,
+    *,
+    command: Sequence[str],
+    arguments: Sequence[str] = (),
+    environment: Mapping[str, str] | None = None,
+    host: str,
+    port: int,
+    origin: str | None,
+    base: str,
+    password: str | None,
+    limit: int,
+    idle: float,
+    copy_limit: int,
+    report: Callable[[str], None] | None = None,
+) -> AsyncGenerator[ReaderAssembly]:
+    """Serve the views of `notebook` to readers, each on a marimo host of
+    their own, at `host` and `port`.
+
+    Each view is served from its production publication, built first when
+    it has none that is current. `command` with `arguments` starts each
+    reader's `marimo edit` on a private copy of the notebook's folder, and
+    its cells run once. At most `limit` readers hold a host, and a host idle
+    for `idle` seconds is reclaimed. Where the filesystem cannot clone the
+    folder's files, a copy may hold at most `copy_limit` bytes. Readers
+    open the views at `origin`, which defaults to the address Studio listens
+    on, below the path prefix `base` a proxy keeps. `password`, when given,
+    is what readers enter once. `report` receives the message when a
+    reader's cells fail to run, and defaults to standard error. Leaving the
+    context stops the gateway, stops every reader's host and removes its
+    copy, then closes the socket and releases the views.
+
+    Raises `ConfigurationError` for a notebook whose views run in the
+    browser, for an origin that is not one, and when Studio listens on every
+    interface without an origin, `FolderTooLargeError` for a folder above
+    `copy_limit` without clones, `ProtocolError` when a source checkout's
+    browser assets are older than its sources, and the build's error when a
+    view fails to build.
+    """
+    environment = dict(os.environ if environment is None else environment)
+    wildcard = host in {"0.0.0.0", "::", ""}
+    if origin is None and wildcard:
+        raise ConfigurationError(
+            "Studio listens on every interface. Pass --origin with the "
+            "address readers open, such as https://notebooks.example.com."
+        )
+    if origin is not None:
+        try:
+            Public.of(origin, None)
+        except ValueError as error:
+            raise ConfigurationError(str(error)) from None
+    await anyio.to_thread.run_sync(validate_browser_sources)
+    studio = await anyio.to_thread.run_sync(load_studio, notebook)
+    if studio.default_host == "browser":
+        raise ConfigurationError(
+            f'{notebook.name} sets host = "browser", so its views run in each '
+            "reader's browser. Export them with `marimo-studio view export` and "
+            "serve the folder from a static file server."
+        )
+    search_path = os.pathsep.join(os.get_exec_path(environment))
+    program = await anyio.to_thread.run_sync(
+        partial(shutil.which, command[0], path=search_path)
+    )
+    if program is None:
+        raise _missing_program(command[0])
+    try:
+        await anyio.to_thread.run_sync(
+            partial(measure_copy, notebook, exclude=_COPY_EXCLUDE, limit=copy_limit)
+        )
+    except CopyLimitError as error:
+        raise _folder_too_large(error) from None
+    async with AsyncExitStack() as stack:
+        leases: dict[str, ArtifactLease] = {}
+        for name in studio.views:
+            lease = await run_provider_operation(
+                partial(
+                    build_view_project_sync, studio.view(name), profile="production"
+                ),
+                discard=lambda built: built.close(),
+            )
+            stack.push_async_callback(_finish_reader_cleanup, lease.close)
+            leases[name] = lease
+        views = PublishedViews(studio, leases)
+        listener, cancelled = await settle_ownership(
+            asyncio.to_thread(_listening_socket, host, port)
+        )
+        stack.enter_context(listener)
+        propagate_cancellation(cancelled)
+        bound = listener.getsockname()[1]
+        authority = f"[{host}]" if ":" in host else host
+        listening = None if wildcard else f"{authority}:{bound}"
+        public = Public.of(origin or f"http://{listening}", listening)
+        # Reader hosts publish their records in a private state directory,
+        # so local clients that discover hosts never reach a reader's copy.
+        state, cancelled = await settle_ownership(
+            asyncio.to_thread(tempfile.mkdtemp, prefix="marimo-studio-reader-state-")
+        )
+        stack.push_async_callback(
+            _finish_reader_cleanup, partial(shutil.rmtree, state, ignore_errors=True)
+        )
+        propagate_cancellation(cancelled)
+        readers = await stack.enter_async_context(
+            ProcessPerReader(
+                partial(
+                    _reader_upstream,
+                    notebook,
+                    command=command,
+                    arguments=arguments,
+                    environment={**environment, "XDG_STATE_HOME": os.fsdecode(state)},
+                    copy_limit=copy_limit,
+                    views=views,
+                    report=report or _to_stderr,
+                ),
+                limit=limit,
+                idle=idle,
+                alive=lambda upstream: upstream.alive(),
+            )
+        )
+        gateway = ServingGateway(
+            views,
+            browser_assets_path(),
+            readers,
+            public=public,
+            base=base,
+            home=studio.default_view,
+            password=password,
+        )
+        stack.push_async_callback(gateway.aclose)
+        url = f"{public.url}{base}/"
+        yield ReaderAssembly(
+            gateway,
+            Listener(listener, gateway),
+            url,
+            tuple(
+                ViewLink(name, public.url, f"{url}{quote(name, safe='')}/")
+                for name in leases
+            ),
+        )
+
+
+@asynccontextmanager
+async def _reader_upstream(
+    notebook: Path,
+    *,
+    command: Sequence[str],
+    arguments: Sequence[str],
+    environment: Mapping[str, str],
+    copy_limit: int,
+    views: Views,
+    report: Callable[[str], None],
+) -> AsyncGenerator[_ReaderUpstream]:
+    """Start the reader's host and run its notebook with the view capabilities."""
+    async with AsyncExitStack() as stack:
+        host, ids = await _enter_host(
+            stack,
+            command,
+            start_upstream(
+                notebook,
+                command=command,
+                arguments=arguments,
+                environment=environment,
+                copy=True,
+                exclude=_COPY_EXCLUDE,
+                copy_limit=copy_limit,
+                share_cache=False,
+            ),
+        )
+        alive = (
+            await anyio.to_thread.run_sync(
+                process_liveness, host.client.api_url, hosts_directory(environment)
+            )
+            if isinstance(host, MarimoHost)
+            else lambda: True
+        )
+        notebook_id = _file_id(notebook, ids)
+        offered, capabilities = await _capabilities(stack, host)
+        tasks = await stack.enter_async_context(anyio.create_task_group())
+        stack.callback(tasks.cancel_scope.cancel)
+        tasks.start_soon(_open, OpenRun(host, notebook_id), report)
+        renders = await _renders(stack, host, offered, notebook_id, views, notebook)
+        yield _ReaderUpstream(
+            host,
+            offered,
+            tuple(capabilities),
+            notebook=notebook_id,
+            renders=renders,
+            alive=alive,
+        )
+
+
+async def _finish_reader_cleanup(cleanup: Callable[[], None]) -> None:
+    _, cancelled = await settle_ownership(asyncio.to_thread(cleanup))
+    propagate_cancellation(cancelled)
+
+
+def _listening_socket(host: str, port: int) -> socket.socket:
+    """A listening socket on `host` and `port`, or a port the operating
+    system picks when `port` is 0."""
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    return socket.create_server((host, port), family=family)

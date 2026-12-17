@@ -10,61 +10,53 @@ pageClass: studio-example-page
 # Rio 2016 athletes
 
 [`athletes.py`](https://github.com/marimo-team/marimo-studio/blob/main/examples/athletes.py)
-loads the Rio 2016 roster with [Polars](https://pola.rs/), a dataframe library
-for Python. It calculates age, medal awards, sport participation, and athlete
-profiles, and fits how body mass scales with height. Every view reads its
-results from these cells.
+loads the Rio 2016 Olympic roster with [Polars](https://pola.rs/), a dataframe
+library for Python, computes age, medal counts, sport participation, and
+athlete profiles, and fits body-mass scaling against height. All four views
+read their results from these cells.
 
 ## Compare the views
 
 <StudioExample family="athletes" />
 
-In **Overview**, change **Sport**. The native marimo control selects one of 29
-prepared notebook states. Four `mo-value` totals, the browser-drawn roster, and
-the `top_sports` chart update from that result.
+In **Overview**, change **Sport** to switch among 29 recorded states. Four
+`mo-value` totals, the client-drawn roster, and the `top_sports` chart update
+together.
 
-In **Explorer**, select a sport bar or brush an age range.
-[Mosaic](https://uwdata.github.io/mosaic/) coordinates that browser-side
-selection while the notebook remains the source of the complete athlete table.
+In **Explorer**, click a sport bar or brush an age range.
+[Mosaic](https://uwdata.github.io/mosaic/) coordinates cross-filtering in the
+browser over the complete athlete table supplied by the notebook.
 
-In **Field**, move through the roster as a four-chapter
-[Three.js](https://threejs.org/) 3D presentation. The same records regroup by
-sport, medal status, height, weight, and age. Its sport control uses the same
-29 prepared states as Overview.
+In **Field**, step through the roster in a four-chapter
+[Three.js](https://threejs.org/) 3D view that regroups athletes by sport, medal
+status, height, weight, and age. Its sport control shares the same 29 recorded
+states as Overview.
 
-In **Paper**, change **Sport** to refit a short note on how body mass scales
-with stature. [Quarto](https://quarto.org/), a publishing system built on
-Pandoc, renders its numbered equations, theorem environments,
-cross-references, and bibliography, and [KaTeX](https://katex.org/) typesets
-the math in the browser. The results table and the running text read the
-notebook's fitted values, and one projected cell writes the fitted lines with
-marimo's own LaTeX beside Quarto's math.
+In **Paper**, change **Sport** to refit a short note on stature scaling.
+[Quarto](https://quarto.org/), a publishing system built on Pandoc, renders
+numbered equations, theorem environments, cross-references, and citations, with
+[KaTeX](https://katex.org/) typesetting math in the browser. Running text and
+tables read fitted values from the notebook, and one placed cell displays the
+fitted lines rendered by marimo beside Quarto's math.
 
-Open **Notebook** to inspect the controls and Polars operations in their
-analytical context.
+Open `athletes.py` in the view caption to inspect the controls and Polars cells.
 
 ## Run locally
 
-From the root of a clone set up as described in
+From a repository clone prepared as described in
 [Run an example locally](index.md#run-an-example-locally):
 
 ```console
-uv run marimo edit examples/athletes.py --sandbox
+pixi run uv run marimo-studio open examples/athletes.py \
+  --marimo "uv run --no-project --with marimo==0.26.0 --with-requirements $PWD/examples/athletes.py marimo"
 ```
 
-Studio opens `overview`, the notebook's default view. Switch among `overview`,
-`explorer`, `field`, and `paper`. The Paper renders with the `quarto` command.
-Install [Quarto](https://quarto.org/docs/get-started/) 1.9.38 or newer, or use
-the Quarto from the repository's [pixi](https://pixi.prefix.dev/) environment:
-
-```console
-pixi run uv run marimo edit examples/athletes.py --sandbox
-```
-
-KaTeX loads from a CDN, so the
-Paper needs no TeX installation. The notebook fetches the pinned athlete CSV from
-`raw.githubusercontent.com`. The Explorer and Field views also load the
-remote font or module origins declared by their view source.
+Studio opens `overview`, the default view. Switch among `overview`, `explorer`,
+`field`, and `paper`. `paper` builds with `quarto` from the repository's
+[pixi](https://pixi.prefix.dev/) environment and loads KaTeX from a CDN, so no
+TeX installation is required. The notebook fetches the pinned athlete CSV from
+`raw.githubusercontent.com`, and `explorer` and `field` load remote fonts and
+modules declared in their source.
 
 ## Read the source
 

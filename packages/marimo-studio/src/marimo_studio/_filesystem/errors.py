@@ -29,3 +29,17 @@ class FileTooLargeError(ConfigurationError, OSError):
         self.path = path
         self.size = size
         self.limit = limit
+
+
+class FolderTooLargeError(ConfigurationError):
+    """Report a folder whose copy would write more bytes than the caller's
+    bound. `message` names the folder, its size, the limit, and the repair."""
+
+    def __init__(self, message: str, *, path: Path, size: int, limit: int) -> None:
+        super().__init__(message)
+        self.path = path
+        self.size = size
+        self.limit = limit
+
+    def diagnostic_details(self) -> dict[str, object]:
+        return {"path": str(self.path), "size": self.size, "limit": self.limit}

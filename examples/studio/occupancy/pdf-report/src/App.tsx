@@ -1,12 +1,13 @@
 /// <reference path="./marimo-studio.d.ts" />
 
 // @deno-types="npm:@types/react@19.2.10"
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { useMarimoValue } from "./lib/use-marimo-value.ts";
 import { renderReport } from "./report/render.tsx";
 import { grouped, percent } from "./report/format.ts";
 import type { OccupancyAnalysis } from "./report/types.ts";
+import { ReportSummary } from "./ReportSummary.tsx";
 import { type PdfInstance, ReportViewer } from "./ReportViewer.tsx";
 
 const LOADING: PdfInstance = { blob: null, error: null, loading: true, url: null };
@@ -56,7 +57,14 @@ const LoadingReport = () => (
   </div>
 );
 
+const compactLayout = window.matchMedia("(max-width: 40rem)");
+const subscribeLayout = (notify: () => void) => {
+  compactLayout.addEventListener("change", notify);
+  return () => compactLayout.removeEventListener("change", notify);
+};
+
 export const App = () => {
+  const compact = useSyncExternalStore(subscribeLayout, () => compactLayout.matches);
   const analysis = useMarimoValue<OccupancyAnalysis>("occupancy_analysis");
   const report = analysis.value;
   const instance = useReportPdf(report);
@@ -102,13 +110,10 @@ export const App = () => {
           </div>
           <div className="workbench-actions">
             <span className="document-spec">A4 · 3 pages</span>
-            {ready
-              ? (
-                <a className="download-report" href={instance.url ?? undefined} download="room-01-occupancy-report.pdf">
-                  Download PDF
-                </a>
-              )
-              : <span className="download-report is-disabled">Preparing PDF</span>}
+            <a className="download-report" href={ready ? instance.url! : undefined}
+              aria-disabled={!ready} download="room-01-occupancy-report.pdf">
+              {ready ? "Download PDF" : "Preparing PDF"}
+            </a>
           </div>
         </header>
 
@@ -129,9 +134,15 @@ export const App = () => {
           </p>
         </section>
 
-        <section className="viewer-stage" aria-label="A4 occupancy report preview">
-          {ready ? <ReportViewer instance={instance} pageSummaries={pageSummaries} /> : <LoadingReport />}
-        </section>
+        {compact
+          ? report && <ReportSummary report={report} />
+          : (
+            <section className="viewer-stage" aria-label="A4 occupancy report preview">
+              {instance.blob
+                ? <ReportViewer instance={instance} pageSummaries={pageSummaries} />
+                : <LoadingReport />}
+            </section>
+          )}
       </main>
     </>
   );

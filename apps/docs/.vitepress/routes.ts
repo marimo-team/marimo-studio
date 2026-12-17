@@ -2,6 +2,13 @@ export const routes = {
   home: "/",
   whatIsStudio: "/what-is-studio",
   howStudioWorks: "/how-studio-works",
+  conceptsRoot: "/concepts/",
+  concepts: {
+    hostProtocol: "/concepts/host-protocol",
+    viewsAndProjects: "/concepts/views-and-projects",
+    grantsAndCapabilities: "/concepts/grants-and-capabilities",
+    deliveryModes: "/concepts/delivery-modes",
+  },
   examplesRoot: "/examples/",
   examples: {
     index: "/examples/",
@@ -14,17 +21,17 @@ export const routes = {
   guide: {
     index: "/guide/",
     gettingStarted: "/guide/getting-started",
+    workInStudio: "/guide/work-in-studio",
+    viewPages: "/guide/view-pages",
+    values: "/guide/values",
+    formats: "/guide/formats",
+    styling: "/guide/styling",
     codingAgents: "/guide/coding-agents",
     lens: "/guide/lens",
-    notebookResults: "/guide/notebook-results",
-    formats: "/guide/formats",
-    workInStudio: "/guide/work-in-studio",
-    styling: "/guide/styling",
     viewProviders: "/guide/view-providers",
-    runAndShare: "/guide/run-and-share",
-    navigationAndSessions: "/guide/navigation-and-sessions",
-    deploy: "/guide/deploy",
-    marimohub: "/guide/marimohub",
+    export: "/guide/export",
+    recordedStates: "/guide/recorded-states",
+    serve: "/guide/serve",
     troubleshooting: "/guide/troubleshooting",
   },
   referenceRoot: "/reference/",
@@ -32,15 +39,16 @@ export const routes = {
     index: "/reference/",
     glossary: "/reference/glossary",
     cli: "/reference/cli",
-    compatibility: "/reference/compatibility",
     configuration: "/reference/configuration",
+    projections: "/reference/projections",
+    pageApi: "/reference/page-api",
     pythonApi: "/reference/python-api",
     providerApi: "/reference/provider-api",
     builtInProviders: "/reference/built-in-providers",
-    projections: "/reference/projections",
-    identities: "/reference/identities",
-    limits: "/reference/limits",
     errorsAndJson: "/reference/errors-and-json",
+    limits: "/reference/limits",
+    studioApi: "/reference/studio-api",
+    compatibility: "/reference/compatibility",
   },
 } as const;
 
@@ -52,52 +60,54 @@ export const exampleItems = [
   { text: "Building occupancy", link: routes.examples.occupancy },
 ];
 
-export const introductionItems = [
+export const startItems = [
   { text: "What is Studio?", link: routes.whatIsStudio },
+  { text: "Get started", link: routes.guide.gettingStarted },
   { text: "How Studio works", link: routes.howStudioWorks },
 ];
 
-export const startItems = [
-  { text: "Guide overview", link: routes.guide.index },
-  { text: "Getting started", link: routes.guide.gettingStarted },
+export const conceptItems = [
+  { text: "The host protocol and Studio", link: routes.concepts.hostProtocol },
+  { text: "Views, projects, and results", link: routes.concepts.viewsAndProjects },
+  { text: "Grants and capabilities", link: routes.concepts.grantsAndCapabilities },
+  { text: "Live, served, and exported", link: routes.concepts.deliveryModes },
 ];
 
 export const authoringItems = [
-  { text: "Place notebook results", link: routes.guide.notebookResults },
+  { text: "Guide overview", link: routes.guide.index },
+  { text: "Work in the Studio shell", link: routes.guide.workInStudio },
+  { text: "Place results on a page", link: routes.guide.viewPages },
+  { text: "Read and transform values", link: routes.guide.values },
   { text: "Choose a format", link: routes.guide.formats },
-  { text: "Work in Studio", link: routes.guide.workInStudio },
-  { text: "Style a page", link: routes.guide.styling },
+  { text: "Style a view", link: routes.guide.styling },
+  { text: "Work with coding agents", link: routes.guide.codingAgents },
+  { text: "Select results with Lens", link: routes.guide.lens },
   { text: "Add a view provider", link: routes.guide.viewProviders },
 ];
 
 export const deliveryItems = [
-  { text: "Run or export a view", link: routes.guide.runAndShare },
-  { text: "Link views and keep state", link: routes.guide.navigationAndSessions },
-  { text: "Deploy a live Python view", link: routes.guide.deploy },
+  { text: "Export a view", link: routes.guide.export },
+  { text: "Record states for an export", link: routes.guide.recordedStates },
+  { text: "Serve views to readers", link: routes.guide.serve },
   { text: "Troubleshoot Studio", link: routes.guide.troubleshooting },
 ];
 
-export const integrationItems = [
-  { text: "Author with a coding agent", link: routes.guide.codingAgents },
-  { text: "Select results with Lens", link: routes.guide.lens },
-  { text: "Use Studio in marimohub", link: routes.guide.marimohub },
-];
-
-export const guideItems = [...startItems, ...authoringItems, ...deliveryItems, ...integrationItems];
+export const guideItems = [...authoringItems, ...deliveryItems];
 
 export const referenceItems = [
   { text: "Overview", link: routes.reference.index },
-  { text: "Glossary", link: routes.reference.glossary },
   { text: "CLI", link: routes.reference.cli },
-  { text: "Python API", link: routes.reference.pythonApi },
   { text: "Configuration", link: routes.reference.configuration },
-  { text: "Notebook result projections", link: routes.reference.projections },
-  { text: "Built-in view providers", link: routes.reference.builtInProviders },
-  { text: "Compatibility and support", link: routes.reference.compatibility },
+  { text: "Hosts, states, and events", link: routes.reference.projections },
+  { text: "Page API", link: routes.reference.pageApi },
+  { text: "Python API", link: routes.reference.pythonApi },
   { text: "View provider API", link: routes.reference.providerApi },
-  { text: "Identities and state", link: routes.reference.identities },
-  { text: "Limits", link: routes.reference.limits },
+  { text: "Built-in view providers", link: routes.reference.builtInProviders },
   { text: "Errors and JSON", link: routes.reference.errorsAndJson },
+  { text: "Limits", link: routes.reference.limits },
+  { text: "Studio API", link: routes.reference.studioApi },
+  { text: "Compatibility and support", link: routes.reference.compatibility },
+  { text: "Glossary", link: routes.reference.glossary },
 ];
 
 export const projectItems = [
@@ -117,7 +127,8 @@ export const projectItems = [
 
 export const siteRoutes = [
   routes.home,
-  ...introductionItems.map(({ link }) => link),
+  ...startItems.map(({ link }) => link),
+  ...conceptItems.map(({ link }) => link),
   ...exampleItems.map(({ link }) => link),
   ...guideItems.map(({ link }) => link),
   ...referenceItems.map(({ link }) => link),
@@ -129,7 +140,7 @@ export const headIcons = {
 } as const;
 
 export const normalizeBasePath = (value: string | undefined): string => {
-  const baseName = value?.trim().replace(/^\/+|\/+$/g, "");
+  const baseName = value?.trim().replaceAll(/^\/+|\/+$/g, "");
   return baseName ? `/${baseName}` : "";
 };
 

@@ -1,0 +1,43 @@
+event: workspace
+data: {"workspace":{"notebook":"/home/ada/notebooks/sales.py","editor":"http://127.0.0.1:2718/?access_token=Vt9rWq3k","etag":"3f1c9a0d7e","default_view":"report","view_root":"studio/sales"}}
+
+event: view
+data: {"view":{"name":"report","etag":"a41b7c","provider":"vanilla","default":true,"url":"/report/","revision":"sha256:5d2e0c11"}}
+
+event: document
+data: {"document":{"id":"report/view.toml","view":"report","path":"view.toml","language":"toml","access":"edit","label":null,"revision":"sha256:9a1f20"}}
+
+event: document
+data: {"document":{"id":"report/index.html","view":"report","path":"index.html","language":"html","access":"edit","label":null,"revision":"sha256:e3b0c442"}}
+
+event: build
+data: {"build":{"id":"b-7","view":"report","started_at":"2026-11-23T12:00:00Z","state":{"status":"completed","completed_at":"2026-11-23T12:00:02Z","outcome":{"kind":"succeeded","revision":"sha256:5d2e0c11"},"diagnostics":[]}}}
+
+event: ready
+id: e1f3-4
+data: {}
+
+event: document
+id: e1f3-5
+data: {"document":{"id":"report/index.html","view":"report","path":"index.html","language":"html","access":"edit","label":null,"revision":"sha256:77aa01"},"time":"2026-11-23T12:00:05Z"}
+
+event: build.removed
+id: e1f3-6
+data: {"id":"b-7","time":"2026-11-23T12:00:05Z"}
+
+event: build
+id: e1f3-7
+data: {"build":{"id":"b-8","view":"report","started_at":"2026-11-23T12:00:00Z","state":{"status":"running"}},"time":"2026-11-23T12:00:05Z"}
+
+event: build
+id: e1f3-8
+data: {"build":{"id":"b-8","view":"report","started_at":"2026-11-23T12:00:00Z","state":{"status":"completed","completed_at":"2026-11-23T12:00:02Z","outcome":{"kind":"succeeded","revision":"sha256:81bc33"},"diagnostics":[]}},"time":"2026-11-23T12:00:05Z"}
+
+event: view
+id: e1f3-9
+data: {"view":{"name":"report","etag":"a41b7c","provider":"vanilla","default":true,"url":"/report/","revision":"sha256:81bc33"},"time":"2026-11-23T12:00:05Z"}
+
+event: view.removed
+id: e1f3-10
+data: {"id":"draft","time":"2026-11-23T12:00:05Z"}
+

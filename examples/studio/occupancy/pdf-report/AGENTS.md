@@ -140,9 +140,10 @@ native output subtrees. Follow the installed Studio skill's
 `references/projections.md` for the shared contract:
 
 ```python
-import marimo_studio
+import agent_plugins
 
-print(marimo_studio.agent.skill().file("references/projections.md").read_text())
+skill = agent_plugins.locate("marimo-studio").skill("marimo-studio")
+print(skill.file("references/projections.md").read_text())
 ```
 
 ## Maintain project ignore rules

@@ -1,0 +1,7 @@
+{
+  "type": "urn:marimo-studio:problem:not-acceptable",
+  "title": "Not acceptable",
+  "status": 406,
+  "detail": "order-counts answers in application/json.",
+  "available": ["application/json"]
+}

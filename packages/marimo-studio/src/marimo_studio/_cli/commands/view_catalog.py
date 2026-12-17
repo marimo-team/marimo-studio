@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from functools import partial
 from pathlib import Path
 
 import click
 
-from marimo_studio._authoring.view import make_default_view, remove_view, rename_view
-from marimo_studio._authoring.workspace import create_view
 from marimo_studio._cli.diagnostics import json_option, run_in_environment
 from marimo_studio._cli.environment import (
     include_provider_ids,
@@ -23,13 +22,18 @@ from marimo_studio._cli.options import (
 from marimo_studio._cli.output import (
     echo_json,
     emit_view_catalog,
-    render_view_next_command,
     render_view_setup,
 )
 from marimo_studio._cli.targets import resolve_environment_target, resolve_notebook
+from marimo_studio._processes.cancellation import run_provider_operation
+from marimo_studio._providers.host.identity import DEFAULT_STARTER_ID
 from marimo_studio._views.catalog import starter_settings
-from marimo_studio._views.records import ViewChoices
-from marimo_studio.view_providers._host.package_policy import DEFAULT_STARTER_ID
+from marimo_studio._views.create import create_view
+from marimo_studio._views.default_view import set_default_view
+from marimo_studio._views.records import ViewCatalog, ViewChoices
+from marimo_studio._views.remove import delete_view
+from marimo_studio._views.rename import rename_view
+from marimo_studio._workspace.config import load_studio, load_studio_definition
 
 
 def _stdin_is_interactive() -> bool:
@@ -141,21 +145,18 @@ def create(
         environment = include_provider_ids(environment, (provider_id,))
     if provider_bootstrap_required(environment):
         raise click.exceptions.Exit(run_in_environment(environment, sys.argv[1:]))
-    result = asyncio.run(
-        create_view(
-            notebook,
-            view_name,
-            starter=starter,
-            choices=ViewChoices(
-                title=title, settings=_setting_values(settings, starter)
-            ),
-            make_default=make_default,
-            dry_run=dry_run,
-        )
+    operation = partial(
+        create_view,
+        notebook,
+        view_name,
+        starter=starter,
+        choices=ViewChoices(title=title, settings=_setting_values(settings, starter)),
+        make_default=make_default,
+        dry_run=dry_run,
     )
+    result = asyncio.run(run_provider_operation(operation))
     if json_output:
         echo_json(result.to_dict())
-        render_view_next_command(result)
         return
     render_view_setup(result)
 
@@ -182,9 +183,16 @@ def remove(
         err=True,
     ):
         raise click.exceptions.Exit(0)
-    catalog = asyncio.run(remove_view(resolve_notebook(target), view_name))
+    notebook = resolve_notebook(target)
+    studio = asyncio.run(
+        run_provider_operation(lambda: delete_view(load_studio(notebook), view_name))
+    )
     emit_view_catalog(
-        catalog, view_name, "Removed", f"view {view_name}", json_output=json_output
+        ViewCatalog.of(studio),
+        view_name,
+        "Removed",
+        f"view {view_name}",
+        json_output=json_output,
     )
 
 
@@ -200,9 +208,14 @@ def rename(
     json_output: bool,
 ) -> None:
     """Move one view and its project files to a new name."""
-    catalog = asyncio.run(rename_view(resolve_notebook(target), view_name, new_name))
+    notebook = resolve_notebook(target)
+    studio = asyncio.run(
+        run_provider_operation(
+            lambda: rename_view(load_studio(notebook), view_name, new_name)
+        )
+    )
     emit_view_catalog(
-        catalog,
+        ViewCatalog.of(studio),
         new_name,
         "Renamed",
         f"view {view_name} to {new_name}",
@@ -216,9 +229,14 @@ def rename(
 @json_option
 def default(view_name: str, target: Path | None, json_output: bool) -> None:
     """Serve one view at the notebook's main route."""
-    catalog = asyncio.run(make_default_view(resolve_notebook(target), view_name))
+    notebook = resolve_notebook(target)
+    studio = asyncio.run(
+        run_provider_operation(
+            lambda: set_default_view(load_studio_definition(notebook), view_name)
+        )
+    )
     emit_view_catalog(
-        catalog,
+        ViewCatalog.of(studio),
         view_name,
         "Selected",
         f"default view {view_name}",

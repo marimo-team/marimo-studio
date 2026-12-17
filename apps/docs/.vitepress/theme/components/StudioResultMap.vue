@@ -9,7 +9,7 @@ type Region = "North" | "South";
 
 // Orders per quarter. The figure recomputes every result from this table, the
 // way the notebook would, so the dropdown drives both panes.
-const orders: Record<Region, readonly number[]> = {
+const orders: Record<Region, ReadonlyArray<number>> = {
   North: [118, 131, 146, 139],
   South: [94, 108, 101, 127],
 };
@@ -75,10 +75,10 @@ const kinds: Record<Kind, { label: string; host: string; receives: string }> = {
       "Data as JSON. Text, a number, or a boolean appears in the element as text, and page code can read any value, such as a record or a table, from the element's `marimoValue` property.",
   },
 };
-const order: readonly Kind[] = ["cell", "output", "value"];
+const order: ReadonlyArray<Kind> = ["cell", "output", "value"];
 
 // Backticks in an explanation mark code, without a Markdown renderer.
-const segments = (text: string): { text: string; code: boolean }[] =>
+const segments = (text: string): Array<{ text: string; code: boolean }> =>
   text
     .split(/(`[^`]+`)/)
     .filter(Boolean)

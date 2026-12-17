@@ -5,17 +5,13 @@ description: Provider keys, starter IDs, Source documents, requirements, and pro
 
 # Built-in view providers
 
-Studio includes view providers for plain HTML, [React](https://react.dev/),
-[Svelte](https://svelte.dev/),
-[Observable Notebook Kit](https://observablehq.com/notebook-kit/kit),
-[Quarto](https://quarto.org/), [Typst](https://typst.app/), and
-[LaTeX](https://www.latex-project.org/). A provider key selects the view
-project's inspection and build contract. A starter ID selects the files created
-for a new view project.
+A provider key in `view.toml` selects how Studio inspects and builds a view
+project. A starter ID selects the files a new view starts with:
 
 ```toml
-schema = 1
+schema = 2
 provider = "marimo-studio/vanilla"
+capabilities = ["run", "controls", "values"]
 ```
 
 The HTML, React, Svelte, Notebook Kit, and Quarto providers publish web pages
@@ -23,8 +19,8 @@ that place notebook results with `<marimo-cell>`, `<marimo-output>`, and
 `mo-value` hosts. The Typst and LaTeX providers render their entry document,
 such as `main.typ`, to a PDF from the same cells, outputs, and values read
 through document functions, and publish a page that shows it.
-[Rendered files](projections.md#rendered-files) lists how each runtime supplies
-those values.
+[When PDFs render](../guide/formats.md#when-pdfs-render) lists where renders
+run.
 
 Source writes preserve the provider key. To change frontend stacks, create
 another view with the desired starter. Starter identity is creation input and
@@ -32,15 +28,15 @@ stays out of `view.toml`.
 
 ## Catalog
 
-| Provider key                 | Starter IDs                                                 | Build requirement        |
-| ---------------------------- | ----------------------------------------------------------- | ------------------------ |
-| `marimo-studio/vanilla`      | `marimo-studio/vanilla:default`                             | Base Studio installation |
-| `marimo-studio/react`        | `marimo-studio/react:default`, `marimo-studio/react:reveal` | `marimo-studio[deno]`    |
-| `marimo-studio/svelte`       | `marimo-studio/svelte:default`                              | `marimo-studio[deno]`    |
-| `marimo-studio/notebook-kit` | `marimo-studio/notebook-kit:default`                        | `marimo-studio[deno]`    |
-| `marimo-studio/quarto`       | `marimo-studio/quarto:default`                              | Quarto 1.9.38 or newer   |
-| `marimo-studio/typst`        | `marimo-studio/typst:default`                               | `marimo-studio[typst]`   |
-| `marimo-studio/latex`        | `marimo-studio/latex:default`                               | Tectonic 0.15 or newer   |
+| Provider key                 | Starter IDs                                                 | Default capabilities        | Build requirement        |
+| ---------------------------- | ----------------------------------------------------------- | --------------------------- | ------------------------ |
+| `marimo-studio/vanilla`      | `marimo-studio/vanilla:default`                             | `run`, `controls`, `values` | Base Studio installation |
+| `marimo-studio/react`        | `marimo-studio/react:default`, `marimo-studio/react:reveal` | `run`, `controls`, `values` | `marimo-studio[deno]`    |
+| `marimo-studio/svelte`       | `marimo-studio/svelte:default`                              | `run`, `controls`, `values` | `marimo-studio[deno]`    |
+| `marimo-studio/notebook-kit` | `marimo-studio/notebook-kit:default`                        | `run`, `controls`, `values` | `marimo-studio[deno]`    |
+| `marimo-studio/quarto`       | `marimo-studio/quarto:default`                              | `run`, `values`             | Quarto 1.9.38 or newer   |
+| `marimo-studio/typst`        | `marimo-studio/typst:default`                               | `run`, `values`             | `marimo-studio[typst]`   |
+| `marimo-studio/latex`        | `marimo-studio/latex:default`                               | `run`, `values`             | Tectonic 0.15 or newer   |
 
 `marimo-studio starters --json` lists the installed catalog and current
 availability. Its `documents` field lists the Source documents a new view
@@ -64,11 +60,11 @@ view-authoring contract for a coding agent working in Source.
 
 The starter loads pinned UnoCSS runtime and Iconify Icon web component scripts
 from jsDelivr, so authored HTML can use UnoCSS utility classes and
-`iconify-icon` elements render named icons. The hosting content security
-policy needs `script-src` access to jsDelivr, `connect-src` access to the
-configured Iconify API, and `style-src` permission for the inline `<style>`
-element UnoCSS generates, which typically requires `'unsafe-inline'`. Use
-precompiled project CSS when the policy permits only nonce or hash styles.
+`iconify-icon` elements render named icons. Studio's content security policy
+for view pages allows both. A server with a stricter policy of its own needs
+`script-src` access to jsDelivr, `connect-src` access to the configured Iconify
+API, and `'unsafe-inline'` in `style-src` for the `<style>` element UnoCSS
+generates.
 
 The provider adds a directly referenced local stylesheet or script to Source
 and the build input set. Keep other local assets inline in the entry document.
@@ -131,8 +127,8 @@ each slide.
 
 The Svelte provider inspects Svelte, TypeScript, and JavaScript source, reports
 template sites that request notebook results, and builds an HTML artifact with
-[Vite](https://vite.dev/), a frontend build tool, through the pinned Deno
-toolchain. `deno.lock` and `src/vite-env.d.ts` appear in Source as read-only.
+[Vite](https://vite.dev/) through the pinned Deno toolchain. `deno.lock` and
+`src/vite-env.d.ts` appear in Source as read-only.
 
 The default starter starts with these Source documents:
 
@@ -208,7 +204,7 @@ independent of its consumers. A terminal projection error stops the generator
 and appears in dependent cells. Reload the view after correcting the error.
 
 Literal selectors and conditional expressions with literal branches support
-Prepared exports:
+recorded exports:
 
 ```html
 <script id="5" type="text/html">
@@ -216,13 +212,13 @@ Prepared exports:
 </script>
 ```
 
-When visitors can change marimo inputs, define the native control combinations
-in `states.yaml`. See
-[prepared static exports](../guide/run-and-share.md#export-a-prepared-static-view).
-Without a state file, the export captures the initial notebook state.
+When readers of an export should change marimo inputs, list the control
+combinations in the view's `states.yaml` recording plan, as
+[Record states for an export](../guide/recorded-states.md) shows. Without a
+state file, the export records the notebook's own state.
 
-An unbounded runtime selector needs `data-marimo-allow="*"` and the Python or
-Browser runtime:
+A selector chosen while the page runs needs `data-marimo-allow="*"`, which
+`view export` refuses for a recorded export:
 
 ```html
 <script id="6" type="text/html">
@@ -253,10 +249,9 @@ browser modules.
 ## `marimo-studio/quarto`
 
 The Quarto provider renders a [Quarto](https://quarto.org/) Markdown document
-to an HTML page. Quarto turns Markdown with front matter into styled documents
-through [Pandoc](https://pandoc.org/). Notebook results enter the page through
-the `marimo` [shortcode](https://quarto.org/docs/extensions/shortcodes.html),
-which Studio installs as a Quarto extension for each build:
+to an HTML page. Notebook results enter the page through the `marimo`
+[shortcode](https://quarto.org/docs/extensions/shortcodes.html), which Studio
+installs as a Quarto extension for each build:
 
 ```markdown
 ---
@@ -282,7 +277,7 @@ reports `projection-host-inline` for one inside running text. A `value`
 shortcode belongs inside a sentence.
 
 An `output` shortcode takes the same
-[`accept`](projections.md#rendered-outputs) image list as a `marimo-output`
+[`accept`](projections.md#attributes) image list as a `marimo-output`
 host, such as `{{< marimo output="chart" accept="image/svg+xml image/png" >}}`.
 
 :::
@@ -329,27 +324,26 @@ stylesheet, or bibliography the document references rebuilds the view.
 the build.
 
 The provider runs the `quarto` command on `PATH`. Install Quarto 1.9.38 or newer
-with [pixi](https://pixi.prefix.dev/), a package manager for
-[conda-forge](https://conda-forge.org/) packages:
+with [pixi](https://pixi.prefix.dev/):
 
 ```console
 pixi global install quarto
 ```
 
-`pixi global` puts `quarto` on `PATH` for every way of starting marimo. A pixi
+`pixi global` puts `quarto` on `PATH` for every way of starting Studio. A pixi
 workspace keeps Quarto, Python, and Studio in one project environment, and
-`pixi run` starts marimo with that environment activated. The bound on Python
+`pixi run` starts Studio with that environment activated. The bound on Python
 keeps pixi on a version Studio supports:
 
 ```console
 pixi init
 pixi add "python>=3.10,<3.15" quarto
 pixi add --pypi marimo-studio
-pixi run marimo edit analysis.py --no-sandbox --watch
+pixi run marimo-studio open analysis.py
 ```
 
 conda-forge Quarto finds Pandoc and its resources through environment
-activation. Start marimo with `pixi run` or inside `pixi shell`, or `doctor` and
+activation. Start Studio with `pixi run` or inside `pixi shell`, or `doctor` and
 `starters` report Quarto as unavailable. A notebook's pixi script environment
 starts unactivated, so Studio takes Quarto from `PATH` for every notebook. The
 [Quarto installer](https://quarto.org/docs/get-started/) works as well.
@@ -375,8 +369,7 @@ shorter directory, such as `C:\work\analysis`.
 
 ## `marimo-studio/typst`
 
-The Typst provider renders a [Typst](https://typst.app/docs/) document, a
-markup-based typesetting format for papers, reports, and slides, to PDF.
+The Typst provider renders a [Typst](https://typst.app/docs/) document to PDF.
 Studio renders `main.typ` whenever a notebook value or output it reads changes.
 The view page shows the PDF with selectable text and a download link.
 
@@ -407,7 +400,7 @@ literal so Studio can find what the document reads.
 `marimo_value(selector, default: none)` returns the current notebook value for
 `selector`, or `default` before the notebook has a value and while the value is
 `none`. Values arrive in their
-[JSON form](../guide/notebook-results.md#renders-read-json): a pandas,
+[JSON form](projections.md#value-codecs): a pandas,
 Polars, or PyArrow table as an array of row dictionaries, and a date or
 datetime as ISO 8601 text.
 
@@ -420,7 +413,7 @@ PDF, SVG, PNG, JPEG, WebP, and GIF that it supports, whatever output settings
 the notebook uses. A matplotlib figure or axes arrives as a PDF with embedded
 TrueType fonts, so lines stay sharp and text stays selectable. An Altair chart
 arrives as a PDF and needs `vl-convert-python` in the notebook's environment,
-which the Browser runtime lacks. Other values use their display methods, such
+which Pyodide lacks. Other values use their display methods, such
 as a PIL image's PNG.
 
 The build compiles the document once and measures the width at which each
@@ -463,11 +456,7 @@ so a reader who selects a figure in the preview sees the notebook cell that
 computed it and the line where the document reads it. A region wraps its body
 in a [`box`](https://typst.app/docs/reference/layout/box/), which keeps inline
 content in its paragraph and keeps the body on one page. Mark the cells of a
-long table one by one. The starter's `main.typ` marks the cells of a table's
-first 25 rows.
-
-Regions need the `marimo.typ` of the current starter. Copy it into a project
-created with an earlier release.
+long table one by one. The starter's `main.typ` marks the cells of a table's first 25 rows.
 
 The build compiles the document with every `marimo_value()`,
 `marimo_output()`, and `marimo_cell()` call at its default to measure figure
@@ -530,11 +519,10 @@ marimo.sty
 ```
 
 `marimo.sty` defines the commands that read the notebook. It loads
-[siunitx](https://ctan.org/pkg/siunitx), a package that formats numbers and
-units, and uses [datetime2](https://ctan.org/pkg/datetime2), a package that
-formats dates, when the document loads it. Each command takes a selector, a
-notebook variable optionally followed by `.field`, `[index]`, and `["key"]`
-steps, written as literal text so Studio can find it:
+[siunitx](https://ctan.org/pkg/siunitx) and uses
+[datetime2](https://ctan.org/pkg/datetime2) when the document loads it. Each
+command takes a selector, a notebook variable optionally followed by `.field`,
+`[index]`, and `["key"]` steps, written as literal text so Studio can find it:
 
 | Command                                 | Reads                    | Typesets                                                                               |
 | --------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------- |
@@ -555,16 +543,14 @@ Every render locates each `\marimographics`, `\marimocell`, and
 can select a figure or a marked value in the preview and follow it to the
 notebook cell that computed it. `\marimoregion` takes comma-separated
 selectors that the document reads, optionally narrowed with `.field` and
-`[index]` steps, and keeps its body on one line, as `\mbox` does. Place it
-outside `\scalebox`, `\resizebox`, and `\rotatebox`, which move the body on
-the page after `marimo.sty` measures it. Regions need the `marimo.sty` of the
-current starter. Copy it into a project created with an earlier release.
+`[index]` steps, and keeps its body on one line, as `\mbox` does. Place it outside `\scalebox`, `\resizebox`, and `\rotatebox`, which move the
+body on the page after `marimo.sty` measures it.
 
 `\IfMarimoT` and `\IfMarimoF` take one branch. Inside `\marimorows` and
 `\marimoforeach`, `#1` is the item's selector and `#2` its position from 1, so
 `\marimovalue{#1.name}` reads a column of the current row, and `count` limits
 the items. Values arrive in their
-[JSON form](../guide/notebook-results.md#renders-read-json), so a pandas,
+[JSON form](projections.md#value-codecs), so a pandas,
 Polars, or PyArrow table repeats one row per table row and a date arrives as
 ISO 8601 text that `\marimodate` formats.
 
@@ -640,9 +626,8 @@ stopped. Undefined references and citations, duplicate labels, missing
 characters, overfull boxes wider than a point, and BibTeX errors appear as
 warnings above the PDF.
 
-`tectonic -X compile main.tex` or [latexmk](https://ctan.org/pkg/latexmk), a
-LaTeX build driver, compiles the project outside Studio, where every read
-typesets its fallback.
+`tectonic -X compile main.tex` or [latexmk](https://ctan.org/pkg/latexmk)
+compiles the project outside Studio, where every read typesets its fallback.
 
 The provider runs Tectonic 0.15 or newer. A notebook can declare it for
 [pixi](https://pixi.prefix.dev/) in its `# /// script` metadata:
@@ -653,12 +638,11 @@ pixi add --script analysis.py tectonic
 
 Keep `requires-python` below 3.15 in the same block, so pixi installs a Python
 version Studio supports. Studio then runs the `tectonic` in the notebook's pixi
-script environment, before any on `PATH`, when marimo runs the notebook with
-`--sandbox=pixi` and in Studio commands that target a notebook outside a
-Python project. Studio installs that environment
-with `pixi install --script`, the command marimo runs before it starts the
-kernel, and installs it again after the notebook's dependencies change. When
-pixi cannot install it, availability names pixi's error.
+script environment, before any on `PATH`, in Studio commands that target a
+notebook outside a Python project. Studio installs that environment with
+`pixi install --script`, and installs it again after the notebook's
+dependencies change. When pixi cannot install it, availability names pixi's
+error.
 
 `pixi global install tectonic` puts Tectonic on `PATH` for every notebook. In
 a pixi workspace, `pixi add tectonic` keeps Tectonic beside Python and Studio.

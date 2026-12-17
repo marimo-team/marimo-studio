@@ -1,33 +1,59 @@
-import { createMarimoViteIntegration } from "@marimo-studio/marimo-frontend/vite";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { defineConfig } from "vite-plus";
 
-import { buildMetadata, buildSources } from "./build-metadata.ts";
-import { entryClosures } from "./entry-closures.ts";
+import { buildSources } from "./build-sources.ts";
+import { pageTypes } from "./page-types.ts";
 
-const packageRoot = dirname(fileURLToPath(import.meta.url));
+const packageRoot = import.meta.dirname;
 const workspaceRoot = resolve(packageRoot, "../..");
-const marimo = createMarimoViteIntegration();
-const entrypoint = (specifier: string) => fileURLToPath(import.meta.resolve(specifier));
+// `packages/outputs` builds marimo's output renderer here, and the build copies
+// it to `renderer/` beside the runtime, where the `marimo` adapter loads it.
+const outputs = join(workspaceRoot, "packages", "outputs", "dist");
+if (!existsSync(join(outputs, "renderer", "renderer.js"))) {
+  throw new Error("Build marimo's output renderer first: `pnpm build`.");
+}
+
+// The page runtime loads on view origins, the shell on the Studio origin, and
+// the dock in marimo's editor page, so each entry is its own build environment
+// and shares no chunk with another. All write to one directory: `runtime`
+// builds first and empties it.
+const entries = ["runtime", "studio", "dock"] as const;
 
 export default defineConfig({
   base: "./",
-  css: {
-    postcss: marimo.postcss,
-  },
+  publicDir: outputs,
   plugins: [
-    ...marimo.plugins,
-    buildMetadata(),
-    buildSources({ root: workspaceRoot, fileName: "build-sources.runtime.json" }),
-    entryClosures({ entries: ["runtime"], fileName: "entry-closures.runtime.json" }),
+    buildSources({ root: workspaceRoot }),
+    {
+      ...pageTypes({
+        source: join(workspaceRoot, "packages", "presentation", "src", "api.ts"),
+        fileName: "runtime.d.ts",
+      }),
+      applyToEnvironment: (environment) => environment.name === "runtime",
+    },
   ],
-  worker: {
-    plugins: () => marimo.workerPlugins(),
+  builder: {
+    async buildApp(builder) {
+      for (const name of entries) {
+        await builder.build(builder.environments[name]);
+      }
+    },
   },
-  resolve: {
-    alias: marimo.aliases,
-  },
+  environments: Object.fromEntries(
+    entries.map((name) => [
+      name,
+      {
+        consumer: "client",
+        build: {
+          emptyOutDir: name === "runtime",
+          copyPublicDir: name === "runtime",
+          manifest: `${name}-manifest.json`,
+          rolldownOptions: { input: { [name]: join(packageRoot, "src", `${name}.ts`) } },
+        },
+      },
+    ]),
+  ),
   build: {
     outDir: join(
       workspaceRoot,
@@ -38,17 +64,10 @@ export default defineConfig({
       "_static",
       "browser",
     ),
-    emptyOutDir: true,
     cssCodeSplit: true,
-    manifest: "entry-manifest.json",
-    rollupOptions: {
-      input: {
-        runtime: join(packageRoot, "src", "runtime.ts"),
-        "dev-reload": entrypoint("@marimo-studio/presentation/dev-reload"),
-        "host-session-handoff": join(packageRoot, "src", "host-session-handoff.ts"),
-        studio: join(packageRoot, "src", "studio.ts"),
-        "notebook-entry": join(packageRoot, "src", "notebook-entry.ts"),
-      },
+    rolldownOptions: {
+      // Page code imports the runtime entry's exports as `marimo-studio`.
+      preserveEntrySignatures: "exports-only",
       output: {
         entryFileNames: "[name].js",
         chunkFileNames: "chunks/[name]-[hash].js",

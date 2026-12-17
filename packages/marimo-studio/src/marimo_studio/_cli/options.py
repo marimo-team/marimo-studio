@@ -1,14 +1,13 @@
 """Shared Click parameters for Studio commands."""
 
 import math
+import shlex
 from pathlib import Path
 
 import click
 
-from marimo_studio._processes.limits import (
-    DEFAULT_RUNTIME_TIMEOUT,
-    MAX_RUNTIME_TIMEOUT,
-)
+from marimo_studio._cli.help import ColoredCommand
+from marimo_studio._notebook.ports import MAX_RUNTIME_TIMEOUT, RUNTIME_TIMEOUT
 
 
 class OwnerGenerationType(click.ParamType[str]):
@@ -55,31 +54,52 @@ runtime_timeout_option = click.option(
     "--runtime-timeout",
     type=click.FloatRange(min=0, min_open=True, max=MAX_RUNTIME_TIMEOUT),
     callback=finite_timeout,
-    default=DEFAULT_RUNTIME_TIMEOUT,
+    default=RUNTIME_TIMEOUT,
     show_default=True,
-    help="Seconds to wait for isolated notebook execution.",
-)
-browser_client_option = click.option(
-    "--browser-client",
-    envvar="MARIMO_STUDIO_BROWSER_CLIENT",
-    show_envvar=True,
-    help="Target one connected Studio browser client.",
+    help="Seconds the notebook run and its value reads may take.",
 )
 
 
-def server_option(*, required: bool = False):
-    """Add the running Studio server URL option."""
-    return click.option(
-        "--server",
-        "server_url",
-        envvar="MARIMO_STUDIO_SERVER_URL",
-        show_envvar=True,
-        required=required,
-        help=(
-            "Connect to this running Studio server URL. Set "
-            "MARIMO_STUDIO_ACCESS_TOKEN when the server requires authentication."
-        ),
-    )
+def _marimo_command(
+    _context: click.Context, _parameter: click.Parameter, value: str
+) -> tuple[str, ...]:
+    try:
+        command = tuple(shlex.split(value))
+    except ValueError as error:
+        raise click.BadParameter(str(error)) from None
+    if not command:
+        raise click.BadParameter("must name a command")
+    return command
+
+
+marimo_option = click.option(
+    "--marimo",
+    "command",
+    default="marimo",
+    show_default=True,
+    callback=_marimo_command,
+    help="The command that runs marimo, as one shell-style string.",
+)
+
+
+class MarimoCommand(ColoredCommand):
+    """A command that may start `marimo edit`. It passes the arguments after
+    `--` to its callback as `marimo_arguments`, for `marimo edit`.
+
+    The command splits its arguments at `--` before Click parses them.
+    Click hands the arguments after `--` to the command's positional
+    arguments in order, so an optional one such as validate's VIEW would
+    take the first.
+    """
+
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        split = args.index("--") if "--" in args else len(args)
+        remaining = super().parse_args(ctx, args[:split])
+        ctx.params["marimo_arguments"] = tuple(args[split + 1 :])
+        return remaining
+
+    def collect_usage_pieces(self, ctx: click.Context) -> list[str]:
+        return [*super().collect_usage_pieces(ctx), "[-- MARIMO_ARGS]..."]
 
 
 target_option = click.option(

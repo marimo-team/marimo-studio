@@ -1,7 +1,8 @@
 # Lecture design
 
-A 16:9 lecture deck for a quadratic programs class. Each slide carries one
-idea, and the figure is drawn at the size a room can read.
+The quadratic programs lecture uses 16:9 slides on a projector. On phones,
+slides use one column. Swipe horizontally to advance and scroll vertically
+to read a long slide.
 
 ## Direction
 

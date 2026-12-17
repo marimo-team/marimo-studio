@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from marimo_studio._cli import cli
-from marimo_studio._views.api import prepare_view
-from marimo_studio._workspace import load_studio
+from marimo_studio._cli.main import cli
+from marimo_studio._views.create import prepare_view
+from marimo_studio._workspace.config import load_studio
 from marimo_studio.errors import (
     ConfigurationError,
     ViewExistsError,
@@ -174,12 +174,12 @@ def test_view_remove_requires_yes_for_machine_output(
 @pytest.mark.native_process
 def test_view_remove_requires_yes_for_noninteractive_use(
     notebook_path: Path,
-    runtime_assets: Path,
+    browser_assets: Path,
 ) -> None:
     _with_report(notebook_path)
 
     result = _run_cli(
-        runtime_assets,
+        browser_assets,
         "view",
         "remove",
         "report",

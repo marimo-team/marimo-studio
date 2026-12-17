@@ -12,7 +12,7 @@ from pathlib import Path
 from marimo_studio._filesystem.files import ABSENT, ConditionalWriteError, FileTree
 
 IGNORE_FILE = ".gitignore"
-_IGNORE_ALL = b"# marimo Studio generates this directory.\n*\n"
+IGNORE_ALL = "# marimo Studio generates this directory.\n*\n"
 
 
 def ignore_generated_directory(tree: FileTree, directory: Path) -> None:
@@ -21,6 +21,6 @@ def ignore_generated_directory(tree: FileTree, directory: Path) -> None:
     if tree.stat(path) is not None:
         return
     try:
-        tree.write(path, _IGNORE_ALL, expect=ABSENT, mode=0o644)
+        tree.write(path, IGNORE_ALL.encode(), expect=ABSENT, mode=0o644)
     except ConditionalWriteError:
         return

@@ -14,9 +14,30 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link crossorigin="anonymous"
-      href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=IBM+Plex+Mono:wght@400;500;600&display=optional"
       rel="stylesheet"
     />
+    <style title="marimo-earthquake-controls">
+      @media (max-width: 48rem), (pointer: coarse) {
+        :host(marimo-slider) .mo-label,
+        :host(marimo-dropdown) .mo-label {
+          display: grid;
+          width: 100%;
+          gap: 0;
+          padding: 0;
+        }
+
+        :host(marimo-slider) [data-orientation="horizontal"]:has(> [data-testid="track"]) {
+          width: 100%;
+          min-height: 44px;
+          touch-action: pan-y;
+        }
+
+        :host(marimo-dropdown) select {
+          width: 100%;
+        }
+      }
+    </style>
     <title>Earthquake operations</title>
     <script type="module" src="./main.tsx"></script>
   </head>

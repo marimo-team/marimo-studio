@@ -1,0 +1,28 @@
+{
+  "name": "@marimo-studio/hosts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./Browser": "./src/Browser.ts",
+    "./Session": "./src/Session.ts",
+    "./Snapshot": "./src/Snapshot.ts",
+    "./testing/Fake": "./src/testing/Fake.ts",
+    "./testing/Worker": "./src/testing/Worker.ts"
+  },
+  "scripts": {
+    "build": "node scripts/wheel.ts",
+    "test": "vp test"
+  },
+  "dependencies": {
+    "@marimo-studio/protocol": "workspace:*",
+    "@marimo-team/host-protocol": "file:../../vendor/host-protocol",
+    "@marimo-team/marimo-export": "catalog:",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

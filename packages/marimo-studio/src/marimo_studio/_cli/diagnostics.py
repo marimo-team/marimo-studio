@@ -6,7 +6,7 @@ import json
 import os
 import sys
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field
 from io import StringIO
@@ -163,9 +163,8 @@ class DiagnosticStream:
             and event.get("event") == "progress"
             and event.get("command") == self.command
             and isinstance(progress_value, dict)
-            and progress_value.get("source") in {"marimo-export", "marimo-studio"}
             and isinstance(progress_value.get("view"), str)
-            and progress_value.get("runtime") in {"zero-python", "wasm"}
+            and progress_value.get("host") in {"snapshot", "browser"}
             and isinstance(progress_event, dict)
             and isinstance(progress_event.get("kind"), str)
         )
@@ -196,10 +195,6 @@ class DiagnosticStream:
             severity="warning",
             details=details,
         )
-
-    def relay_trusted_output(self, output: str) -> None:
-        """Relay diagnostics emitted by a re-entered Studio CLI."""
-        self.relay_trusted_stream(StringIO(output))
 
     def relay_trusted_stream(self, output: TextIO) -> None:
         """Relay bounded diagnostics from a trusted Studio stream."""
@@ -311,46 +306,12 @@ json_option = click.option(
 
 
 @contextmanager
-def capture_runtime_stderr() -> Iterator[None]:
-    """Relay native runtime stderr as structured diagnostics."""
-    stream = diagnostics()
-    if stream.format != "jsonl":
-        yield
-        return
-    try:
-        sys.stderr.fileno()
-    except (AttributeError, OSError, ValueError):
-        captured = StringIO()
-        with redirect_stderr(captured):
-            yield
-        stream.relay_trusted_output(captured.getvalue())
-        return
-    with tempfile.TemporaryFile(
-        mode="w+t",
-        encoding="utf-8",
-        errors="replace",
-    ) as captured:
-        sys.stderr.flush()
-        stderr_fd = sys.stderr.fileno()
-        saved_fd = os.dup(stderr_fd)
-        try:
-            os.dup2(captured.fileno(), stderr_fd)
-            yield
-        finally:
-            sys.stderr.flush()
-            os.dup2(saved_fd, stderr_fd)
-            os.close(saved_fd)
-            captured.seek(0)
-            stream.relay_process_stream(captured)
-
-
-@contextmanager
 def capture_command_output(
     stream: DiagnosticStream,
     *,
     capture_stdout: bool,
     capture_stderr: bool,
-) -> Iterator[None]:
+) -> Generator[None]:
     """Isolate machine descriptors and relay bounded extension output."""
     if not capture_stdout and not capture_stderr:
         yield

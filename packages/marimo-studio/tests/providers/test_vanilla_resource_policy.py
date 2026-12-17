@@ -4,8 +4,8 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from marimo_studio._views.inspection import inspection_request
-from marimo_studio.view_providers._builtin.vanilla import provider
+from marimo_studio._providers.builtin.vanilla import provider
+from marimo_studio._views.project_inspection import inspection_request
 
 from ..provider_test_support import provider_build_request
 from ._vanilla_test_support import _project, _project_with_local_sources

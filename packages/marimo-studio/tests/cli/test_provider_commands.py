@@ -9,12 +9,12 @@ import pytest
 from click import unstyle
 from click.testing import CliRunner
 
-from marimo_studio._cli import cli
-from marimo_studio.errors import ConfigurationError
-from marimo_studio.view_providers._host.registry import (
+from marimo_studio._cli.main import cli
+from marimo_studio._providers.host.registry import (
     ProviderCandidate,
     ProviderRegistry,
 )
+from marimo_studio.errors import ConfigurationError
 
 from ..provider_test_support import EntryPointStub, ProviderStub, candidate
 
@@ -36,7 +36,7 @@ def test_provider_doctor_renders_finalized_registration_failures(
         )
     )
     monkeypatch.setattr(
-        "marimo_studio._authoring.workspace.provider_registry",
+        "marimo_studio._views.provider_diagnostics.provider_registry",
         lambda: registry,
     )
 
@@ -84,7 +84,7 @@ def test_provider_doctor_keeps_the_derived_key_for_import_failure(
         )
     )
     monkeypatch.setattr(
-        "marimo_studio._authoring.workspace.provider_registry",
+        "marimo_studio._views.provider_diagnostics.provider_registry",
         lambda: import_registry,
     )
 
@@ -111,7 +111,7 @@ def test_provider_doctor_renders_recovery_after_availability_failure(
     provider.availability_error = RuntimeError("availability failed")
     registry = ProviderRegistry((candidate("report", provider),))
     monkeypatch.setattr(
-        "marimo_studio._authoring.workspace.provider_registry",
+        "marimo_studio._views.provider_diagnostics.provider_registry",
         lambda: registry,
     )
 
@@ -139,7 +139,7 @@ def test_starter_human_output_reports_unavailable_recovery_once(
         ),
     )
 
-    async def records(_notebook):
+    def records(_notebook):
         return (starter,)
 
     monkeypatch.setattr(
@@ -150,10 +150,11 @@ def test_starter_human_output_reports_unavailable_recovery_once(
     result = CliRunner().invoke(cli, ["starters"])
 
     assert result.exit_code == 0, result.output
-    output = unstyle(result.output)
-    assert "unavailable" in output
-    assert "deno-package-missing" in output
-    assert output.count(action) == 1
+    lines = [line.strip() for line in unstyle(result.stdout).splitlines()]
+    reason = lines.index("reason deno-package-missing")
+    assert lines[0].startswith("unavailable")
+    assert lines[reason + 1] == f"recover {action}"
+    assert unstyle(result.output).count(action) == 1
 
 
 def test_starter_list_separates_human_records(
@@ -179,7 +180,7 @@ def test_starter_list_separates_human_records(
         provider="example/second",
     )
 
-    async def records(_notebook):
+    def records(_notebook):
         return (first, second)
 
     monkeypatch.setattr(

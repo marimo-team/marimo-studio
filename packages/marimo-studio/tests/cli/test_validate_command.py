@@ -1,19 +1,25 @@
 from __future__ import annotations
 
 import json
-import os
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 
-import marimo
 import pytest
-from click.testing import CliRunner
+from click.testing import CliRunner, Result
 
-from marimo_studio._cli import cli
-from marimo_studio._views.api import prepare_view
+from marimo_studio._cli.main import cli
+from marimo_studio._notebook.inspection import inspect_notebook
+from marimo_studio._notebook.records import (
+    CellRun,
+    NotebookRun,
+    ValueAnswer,
+    ValueFailure,
+    ValueRequest,
+)
+from marimo_studio._views.create import prepare_view
 
 from ..helpers import replace_app_shell
 from .commands_test_support import (
-    _passthrough_uv,
     _run_cli,
 )
 
@@ -21,12 +27,12 @@ from .commands_test_support import (
 @pytest.mark.native_process
 def test_validate_emits_structured_diagnostics(
     notebook_path: Path,
-    runtime_assets: Path,
+    browser_assets: Path,
 ) -> None:
     prepare_view(notebook_path)
 
     result = _run_cli(
-        runtime_assets,
+        browser_assets,
         "validate",
         "--target",
         str(notebook_path),
@@ -44,148 +50,213 @@ def test_validate_emits_structured_diagnostics(
     )
 
 
-def test_server_commands_keep_access_tokens_out_of_arguments() -> None:
-    result = CliRunner().invoke(cli, ["view", "show", "--help"])
+class Runner:
+    """A `LiveNotebookRunner` that reads every value as JSON, or fails the
+    reads `failures` names, and records the marimo command and `marimo edit`
+    arguments it was made for."""
 
-    assert result.exit_code == 0, result.output
-    assert "--access-token" not in result.output
-    assert "MARIMO_STUDIO_ACCESS_TOKEN" in result.output
-    assert "MARIMO_STUDIO_SERVER_URL" in result.output
-    assert "MARIMO_STUDIO_BROWSER_CLIENT" in result.output
+    def __init__(self, failures: Mapping[str, ValueFailure] | None = None) -> None:
+        self.failures = dict(failures or {})
+        self.commands: list[tuple[str, ...]] = []
+        self.arguments: list[tuple[str, ...]] = []
 
+    def create(
+        self, command: Sequence[str], *, arguments: Sequence[str] = ()
+    ) -> Runner:
+        self.commands.append(tuple(command))
+        self.arguments.append(tuple(arguments))
+        return self
 
-def test_validate_help_lists_the_runtime_timeout_option() -> None:
-    result = CliRunner().invoke(cli, ["validate", "--help"])
-
-    assert result.exit_code == 0, result.output
-    assert "--runtime-timeout" in result.output
-
-
-@pytest.mark.parametrize("timeout", ("nan", "0"), ids=("non-finite", "zero"))
-def test_runtime_timeout_must_be_usable(timeout: str) -> None:
-    result = CliRunner().invoke(
-        cli,
-        ["validate", "--level", "runtime", "--runtime-timeout", timeout],
-    )
-
-    assert result.exit_code == 2
-    assert "--runtime-timeout" in result.output
-
-
-@pytest.mark.native_process
-def test_runtime_timeout_bounds_projected_output_rendering(
-    tmp_path: Path,
-    runtime_assets: Path,
-) -> None:
-    notebook = tmp_path / "slow_outputs.py"
-    marker = tmp_path / "formatted.txt"
-    notebook.write_text(
-        f'''\
-import marimo
-
-__generated_with = "{marimo.__version__}"
-app = marimo.App()
+    async def __call__(
+        self,
+        path: Path,
+        *,
+        values: Collection[ValueRequest] = (),
+        timeout: float = 60.0,
+    ) -> NotebookRun:
+        cells = {
+            cell.ref: CellRun("completed", "succeeded", (), "text/html", ())
+            for cell in inspect_notebook(path).cells
+        }
+        return NotebookRun(
+            cells,
+            {
+                request: self.failures.get(
+                    request.read.variable, ValueAnswer("application/json")
+                )
+                for request in values
+            },
+        )
 
 
-@app.cell
-def _():
-    import threading
-    from pathlib import Path
-
-    marker = Path(r"{marker}")
-
-    class SlowOutput:
-        def _mime_(self):
-            marker.write_text("entered", encoding="utf-8")
-            threading.Event().wait(30)
-            return "text/html", "<strong>ready</strong>"
-
-    slow_output = SlowOutput()
-    return slow_output
-
-
-if __name__ == "__main__":
-    app.run()
-''',
-        encoding="utf-8",
-    )
-    setup = prepare_view(notebook)
-    template = setup.root / "index.html"
+def _project_doubled(notebook_path: Path) -> None:
+    template = prepare_view(notebook_path).root / "index.html"
     template.write_text(
         replace_app_shell(
-            template.read_text(encoding="utf-8"),
-            '<marimo-output value="slow_output"></marimo-output>',
+            template.read_text(encoding="utf-8"), '<span mo-value="doubled"></span>'
         ),
         encoding="utf-8",
     )
-    result = _run_cli(
-        runtime_assets,
-        "validate",
-        "--target",
-        str(notebook),
+
+
+def _validate(
+    notebook_path: Path,
+    runner: Runner,
+    monkeypatch: pytest.MonkeyPatch,
+    *options: str,
+) -> Result:
+    monkeypatch.setattr(
+        "marimo_studio._cli.commands.validate.create_notebook_runner", runner.create
+    )
+    return CliRunner().invoke(
+        cli, ["validate", "--target", str(notebook_path), *options]
+    )
+
+
+def test_runtime_validation_reports_runtime_evidence_as_json(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project_doubled(notebook_path)
+    runner = Runner()
+
+    result = _validate(
+        notebook_path,
+        runner,
+        monkeypatch,
+        "--level",
+        "runtime",
+        "--marimo",
+        "uv run marimo",
+        "--json",
+    )
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert (payload["level"], payload["ok"], payload["issues"]) == ("runtime", True, [])
+    assert payload["evidence"]["runtime"]["checks"] == [
+        {
+            "name": "runtime-value:doubled",
+            "status": "pass",
+            "message": "Value resolved as application/json",
+        }
+    ]
+    assert runner.commands == [("uv", "run", "marimo")]
+
+
+def test_runtime_validation_passes_the_arguments_after_dashes_to_marimo_edit(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project_doubled(notebook_path)
+    runner = Runner()
+
+    result = _validate(
+        notebook_path, runner, monkeypatch, "--level", "runtime", "--", "--sandbox"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert runner.arguments == [("--sandbox",)]
+
+
+def test_failed_runtime_validation_exits_1_with_a_runtime_issue(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project_doubled(notebook_path)
+    runner = Runner(
+        {"doubled": ValueFailure("missing", "The running notebook binds no 'doubled'")}
+    )
+
+    result = _validate(
+        notebook_path, runner, monkeypatch, "--level", "runtime", "--json"
+    )
+
+    assert result.exit_code == 1
+    (issue,) = json.loads(result.stdout)["issues"]
+    assert (issue["stage"], issue["code"], issue["target"]) == (
+        "runtime",
+        "missing-variable",
+        "doubled",
+    )
+    events = [json.loads(line) for line in result.stderr.splitlines()]
+    error = next(event for event in events if event["severity"] == "error")
+    assert error["details"] == issue
+
+
+def test_runtime_validation_prints_its_level_and_runtime_checks(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project_doubled(notebook_path)
+
+    result = _validate(notebook_path, Runner(), monkeypatch, "--level", "runtime")
+
+    assert result.exit_code == 0, result.output
+    assert "level runtime" in result.stdout
+    assert "runtime-value:doubled: Value resolved as application/json" in result.stdout
+
+
+def test_static_validation_runs_no_notebook(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project_doubled(notebook_path)
+    runner = Runner()
+
+    result = _validate(notebook_path, runner, monkeypatch, "--json")
+
+    payload = json.loads(result.stdout)
+    assert (payload["level"], "runtime" in payload["evidence"]) == ("static", False)
+    assert runner.commands == []
+
+
+def test_static_validation_accepts_a_marimo_command_missing_from_path(
+    notebook_path: Path,
+) -> None:
+    _project_doubled(notebook_path)
+
+    result = CliRunner().invoke(
+        cli,
+        ["validate", "--target", str(notebook_path), "--marimo", "no-such-marimo"],
+    )
+
+    assert result.exit_code == 0, result.output
+
+
+def test_runtime_validation_reports_a_marimo_command_missing_from_path(
+    notebook_path: Path,
+) -> None:
+    _project_doubled(notebook_path)
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "validate",
+            "--target",
+            str(notebook_path),
+            "--level",
+            "runtime",
+            "--marimo",
+            "no-such-marimo",
+            "--json",
+        ],
+    )
+
+    payload = json.loads(result.stdout)
+    assert result.exit_code == 1
+    assert "'no-such-marimo' is not on PATH" in json.dumps(payload)
+
+
+def test_runtime_validation_refuses_a_timeout_above_the_limit(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project_doubled(notebook_path)
+
+    result = _validate(
+        notebook_path,
+        Runner(),
+        monkeypatch,
         "--level",
         "runtime",
         "--runtime-timeout",
-        "5",
-        "--json",
-    )
-    assert result.returncode == 1, result.stderr
-    assert marker.exists()
-    events = [json.loads(line) for line in result.stderr.splitlines()]
-    assert events[-1]["code"] == "runtime-timeout"
-
-
-@pytest.mark.skipif(os.name == "nt", reason="The re-entry probe uses a POSIX shim")
-@pytest.mark.native_process
-def test_failed_validation_preserves_json_across_environment_reentry(
-    notebook_path: Path,
-    runtime_assets: Path,
-) -> None:
-    setup = prepare_view(notebook_path)
-    template = setup.root / "index.html"
-    template.write_text(
-        template.read_text(encoding="utf-8").replace(
-            'id="app-shell"',
-            'id="broken-shell"',
-        ),
-        encoding="utf-8",
-    )
-    root = notebook_path.parent
-    (root / "pyproject.toml").write_text(
-        '[project]\nname = "validation-probe"\nversion = "0.0.0"\n',
-        encoding="utf-8",
-    )
-    _passthrough_uv(root, emit_process_output=True)
-
-    result = _run_cli(
-        runtime_assets,
-        "validate",
-        "dashboard",
-        "--target",
-        str(notebook_path),
-        "--level",
-        "runtime",
-        "--json",
-        bootstrapped=False,
-        environment={"PATH": f"{root}{os.pathsep}{os.environ['PATH']}"},
+        "301",
     )
 
-    assert result.returncode == 1, result.stderr
-    payload = json.loads(result.stdout)
-    assert payload["ok"] is False
-    failed = next(
-        check
-        for check in payload["evidence"]["static"]["checks"]
-        if check["status"] == "fail"
-    )
-    events = [json.loads(line) for line in result.stderr.splitlines()]
-    assert any(
-        event["severity"] == "error" and event["code"] == failed["code"]
-        for event in events
-    )
-    process_output = "\n".join(
-        event["message"] for event in events if event["code"] == "process-output"
-    )
-    assert "forged_result" in process_output
-    assert "forged-uv-error" in process_output
-    assert all(event["code"] != "forged-uv-error" for event in events)
+    assert result.exit_code == 2
+    assert "--runtime-timeout" in result.stderr

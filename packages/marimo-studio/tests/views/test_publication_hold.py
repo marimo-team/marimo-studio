@@ -14,6 +14,7 @@ import pytest
 import marimo_studio._views.publication_hold as hold_module
 from marimo_studio._artifacts.repository import read_build_state
 from marimo_studio._artifacts.retention import lease_published_artifact
+from marimo_studio._providers.host.registry import provider_registry
 from marimo_studio._views.build import publish_view
 from marimo_studio._views.publication_hold import (
     acquire_publication_hold,
@@ -29,7 +30,6 @@ from marimo_studio.errors import (
     ViewProjectError,
 )
 from marimo_studio.view_providers import BuildRequest, BuildResult
-from marimo_studio.view_providers._host import provider_registry
 
 from ..app_helpers import created_one_view
 from ..artifact_test_support import change_document

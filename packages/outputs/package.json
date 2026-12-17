@@ -1,0 +1,27 @@
+{
+  "name": "@marimo-studio/outputs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./Marimo": "./src/Marimo.ts",
+    "./Routed": "./src/Routed.ts",
+    "./Static": "./src/Static.ts"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "test": "vp test"
+  },
+  "dependencies": {
+    "@marimo-studio/notebook": "workspace:*",
+    "@marimo-studio/protocol": "workspace:*",
+    "@marimo-team/host-protocol": "file:../../vendor/host-protocol",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "jsdom": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

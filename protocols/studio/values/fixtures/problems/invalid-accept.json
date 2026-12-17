@@ -1,0 +1,6 @@
+{
+  "type": "urn:marimo:problem:invalid-request",
+  "title": "Invalid request",
+  "status": 400,
+  "detail": "accept lists 'image', which is not a media type."
+}

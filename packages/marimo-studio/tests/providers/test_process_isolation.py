@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import signal
@@ -11,17 +10,21 @@ import sys
 import threading
 import time
 from contextlib import suppress
+from dataclasses import replace
 from importlib.metadata import EntryPoint
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
 
-import marimo_studio.view_providers._host.operations.process as process_module
+import marimo_studio._providers.host.operations.process as process_module
 from marimo_studio._cli.environment import SANDBOX_ENV
 from marimo_studio._processes.provider_runner import create_provider_runner
-from marimo_studio._server.development.coordinator import DevelopmentCoordinator
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._providers.host.registry import (
+    ProviderCandidate,
+    ProviderRegistry,
+)
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio.errors import ConfigurationError, ViewProjectError
 from marimo_studio.view_providers import (
@@ -55,10 +58,6 @@ from marimo_studio.view_providers import (
     ViewProject,
     copy_inputs,
     render_page,
-)
-from marimo_studio.view_providers._host.registry import (
-    ProviderCandidate,
-    ProviderRegistry,
 )
 
 from ..provider_test_support import (
@@ -124,38 +123,6 @@ class _BuildProcessTreeProvider(ProviderStub):
     def build(self, request: Any):
         _run_process_tree(request)
         return super().build(request)
-
-
-class _RuntimeProvider(ProviderStub):
-    def build(self, request: Any) -> BuildResult:
-        request.staging_root.joinpath("index.html").write_text(
-            "<!doctype html><html><head></head><body>"
-            '<main id="app-shell"></main></body></html>',
-            encoding="utf-8",
-        )
-        return BuildResult(PurePosixPath("index.html"), ())
-
-
-class _CreateProcessTreeProvider(ProviderStub):
-    def create(self, starter: ProviderStarter, context: StarterContext):
-        del starter, context
-        marker_value = os.environ.get("MARIMO_STUDIO_PROVIDER_CREATE_MARKER")
-        if not marker_value:
-            raise RuntimeError("Create process fixture requires a marker")
-        marker = Path(marker_value)
-        marker.write_text(f"{os.getpid()}\n", encoding="utf-8")
-        command = (
-            "import os, pathlib, subprocess, sys, time; "
-            "grandchild = subprocess.Popen([sys.executable, '-c', "
-            "'import time; time.sleep(30)']); "
-            f"stream = pathlib.Path({str(marker)!r}).open('a'); "
-            "stream.write(f'{os.getpid()}\\n{grandchild.pid}\\n'); "
-            "stream.flush(); os.fsync(stream.fileno()); stream.close(); "
-            "time.sleep(30)"
-        )
-        subprocess.Popen([sys.executable, "-c", command])
-        threading.Event().wait(30)
-        raise AssertionError("Unreachable")
 
 
 class _IgnoringCancellationProvider(ProviderStub):
@@ -287,11 +254,6 @@ class _BlockingDescriptionProvider:
 process_tree_provider = _ProcessTreeProvider("test-process/tree", "default")
 build_tree_provider = _BuildProcessTreeProvider(
     "test-process/build-tree",
-    "default",
-)
-runtime_provider = _RuntimeProvider("test-process/runtime", "default")
-create_tree_provider = _CreateProcessTreeProvider(
-    "test-process/create-tree",
     "default",
 )
 delayed_provider = _DelayedProvider("test-process/delayed", "default")
@@ -440,22 +402,40 @@ def test_isolated_provider_environment_excludes_projection_authorization(
     assert installed.availability().available
 
 
+@pytest.mark.parametrize("pythonpath", [False, True])
+def test_provider_worker_loads_when_workspace_has_a_studio_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pythonpath: bool
+) -> None:
+    fixture_source = str(Path(__file__).parents[2])
+    shadow = str(tmp_path) + os.pathsep if pythonpath else ""
+    monkeypatch.setenv("PYTHONPATH", shadow + fixture_source)
+    monkeypatch.setenv("MARIMO_STUDIO_PROVIDER_ENV_MARKER", "visible")
+    (tmp_path / "marimo_studio.py").write_text(
+        'raise RuntimeError("workspace module imported")\n', encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
+
+    installed = _registry("environment", "environment_provider").get(
+        "test-process/environment"
+    )
+    assert installed.availability().available
+
+
 def test_create_process_round_trips_notebook_context_and_targets(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import marimo
 
     from marimo_studio import inspect_notebook
-    from marimo_studio._views.starter_context import starter_context
+    from marimo_studio._views.creation_plan import starter_context
 
     monkeypatch.setenv("PYTHONPATH", str(Path(__file__).parents[2]))
     notebook = tmp_path / "café.py"
     notebook.write_text(
-        f'''\
+        """\
 import marimo
 
-__generated_with = "{marimo.__version__}"
+__generated_with = "0.0.0"
 app = marimo.App(app_title="Résumé")
 
 with app.setup:
@@ -473,12 +453,11 @@ def introduction(mo):
 
 if __name__ == "__main__":
     app.run()
-''',
+""",
         encoding="utf-8",
     )
     context = starter_context(
         inspect_notebook(notebook, include_code=True),
-        None,
         "report",
     )
     installed = _registry("context", "context_provider").get("test-process/context")
@@ -533,7 +512,11 @@ def test_isolated_provider_round_trips_renders_sizes_and_render_results(
     )
 
     assert installed.can_render
-    assert inspected == rendering_provider.inspect(inspection_request(project))
+    direct = rendering_provider.inspect(inspection_request(project))
+    assert inspected == replace(
+        direct,
+        inputs=(*direct.inputs, BuildInput(PurePosixPath("states.yaml"), "file")),
+    )
     assert built.output_sizes == {PurePosixPath("card.txt"): {"chart": Size(120.5, 80)}}
     assert request.template_root.joinpath("card.txt").read_text() == "Total\n\n"
     assert rendered == RenderResult(
@@ -602,7 +585,7 @@ def _project(tmp_path: Path, provider: str, **options: JsonValue) -> ViewProject
     root = tmp_path / "view"
     root.mkdir()
     manifest = root / "view.toml"
-    manifest.write_text("schema = 1\n", encoding="utf-8")
+    manifest.write_text("schema = 2\n", encoding="utf-8")
     (root / "index.html").write_text("<main></main>", encoding="utf-8")
     return ViewProject("dashboard", root, manifest, provider, options)
 
@@ -612,8 +595,8 @@ def _external_build_studio(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[StudioWorkspace, Path]:
-    import marimo_studio.view_providers._host as providers_module
-    from marimo_studio._workspace import load_studio
+    import marimo_studio._providers.host.registry as providers_module
+    from marimo_studio._workspace.config import load_studio
     from marimo_studio._workspace.project_manifest import encode_view_manifest
 
     from ..app_helpers import configured
@@ -625,6 +608,7 @@ def _external_build_studio(
     project.manifest.write_text(
         encode_view_manifest(
             "test-process/build-tree",
+            (),
             {"marker": str(marker)},
         ),
         encoding="utf-8",
@@ -746,140 +730,6 @@ def test_isolated_provider_owns_its_complete_command_tree(
         _kill_survivors(pids)
 
 
-def test_snapshot_request_cancellation_drains_the_complete_process_tree(
-    notebook_path: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    studio, marker = _external_build_studio(notebook_path, tmp_path, monkeypatch)
-    pids: tuple[int, ...] = ()
-
-    async def exercise() -> tuple[int, ...]:
-        from marimo_studio._server.presentation.service import NotebookPresentation
-
-        coordinator = DevelopmentCoordinator()
-        presentation = NotebookPresentation(
-            studio.notebook,
-            development=coordinator,
-        )
-        snapshot = asyncio.create_task(presentation.snapshot_async("dashboard"))
-        recorded = await asyncio.to_thread(_wait_for_pids, marker, 3)
-        try:
-            snapshot.cancel()
-            await asyncio.gather(snapshot, return_exceptions=True)
-            await asyncio.to_thread(_wait_until_dead, recorded)
-            return recorded
-        finally:
-            presentation.close()
-            await coordinator.close()
-
-    try:
-        pids = asyncio.run(exercise())
-    finally:
-        _kill_reported_processes(marker, pids)
-
-
-def test_view_creation_http_cancellation_drains_provider_work_before_return(
-    notebook_path: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import json
-
-    import marimo_studio.view_providers._host as providers_module
-    from marimo_studio._workspace.config import load_studio_definition
-    from marimo_studio._workspace.locations import default_view_root
-
-    from ..app_helpers import configured
-
-    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).parents[2]))
-    studio = configured(notebook_path)
-    marker = tmp_path / "create-pids"
-    monkeypatch.setenv("MARIMO_STUDIO_PROVIDER_CREATE_MARKER", str(marker))
-    registry = _registry("create-tree", "create_tree_provider")
-    monkeypatch.setattr(providers_module, "_REGISTRY", registry)
-    pids: tuple[int, ...] = ()
-
-    async def exercise() -> tuple[int, ...]:
-        from starlette.authentication import AuthCredentials
-        from starlette.requests import Request
-
-        from marimo_studio._server.studio.routes import create_view_response
-
-        body = json.dumps(
-            {
-                "catalog_generation": studio.catalog_generation,
-                "name": "cancelled",
-                "starter": "test-process/create-tree:default",
-                "title": None,
-                "settings": {},
-                "make_default": False,
-            }
-        ).encode()
-        sent = False
-
-        async def receive() -> dict[str, object]:
-            nonlocal sent
-            if sent:
-                await asyncio.Future()
-            sent = True
-            return {"type": "http.request", "body": body, "more_body": False}
-
-        request = Request(
-            {
-                "type": "http",
-                "asgi": {"version": "3.0"},
-                "http_version": "1.1",
-                "method": "POST",
-                "scheme": "http",
-                "path": "/_marimo-studio/views",
-                "raw_path": b"/_marimo-studio/views",
-                "root_path": "",
-                "query_string": b"",
-                "headers": [
-                    (b"content-type", b"application/json"),
-                    (b"marimo-server-token", b"server-token"),
-                ],
-                "client": ("127.0.0.1", 50000),
-                "server": ("127.0.0.1", 2718),
-                "auth": AuthCredentials(["read", "edit"]),
-            },
-            receive,
-        )
-        definition = load_studio_definition(notebook_path)
-        operation = asyncio.create_task(
-            create_view_response(
-                request,
-                definition.notebook,
-                studio.catalog_generation,
-                "server-token",
-            )
-        )
-        deadline = asyncio.get_running_loop().time() + _PROCESS_START_TIMEOUT
-        while not marker.is_file() and not operation.done():
-            if asyncio.get_running_loop().time() >= deadline:
-                raise AssertionError("Provider process tree did not start")
-            await asyncio.sleep(0.01)
-        if operation.done():
-            response = await operation
-            raise AssertionError(
-                "View creation finished before its provider process started: "
-                + bytes(response.body).decode("utf-8", errors="replace")
-            )
-        recorded = await asyncio.to_thread(_wait_for_pids, marker, 3)
-        operation.cancel()
-        results = await asyncio.gather(operation, return_exceptions=True)
-        assert isinstance(results[0], asyncio.CancelledError)
-        await asyncio.to_thread(_wait_until_dead, recorded)
-        assert not (default_view_root(notebook_path) / "cancelled").exists()
-        return recorded
-
-    try:
-        pids = asyncio.run(exercise())
-    finally:
-        _kill_reported_processes(marker, pids)
-
-
 @pytest.mark.parametrize(
     "stop",
     [
@@ -902,7 +752,7 @@ def test_stopped_cli_leaves_no_provider_process_tree(
 ) -> None:
     studio, marker = _external_build_studio(notebook_path, tmp_path, monkeypatch)
     script = (
-        "import marimo_studio.view_providers._host as providers; "
+        "import marimo_studio._providers.host.registry as providers; "
         "from tests.providers.test_process_isolation import _registry; "
         "providers._REGISTRY = _registry('build-tree', 'build_tree_provider'); "
         "from marimo_studio._cli.main import cli; "
@@ -934,123 +784,6 @@ def test_stopped_cli_leaves_no_provider_process_tree(
         if process.poll() is None:
             process.kill()
             process.wait(timeout=5)
-        _kill_reported_processes(marker, pids)
-
-
-@pytest.mark.parametrize("finish", ("cancel", "timeout"))
-def test_external_provider_runtime_validation_owns_the_complete_runtime_tree(
-    notebook_path: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    finish: str,
-) -> None:
-    import marimo_studio.view_providers._host as providers_module
-    from marimo_studio._validation.runtime_process import (
-        check_runtime_studio_isolated,
-    )
-    from marimo_studio._views.build import build_view_project_sync
-    from marimo_studio._views.revisions import capture_source_revisions
-    from marimo_studio._workspace import load_studio
-    from marimo_studio._workspace.project_manifest import encode_view_manifest
-
-    from ..app_helpers import configured
-
-    distribution = tmp_path / "test_process-1.0.0.dist-info"
-    distribution.mkdir()
-    (distribution / "METADATA").write_text(
-        "Metadata-Version: 2.1\nName: test-process\nVersion: 1.0.0\n",
-        encoding="utf-8",
-    )
-    (distribution / "entry_points.txt").write_text(
-        f"[marimo_studio.view_provider]\nruntime = {__name__}:runtime_provider\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setenv(
-        "PYTHONPATH",
-        os.pathsep.join((str(tmp_path), str(Path(__file__).parents[2]))),
-    )
-    studio = configured(notebook_path)
-    marker = tmp_path / "runtime-pids"
-    child_code = (
-        "import os, pathlib, subprocess, sys, time; "
-        "grandchild = subprocess.Popen([sys.executable, '-c', "
-        "'import time; time.sleep(30)']); "
-        f"stream = pathlib.Path({str(marker)!r}).open('a'); "
-        "stream.write(f'{os.getpid()}\\n{grandchild.pid}\\n'); "
-        "stream.flush(); os.fsync(stream.fileno()); stream.close(); "
-        "time.sleep(30)"
-    )
-    runtime_cell = (
-        "\n\n@app.cell\n"
-        "def _():\n"
-        "    import os as _os\n"
-        "    import subprocess as _subprocess\n"
-        "    import sys as _sys\n"
-        "    import time as _time\n"
-        "    from pathlib import Path as _Path\n"
-        f"    _runtime_marker = _Path({str(marker)!r})\n"
-        "    _runtime_marker.write_text(f'{_os.getpid()}\\n', "
-        "encoding='utf-8')\n"
-        f"    _subprocess.Popen([_sys.executable, '-c', {child_code!r}])\n"
-        "    _time.sleep(30)\n"
-        "    return\n"
-    )
-    source = notebook_path.read_text(encoding="utf-8")
-    notebook_path.write_text(
-        source.replace(
-            '\nif __name__ == "__main__":',
-            runtime_cell + '\nif __name__ == "__main__":',
-        ),
-        encoding="utf-8",
-    )
-    project = studio.views["dashboard"]
-    project.manifest.write_text(
-        encode_view_manifest("test-process/runtime"),
-        encoding="utf-8",
-    )
-    registry = _registry("runtime", "runtime_provider")
-    monkeypatch.setattr(providers_module, "_REGISTRY", registry)
-    studio = load_studio(notebook_path)
-    with build_view_project_sync(studio.views["dashboard"]):
-        pass
-    expected = capture_source_revisions(studio, ("dashboard",))
-    pids: tuple[int, ...] = ()
-
-    async def exercise() -> tuple[int, ...]:
-        timeout = 3.0 if finish == "timeout" else 30.0
-        validation = asyncio.create_task(
-            check_runtime_studio_isolated(
-                studio,
-                view_name="dashboard",
-                expected_revisions=expected,
-                timeout=timeout,
-            )
-        )
-        deadline = asyncio.get_running_loop().time() + _PROCESS_START_TIMEOUT
-        while not marker.is_file() and not validation.done():
-            if asyncio.get_running_loop().time() >= deadline:
-                raise AssertionError("Runtime process tree did not start")
-            await asyncio.sleep(0.01)
-        if validation.done():
-            checks = await validation
-            raise AssertionError(
-                "Runtime validation finished before the process tree started: "
-                + "; ".join(check.message for check in checks)
-            )
-        recorded = await asyncio.to_thread(_wait_for_pids, marker, 3)
-        if finish == "cancel":
-            validation.cancel()
-            results = await asyncio.gather(validation, return_exceptions=True)
-            assert isinstance(results[0], asyncio.CancelledError)
-        else:
-            checks = await validation
-            assert any(check.code == "runtime-timeout" for check in checks)
-        await asyncio.to_thread(_wait_until_dead, recorded)
-        return recorded
-
-    try:
-        pids = asyncio.run(exercise())
-    finally:
         _kill_reported_processes(marker, pids)
 
 
@@ -1196,19 +929,19 @@ def test_isolated_provider_reports_incomplete_results_and_failures(
 def test_a_worker_orphaned_before_its_watch_starts_stops_at_once(
     tmp_path: Path,
 ) -> None:
-    from marimo_studio.view_providers._host.operations.codec import (
-        SERVER_PROCESS_ENV,
+    from marimo_studio._providers.host.operations.codec import (
+        LAUNCHER_PROCESS_ENV,
     )
 
     completed = subprocess.run(
         [
             sys.executable,
             "-m",
-            "marimo_studio.view_providers._host.operations.worker",
+            "marimo_studio._providers.host.operations.worker",
             str(tmp_path / "request.json"),
             str(tmp_path / "response.json"),
         ],
-        env={**os.environ, SERVER_PROCESS_ENV: str(os.getpid() + 1_000_000)},
+        env={**os.environ, LAUNCHER_PROCESS_ENV: str(os.getpid() + 1_000_000)},
         start_new_session=True,
         capture_output=True,
         timeout=30,

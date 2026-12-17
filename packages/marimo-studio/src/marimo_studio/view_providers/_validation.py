@@ -6,7 +6,7 @@ import re
 from collections.abc import Collection, Iterable
 from pathlib import PurePosixPath
 
-from marimo_export.values import normalize_accept
+from marimo_export.values import MAX_ACCEPTED_MEDIA_TYPES, normalize_accept
 
 from marimo_studio._filesystem.paths import (
     validate_relative_path,
@@ -156,6 +156,11 @@ def parse_accept(kind: ProjectionKind, text: str | None) -> tuple[str, ...]:
     if kind != "output":
         raise ValueError("only <marimo-output> hosts accept media types")
     items = [item.lower() for item in re.split(r"[\s,]+", text) if item]
+    if not items:
+        raise ValueError(
+            f"accept must list 1 to {MAX_ACCEPTED_MEDIA_TYPES} of "
+            f"{', '.join(PAGE_MEDIA_TYPES)}"
+        )
     _validate_page_media(items)
     return normalize_accept(items)
 

@@ -1,0 +1,14 @@
+{
+  "message": {
+    "op": "model-lifecycle",
+    "model_id": "d7126adc6dbb490cb53b788920263f90",
+    "message": {
+      "method": "update",
+      "state": {
+        "count": 4
+      },
+      "buffer_paths": [],
+      "buffers": []
+    }
+  }
+}

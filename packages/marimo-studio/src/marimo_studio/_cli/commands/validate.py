@@ -1,26 +1,25 @@
-"""Validate saved source and runtime execution."""
+"""Validate the saved notebook, view projects, and projections, and check the
+projections against a notebook run."""
 
 from __future__ import annotations
 
 import asyncio
 import sys
-from contextlib import nullcontext
 from pathlib import Path
 from typing import cast
 
 import click
 
-from marimo_studio._authoring.validation import validate as validate_workspace
 from marimo_studio._cli.activity import activity
 from marimo_studio._cli.diagnostics import (
-    capture_runtime_stderr,
     diagnostics,
     json_option,
     run_in_environment,
 )
-from marimo_studio._cli.environment import provider_bootstrap_required, should_reenter
-from marimo_studio._cli.help import ColoredCommand
+from marimo_studio._cli.environment import provider_bootstrap_required
 from marimo_studio._cli.options import (
+    MarimoCommand,
+    marimo_option,
     runtime_timeout_option,
     target_option,
 )
@@ -30,10 +29,12 @@ from marimo_studio._cli.targets import (
     resolve_environment_target,
     resolve_notebook,
 )
-from marimo_studio._validation.records import ValidationLevel
+from marimo_studio._composition import create_notebook_runner
+from marimo_studio._views.validation.notebook import validate_notebook
+from marimo_studio._views.validation.records import ValidationLevel
 
 
-@click.command("validate", cls=ColoredCommand)
+@click.command("validate", cls=MarimoCommand)
 @click.argument("view_name", required=False, metavar="[VIEW]")
 @target_option
 @click.option(
@@ -41,17 +42,27 @@ from marimo_studio._validation.records import ValidationLevel
     type=click.Choice(("static", "runtime")),
     default="static",
     show_default=True,
+    help="Check saved source, or also the projections against a notebook run.",
 )
 @runtime_timeout_option
+@marimo_option
 @json_option
 def validate(
     view_name: str | None,
     target: Path | None,
     level: str,
     runtime_timeout: float,
+    command: tuple[str, ...],
     json_output: bool,
+    marimo_arguments: tuple[str, ...],
 ) -> None:
     """Validate every configured view or one selected view.
+
+    The runtime level runs the notebook on a marimo host: a running host that
+    serves it, whose results Studio checks as they are when its runtime is
+    live, or one the --marimo command starts with `marimo edit` and the
+    arguments after `--`. Notebook code runs with the current user's
+    filesystem, environment, and network authority.
 
     When needed, Studio reruns the command through uv with requirements derived
     from the target's saved views and Python metadata. uv may resolve and install
@@ -63,18 +74,18 @@ def validate(
     if provider_bootstrap_required(environment):
         raise click.exceptions.Exit(run_in_environment(environment, sys.argv[1:]))
     studio = load_studio_target(target)
-    if level != "static" and should_reenter(studio, None):
-        raise click.exceptions.Exit(run_in_environment(studio, sys.argv[1:]))
-    with (
-        activity(diagnostics(), phase=f"validate:{level}", view=view_name),
-        capture_runtime_stderr() if level != "static" else nullcontext(),
-    ):
+    with activity(diagnostics(), phase=f"validate:{level}", view=view_name):
         report = asyncio.run(
-            validate_workspace(
+            validate_notebook(
                 studio.notebook,
                 level=cast(ValidationLevel, level),
                 view=view_name,
                 runtime_timeout=runtime_timeout,
+                run_notebook=(
+                    create_notebook_runner(command, arguments=marimo_arguments)
+                    if level == "runtime"
+                    else None
+                ),
             )
         )
     stream = diagnostics()

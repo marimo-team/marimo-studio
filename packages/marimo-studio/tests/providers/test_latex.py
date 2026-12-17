@@ -14,8 +14,15 @@ from marimo_studio._processes.provider_runner import (
     ProviderCommandError,
     create_provider_runner,
 )
+from marimo_studio._providers.builtin._typeset import DocumentReads
+from marimo_studio._providers.builtin.latex import _inputs, provider
+from marimo_studio._providers.builtin.latex._inputs import (
+    _SYMBOLS,
+    latex_text,
+    render_inputs,
+)
 from marimo_studio._views.build import build_view_project_sync
-from marimo_studio._views.inspection import inspect_view_project_sync
+from marimo_studio._views.project_inspection import inspect_view_project_sync
 from marimo_studio._workspace.project_manifest import (
     CatalogProject,
     encode_view_manifest,
@@ -39,13 +46,6 @@ from marimo_studio.view_providers import (
     Size,
     SourceLocation,
     ViewProject,
-)
-from marimo_studio.view_providers._builtin._typeset import DocumentReads
-from marimo_studio.view_providers._builtin.latex import _inputs, provider
-from marimo_studio.view_providers._builtin.latex._inputs import (
-    _SYMBOLS,
-    latex_text,
-    render_inputs,
 )
 
 from ..helpers import load_standalone_project
@@ -76,7 +76,7 @@ def _project(tmp_path: Path, main: str | None = None) -> CatalogProject:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
     (root / "view.toml").write_text(
-        encode_view_manifest("marimo-studio/latex"),
+        encode_view_manifest("marimo-studio/latex", ()),
         encoding="utf-8",
     )
     if main is not None:

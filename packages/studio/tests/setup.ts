@@ -37,6 +37,15 @@ HTMLDialogElement.prototype.close ??= function close(this: HTMLDialogElement) {
   this.dispatchEvent(new Event("close"));
 };
 
+// jsdom has no layout. The workspace measures as a wide window, so both
+// panes show.
+const measure = Element.prototype.getBoundingClientRect;
+Element.prototype.getBoundingClientRect = function getBoundingClientRect(this: Element) {
+  return this.classList.contains("studio-workspace")
+    ? DOMRect.fromRect({ x: 0, y: 0, width: 1280, height: 760 })
+    : measure.call(this);
+};
+
 // jsdom has no layout, so scrolling a focused starter into view does nothing.
 Element.prototype.scrollIntoView ??= function scrollIntoView() {};
 
@@ -46,11 +55,11 @@ beforeEach(() => {
     matches: false,
     media: query,
     onchange: null,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    dispatchEvent: vi.fn(() => false),
+    addEventListener: vi.fn<() => void>(),
+    removeEventListener: vi.fn<() => void>(),
+    addListener: vi.fn<() => void>(),
+    removeListener: vi.fn<() => void>(),
+    dispatchEvent: vi.fn<() => boolean>(() => false),
   }));
 });
 

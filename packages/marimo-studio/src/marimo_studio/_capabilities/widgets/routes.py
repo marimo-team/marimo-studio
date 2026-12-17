@@ -1,0 +1,83 @@
+"""`studio.widget.send` and `studio.widget.read` on the gateway.
+
+The gateway has already authorized each route's operation for the caller's
+surface. The send handler parses the `Idempotency-Key` and the strict request
+body, and both handlers answer with the channel's records.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+import msgspec
+
+from marimo_studio._capabilities.widgets.port import WidgetChannel
+from marimo_studio._host import operations
+from marimo_studio._host.capability import (
+    Caller,
+    Disconnected,
+    Handler,
+    Receive,
+    Scope,
+    Send,
+    header,
+    read_body,
+)
+from marimo_studio._host.errors import Invalid
+from marimo_studio._host.keys import RequestKey
+from marimo_studio._protocol import protocol
+from marimo_studio._protocol.routes import Route
+
+BODY_LIMIT = 32 * 1024 * 1024
+"""The largest request body a send accepts, buffers included."""
+
+
+def routes(channel: WidgetChannel) -> Mapping[Route, Handler]:
+    """The handlers of the send and read routes, served by `channel`."""
+
+    async def send_request(
+        _caller: Caller, scope: Scope, receive: Receive, send: Send
+    ) -> None:
+        notebook_id = protocol.NotebookId(scope["path_params"]["notebook_id"])
+        key = header(scope, b"idempotency-key")
+        if not key:
+            raise Invalid("Idempotency-Key is required")
+        try:
+            body = await read_body(receive, limit=BODY_LIMIT)
+        except Disconnected:
+            return
+        except ValueError as error:
+            raise Invalid(str(error)) from error
+        try:
+            request = msgspec.json.decode(body, type=protocol.WidgetRequest)
+        except (msgspec.DecodeError, msgspec.ValidationError) as error:
+            raise Invalid(f"The request is not a WidgetRequest: {error}") from error
+        runtime = await channel.send(notebook_id, request, RequestKey(key))
+        await _answer(send, 202, msgspec.json.encode(runtime))
+
+    async def read(
+        _caller: Caller, scope: Scope, _receive: Receive, send: Send
+    ) -> None:
+        notebook_id = protocol.NotebookId(scope["path_params"]["notebook_id"])
+        state = await channel.read(notebook_id)
+        await _answer(send, 200, msgspec.json.encode(state))
+
+    return {
+        operations.ROUTE_BY_OPERATION[operations.WIDGET_SEND]: send_request,
+        operations.ROUTE_BY_OPERATION[operations.WIDGET_READ]: read,
+    }
+
+
+async def _answer(send: Send, status: int, body: bytes) -> None:
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode()),
+                (b"cache-control", b"no-store"),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})

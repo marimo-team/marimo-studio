@@ -1,0 +1,51 @@
+{
+  "description": "The name a page host reads its target under, for its read accept list, the accept list each page host reads in, and the image types an <marimo-output> host's accept attribute may list. host_name, read_accept, and PAGE_MEDIA_TYPES in marimo_studio derive them, and the page runtime's ValueNames module mirrors them.",
+  "hosts": [
+    {
+      "host": "mo-value",
+      "accept": ["application/vnd.apache.arrow.stream", "application/json"]
+    },
+    {
+      "host": "marimo-output",
+      "accept": ["*/*"],
+      "image_types": ["image/svg+xml", "image/png", "image/jpeg", "image/gif"]
+    }
+  ],
+  "cases": [
+    {
+      "target": "summary",
+      "accept": ["application/vnd.apache.arrow.stream", "application/json"],
+      "name": "summary"
+    },
+    {
+      "target": "summary",
+      "accept": ["*/*"],
+      "name": "summary@display"
+    },
+    {
+      "target": "summary",
+      "accept": ["image/svg+xml", "image/png"],
+      "name": "summary@image/svg+xml,image/png"
+    },
+    {
+      "target": "report.rows[0][\"total\"]",
+      "accept": ["*/*"],
+      "name": "report.rows[0][\"total\"]@display"
+    },
+    {
+      "target": "rows[\"a@b\"]",
+      "accept": ["*/*"],
+      "name": "rows[\"a@b\"]@display"
+    },
+    {
+      "target": "order-counts",
+      "accept": ["application/vnd.apache.arrow.stream", "application/json"],
+      "name": "order-counts"
+    },
+    {
+      "target": "order-counts",
+      "accept": ["*/*"],
+      "name": "order-counts@display"
+    }
+  ]
+}

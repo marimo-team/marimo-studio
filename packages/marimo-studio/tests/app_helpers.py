@@ -1,19 +1,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
-import marimo
-
-from marimo_studio._composition import (
-    own_programmatic_lifespans,
-    programmatic_middleware,
-)
-from marimo_studio._server.route_policy import StudioRoutePolicy
-from marimo_studio._server.security import SecurityPolicy
-from marimo_studio._views.api import bind_cell, prepare_view
 from marimo_studio._views.build import build_view_project_sync
-from marimo_studio._workspace import load_studio
+from marimo_studio._views.create import prepare_view
+from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.models import StudioWorkspace
 
 from .helpers import replace_app_shell
@@ -34,8 +25,6 @@ def created_one_view(notebook: Path) -> StudioWorkspace:
 
 def _configured_dashboard(notebook: Path) -> StudioWorkspace:
     studio = created_one_view(notebook)
-    bind_cell(studio, "result", 1)
-    studio = load_studio(notebook)
     set_shell(
         studio,
         "dashboard",
@@ -66,63 +55,3 @@ def configured(notebook: Path) -> StudioWorkspace:
         with build_view_project_sync(project):
             pass
     return load_studio(notebook)
-
-
-def marimo_app(
-    notebook: Path,
-    *,
-    path: str = "/",
-    token: str = "",
-    programmatic: bool = False,
-    route_policy: StudioRoutePolicy | None = None,
-    security_policy: SecurityPolicy | None = None,
-    skew_protection: bool = False,
-) -> Any:
-    app = (
-        marimo.create_asgi_app(
-            quiet=True,
-            token=token,
-            skew_protection=skew_protection,
-        )
-        .with_app(
-            path=path,
-            root=str(notebook),
-            middleware=(
-                [
-                    programmatic_middleware(
-                        notebook,
-                        security_policy,
-                        route_policy=route_policy,
-                    )
-                ]
-                if programmatic
-                else None
-            ),
-        )
-        .build()
-    )
-    return own_programmatic_lifespans(app) if programmatic else app
-
-
-def session_manager(app: Any) -> Any:
-    from starlette.routing import Mount
-
-    mounted: Any = next(route.app for route in app.routes if isinstance(route, Mount))
-    return mounted.state.session_manager
-
-
-def edit_mode(app: Any) -> None:
-    from marimo._session.model import SessionMode
-
-    session_manager(app).mode = SessionMode.EDIT
-
-
-__all__ = [
-    "configured",
-    "created_one_view",
-    "edit_mode",
-    "marimo_app",
-    "published_dashboard",
-    "session_manager",
-    "set_shell",
-]

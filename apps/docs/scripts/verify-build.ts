@@ -3,13 +3,12 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { headIcons, normalizeBasePath, siteRoutes, withBasePath } from "../.vitepress/routes.ts";
-import { documentationDefaultExamplePaths, documentationExampleFamilies } from "../examples.ts";
-import { validatePreparedExample } from "./example-publication.ts";
+import { documentationExampleFamilies } from "../examples.ts";
 
 const packageRoot = dirname(fileURLToPath(new URL("../package.json", import.meta.url)));
 const distDir = resolve(process.argv[2] ?? join(packageRoot, ".vitepress", "dist"));
 const basePath = normalizeBasePath(process.env.BASE_PATH);
-const failures: string[] = [];
+const failures: Array<string> = [];
 
 const check = (condition: boolean, message: string): void => {
   if (!condition) {
@@ -36,7 +35,7 @@ const outputPath = (route: string): string => {
   return join(distDir, `${path}.html`);
 };
 
-const builtDocuments: string[] = [];
+const builtDocuments: Array<string> = [];
 check(new Set(siteRoutes).size === siteRoutes.length, "Route inventory contains duplicate paths.");
 
 for (const route of siteRoutes) {
@@ -92,38 +91,68 @@ for (const route of siteRoutes) {
   check(renderedSite.includes(`href="${href}"`), `Missing base-aware navigation link: ${href}`);
 }
 
-let exampleCount = 0;
-let notebookCount = 0;
-for (const family of documentationExampleFamilies) {
-  notebookCount += 1;
-  const notebookEntry = join(distDir, "examples", family.slug, "notebook", "index.html");
-  if (await isFile(notebookEntry)) {
-    const notebookDocument = await readFile(notebookEntry, "utf8");
-    check(
-      notebookDocument.includes("<marimo-code hidden"),
-      `Missing source in static notebook export: ${family.slug}`,
-    );
-    check(
-      notebookDocument.includes(
-        `<marimo-filename hidden>${family.notebook.split("/").at(-1)}</marimo-filename>`,
-      ),
-      `Missing filename in static notebook export: ${family.slug}`,
-    );
-  } else {
-    failures.push(`Missing static notebook export: ${family.slug}`);
-  }
+// An embedded export loads when its entry document's local scripts and
+// stylesheets exist and the recording it names holds every state it lists.
+const localReferences = (document: string): Array<string> =>
+  [...document.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="(\.\/[^"#?]+)"/g)].map(
+    (match) => match[1],
+  );
 
+const verifyExport = async (root: string, name: string): Promise<void> => {
+  const entry = join(root, "index.html");
+  if (!(await isFile(entry))) {
+    failures.push(`Missing example export: ${name}`);
+    return;
+  }
+  const document = await readFile(entry, "utf8");
+  for (const reference of localReferences(document)) {
+    check(await isFile(join(root, reference)), `${name} references a missing file: ${reference}`);
+  }
+  const recordingPath = /\bdata-marimo-studio-snapshot="([^"]+)"/.exec(document)?.[1];
+  if (recordingPath === undefined) {
+    check(
+      document.includes("data-marimo-studio-browser"),
+      `${name} names neither a recording nor a browser host`,
+    );
+    return;
+  }
+  const recordingFile = join(root, recordingPath, "recording.json");
+  if (!(await isFile(recordingFile))) {
+    failures.push(`${name} is missing its recording: ${recordingPath}recording.json`);
+    return;
+  }
+  // SAFETY: the export writes this file as a marimo-export recording, version 1.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const recording = JSON.parse(await readFile(recordingFile, "utf8")) as {
+    version: number;
+    states: ReadonlyArray<{ names: ReadonlyArray<string>; state: { sha256: string } }>;
+    default: string;
+  };
+  check(recording.version === 1, `${name} has recording version ${recording.version}`);
+  check(
+    recording.states.some(({ names }) => names.includes(recording.default)),
+    `${name} has no recorded default state`,
+  );
+  for (const { state } of recording.states) {
+    check(
+      await isFile(join(dirname(recordingFile), "states", `${state.sha256}.json`)),
+      `${name} is missing recorded state ${state.sha256}`,
+    );
+  }
+};
+
+await verifyExport(join(distDir, "examples", "demo", "dashboard"), "demo/dashboard");
+
+for (const family of documentationExampleFamilies) {
   check(
     await isFile(join(distDir, "thumbnails", family.slug, "notebook.webp")),
     `Missing notebook thumbnail: ${family.slug}`,
   );
   for (const view of family.views) {
-    exampleCount += 1;
-    const root = join(distDir, "examples", family.slug, view.key);
-    const entrypoint = join(root, "index.html");
-    const runtime = join(root, "_marimo-studio", "assets", "zero-python.js");
-    const noJekyll = join(root, ".nojekyll");
-
+    await verifyExport(
+      join(distDir, "examples", family.slug, view.key),
+      `${family.slug}/${view.key}`,
+    );
     check(
       await isFile(join(distDir, "thumbnails", family.slug, `${view.key}.webp`)),
       `Missing example thumbnail: ${family.slug}/${view.key}`,
@@ -132,47 +161,7 @@ for (const family of documentationExampleFamilies) {
       await isFile(join(distDir, "posters", family.slug, `${view.key}.webp`)),
       `Missing example poster: ${family.slug}/${view.key}`,
     );
-    if (!(await isFile(entrypoint))) {
-      failures.push(`Missing live example entrypoint: ${family.slug}/${view.key}`);
-      continue;
-    }
-    check(await isFile(runtime), `Missing live example runtime: ${family.slug}/${view.key}`);
-    check(await isFile(noJekyll), `Missing live example .nojekyll: ${family.slug}/${view.key}`);
-
-    const document = await readFile(entrypoint, "utf8");
-    try {
-      await validatePreparedExample(join(distDir, "examples"), family.slug, view.key);
-    } catch (error) {
-      failures.push(error instanceof Error ? error.message : String(error));
-    }
-    check(
-      document.includes('<base href="./">'),
-      `Missing relative document base: ${family.slug}/${view.key}`,
-    );
-    check(
-      document.includes(`"supportUrl":"./_marimo-studio/views/${view.key}"`),
-      `Missing relative support URL: ${family.slug}/${view.key}`,
-    );
-    check(
-      !/\b(?:href|src)="\/(?!\/)/.test(document),
-      `Root-absolute example asset escapes the deployment base: ${family.slug}/${view.key}`,
-    );
-
-    for (const match of document.matchAll(/\bhref="(\.\.\/[^"?#]+\/index\.html)"/g)) {
-      const target = match[1];
-      if (target) {
-        check(
-          await isFile(resolve(dirname(entrypoint), target)),
-          `Missing sibling example linked from ${family.slug}/${view.key}: ${target}`,
-        );
-      }
-    }
   }
-}
-
-for (const path of documentationDefaultExamplePaths) {
-  const href = withBasePath(basePath, path);
-  check(renderedSite.includes(`href="${href}"`), `Missing base-aware example link: ${href}`);
 }
 
 for (const generated of ["llms.txt", "llms-full.txt", "robots.txt", "sitemap.xml"]) {
@@ -188,8 +177,8 @@ if (await isFile(llmsPath)) {
   const home = (await isFile(indexPath)) ? await readFile(indexPath, "utf8") : "";
   const heading = /<h1 class="heading"[^>]*>(.*?)<\/h1>/s.exec(home)?.[1] ?? "";
   const headingText = heading
-    .replace(/<br\s*\/?>/g, " ")
-    .replace(/<[^>]+>/g, "")
+    .replaceAll(/<br\s*\/?>/g, " ")
+    .replaceAll(/<[^>]+>/g, "")
     .trim();
   check(
     index.includes(`\n> ${headingText}\n`),
@@ -198,7 +187,7 @@ if (await isFile(llmsPath)) {
   const links = [...index.matchAll(/\]\((https:\/\/marimo-team\.github\.io\/[^)]+\.md)\)/g)];
   check(links.length > 0, "Documentation index contains no Markdown page links.");
   for (const match of links) {
-    const url = new URL(match[1]!);
+    const url = new URL(match[1]);
     const prefix = `${basePath}/`;
     check(url.pathname.startsWith(prefix), `Index link escapes the deployment base: ${url.href}`);
     const target = url.pathname.slice(prefix.length);
@@ -222,7 +211,5 @@ if (failures.length > 0) {
   );
   process.exitCode = 1;
 } else {
-  console.log(
-    `Verified ${siteRoutes.length} documentation routes, ${notebookCount} static notebooks, and ${exampleCount} live views.`,
-  );
+  console.log(`Verified ${siteRoutes.length} documentation routes.`);
 }

@@ -1,0 +1,11 @@
+{
+  "type": "urn:marimo-studio:problem:too-large",
+  "title": "Content too large",
+  "status": 413,
+  "detail": "builtins:str exceeds the read limit of 20 bytes as application/json (42 bytes).",
+  "path": "",
+  "value_type": "builtins:str",
+  "accept": ["application/json"],
+  "available": ["application/json"],
+  "fix": "a larger max_bytes, or a pointer or a transform that filters or aggregates the value"
+}

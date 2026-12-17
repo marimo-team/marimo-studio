@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 from pathlib import Path
 from textwrap import indent
@@ -10,10 +9,8 @@ from time import monotonic
 from types import SimpleNamespace
 from typing import Any
 
-import marimo
 import pytest
 
-import marimo_studio._notebook.inspection as inspection_module
 from marimo_studio import inspect_notebook
 from marimo_studio._filesystem import settle
 from marimo_studio._notebook.cell_refs import (
@@ -22,7 +19,6 @@ from marimo_studio._notebook.cell_refs import (
 )
 from marimo_studio._notebook.inspection import (
     inspect_notebook_result,
-    inspect_runtime,
     select_cells,
 )
 from marimo_studio.errors import (
@@ -39,10 +35,10 @@ def _write_single_cell_notebook(
     body: str,
 ) -> None:
     path.write_text(
-        f'''\
+        f"""\
 import marimo
 
-__generated_with = "{marimo.__version__}"
+__generated_with = "0.0.0"
 app = marimo.App()
 
 @app.cell
@@ -51,7 +47,7 @@ def _(mo):
 
 if __name__ == "__main__":
     app.run()
-''',
+""",
         encoding="utf-8",
     )
 
@@ -83,15 +79,22 @@ def _cell(body: str, *, refs: str = "") -> str:
 
 
 @pytest.mark.parametrize(
-    ("source", "summary"),
+    ("source", "summary", "line"),
     [
         (
             _APP + 'app._unparsable_cell(r"""\nx = (\n""", name="_")\n' + _RUN_GUARD,
             "The notebook cell at line 6 contains invalid code.",
+            6,
         ),
         (
             _APP + _cell("42x = 1\nreturn") + _RUN_GUARD,
-            "Marimo cannot parse analysis.py near line 7.",
+            "analysis.py has a syntax error at line 9.",
+            9,
+        ),
+        (
+            _APP + "x = 1\n" + _cell("y = 1") + _RUN_GUARD,
+            "analysis.py is not a readable Marimo notebook near line 6.",
+            6,
         ),
         (
             _APP
@@ -99,6 +102,7 @@ def _cell(body: str, *, refs: str = "") -> str:
             + _cell("x = 2\nreturn (x,)")
             + _RUN_GUARD,
             "More than one notebook cell defines the same name.",
+            12,
         ),
         (
             _APP
@@ -106,22 +110,26 @@ def _cell(body: str, *, refs: str = "") -> str:
             + _cell("b = a\nreturn (b,)", refs="a")
             + _RUN_GUARD,
             "Notebook cells depend on each other in a cycle.",
+            7,
         ),
         (
             'print("hello")\n',
             "analysis.py is not a Marimo notebook.",
+            None,
         ),
         (
             "",
             "analysis.py has no Marimo cells.",
+            None,
         ),
     ],
-    ids=["unparsable", "syntax", "duplicate", "cycle", "script", "empty"],
+    ids=["unparsable", "syntax", "statement", "duplicate", "cycle", "script", "empty"],
 )
 def test_inspection_names_the_notebook_source_problem(
     tmp_path: Path,
     source: str,
     summary: str,
+    line: int | None,
 ) -> None:
     notebook = tmp_path / "analysis.py"
     notebook.write_text(source, encoding="utf-8")
@@ -131,6 +139,11 @@ def test_inspection_names_the_notebook_source_problem(
 
     assert raised.value.public_message() == summary
     assert raised.value.public_hint
+    assert raised.value.diagnostic_details()["source"] == (
+        {"path": str(notebook.resolve())}
+        if line is None
+        else {"path": str(notebook.resolve()), "line": line}
+    )
 
 
 def test_inspection_waits_for_a_save_paused_partway_through_writing(
@@ -273,10 +286,10 @@ async def async_result():
 def test_inspection_exposes_literal_marimo_markdown(tmp_path: Path) -> None:
     notebook = tmp_path / "markdown.py"
     notebook.write_text(
-        f'''\
+        '''\
 import marimo
 
-__generated_with = "{marimo.__version__}"
+__generated_with = "0.0.0"
 app = marimo.App(app_title="Notebook title")
 
 @app.cell
@@ -733,17 +746,17 @@ def test_inspection_reports_possible_marimo_output_paths(tmp_path: Path) -> None
     )
     notebook = tmp_path / "display.py"
     notebook.write_text(
-        f'''\
+        f"""\
 import marimo
 
-__generated_with = "{marimo.__version__}"
+__generated_with = "0.0.0"
 app = marimo.App()
 
 {rendered_cells}
 
 if __name__ == "__main__":
     app.run()
-''',
+""",
         encoding="utf-8",
     )
     cells = inspect_notebook(notebook).cells
@@ -1052,93 +1065,6 @@ def test_selected_inspection_attaches_code_only_to_result_cells(
         result.cells[0].code_sha256
     )
     assert all(cell.code is None for cell in result.notebook.cells)
-
-
-def test_runtime_inspection_requests_only_selected_cells_and_values(
-    notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    captured: dict[str, object] = {}
-
-    async def probe(_path: Path, **options: object) -> Any:
-        captured.update(options)
-        return object()
-
-    monkeypatch.setattr(inspection_module, "create_runtime_probe", lambda: probe)
-    result = asyncio.run(
-        inspect_runtime(
-            notebook_path,
-            include_code=True,
-            selectors=(1,),
-        )
-    )
-
-    assert captured["cell_ids"] == (result.cells[0].runtime_id,)
-    assert captured["value_selector_groups"] == (result.cells[0].definitions,)
-    assert all(cell.code is None for cell in result.notebook.cells)
-
-
-def test_runtime_inspection_rejects_a_change_after_static_selection(
-    notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    capture = inspection_module.capture_notebook_source_generation
-
-    def change_then_capture(path: Path, source_revision: str) -> Any:
-        path.write_text(
-            path.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8"
-        )
-        return capture(path, source_revision)
-
-    called = False
-
-    async def probe(_path: Path, **_options: object) -> Any:
-        nonlocal called
-        called = True
-        return object()
-
-    monkeypatch.setattr(
-        inspection_module,
-        "capture_notebook_source_generation",
-        change_then_capture,
-    )
-    monkeypatch.setattr(inspection_module, "create_runtime_probe", lambda: probe)
-
-    with pytest.raises(ConfigurationError, match="changed during inspection"):
-        asyncio.run(inspect_runtime(notebook_path, selectors=(1,)))
-    assert called is False
-
-
-def test_runtime_inspection_rejects_a_change_during_execution(
-    notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def probe(path: Path, **_options: object) -> Any:
-        path.write_text(
-            path.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8"
-        )
-        return object()
-
-    monkeypatch.setattr(inspection_module, "create_runtime_probe", lambda: probe)
-
-    with pytest.raises(ConfigurationError, match="changed during inspection"):
-        asyncio.run(inspect_runtime(notebook_path, selectors=(1,)))
-
-
-def test_runtime_inspection_rejects_an_aba_change_during_execution(
-    notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def probe(path: Path, **_options: object) -> object:
-        source = path.read_text(encoding="utf-8")
-        path.write_text(source + "\n# transient change\n", encoding="utf-8")
-        path.write_text(source, encoding="utf-8")
-        return object()
-
-    monkeypatch.setattr(inspection_module, "create_runtime_probe", lambda: probe)
-
-    with pytest.raises(ConfigurationError, match="changed during inspection"):
-        asyncio.run(inspect_runtime(notebook_path, selectors=(1,)))
 
 
 def test_cell_fingerprint_survives_marimo_string_formatting() -> None:

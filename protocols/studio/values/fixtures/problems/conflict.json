@@ -1,0 +1,6 @@
+{
+  "type": "urn:marimo:problem:conflict",
+  "title": "Conflict",
+  "status": 409,
+  "detail": "The variable changed during every read."
+}

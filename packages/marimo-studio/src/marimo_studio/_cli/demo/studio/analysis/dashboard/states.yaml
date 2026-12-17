@@ -1,0 +1,5 @@
+default_state: default
+states:
+  default: {}
+matrix:
+  target: [80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 135, 140, 145, 150, 155, 160]

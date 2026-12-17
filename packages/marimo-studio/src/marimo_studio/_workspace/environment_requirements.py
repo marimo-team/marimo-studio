@@ -311,7 +311,7 @@ def allows_source_checkout(
     *,
     marker_environment: MarkerEnvironment | None,
 ) -> bool:
-    """Return whether the invoking local Studio source satisfies declared ownership."""
+    """Return whether the invoking source satisfies the target's requirements."""
     selected_constraints = tuple(constraints)
     if any(
         uses_dependency_source(
@@ -324,12 +324,10 @@ def allows_source_checkout(
     active = _active_requirements(selected_constraints, marker_environment)
     if any(requirement.url is not None for requirement in active):
         return False
-    exact = {
-        version
+    return all(
+        requirement.specifier.contains(invoking_version, prereleases=True)
         for requirement in active
-        if (version := _exact_version(requirement)) is not None
-    }
-    return not exact or exact == {invoking_version}
+    )
 
 
 def bootstrap_launch_requirements(

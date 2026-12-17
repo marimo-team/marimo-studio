@@ -1,4 +1,0 @@
-schema: marimo-export.states.v1
-default_state: matrix-000001
-matrix:
-  scale: [1, 2, 3]

@@ -6,12 +6,12 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from marimo_studio._views.inspection import (
+from marimo_studio._providers.builtin.vanilla import provider
+from marimo_studio._views.project_inspection import (
     inspect_view_project_sync,
     inspection_request,
 )
 from marimo_studio.view_providers import SourceLocation
-from marimo_studio.view_providers._builtin.vanilla import provider
 
 from ..helpers import no_display_notebook_source
 from ..provider_test_support import provider_build_request
@@ -38,7 +38,7 @@ def test_vanilla_starter_exposes_its_generated_notebook_cell(tmp_path: Path) -> 
     inspection = provider.inspect(inspection_request(project))
 
     assert [(site.kind, site.targets) for site in inspection.sites] == [
-        ("cell", ("cell-2",)),
+        ("cell", ("result",)),
     ]
 
 

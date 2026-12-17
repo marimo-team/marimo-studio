@@ -1,0 +1,6 @@
+{
+  "type": "urn:marimo:problem:forbidden",
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "This client may not read values of forecasts.py."
+}

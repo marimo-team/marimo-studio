@@ -1,7 +1,7 @@
 /// <reference path="./marimo-studio.d.ts" />
 
 import { Deck, Slide } from "@revealjs/react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RevealApi } from "reveal.js";
 import "reveal.js/reveal.css";
 
@@ -49,6 +49,39 @@ const Figure = (
   </figure>
 );
 
+const SolutionSummary = ({ solution }: { solution: Solution }) => {
+  const active = solution.active.flatMap((held, i) => held ? [i + 1] : []);
+  return (
+    <dl
+      className="solution"
+      aria-live="polite"
+      aria-atomic="true"
+      data-marimo-lens-inputs="solution-data"
+      data-marimo-lens-label="Solution summary"
+      data-marimo-lens-render-source={JSON.stringify({ path: "src/App.tsx" })}
+    >
+      <dt>Optimal value</dt>
+      <dd>{solution.value.toFixed(4)}</dd>
+      <dt>
+        Solution <i>x</i>*
+      </dt>
+      <dd>({solution.optimum.map((x) => x.toFixed(3)).join(", ")})</dd>
+      <dt>Active constraints</dt>
+      <dd>
+        {active.length === 0
+          ? "None"
+          : active.map((index, i) => (
+            <span key={index}>
+              {i > 0 && ", "}
+              <i>g</i>
+              <sub>{index}</sub>
+            </span>
+          ))}
+      </dd>
+    </dl>
+  );
+};
+
 const DualBars = (
   { solution, unavailable }: { solution?: Solution; unavailable: boolean },
 ) => {
@@ -93,8 +126,18 @@ const useSettledLayout = () => {
   return deck;
 };
 
+const scrollableLayout = matchMedia(
+  "(max-width: 640px), (max-width: 900px) and (orientation: portrait), (pointer: coarse) and (max-height: 480px)",
+);
+
 export const App = () => {
   const deck = useSettledLayout();
+  const [scrollable, setScrollable] = useState(() => scrollableLayout.matches);
+  useEffect(() => {
+    const change = () => setScrollable(scrollableLayout.matches);
+    scrollableLayout.addEventListener("change", change);
+    return () => scrollableLayout.removeEventListener("change", change);
+  }, []);
   const region = useMarimoValue<Region>("region");
   const bowl = useMarimoValue<Bowl>("bowl");
   const solution = useMarimoValue<Solution>("solution");
@@ -109,15 +152,30 @@ export const App = () => {
     <Deck
       className="studio-deck"
       deckRef={deck}
+      onSlideChange={() => {
+        const api = deck.current;
+        if (api?.getPreviousSlide()?.contains(document.activeElement)) {
+          const slide = api.getCurrentSlide();
+          slide.tabIndex = -1;
+          slide.focus({ preventScroll: true });
+        }
+      }}
       config={{
         controls: true,
-        height: 720,
+        center: !scrollable,
+        controlsBackArrows: scrollable ? "visible" : "faded",
+        controlsTutorial: !scrollable,
+        height: scrollable ? "100%" : 720,
         keyboardCondition,
-        margin: 0.06,
+        margin: scrollable ? 0 : 0.06,
         progress: true,
         scrollActivationWidth: 0,
-        transition: "fade",
-        width: 1280,
+        slideNumber: scrollable ? "c/t" : false,
+        transition:
+          scrollable || matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "none"
+            : "fade",
+        width: scrollable ? "100%" : 1280,
       }}
     >
       <Slide className="split title-slide">
@@ -161,12 +219,22 @@ export const App = () => {
         <div className="stack">
           <h2>Interactive example</h2>
           <marimo-cell name="exploration_prompt" />
-          <marimo-cell className="slide-scale" name="curvature" />
-          <marimo-cell className="slide-scale" name="pull_direction" />
+          <marimo-cell
+            className="slide-scale"
+            data-prevent-swipe=""
+            name="curvature"
+          />
+          <marimo-cell
+            className="slide-scale"
+            data-prevent-swipe=""
+            name="pull_direction"
+          />
         </div>
         <div className="stack">
           <Figure {...problem} />
-          <marimo-cell name="solution_summary" />
+          {solution.error
+            ? <p className="unavailable">The solution is unavailable.</p>
+            : solution.value && <SolutionSummary solution={solution.value} />}
         </div>
       </Slide>
 

@@ -34,27 +34,38 @@ class ProcessResult:
     output_too_large: bool = False
 
 
-def process_returncode_message(
-    returncode: int,
-    *,
-    platform: str = os.name,
-) -> str:
-    """Describe one POSIX signal status or Windows exception status."""
-    if platform != "posix":
-        if returncode < 0 or returncode > 0x7FFFFFFF:
-            return f"exited with status 0x{returncode & 0xFFFFFFFF:08X}"
-        return f"exited with status {returncode}"
-    if returncode >= 0:
-        return f"exited with status {returncode}"
-    try:
-        name = signal.Signals(-returncode).name
-    except ValueError:
-        name = str(-returncode)
-    return f"was terminated by signal {name}"
-
-
 class ProcessCleanupError(OSError):
     """Owned child processes or operating-system handles could not be cleaned up."""
+
+
+def find_process_cleanup_error(
+    error: BaseException,
+) -> ProcessCleanupError | None:
+    """Return the terminal process cleanup failure from a wrapped exception."""
+    pending = [error]
+    seen: set[int] = set()
+    while pending:
+        current = pending.pop()
+        identity = id(current)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        if isinstance(current, ProcessCleanupError):
+            return current
+        if current.__cause__ is not None:
+            pending.append(current.__cause__)
+        if current.__context__ is not None:
+            pending.append(current.__context__)
+    return None
+
+
+def raise_process_cleanup(error: BaseException) -> None:
+    """Raise a wrapped process cleanup failure before fallback handling."""
+    cleanup = find_process_cleanup_error(error)
+    if cleanup is not None:
+        if cleanup is error:
+            raise cleanup
+        raise cleanup from error
 
 
 class _ProcessExitObserver:

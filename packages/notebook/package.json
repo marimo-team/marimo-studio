@@ -1,0 +1,33 @@
+{
+  "name": "@marimo-studio/notebook",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./Client": "./src/Client.ts",
+    "./Freshness": "./src/Freshness.ts",
+    "./Notebook": "./src/Notebook.ts",
+    "./OutputRenderer": "./src/OutputRenderer.ts",
+    "./State": "./src/State.ts",
+    "./Widgets": "./src/Widgets.ts",
+    "./testing/Contract": "./src/testing/Contract.ts",
+    "./testing/Stream": "./src/testing/Stream.ts"
+  },
+  "scripts": {
+    "test": "vp test",
+    "test:tear": "tear test tests/Client.system.ts --runs 300 --schedule random"
+  },
+  "dependencies": {
+    "@marimo-studio/protocol": "workspace:*",
+    "@marimo-team/host-protocol": "file:../../vendor/host-protocol",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@anomaly/tear": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@marimo-studio/hosts": "workspace:*",
+    "@marimo-team/marimo-export": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

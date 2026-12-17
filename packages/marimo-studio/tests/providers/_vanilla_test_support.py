@@ -3,11 +3,11 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
+from marimo_studio._providers.builtin.vanilla import provider
 from marimo_studio._workspace.project_manifest import (
     encode_view_manifest,
 )
 from marimo_studio.view_providers import ViewProject
-from marimo_studio.view_providers._builtin.vanilla import provider
 
 from ..helpers import load_standalone_project
 from ..provider_test_support import provider_starter_context
@@ -19,7 +19,7 @@ def _write_files(root: Path, files: dict[PurePosixPath, bytes]) -> ViewProject:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
     (root / "view.toml").write_text(
-        encode_view_manifest("marimo-studio/vanilla"),
+        encode_view_manifest("marimo-studio/vanilla", ()),
         encoding="utf-8",
     )
     return replace(load_standalone_project(root), options={"entrypoint": "index.html"})

@@ -1,10 +1,29 @@
 # Notebook analysis
 
 Read when adding or changing notebook computation. Inspect the saved producers
-and the relevant live values before editing. Create, edit, and run cells
-through `marimo._code_mode` while the notebook runs, because the kernel can
-overwrite direct file edits when it saves. Execute changed cells in the live
-notebook before checking the view.
+before editing:
+
+```console
+uvx marimo-studio notebook inspect --target notebook.py \
+  --cell summary --context upstream --include-code --json
+```
+
+The result lists each selected cell's definitions, references, and upstream
+cells. Edit the notebook file in marimo's cell format, then inspect again and
+run `marimo-studio validate` before checking the view. When the user has the
+notebook open in marimo, ask them to save first.
+
+Check that the edited cells run, and what they bound, on a marimo host:
+
+```console
+uvx marimo-studio notebook inspect --target notebook.py --cell summary \
+  --runtime --json
+```
+
+Each selected cell gains `runtime`: its `status`, `outcome`, `errors`, the
+media type of its `output`, and the `variables` it bound with their `type`
+and `preview`. `runtime` is `null` for a cell whose saved source the running
+notebook does not hold.
 
 For dataset work, keep the notebook markdown-led and reactive. Build named
 dataframe results that a Studio view can present or consume.

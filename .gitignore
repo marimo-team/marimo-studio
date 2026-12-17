@@ -9,25 +9,17 @@ wheels/
 
 # Local environments
 .venv
-packages/marimo-frontend/.cache/
 
 # Node-generated files
 node_modules/
 apps/docs/.vitepress/cache/
 apps/docs/.vitepress/dist/
-apps/docs/public/examples/
 packages/*/dist/
 pnpm-debug.log*
-apps/e2e/.workspace/
-apps/e2e/.cache/
-apps/e2e/playwright-report/
 apps/e2e/test-results/
-tools/example-showcase/shots/
-scripts/example-figure/shots/
 
-# Default view build state and catalog locks of Studio 0.3.0 fixtures
+# Default view build state
 **/__marimo__/studio/*/*/.artifacts/
-**/__marimo__/studio/*/.locks/
 
 # Generated frontend assets
 packages/marimo-studio/src/marimo_studio/_static/
@@ -38,3 +30,11 @@ packages/marimo-studio/src/marimo_studio/_static/
 
 # pixi environment
 .pixi/
+
+# The pinned marimo checkout and its built protocol packages
+.cache/
+vendor/*
+!vendor/README.md
+
+# tear failure records
+.tear-failures/
