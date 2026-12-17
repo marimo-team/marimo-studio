@@ -66,6 +66,9 @@ runs:
       with:
         enable-cache: ${{ inputs.cache }}
         cache-dependency-glob: uv.lock
+        # A job that only runs the scripts package may start no uv command
+        # and leave no cache folder to save.
+        ignore-nothing-to-cache: true
         python-version: ${{ inputs.python-version }}
 
     - name: Read the pinned marimo revision
