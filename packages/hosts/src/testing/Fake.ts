@@ -62,6 +62,11 @@ export type Reply =
 export interface ValueRequest {
   readonly name: string;
   readonly accept: string | undefined;
+  readonly revision?: typeof S.Revision.Encoded;
+}
+
+export interface ValueRead extends ValueRequest {
+  readonly reply: (reply: ValueReply) => Effect.Effect<void>;
 }
 
 /** A problem a value read can answer with. */
@@ -137,6 +142,8 @@ export interface Interface {
   readonly answer: (reply: Reply) => Effect.Effect<Command>;
   /** Answer the next value read the client sends, and return that read. */
   readonly read: (reply: ValueReply) => Effect.Effect<ValueRequest>;
+  /** The next value read the client sends. It waits until the test replies. */
+  readonly valueRead: Effect.Effect<ValueRead>;
   /** The next widget state read the client sends. It waits until the test replies. */
   readonly widgetRead: Effect.Effect<WidgetRead>;
   /** The next Lens dock read the client sends. It waits until the test replies. */
@@ -343,7 +350,15 @@ export const make = Effect.fnUntraced(function* (notebook: typeof S.Notebook.Enc
           runtimes,
           runtime,
         ).pipe(Effect.map((body) => ({ status: 202 as const, body }))),
-      readValue: ({ params, query }) => readValue({ name: params.name, accept: query.accept }),
+      readValue: ({ params, query }) => {
+        const { accept, executionId, update } = query;
+        const request = { name: params.name, accept };
+        return readValue(
+          executionId !== undefined && update !== undefined
+            ? { ...request, revision: { execution_id: executionId, update } }
+            : request,
+        );
+      },
       readMedia: ({ params }) => {
         const bytes = media.get(params.mediaId);
         return bytes === undefined
@@ -421,6 +436,10 @@ export const make = Effect.fnUntraced(function* (notebook: typeof S.Notebook.Enc
     }),
     answer: (reply) => give(commands, reply),
     read: (reply) => give(reads, reply),
+    valueRead: Effect.map(Queue.take(reads), ({ request, reply }) => ({
+      ...request,
+      reply: (given) => Deferred.succeed(reply, given),
+    })),
     widgetRead: Queue.take(widgetReads),
     lensRead: Queue.take(lensReads),
   };

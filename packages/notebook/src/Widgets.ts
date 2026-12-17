@@ -7,13 +7,9 @@
  * `studio.widget-message`. Bodies of widget messages and models stay
  * opaque here. Only the renderer of the runtime's outputs reads them.
  *
- * `layer` serves a page whose notebook permits both widget operations, and
- * may limit its sends to some controls, as an exported view's recorded
- * controls. For a page that may only read the widget state, such as an
- * exported view of one state, controls show the runtime's values and send
- * nothing. `unavailable` serves a page that cannot reach controls: a view
- * without the `controls` capability, or a view of a host Studio did not
- * start.
+ * The notebook's current operations determine whether controls can follow
+ * the runtime and send requests. An exported view can limit sends to its
+ * recorded controls.
  *
  * @module
  */
@@ -30,8 +26,8 @@ import {
   Data,
   Effect,
   Exit,
+  Latch,
   Layer,
-  Option,
   PubSub,
   Queue,
   Schedule,
@@ -51,8 +47,20 @@ export type Request = typeof Overlay.WidgetRequest.Type;
 /** Every control value and open widget model of one runtime. */
 export type State = typeof Overlay.WidgetState.Type;
 
+/** Which controls can send, or null when writes are unavailable. */
+export type Writes = { readonly controls: ReadonlySet<string> | null } | null;
+
+export const allows = (writes: Writes, request: Request): boolean =>
+  writes !== null &&
+  (writes.controls === null ||
+    (request.kind === "set_values" &&
+      Object.keys(request.values).every((id) => writes.controls?.has(id) === true)));
+
 /** What the widget stream reports. */
 export type Event = Data.TaggedEnum<{
+  Access: { readonly writes: Writes };
+  /** Drop the widget state and outstanding edits before following another read. */
+  Reset: {};
   /**
    * The widget state as a read returned it. It replaces what a renderer
    * holds, and later messages apply on top of it. A `runtime_id` other than
@@ -81,25 +89,24 @@ export class WidgetsError extends Schema.TaggedError<WidgetsError>()("WidgetsErr
 export type RequestError = WidgetsError | Notebook.CommandError;
 
 export interface Interface {
-  /** Whether requests can reach a runtime. When false, every `send` fails with `unavailable`. */
-  readonly enabled: boolean;
   /**
-   * The ids of the controls `send` reaches, or null for every control and
-   * widget. A request for any other fails with `unavailable`.
+   * Hand `request` to the current runtime under the idempotency key `key`,
+   * a new key for each request. A request waiting to send fails if the stream
+   * disconnects or the runtime or its write permission changes. Pass the
+   * `writes` from the `Access` event when the request depends on the access a renderer saw.
+   * If omitted, `send` captures the current access. The result of an `invoke`
+   * arrives as a message whose `requestId` is `key`. Other messages carry no
+   * key. New control values show as the runs they cause.
    */
-  readonly controls: ReadonlySet<string> | null;
-  /**
-   * Hand `request` to the runtime under the idempotency key `key`, a new key
-   * for each new request. The result of an `invoke` arrives as a message
-   * whose `requestId` is `key`. Other messages carry no key, since the
-   * runtime does not report which request caused them: new control values
-   * show as the runs they cause.
-   */
-  readonly send: (request: Request, key: string) => Effect.Effect<void, RequestError>;
+  readonly send: (
+    request: Request,
+    key: string,
+    writes?: Writes,
+  ) => Effect.Effect<void, RequestError>;
   /**
    * The widget state and its changes, until the scope that acquired the
-   * service closes. Each run of the stream starts with the latest `Synced`
-   * and the messages that followed it, then delivers new events in order.
+   * service closes. Each run starts with `Access` and replays the latest
+   * `Synced` and the messages that followed it, then delivers new events in order.
    * Once `REPLAY_LIMIT` messages followed the latest read, the state is read
    * again, so a new run replays a bounded number of messages.
    */
@@ -120,19 +127,35 @@ const refused = Effect.fail(
 /** Controls render but cannot reach a runtime. */
 export const unavailable: Layer.Layer<Service> = Layer.succeed(
   Service,
-  Service.of({ enabled: false, controls: null, send: () => refused, messages: Stream.empty }),
+  Service.of({ send: () => refused, messages: Stream.make(Event.Access({ writes: null })) }),
 );
 
 type Message = Extract<Event, { readonly _tag: "Message" }>;
 type Runtime = typeof S.Runtime.Type;
+type Record = typeof S.Notebook.Type;
+
+interface Records {
+  readonly notebook: Record | null;
+  readonly runtime: Runtime | null;
+}
+
+const initial = { notebook: null, runtime: null } satisfies Records;
+
+interface Writer {
+  readonly notebookId: typeof S.NotebookId.Type;
+  readonly access: NonNullable<Writes>;
+  readonly ended: Latch.Latch;
+}
 
 const decodeMessage = Schema.decodeUnknownExit(Overlay.WidgetMessage);
 
 /** The most messages that follow a read before the state is read again. */
 export const REPLAY_LIMIT = 64;
 
-const uncertain = (error: Notebook.CommandError) =>
-  !Client.isRejection(error) && !Schema.is(Client.ClientError)(error);
+const uncertain = (error: RequestError) =>
+  !Client.isRejection(error) &&
+  !Schema.is(Client.ClientError)(error) &&
+  !Schema.is(WidgetsError)(error);
 
 // A send retries a failure whose outcome is unknown. It keeps its key, so the
 // host's receipt answers a retry of work it already accepted.
@@ -142,17 +165,15 @@ const retrySend = {
   times: 3,
 } as const;
 
-type NotebookId = typeof S.NotebookId.Type;
-
 /**
- * What the adapter knows of the runtime's widgets. `synced` is the latest
+ * One uninterrupted period of read access to the same runtime. `synced` is the latest
  * read of `runtime`'s widgets with the messages published after it. `held`
  * collects the messages that arrive while a read is outstanding, and is null
  * while none is.
  */
-interface Tracked {
-  readonly notebookId: NotebookId;
-  readonly runtime: Runtime | null;
+interface Tracked extends Records {
+  readonly reader: Latch.Latch | null;
+  readonly writer: Writer | null;
   readonly synced: { readonly state: State; readonly since: ReadonlyArray<Message> } | null;
   readonly held: ReadonlyArray<Message> | null;
 }
@@ -170,32 +191,8 @@ const step = (tracked: Tracked, publish: ReadonlyArray<Event> = [], request = fa
   request,
 });
 
-// Drop the read and what followed it. A read on its way starts its window over.
-const discarded = (tracked: Tracked): Tracked => ({
-  ...tracked,
-  synced: null,
-  held: tracked.held === null ? null : [],
-});
-
 /** Every change to `Tracked`, with what each one publishes and whether it asks for a read. */
 const transition = {
-  noted: (tracked: Tracked, notebookId: NotebookId): Step => step({ ...tracked, notebookId }),
-
-  // Forget the runtime and what was read of it. When the records start
-  // over, the snapshot that follows lists the runtime again while it runs.
-  forgot: (tracked: Tracked): Step => step({ ...discarded(tracked), runtime: null }),
-
-  runtime: (tracked: Tracked, next: Runtime, ready: boolean): Step => {
-    const previous = tracked.runtime;
-    const replaced = previous?.id !== next.id || next.state.status === "ended";
-    const became = previous?.state.status !== "ready" && next.state.status === "ready";
-    return step(
-      { ...(replaced ? discarded(tracked) : tracked), runtime: next },
-      [],
-      ready && next.state.status === "ready" && (replaced || became),
-    );
-  },
-
   received: (tracked: Tracked, message: Message): Step => {
     // An invoke's result answers a call the renderer is waiting on, and no
     // read recovers it.
@@ -220,16 +217,13 @@ const transition = {
 
   reading: (tracked: Tracked): Step => step({ ...tracked, held: [] }),
 
-  /** A read of `asked` ended with `answer`, or with null when it failed. */
-  read: (tracked: Tracked, asked: Runtime, answer: State | null): Step => {
+  read: (tracked: Tracked, reader: Latch.Latch, answer: State | null): Step => {
+    if (tracked.reader !== reader) {
+      return step(tracked);
+    }
     const window = tracked.held ?? [];
     const settled = { ...tracked, held: null };
-    // A runtime that changed during the read asked for another read.
-    const runtime = tracked.runtime;
-    if (runtime?.id !== asked.id || runtime.notebook_id !== asked.notebook_id) {
-      return step(settled);
-    }
-    if (answer !== null && answer.runtime_id === asked.id) {
+    if (answer !== null && answer.runtime_id === tracked.runtime?.id) {
       return step(
         { ...settled, synced: { state: answer, since: window } },
         [Event.Synced({ state: answer }), ...window],
@@ -268,8 +262,7 @@ const transition = {
  * held.
  */
 const make = Effect.fnUntraced(function* (
-  notebookId: NotebookId,
-  options: { readonly sends: boolean; readonly controls: ReadonlySet<string> | null },
+  controls: ReadonlySet<string> | undefined,
 ): Effect.fn.Return<Interface, never, Requires | Scope.Scope> {
   const client = yield* hostClient;
   const notebook = yield* Notebook.Service;
@@ -280,7 +273,7 @@ const make = Effect.fnUntraced(function* (
   // Requests for a read. Those made while one is waiting coalesce into it.
   const requests = yield* Queue.sliding<void>(1);
   const subscribers = new Set<Queue.Queue<Event, Cause.Done>>();
-  let tracked: Tracked = { notebookId, runtime: null, synced: null, held: null };
+  let tracked: Tracked = { ...initial, reader: null, writer: null, synced: null, held: null };
 
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
@@ -292,40 +285,135 @@ const make = Effect.fnUntraced(function* (
   );
 
   const request = Effect.asVoid(Queue.offer(requests, undefined));
+  const terminal = () => {
+    if (scope.state._tag === "Closed") {
+      return true;
+    }
+    const result = registry.get(notebook.state);
+    return AsyncResult.isFailure(result) && !result.waiting;
+  };
+
+  const applyStep = (next: Step) => {
+    const previous = tracked;
+    tracked = next.tracked;
+    if (previous.reader !== tracked.reader) {
+      previous.reader?.openUnsafe();
+    }
+    if (previous.writer !== tracked.writer) {
+      previous.writer?.ended.openUnsafe();
+    }
+    for (const event of next.publish) {
+      for (const queue of subscribers) {
+        Queue.offerUnsafe(queue, event);
+      }
+    }
+  };
 
   const apply = (change: (tracked: Tracked) => Step) =>
     Effect.suspend(() => {
       const next = change(tracked);
-      tracked = next.tracked;
-      for (const event of next.publish) {
-        for (const queue of subscribers) {
-          Queue.offerUnsafe(queue, event);
-        }
-      }
+      applyStep(next);
       return next.request ? request : Effect.void;
     });
 
+  const writable = (notebookId: Writer["notebookId"], runtimeId: Runtime["id"]) => {
+    if (scope.state._tag === "Closed") {
+      return false;
+    }
+    const current = registry.get(notebook.state);
+    if (!AsyncResult.isSuccess(current) || current.waiting) {
+      return false;
+    }
+    const { notebook: record, runtime } = current.value;
+    return (
+      record?.id === notebookId &&
+      runtime?.id === runtimeId &&
+      runtime.notebook_id === notebookId &&
+      runtime.state.status === "ready" &&
+      record.operations.includes(Operations.WidgetRead) &&
+      record.operations.includes(Operations.WidgetSend)
+    );
+  };
+
+  const observe = (records: Records, ready: boolean, refresh = false) =>
+    apply((tracked) => {
+      const { notebook, runtime } = terminal() ? initial : records;
+      const sameRuntime =
+        notebook?.id === tracked.notebook?.id && runtime?.id === tracked.runtime?.id;
+      const reader =
+        notebook !== null &&
+        runtime?.notebook_id === notebook.id &&
+        runtime.state.status === "ready" &&
+        notebook.operations.includes(Operations.WidgetRead)
+          ? ((sameRuntime ? tracked.reader : null) ?? (ready ? Latch.makeUnsafe() : null))
+          : null;
+      const readingChanged = reader !== tracked.reader;
+      const previous = readingChanged ? null : tracked.writer;
+      const allowed = previous?.access.controls;
+      let writer: Writer | null = null;
+      if (
+        ready &&
+        reader !== null &&
+        notebook !== null &&
+        runtime !== null &&
+        controls?.size !== 0 &&
+        notebook.operations.includes(Operations.WidgetSend) &&
+        writable(notebook.id, runtime.id)
+      ) {
+        const sameControls =
+          controls === undefined ||
+          (allowed?.size === controls.size && [...controls].every((id) => allowed.has(id)));
+        writer =
+          previous !== null && sameControls
+            ? previous
+            : {
+                notebookId: notebook.id,
+                access: { controls: controls === undefined ? null : new Set(controls) },
+                ended: Latch.makeUnsafe(),
+              };
+      }
+      const events: Array<Event> = [];
+      if (readingChanged && tracked.reader !== null) {
+        events.push(Event.Reset());
+      }
+      if (writer !== tracked.writer) {
+        events.push(Event.Access({ writes: writer?.access ?? null }));
+      }
+      return step(
+        {
+          ...tracked,
+          notebook,
+          runtime,
+          reader,
+          writer,
+          synced: readingChanged ? null : tracked.synced,
+          held: readingChanged ? null : tracked.held,
+        },
+        events,
+        reader !== null && (refresh || readingChanged || writer !== tracked.writer),
+      );
+    });
+
   const read = Effect.gen(function* () {
-    const asked = tracked.runtime;
-    if (asked === null || asked.state.status !== "ready") {
+    const { reader, notebook } = tracked;
+    if (reader === null || notebook === null) {
       return;
     }
     yield* apply(transition.reading);
     const exit = yield* Effect.exit(
-      commands
-        .owned(client.Notebook.readWidgets({ params: { notebookId: asked.notebook_id } }))
-        .pipe(
-          Effect.retry({
-            while: (error) => uncertain(error) && Queue.sizeUnsafe(requests) === 0,
-            schedule: Schedule.min([
-              Schedule.exponential("250 millis"),
-              Schedule.spaced("10 seconds"),
-            ]),
-          }),
-        ),
+      commands.owned(client.Notebook.readWidgets({ params: { notebookId: notebook.id } })).pipe(
+        Effect.retry({
+          while: (error) => uncertain(error) && Queue.sizeUnsafe(requests) === 0,
+          schedule: Schedule.min([
+            Schedule.exponential("250 millis"),
+            Schedule.spaced("10 seconds"),
+          ]),
+        }),
+        Effect.raceFirst(Effect.as(reader.await, null)),
+      ),
     );
     yield* apply((tracked) =>
-      transition.read(tracked, asked, Exit.isSuccess(exit) ? exit.value : null),
+      transition.read(tracked, reader, Exit.isSuccess(exit) ? exit.value : null),
     );
   });
 
@@ -336,26 +424,40 @@ const make = Effect.fnUntraced(function* (
     }
     switch (event.event) {
       case "notebook":
-        return apply((tracked) => transition.noted(tracked, event.data.notebook.id));
-      case "ready":
-        return request;
+        return observe({ ...tracked, notebook: event.data.notebook }, ready);
       case "runtime":
-        return apply((tracked) => transition.runtime(tracked, event.data.runtime, ready));
+        return observe({ ...tracked, runtime: event.data.runtime }, ready);
       case "reset":
+        return observe(initial, false);
+      case "notebook.removed":
+        return tracked.notebook?.id === event.data.id ? observe(initial, ready) : Effect.void;
       case "runtime.removed":
-        return apply(transition.forgot);
+        return tracked.runtime?.id === event.data.id
+          ? observe({ ...tracked, runtime: null }, ready)
+          : Effect.void;
       case "run": {
         // Another client's control write reaches this page only as the
         // runtime run it causes, so each one that completes reads the
         // state again. The renderer keeps fields this page is editing.
         const run = event.data.run;
-        return ready && run.origin.kind === "runtime" && run.state.status === "completed"
+        return tracked.reader !== null &&
+          ready &&
+          run.origin.kind === "runtime" &&
+          run.state.status === "completed"
           ? request
           : Effect.void;
       }
       case "custom": {
         const runtime = tracked.runtime;
-        if (event.data.custom.type !== Overlay.MessageType || runtime === null) {
+        if (
+          event.data.custom.type !== Overlay.MessageType ||
+          runtime === null ||
+          tracked.reader === null
+        ) {
+          return Effect.void;
+        }
+        const call = event.data.request_id ?? null;
+        if (call !== null && tracked.writer === null) {
           return Effect.void;
         }
         const decoded = decodeMessage(event.data.custom.data);
@@ -364,7 +466,7 @@ const make = Effect.fnUntraced(function* (
         }
         const message = Event.Message({
           runtimeId: runtime.id,
-          requestId: event.data.request_id ?? null,
+          requestId: call,
           message: decoded.value.message,
         });
         return ready || message.requestId !== null
@@ -377,47 +479,75 @@ const make = Effect.fnUntraced(function* (
   };
   // Subscribe before reading the notebook's state, so no event falls between them.
   const applied = yield* notebook.subscribe;
-  const current = Option.getOrUndefined(AsyncResult.value(registry.get(notebook.state)));
-  if (current !== undefined && current.notebook !== null) {
-    tracked = { ...tracked, notebookId: current.notebook.id, runtime: current.runtime };
-    yield* request;
+  yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      registry.subscribe(notebook.state, (result) => {
+        // The atom enters waiting before the widget subscriber can consume replay.
+        if (result.waiting && tracked.writer !== null) {
+          applyStep(step({ ...tracked, writer: null }, [Event.Access({ writes: null })]));
+        }
+      }),
+    ),
+    (unsubscribe) => Effect.sync(unsubscribe),
+  );
+  const observed = registry.get(notebook.state);
+  if (AsyncResult.isSuccess(observed) && !observed.waiting) {
+    yield* observe(observed.value, true);
   }
   yield* Effect.forkScoped(Stream.fromQueue(requests).pipe(Stream.runForEach(() => read)));
   yield* Effect.forkScoped(
     Effect.forever(
-      Effect.flatMap(PubSub.take(applied), (taken) =>
-        taken.kind === "restarted" ? apply(transition.forgot) : handle(taken.event, taken.ready),
-      ),
+      Effect.flatMap(PubSub.take(applied), (taken) => {
+        switch (taken.kind) {
+          case "ready":
+            return observe(taken.snapshot, true, true);
+          case "event":
+            return handle(taken.event, taken.ready);
+          case "restarted":
+          case "failed":
+            return observe(initial, false);
+        }
+      }),
     ),
   );
 
-  const { controls } = options;
-  const reaches = (request: Request) =>
-    controls === null ||
-    (request.kind === "set_values" && Object.keys(request.values).every((id) => controls.has(id)));
   return Service.of({
-    enabled: options.sends,
-    controls,
-    send: (request, key) =>
-      options.sends && reaches(request)
-        ? sends.withPermit(
-            commands
-              .owned(
-                client.Notebook.sendWidget({
-                  params: { notebookId: tracked.notebookId },
-                  headers: { idempotencyKey: key },
-                  payload: request,
-                }),
-              )
-              .pipe(Effect.retry(retrySend), Effect.asVoid),
-          )
-        : refused,
+    send: (request, key, writes = tracked.writer?.access ?? null) => {
+      const { writer, runtime } = tracked;
+      if (
+        writer === null ||
+        runtime === null ||
+        writer.access !== writes ||
+        !writable(writer.notebookId, runtime.id) ||
+        !allows(writes, request)
+      ) {
+        return refused;
+      }
+      const dispatch = commands.owned(
+        Effect.suspend((): Effect.Effect<Runtime, RequestError> =>
+          tracked.writer !== writer ||
+          !writable(writer.notebookId, runtime.id) ||
+          (controls !== undefined && !allows({ controls }, request))
+            ? refused
+            : client.Notebook.sendWidget({
+                params: { notebookId: writer.notebookId },
+                query: { runtimeId: runtime.id },
+                headers: { idempotencyKey: key },
+                payload: request,
+              }),
+        ),
+      );
+      return sends
+        .withPermit(dispatch.pipe(Effect.retry(retrySend), Effect.asVoid))
+        .pipe(Effect.raceFirst(Effect.andThen(writer.ended.await, refused)));
+    },
     messages: Stream.callback<Event>((queue) =>
       Effect.acquireRelease(
         Effect.sync(() => {
           if (scope.state._tag === "Closed") {
             return void Queue.endUnsafe(queue);
           }
+          Queue.offerUnsafe(queue, Event.Access({ writes: tracked.writer?.access ?? null }));
           if (tracked.synced !== null) {
             Queue.offerUnsafe(queue, Event.Synced({ state: tracked.synced.state }));
             for (const message of tracked.synced.since) {
@@ -439,20 +569,9 @@ type Requires =
   | SecureRandom.SecureRandom;
 
 /**
- * The widgets of `notebook`. When its `operations` include both
- * `studio.widget.send` and `studio.widget.read`, `send` reaches the runtime,
- * limited to `controls` when given. When they include only
- * `studio.widget.read`, the page follows the widget state and sends nothing.
- * Otherwise controls are `unavailable`.
+ * Follow widgets on a ready runtime whose notebook permits `studio.widget.read`.
+ * Sends additionally require `studio.widget.send` and respect `controls`,
+ * the recorded control ids for the currently shown state, when given.
  */
-export const layer = (
-  notebook: Pick<typeof S.Notebook.Type, "id" | "operations">,
-  controls?: ReadonlySet<string>,
-): Layer.Layer<Service, never, Requires> => {
-  if (!notebook.operations.includes(Operations.WidgetRead)) {
-    return unavailable;
-  }
-  return notebook.operations.includes(Operations.WidgetSend)
-    ? Layer.effect(Service, make(notebook.id, { sends: true, controls: controls ?? null }))
-    : Layer.effect(Service, make(notebook.id, { sends: false, controls: null }));
-};
+export const layer = (controls?: ReadonlySet<string>): Layer.Layer<Service, never, Requires> =>
+  Layer.effect(Service, make(controls));

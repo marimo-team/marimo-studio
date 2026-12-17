@@ -32,7 +32,8 @@ class ArtifactSite:
     terms: an output in the first of ``accept`` the value supports, drawn at
     ``size`` when the build measured one, and a value as ``JSON_ACCEPT``, with
     tables as rows. A page output site with ``accept`` reads an image, and
-    without it marimo's native output.
+    without it marimo's native output. ``notebook`` identifies the source
+    that supplies the target. An implicit notebook uses ``None``.
     """
 
     id: str
@@ -42,6 +43,7 @@ class ArtifactSite:
     accept: tuple[str, ...] = ()
     size: Size | None = None
     render: PurePosixPath | None = None
+    notebook: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -56,6 +58,7 @@ class ArtifactSite:
                 else None
             ),
             "render": self.render.as_posix() if self.render is not None else None,
+            "notebook": self.notebook,
         }
 
 
@@ -70,8 +73,8 @@ def artifact_sites(
     """Assign stable IDs to sites in the order the provider reported them.
 
     The identity omits the source position, so a host keeps its ID when it
-    moves inside its file. Hosts sharing a path, kind, and single target are
-    numbered by their position in that file.
+    moves inside its file. Hosts sharing a notebook, path, kind, and single
+    target set are numbered by their position in that file.
     """
     ordered = sorted(
         range(len(sites)),
@@ -80,18 +83,23 @@ def artifact_sites(
             sites[index].offset,
         ),
     )
-    occurrences: dict[tuple[PurePosixPath, ProjectionKind, str | None], int] = {}
+    occurrences: dict[
+        tuple[PurePosixPath, ProjectionKind, tuple[str, ...] | str, str | None], int
+    ] = {}
     identities: dict[int, str] = {}
     for index in ordered:
         site = sites[index]
-        target = (
-            site.targets[0] if site.targets != "*" and len(site.targets) == 1 else None
-        )
-        key = (site.source.path, site.kind, target)
+        targets = "*" if site.targets == "*" else tuple(sorted(site.targets))
+        key = (site.source.path, site.kind, targets, site.notebook)
         occurrence = occurrences.get(key, 0)
         occurrences[key] = occurrence + 1
         identities[index] = _site_id(
-            site.source.path.as_posix(), site.kind, target, occurrence
+            "host",
+            site.source.path.as_posix(),
+            site.kind,
+            targets,
+            occurrence,
+            site.notebook,
         )
     return tuple(
         ArtifactSite(
@@ -100,6 +108,7 @@ def artifact_sites(
             source=site.source,
             targets=None if site.targets == "*" else site.targets,
             accept=site.accept,
+            notebook=site.notebook,
         )
         for index, site in enumerate(sites)
     )
@@ -113,9 +122,12 @@ def render_sites(
 
     Values read as JSON, and each output reads at the size the build measured
     for its render. Read IDs use their own namespace per render, so they
-    never match a projection site's or another render's.
+    never match a projection site's or another render's. A read includes its
+    notebook alias, so one render can read the same target from two sources.
     """
-    sites: dict[tuple[PurePosixPath, ProjectionKind, str], ArtifactSite] = {}
+    sites: dict[
+        tuple[PurePosixPath, ProjectionKind, str, str | None], ArtifactSite
+    ] = {}
 
     def add(
         render: PurePosixPath,
@@ -124,23 +136,32 @@ def render_sites(
         source: SourceLocation,
         accept: tuple[str, ...],
         size: Size | None = None,
+        notebook: str | None = None,
     ) -> None:
-        if (render, kind, target) not in sites:
-            sites[render, kind, target] = ArtifactSite(
-                id=_site_id("read", render.as_posix(), kind, target),
+        if (render, kind, target, notebook) not in sites:
+            sites[render, kind, target, notebook] = ArtifactSite(
+                id=_site_id("read", render.as_posix(), kind, target, notebook),
                 kind=kind,
                 source=source,
                 targets=(target,),
                 accept=accept,
                 size=size,
                 render=render,
+                notebook=notebook,
             )
 
     for render in renders:
         name = render.source
         sizes = (output_sizes or {}).get(name, {})
         for value in render.values:
-            add(name, "value", value.target, value.source, JSON_ACCEPT)
+            add(
+                name,
+                "value",
+                value.target,
+                value.source,
+                JSON_ACCEPT,
+                notebook=value.notebook,
+            )
         for output in render.outputs:
             add(
                 name,
@@ -149,9 +170,17 @@ def render_sites(
                 output.source,
                 output.accept,
                 sizes.get(output.target),
+                output.notebook,
             )
         for cell in render.cells:
-            add(name, "cell", cell.target, cell.source, cell.accept)
+            add(
+                name,
+                "cell",
+                cell.target,
+                cell.source,
+                cell.accept,
+                notebook=cell.notebook,
+            )
     return tuple(sites.values())
 
 

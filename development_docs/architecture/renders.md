@@ -1,10 +1,11 @@
 # Renders
 
-A render turns one file of a view project and the notebook's results into
-files a page shows, such as `main.typ` compiled to a PDF. A provider declares
-renders in `ProjectInspection.renders`, names the values, outputs, and cells
-each reads, and implements `render()`. The Typst and LaTeX built-in
-providers render. A page shows a render with `<marimo-output render="main.typ">`.
+A provider combines a template with Python values and cell outputs to
+generate files for a view. For example, the Typst provider compiles
+`main.typ` to PDF. A page displays it with `<marimo-output render="main.typ">`.
+
+Declare the template and its inputs in `ProjectInspection.renders` and
+implement `render()`. Studio supplies the data for each call.
 
 ## Owner and lifecycle
 

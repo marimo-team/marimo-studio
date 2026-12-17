@@ -31,14 +31,13 @@ import {
 import { Effect, Exit, Scope } from "effect";
 
 import type { RenderErrorDetail, RenderRecord } from "../api.ts";
-import type { Claims } from "../cells/Claims.ts";
-import type { Connection } from "../Connection.ts";
 import type { Problem } from "../problems.ts";
 import type { Readiness } from "../Readiness.ts";
 import type { RenderHost } from "../renders/Host.ts";
 import type { Records } from "../renders/Records.ts";
+import type { SelectSource } from "../Sources.ts";
 import type { Visible } from "../values/Driver.ts";
-import type { Declared, Target } from "../values/Target.ts";
+import type { Target } from "../values/Target.ts";
 
 import { dispatchHost } from "../Readiness.ts";
 import { OUTPUT_LIMIT } from "../values/Decode.ts";
@@ -50,17 +49,13 @@ import { rootOf } from "../values/Target.ts";
 export type Media = OutputRenderer.Media;
 
 export interface Dependencies {
-  readonly connection: Connection;
-  /** Which host shows each output target, by its name. */
-  readonly claims: Claims;
+  readonly selectSource: SelectSource;
   readonly readiness: Readiness;
   /**
    * The records of the view's renders, for render hosts. Null on a page that
    * runs its notebook itself, whose results Studio never renders from.
    */
   readonly renders: Records | null;
-  /** The variable each value the view declares reads. */
-  readonly declared: Declared;
 }
 
 type Accept =
@@ -154,15 +149,16 @@ const sameTypes = (a: Accept | undefined, b: Accept | undefined) =>
 
 /** The `<marimo-output>` element class over `dependencies`. */
 export function define(dependencies: Dependencies): CustomElementConstructor {
-  const { connection, claims, readiness, renders, declared } = dependencies;
+  const { selectSource, readiness, renders } = dependencies;
 
   return class MarimoOutputElement extends HTMLElement {
-    static observedAttributes = ["value", "render"];
+    static observedAttributes = ["value", "render", "source"];
 
     #state: Lifecycle.State = Lifecycle.initial;
     #release: (() => void) | null = null;
     #render: RenderHost | null = null;
     #error: HTMLElement | null = null;
+    #source: string | null = null;
     /** Whether the element is connected, past its `connectedCallback`. */
     #connected = false;
     /** Whether the element is a value host, rather than a render host. */
@@ -208,7 +204,7 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
       const value = this.getAttribute("value");
       const render = this.getAttribute("render");
       if (render !== null) {
-        if (value === null) {
+        if (value === null && !this.hasAttribute("source")) {
           this.#active = false;
           this.#startRender(render);
           return;
@@ -217,12 +213,20 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
         return this.#observe(
           fail(
             "render-host-invalid",
-            "A <marimo-output> shows either a render or a value.",
+            "A <marimo-output> render belongs to the page. Source and value select notebook outputs.",
             'Show a render with render="main.typ", or a value with value="chart".',
           ),
         );
       }
       this.#active = true;
+      const sourceName = this.getAttribute("source");
+      const selected = selectSource(sourceName);
+      this.#source = sourceName;
+      if ("failure" in selected) {
+        return this.#observe({ kind: "unavailable", failure: selected.failure });
+      }
+      const { connection, outputClaims: claims, declared, name: source } = selected.source;
+      this.#source = source;
       let accept = accepted.get(this);
       if (accept === undefined) {
         accept = parseAccept(
@@ -272,8 +276,7 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
                   );
             },
             fold: (message) => this.#fold(message),
-            read: (key, attempt) =>
-              reads.output({ key, attempt, name, accept: own.types, limit: OUTPUT_LIMIT }),
+            read: (key) => reads.output({ key, name, accept: own.types, limit: OUTPUT_LIMIT }),
             perform: (effects) => this.#perform(effects, content),
           });
         }).pipe(Effect.scoped),
@@ -423,6 +426,7 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
         phase,
         failure,
         scope: "output",
+        source: this.#source,
         target: this.#selector,
         lens: { source: Lifecycle.source(state, this.#selector), label: this.#selector },
       });

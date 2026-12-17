@@ -4,14 +4,23 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from marimo_export import ReadSpec, Transform
 
-from marimo_studio._artifacts.repository import read_artifact_revision
+from marimo_studio._artifacts.repository import (
+    read_artifact_revision,
+    read_published_artifact,
+)
+from marimo_studio._delivery.published import grant_for
+from marimo_studio._host import operations
 from marimo_studio._host.values import Declared
+from marimo_studio._views.project_inspection import inspect_view_project_sync
 from marimo_studio._workspace.project_manifest import (
+    ViewSource,
     encode_view_manifest,
     load_view_project,
 )
+from marimo_studio.errors import ViewProjectError
 
 from ..artifact_test_support import project, publish_artifact
 
@@ -134,3 +143,143 @@ def test_changing_capabilities_publishes_another_revision(tmp_path: Path) -> Non
 
     assert (before.capabilities, after.capabilities) == ((), ("edit",))
     assert after.artifact_revision != before.artifact_revision
+
+
+def test_reloaded_grants_use_each_notebooks_declarations_and_hosts(
+    tmp_path: Path,
+) -> None:
+    view = project(tmp_path)
+    view.manifest.write_text(
+        encode_view_manifest(
+            view.provider,
+            (),
+            sources={
+                "theory": ViewSource(("values",), {"score": {"variable": "expected"}}),
+                "lab": ViewSource(
+                    ("values", "controls"), {"score": {"variable": "observed"}}
+                ),
+            },
+        ),
+        encoding="utf-8",
+    )
+    view = load_view_project(view.root, locations=view.locations)
+    (view.root / "index.html").write_text(
+        '<!doctype html><html><head></head><body><main id="app-shell">'
+        '<span mo-value="score" mo-source="theory"></span>'
+        '<span mo-value="score" mo-source="lab"></span>'
+        '<span mo-value="sample.total" mo-source="lab"></span>'
+        '<marimo-cell name="summary" source="lab"></marimo-cell>'
+        '<marimo-cell name="summary" source="theory"></marimo-cell>'
+        '<marimo-output value="chart" source="lab" accept="image/png"></marimo-output>'
+        '<marimo-output value="chart" source="theory" '
+        'accept="image/svg+xml"></marimo-output>'
+        "</main></body></html>",
+        encoding="utf-8",
+    )
+    artifact = publish_artifact(view, "development")
+    view.manifest.write_text(
+        encode_view_manifest(view.provider, ("edit",)), encoding="utf-8"
+    )
+    reloaded = read_published_artifact(view, "development")
+
+    assert reloaded is not None
+    assert reloaded.artifact_revision == artifact.artifact_revision
+    theory = grant_for(reloaded, "theory")
+    lab = grant_for(reloaded, "lab")
+    assert theory.values.variables == {
+        "score": "expected",
+        "chart@image/svg+xml": "chart",
+    }
+    assert lab.values.variables == {
+        "score": "observed",
+        "sample.total": "sample",
+        "chart@image/png": "chart",
+    }
+    assert theory.values.resolve("sample.total") is None
+    assert reloaded.values.resolve("score") is None
+    assert lab.allows(operations.WIDGET_SEND)
+    assert not theory.allows(operations.WIDGET_SEND)
+    assert not lab.allows(operations.NOTEBOOK_EDIT)
+    cells = {site.notebook: site.id for site in reloaded.sites if site.kind == "cell"}
+    assert cells.keys() == {"lab", "theory"}
+    assert cells["lab"] != cells["theory"]
+
+
+def test_named_source_files_are_snapshotted_and_change_the_published_grant(
+    tmp_path: Path,
+) -> None:
+    view = project(tmp_path)
+    view.manifest.write_text(
+        encode_view_manifest(
+            view.provider,
+            (),
+            sources={
+                "lab": ViewSource(
+                    ("values",),
+                    {
+                        "summary": {
+                            "variable": "orders",
+                            "transform": "transforms.py:first",
+                        }
+                    },
+                    ("rules.py",),
+                ),
+            },
+        ),
+        encoding="utf-8",
+    )
+    view = load_view_project(view.root, locations=view.locations)
+    transform = view.root / "transforms.py"
+    transform.write_text("def first(rows):\n    return rows[0]\n", encoding="utf-8")
+    rules = view.root / "rules.py"
+    rules.write_text("def register(rules):\n    pass\n", encoding="utf-8")
+    before = publish_artifact(view, "development")
+
+    transform.write_text("def first(rows):\n    return rows[:1]\n", encoding="utf-8")
+    after = publish_artifact(view, "development")
+
+    assert after.project_revision != before.project_revision
+    assert after.artifact_revision != before.artifact_revision
+    (site,) = after.sites
+    assert site.notebook == "lab"
+    grant = grant_for(after, "lab")
+    assert grant.values.declared["summary"].read.transform == Transform(
+        "def first(rows):\n    return rows[:1]\n", "first"
+    )
+    assert [rule.source for rule in grant.values.rules] == [
+        "def register(rules):\n    pass\n"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("attribute", "message"),
+    [
+        ("", "Choose the notebook for this result."),
+        (' mo-source="missing"', "Unknown notebook source 'missing'."),
+        (' mo-source="Bad_Source"', "Invalid notebook source 'Bad_Source'."),
+        (' source="lab"', "mo-value takes mo-source"),
+    ],
+)
+def test_an_unresolvable_notebook_source_blocks_publication(
+    tmp_path: Path, attribute: str, message: str
+) -> None:
+    view = project(tmp_path)
+    view.manifest.write_text(
+        encode_view_manifest(
+            view.provider, (), sources={"theory": ViewSource(()), "lab": ViewSource(())}
+        ),
+        encoding="utf-8",
+    )
+    view = load_view_project(view.root, locations=view.locations)
+    (view.root / "index.html").write_text(
+        '<!doctype html><html><head></head><body><main id="app-shell">'
+        f'<span mo-value="score"{attribute}></span></main></body></html>',
+        encoding="utf-8",
+    )
+
+    (problem,) = inspect_view_project_sync(view).diagnostics
+    assert problem.code == "projection-source-invalid"
+    assert message in problem.message
+    assert problem.source is not None and problem.source.path.name == "index.html"
+    with pytest.raises(ViewProjectError):
+        publish_artifact(view, "development")

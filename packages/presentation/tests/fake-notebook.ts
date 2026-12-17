@@ -8,7 +8,9 @@ import { SecureRandom } from "effect/crypto";
 import { AtomRegistry } from "effect/reactivity";
 
 import type { Lease } from "../src/Connection.ts";
+import type { Declared } from "../src/values/Target.ts";
 
+import { Claims } from "../src/cells/Claims.ts";
 import { Connection } from "../src/Connection.ts";
 import { Readiness } from "../src/Readiness.ts";
 
@@ -37,6 +39,10 @@ const steer = (host: Fake.Interface) => ({
   drop: () => Effect.runPromise(host.drop),
   answer: (reply: Fake.Reply) => Effect.runPromise(host.answer(reply)),
   read: (reply: Fake.ValueReply) => Effect.runPromise(host.read(reply)),
+  valueRead: async () => {
+    const read = await Effect.runPromise(host.valueRead);
+    return { ...read, reply: (reply: Fake.ValueReply) => Effect.runPromise(read.reply(reply)) };
+  },
   /** Answer the next Lens dock read the client sends. */
   lens: (reply: Fake.LensReply) =>
     Effect.runPromise(Effect.flatMap(host.lensRead, (read) => read.reply(reply))),
@@ -60,7 +66,17 @@ const steered = pageLayer.pipe(
  */
 export const fakeConnection = (
   readiness = new Readiness(document.createElement("html")),
-): Connection => new Connection({ adapters: () => steered, readiness, dock: document.body });
+  source: string | null = null,
+): Connection =>
+  new Connection({ adapters: () => steered, readiness, source, dock: document.body });
+
+export const fakeSource = (
+  connection = fakeConnection(),
+  declared: Declared = new Map(),
+  name: string | null = null,
+) => ({
+  source: { name, connection, declared, cellClaims: new Claims(), outputClaims: new Claims() },
+});
 
 /** The fake host behind `lease`. */
 export const fakeHost = (lease: Lease): Steering => {

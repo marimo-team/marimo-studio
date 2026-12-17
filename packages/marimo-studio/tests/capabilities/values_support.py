@@ -25,16 +25,14 @@ import msgspec
 import pytest
 from marimo_export import ReadSpec, Rules, Transform
 from marimo_export.host.program import read_program_source
-from marimo_export.recording import (
-    MediaInfo,
-    MediaValue,
-    ReadInfo,
-    Revision,
-    SourceInfo,
-)
+from marimo_export.recording import MediaValue
 from msgspec import UNSET
 
-from marimo_studio._capabilities.values.port import ValueReader
+from marimo_studio._capabilities.values.port import (
+    ReadInfo,
+    ValueReader,
+    ValueUnavailable,
+)
 from marimo_studio._host.errors import (
     Invalid,
     NoRuntime,
@@ -180,11 +178,14 @@ class FakeValueReader:
         spec: ReadSpec,
         *,
         rules: Sequence[Rules] = (),
+        revision: protocol.Revision | None = None,
     ) -> tuple[ReadInfo, MediaValue]:
         self.reads.append((notebook_id, spec, tuple(rules)))
         variable = self._variables.get(notebook_id, {}).get(spec.variable)
         if variable is None:
             raise NotFound(f"The notebook has no variable {spec.variable!r}.")
+        if revision is not None and variable.revision != revision:
+            raise ValueUnavailable("The variable changed before the read.")
         namespace = self._namespaces.get(notebook_id)
         if namespace is None:
             raise NoRuntime(f"Notebook {notebook_id} has no runtime")
@@ -222,7 +223,7 @@ class FakeValueReader:
         )
         if not hasattr(answer, "_mime_"):
             value = MediaValue("text/plain", len(repr(answer)), repr(answer).encode())
-            return self._info(spec, variable, "*/*", value), value
+            return ReadInfo(variable.id, variable.revision, "*/*"), value
         envelope = json.loads(answer._mime_()[1])
         if envelope["kind"] == "error":
             code, message = envelope["code"], envelope["message"]
@@ -258,25 +259,7 @@ class FakeValueReader:
             envelope["width"],
             envelope["height"],
         )
-        return self._info(spec, variable, envelope["mimetype"], value), value
-
-    @staticmethod
-    def _info(
-        spec: ReadSpec, variable: protocol.Variable, accepted: str, value: MediaValue
-    ) -> ReadInfo:
-        transform = spec.transform
-        return ReadInfo(
-            variable=spec.variable,
-            variable_id=variable.id,
-            pointer=spec.pointer,
-            transform=None
-            if transform is None
-            else SourceInfo(transform.language, transform.sha256),
-            accept=spec.accept,
-            accepted=accepted,
-            revision=Revision(variable.revision.execution_id, variable.revision.update),
-            media=MediaInfo(value.mimetype, value.size, value.width, value.height),
-        )
+        return ReadInfo(variable.id, variable.revision, envelope["mimetype"]), value
 
 
 # Contract kit
@@ -310,10 +293,26 @@ class ValueReaderContract:
         *,
         transform: Transform | None = None,
         rules: Sequence[Rules] = (),
+        revision: protocol.Revision | None = None,
     ) -> tuple[ReadInfo, MediaValue]:
         return await reader.read(
-            kit.notebook_id, ReadSpec(name, pointer, transform, accept), rules=rules
+            kit.notebook_id,
+            ReadSpec(name, pointer, transform, accept),
+            rules=rules,
+            revision=revision,
         )
+
+    async def test_a_read_refuses_a_different_update_of_the_same_execution(
+        self, reader: ValueReader, kit: Kit
+    ) -> None:
+        revision = kit.variables["metrics"].revision
+        with pytest.raises(ValueUnavailable):
+            await self._read(
+                reader,
+                kit,
+                "metrics",
+                revision=msgspec.structs.replace(revision, update=revision.update + 1),
+            )
 
     async def test_a_pointer_selects_a_scalar_as_exact_json(
         self, reader: ValueReader, kit: Kit
@@ -461,12 +460,11 @@ class TransformContract(ValueReaderContract):
     ) -> None:
         transform = Transform("lambda rows: sum(rows)")
 
-        info, value = await self._read(
+        _, value = await self._read(
             reader, kit, "metrics", "/rows", transform=transform
         )
 
         assert _json(value) == 6
-        assert info.transform == SourceInfo("python", transform.sha256)
 
     async def test_rules_convert_a_type_inside_the_value(
         self, reader: ValueReader, kit: Kit

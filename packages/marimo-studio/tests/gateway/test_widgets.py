@@ -24,13 +24,13 @@ from marimo_studio._host.capability import Capability
 from marimo_studio._host.grant import Grant, ViewCapability
 from marimo_studio._host.keys import new_key
 from marimo_studio._protocol import protocol
-from marimo_studio._upstream.port import Credentials, Frame, FrameReader
+from marimo_studio._upstream.port import Frame, FrameReader
 from marimo_studio._views.build import publish_view
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
 from ..capabilities.widgets_support import FakeWidgetChannel, model_body
 from ..helpers import load_standalone_project
-from ..upstream.support import STABLE_OPERATIONS, FakeHost, until_ready
+from ..upstream.support import STABLE_OPERATIONS, Credentials, FakeHost, until_ready
 from ..workspace_api.fakes import StaticViews
 from .asgi_support import composed_gateway, redeem
 
@@ -164,23 +164,49 @@ def problem_of(response: httpx.Response) -> protocol.Problem:
     return problem
 
 
+@pytest.mark.parametrize(
+    ("query", "status"),
+    [("runtime_id=old", 409), ("runtime_id=", 400), ("runtime_id=x&runtime_id=y", 400)],
+)
+async def test_rejects_a_widget_send_for_an_invalid_or_stale_runtime(
+    setup: Setup,
+    views: dict[str, ArtifactLease],
+    tmp_path: Path,
+    query: str,
+    status: int,
+) -> None:
+    async with browser(gateway_for(setup, views, tmp_path)) as http:
+        response = await http.post(
+            f"{setup.path('controls', send=True)}?{query}",
+            json=SET_SLIDER,
+            headers={**PAGE, "Idempotency-Key": "k-1"},
+        )
+    assert problem_of(response).status == status
+    assert setup.channel.sent == []
+
+
 # Composition
 
 
 @pytest.mark.parametrize(
-    ("credentials", "offered", "composed"),
+    ("credentials", "offered", "widgets"),
     [
-        (Credentials.EDITOR, STABLE_OPERATIONS, True),
-        (Credentials.BEARER, STABLE_OPERATIONS | WIDGET_OPERATIONS, True),
-        (Credentials.BEARER, STABLE_OPERATIONS, False),
+        (Credentials.EDITOR, STABLE_OPERATIONS, WIDGET_OPERATIONS),
+        (Credentials.BEARER, STABLE_OPERATIONS | WIDGET_OPERATIONS, WIDGET_OPERATIONS),
+        (
+            Credentials.BEARER,
+            STABLE_OPERATIONS | {"studio.widget.read"},
+            {"studio.widget.read"},
+        ),
+        (Credentials.BEARER, STABLE_OPERATIONS, set()),
     ],
-    ids=["managed", "upstream offers widgets", "attached"],
+    ids=["managed", "both native", "native read", "attached"],
 )
 async def test_gateway_advertises_widgets_it_can_reach(
     tmp_path: Path,
     credentials: Credentials,
     offered: frozenset[str],
-    composed: bool,
+    widgets: set[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async with (
@@ -194,7 +220,7 @@ async def test_gateway_advertises_widgets_it_can_reach(
         (host,) = await until_ready(frames(stream))
 
     advertised = set(msgspec.json.decode(host.data)["host"]["operations"])
-    assert advertised & WIDGET_OPERATIONS == (WIDGET_OPERATIONS if composed else set())
+    assert advertised & WIDGET_OPERATIONS == widgets
 
 
 async def test_an_attached_host_advertises_no_widget_operations(

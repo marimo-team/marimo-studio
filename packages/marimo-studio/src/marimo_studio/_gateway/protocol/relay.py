@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 
 import anyio
@@ -23,7 +23,7 @@ async def relay(
     reply: Reply,
     receive: Receive,
     send: Send,
-    decide: Callable[[Frame], Frame | None],
+    decide: Callable[[Frame], Awaitable[Frame | None]],
     *,
     ping: float = PING_INTERVAL,
     guard: Callable[[], AbstractAsyncContextManager[None]],
@@ -60,7 +60,7 @@ async def relay(
                     if frame is None:
                         out = _PING
                     else:
-                        relayed = decide(frame)
+                        relayed = await decide(frame)
                         if relayed is None:
                             continue
                         out = relayed.raw

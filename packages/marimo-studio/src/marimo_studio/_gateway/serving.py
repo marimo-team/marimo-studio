@@ -42,7 +42,9 @@ import math
 import secrets
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 import msgspec
@@ -67,6 +69,7 @@ from marimo_studio._host.errors import Full
 from marimo_studio._host.grant import GRANTED_BY, VIEW_OPERATIONS
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import ReaderId, ReaderNotebooks
+from marimo_studio._workspace.site import Site
 from marimo_studio._workspace_api.port import Views
 
 HEALTH_PATH = "/health"
@@ -170,6 +173,22 @@ class _Failures:
         return self._times.setdefault(address, deque())
 
 
+@dataclass(frozen=True)
+class SiteReaders:
+    """Hold the reader's slot while any page uses a live notebook."""
+
+    site: Site
+    readers: ReaderNotebooks[Claim]
+    recordings: Path
+
+    @asynccontextmanager
+    async def claim(
+        self, reader: ReaderId, source: str | None
+    ) -> AsyncGenerator[Upstream]:
+        async with self.readers.claim(reader) as acquire, acquire(source) as upstream:
+            yield upstream
+
+
 class ServingGateway:
     """Serve the views `views` publishes to readers at `public`, each reader
     on a runtime `readers` gives them.
@@ -189,7 +208,7 @@ class ServingGateway:
         self,
         views: Views,
         assets: Path,
-        readers: ReaderNotebooks[Upstream],
+        readers: ReaderNotebooks[Upstream] | SiteReaders,
         *,
         public: Public,
         base: str,
@@ -199,7 +218,12 @@ class ServingGateway:
         now: Callable[[], float] = time.monotonic,
     ) -> None:
         self._views = ViewOrigin(
-            views, Assets(assets), ping=ping, operations=READER_OPERATIONS
+            views,
+            Assets(assets),
+            ping=ping,
+            operations=READER_OPERATIONS,
+            site=readers.site if isinstance(readers, SiteReaders) else None,
+            recordings=readers.recordings if isinstance(readers, SiteReaders) else None,
         )
         self._readers = readers
         self._public = public
@@ -230,7 +254,7 @@ class ServingGateway:
         if raw == HEALTH_PATH:
             await _send_health(scope, send)
             return
-        target = Target.of(raw)
+        target = Target.of(raw, named=self._views.site is not None)
         reading = scope["method"] in _READS
         refused = self._public.refusal(scope, navigation=reading and not target.fetched)
         if refused is not None:
@@ -259,10 +283,17 @@ class ServingGateway:
             reader, cookie = self.sessions.issue()
             send = _with_cookie(send, cookie)
         if reading and not target.fetched and self._views.is_published_page(target):
-            # Opening a view starts the reader's runtime while the page and
-            # its files load, so its first API request waits the least.
             try:
-                await self._readers.start(reader)
+                if isinstance(self._readers, SiteReaders):
+                    # Reserve a reader slot for live pages. Kernels still start
+                    # on the first request to each source.
+                    if any(
+                        self._readers.site.sources[alias].delivery == "private"
+                        for alias in self._readers.site.views[target.segment].sources
+                    ):
+                        await self._readers.readers.start(reader)
+                else:
+                    await self._readers.start(reader)
             except Full:
                 await pages.send_page(
                     send,
@@ -340,8 +371,10 @@ class ServingGateway:
         await send({"type": "http.response.body", "body": b""})
 
 
-def _claim(readers: ReaderNotebooks[Upstream], reader: ReaderId) -> Claim:
-    return lambda: readers.claim(reader)
+def _claim(readers: ReaderNotebooks[Upstream] | SiteReaders, reader: ReaderId) -> Claim:
+    if isinstance(readers, SiteReaders):
+        return lambda source: readers.claim(reader, source)
+    return lambda _: readers.claim(reader)
 
 
 def _with_cookie(send: Send, cookie: bytes) -> Send:

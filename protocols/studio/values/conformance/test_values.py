@@ -69,6 +69,8 @@ def test_a_read_is_an_authorized_get_by_name_without_a_key() -> None:
         ("path", "notebook_id"): True,
         ("path", "name"): True,
         ("query", "accept"): False,
+        ("query", "execution_id"): False,
+        ("query", "update"): False,
     }
 
 

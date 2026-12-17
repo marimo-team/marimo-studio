@@ -8,6 +8,7 @@ protocol that drops or renames an operation fails at import, not at a request.
 from __future__ import annotations
 
 from typing import NewType
+from urllib.parse import quote
 
 from marimo_studio._protocol.routes import ROUTES, Route
 
@@ -46,5 +47,7 @@ LENS_READ = _named("studio.lens.read")
 
 
 def route_path(operation: Operation, **parameters: str) -> str:
-    """Fill the operation's path template, such as `notebook_id`, with values."""
-    return ROUTE_BY_OPERATION[operation].path.format(**parameters)
+    """Encode each opaque identifier as one URL path segment."""
+    return ROUTE_BY_OPERATION[operation].path.format(
+        **{name: quote(value, safe="") for name, value in parameters.items()}
+    )

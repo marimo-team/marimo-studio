@@ -9,19 +9,19 @@
  * holds the decoded value, a JSON value or a Flechette table, and each host
  * receives its own copy of a JSON value. `marimo-value-updated` fires when
  * the value changes and `marimo-value-error` when the host enters an error,
- * which clears `marimoValue`. Changing `mo-value` retargets the element.
+ * which clears `marimoValue`. Changing `mo-value` or `mo-source` retargets
+ * the element.
  *
  * @module
  */
 import { DATA_ACCEPT, hostName } from "@marimo-studio/protocol/experimental/ValueNames";
 import { Effect } from "effect";
 
-import type { Connection } from "../Connection.ts";
 import type { Problem } from "../problems.ts";
 import type { Readiness } from "../Readiness.ts";
+import type { SelectSource } from "../Sources.ts";
 import type { Decoded } from "./Decode.ts";
 import type { Visible } from "./Driver.ts";
-import type { Declared } from "./Target.ts";
 
 import { dispatchHost } from "../Readiness.ts";
 import { ARROW_LIMIT, text } from "./Decode.ts";
@@ -31,12 +31,11 @@ import * as Reads from "./Reads.ts";
 import { rootOf } from "./Target.ts";
 
 export const ATTRIBUTE = "mo-value";
+const SOURCE = "mo-source";
 
 export interface Dependencies {
-  readonly connection: Connection;
+  readonly selectSource: SelectSource;
   readonly readiness: Readiness;
-  /** The variable each value the view declares reads. */
-  readonly declared: Declared;
 }
 
 /** The detail of `marimo-value-error`. */
@@ -62,6 +61,8 @@ class ValueHost {
   readonly #dependencies: Dependencies;
   #state: Lifecycle.State = Lifecycle.initial;
   #selector = "";
+  #requestedSource: string | null = null;
+  #source: string | null = null;
   #value: unknown = undefined;
   #release: (() => void) | null = null;
 
@@ -75,41 +76,48 @@ class ValueHost {
     });
   }
 
-  get selector(): string {
-    return this.#selector;
+  get retargeted(): boolean {
+    return (
+      this.#element.getAttribute(ATTRIBUTE) !== this.#selector ||
+      this.#element.getAttribute(SOURCE) !== this.#requestedSource
+    );
   }
 
   start(): void {
     this.#selector = this.#element.getAttribute(ATTRIBUTE) ?? "";
-    const resolved = rootOf(this.#dependencies.declared, this.#selector);
-    if (resolved.kind === "invalid") {
-      this.#apply(
-        Lifecycle.Message.Observed({
-          target: {
-            kind: "unavailable",
-            failure: { code: resolved.code, message: resolved.message },
-          },
-        }),
-      );
+    this.#requestedSource = this.#element.getAttribute(SOURCE);
+    const selected = this.#dependencies.selectSource(this.#requestedSource);
+    this.#source = this.#requestedSource;
+    if ("failure" in selected) {
+      this.#unavailable(selected.failure);
       return;
     }
-    const lease = this.#dependencies.connection.hold();
+    const { connection, declared, name } = selected.source;
+    this.#source = name;
+    const resolved = rootOf(declared, this.#selector);
+    if (resolved.kind === "invalid") {
+      this.#unavailable(resolved);
+      return;
+    }
+    const lease = connection.hold();
     this.#release = lease.release;
-    const name = hostName(this.#selector, DATA_ACCEPT);
+    const host = hostName(this.#selector, DATA_ACCEPT);
     lease.run(
       Reads.Service.use((reads) =>
         follow<Decoded>({
           root: resolved.root,
           fold: (message) => this.#fold(message),
-          read: (key, attempt) =>
-            reads.value({ key, attempt, name, accept: DATA_ACCEPT, limit: ARROW_LIMIT }),
+          read: (key) => reads.value({ key, name: host, accept: DATA_ACCEPT, limit: ARROW_LIMIT }),
           perform: (effects) => Effect.sync(() => this.#perform(effects)),
         }),
       ),
-      (failure) =>
-        this.#apply(Lifecycle.Message.Observed({ target: { kind: "unavailable", failure } })),
+      (failure) => this.#unavailable(failure),
     );
     this.#write();
+  }
+
+  #unavailable(failure: Problem): void {
+    this.#apply(Lifecycle.Message.Observed({ target: { kind: "unavailable", failure } }));
   }
 
   /** Stop following the target, and start over with the element's selector. */
@@ -199,6 +207,7 @@ class ValueHost {
       phase,
       failure,
       scope: "value",
+      source: this.#source,
       target: this.#selector,
       lens: { source: Lifecycle.source(state, this.#selector), label: this.#selector },
     });
@@ -250,7 +259,7 @@ export function start(root: HTMLElement, dependencies: Dependencies): () => void
           connect(record.target);
         } else if (!record.target.hasAttribute(ATTRIBUTE)) {
           disconnect(record.target);
-        } else if (record.target.getAttribute(ATTRIBUTE) !== host.selector) {
+        } else if (host.retargeted) {
           host.retarget();
         }
         continue;
@@ -267,7 +276,7 @@ export function start(root: HTMLElement, dependencies: Dependencies): () => void
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: [ATTRIBUTE],
+    attributeFilter: [ATTRIBUTE, SOURCE],
   });
   visit(root, connect);
   return () => {

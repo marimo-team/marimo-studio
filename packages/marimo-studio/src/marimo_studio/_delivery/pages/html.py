@@ -58,8 +58,9 @@ from collections.abc import Mapping
 from html import escape
 from html.parser import HTMLParser
 from types import MappingProxyType
+from typing import Protocol
 
-from htpy import meta, script
+from htpy import a, meta, nav, script, strong
 from markupsafe import Markup
 
 from marimo_studio._delivery.pages.assets import ASSETS_PATH, RUNTIME_ENTRY
@@ -119,6 +120,7 @@ class _Head(HTMLParser):
         # HTMLParser advances lines only at LF, including in mixed Windows output.
         for line in source.split("\n"):
             self._line_starts.append(self._line_starts[-1] + len(line) + 1)
+        self.body_start: int | None = None
         self.html_start: int | None = None
         self.open_start: int | None = None
         self.open_end: int | None = None
@@ -129,7 +131,9 @@ class _Head(HTMLParser):
             return
         line, column = self.getpos()
         start = self._line_starts[line - 1] + column
-        if tag == "html" and self.html_start is None and self.open_end is None:
+        if tag == "body" and self.body_start is None:
+            self.body_start = start + len(text)
+        elif tag == "html" and self.html_start is None and self.open_end is None:
             self.html_start = start
         elif tag == "head" and self.open_end is None:
             self.open_start = start
@@ -159,6 +163,79 @@ def runtime_document(
     attributes.update(_variables(variables))
     # The view's root sits one directory below the gateway's.
     return _inserted(document, runtime_tags(f"{root}..{RUNTIME_URL}"), attributes)
+
+
+class Navigation(Protocol):
+    @property
+    def title(self) -> str: ...
+
+    @property
+    def pages(self) -> Mapping[str, str]: ...
+
+
+_NAV_STYLE = """
+[data-studio-navigation] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem 1.25rem;
+  padding: .5rem max(4%, (100% - 69rem) / 2);
+  border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  font: 500 .9rem/1.4 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+[data-studio-navigation] strong { margin-inline-end: auto; }
+[data-studio-navigation] a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: inherit;
+  text-decoration: none;
+}
+[data-studio-navigation] :is(a:hover, [aria-current]) {
+  text-decoration: underline;
+  text-underline-offset: .4em;
+}
+"""
+
+
+def site_document(
+    document: str,
+    *,
+    site: Navigation,
+    page: str,
+    root: str,
+    sources: Mapping[str, Mapping[str, object]],
+    revision: str | None = None,
+) -> str:
+    """Bind a page to its sources. Relative links preserve the site's base path."""
+    attributes = {
+        ROOT_ATTRIBUTE: root,
+        "data-marimo-studio-sources": json.dumps(dict(sources), separators=(",", ":")),
+    }
+    tags = f"{runtime_tags(f'{root}..{RUNTIME_URL}')}\n<style>{_NAV_STYLE}</style>"
+    if revision is None:
+        notice = script({"data-marimo-studio-runtime": True})[Markup(_FILE_NOTICE)]
+        tags = f"{tags}\n{notice}"
+    else:
+        attributes[REVISION_ATTRIBUTE] = revision
+    links = [
+        a(href=f"{root}../{name}/", aria_current="page" if name == page else None)[
+            label
+        ]
+        for name, label in site.pages.items()
+    ]
+    navigation = nav({"aria-label": "Site", "data-studio-navigation": True})[
+        strong[site.title], links
+    ]
+    loaded = _inserted(document, tags, attributes, navigation=str(navigation))
+    if revision is not None:
+        return loaded
+    policy = meta(
+        {"http-equiv": "content-security-policy"},
+        content=view_meta_policy(loaded, browser=False),
+    )
+    return _inserted(loaded, str(policy), {})
 
 
 def snapshot_document(
@@ -213,7 +290,9 @@ def _exported(
     return _inserted(loaded, f"{policy}", {})
 
 
-def _inserted(document: str, tags: str, attributes: dict[str, str]) -> str:
+def _inserted(
+    document: str, tags: str, attributes: dict[str, str], *, navigation: str = ""
+) -> str:
     """Insert `tags` right after the `<head>` tag, and `attributes` first on
     the `<html>` tag, adding one before `<head>` when the document has none."""
     head = _Head(document)
@@ -222,6 +301,11 @@ def _inserted(document: str, tags: str, attributes: dict[str, str]) -> str:
     if head.open_start is None or head.open_end is None:
         raise ViewProjectError("HTML document must contain <head>")
     named = " ".join(f'{name}="{escape(value)}"' for name, value in attributes.items())
+    if navigation:
+        if head.body_start is None or head.body_start < head.open_end:
+            raise ViewProjectError("A site page needs a <body> for its navigation")
+        offset = head.body_start
+        document = f"{document[:offset]}{navigation}{document[offset:]}"
     offset = head.open_end
     document = f"{document[:offset]}\n{tags}\n{document[offset:]}"
     if not named:

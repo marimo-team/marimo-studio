@@ -10,14 +10,15 @@
  * const { value } = await notebook.value("metrics.total");
  * ```
  *
- * `connect()` shares the page's one notebook connection with its
- * `<marimo-cell>` hosts and resolves once the notebook's state arrived.
+ * `connect()` shares the selected notebook's connection with its hosts and
+ * resolves once the notebook's state arrives. Pass a source name when the
+ * page declares several notebooks.
  * Every value it hands out is plain data. Failures reject with a
  * `StudioError`, and an aborted call rejects with its signal's reason.
  *
  * @module
  */
-import { connection, declared } from "./composition.ts";
+import { selectSource } from "./composition.ts";
 import { open } from "./page.ts";
 
 /** Output as the notebook rendered it. */
@@ -156,11 +157,25 @@ export class StudioError extends Error {
   }
 }
 
-/** Connect to the page's notebook. Resolves once its state arrived. */
-export function connect(options: RequestOptions = {}): Promise<Notebook> {
+/** Connect to the page's sole notebook. Resolves once its state arrives. */
+export function connect(options?: RequestOptions): Promise<Notebook>;
+/** Connect to a named notebook source. Resolves once its state arrives. */
+export function connect(source: string, options?: RequestOptions): Promise<Notebook>;
+export async function connect(
+  sourceOrOptions: string | RequestOptions = {},
+  requestOptions: RequestOptions = {},
+): Promise<Notebook> {
+  const source = typeof sourceOrOptions === "string" ? sourceOrOptions : null;
+  const options = typeof sourceOrOptions === "string" ? requestOptions : sourceOrOptions;
+  options.signal?.throwIfAborted();
+  const selected = selectSource(source);
+  if ("failure" in selected) {
+    const { code, message, hint } = selected.failure;
+    throw new StudioError(code, message, hint);
+  }
   return open(
-    connection,
-    declared,
+    selected.source.connection,
+    selected.source.declared,
     options,
     (problem) => new StudioError(problem.code, problem.message, problem.hint),
   );

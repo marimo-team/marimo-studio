@@ -7,10 +7,9 @@ exercise the same routes against a fake. The wire contract is in
 `packages/protocol/src/experimental/` and `protocols/studio/<feature>/spec.md`.
 
 The adapters call marimo-export's host client, `marimo_export.host.HostClient`.
-Its drivers serve a Studio experimental operation when the upstream
-host grants it and through marimo's native routes otherwise, as
-[Upstream relationship](../upstream.md#which-drivers-serve-the-experimental-features)
-describes. Studio keeps the gateway layer: grants, view-scoped media handles,
+Native operations take precedence. A notebook can deny a native operation
+even when the host could emulate it. See
+[Upstream relationship](../upstream.md#which-drivers-serve-the-experimental-features). Studio keeps the gateway layer: grants, view-scoped media handles,
 the experimental routes, and the widget messages on the relayed stream.
 
 `_capabilities()` in `_composition.py` reads the operations the upstream
@@ -19,29 +18,29 @@ gateway advertises an experimental operation when its handler is registered and
 the client's grant allows it. Only `open` passes `lens=True`, so `serve` and
 `view export` compose no Lens dock.
 
-| Unit      | Operations                                           | Composed when                                                                        | Omit otherwise            |
-| --------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------- |
-| `values`  | `studio.value.read`                                  | The host offers `studio.value.read` or `runtime.execute`                             | No value reads            |
-| `media`   | The media route, `/<view>/@file/`, `/<view>/public/` | Handles as `values`. File routes when the connection holds `EDITOR` credentials      | No handles or file routes |
-| `widgets` | `studio.widget.send`, `studio.widget.read`           | The host offers both widget operations, or the connection holds `EDITOR` credentials | Controls render read-only |
-| `lens`    | `studio.lens.read`                                   | `open` composes `widgets` and the host offers `runtime.execute`                      | Pages show no Lens dock   |
+| Unit      | Operations                                           | Composed when                                                                            | Omit otherwise            |
+| --------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------- |
+| `values`  | `studio.value.read`                                  | Native read or marimo scratch execution                                                  | No value reads            |
+| `media`   | The media route, `/<view>/@file/`, `/<view>/public/` | Handles with `values`, file routes with editor access                                    | No handles or file routes |
+| `widgets` | `studio.widget.send`, `studio.widget.read`           | Each native operation independently, or editor access                                    | Controls render read-only |
+| `lens`    | `studio.lens.read`                                   | Authoring with both widget operations and a native Lens read or marimo scratch execution | Pages show no Lens dock   |
 
-An attached host gives Studio `BEARER` credentials. It can serve widgets
-when it offers both widget operations. File routes use the access token
-that a managed host supplies with `EDITOR` credentials.
+An observed site source permits the notebook streams and granted native
+reads. The gateway excludes writes and scratch execution for that source.
 
 ## Values
 
 `ValueReader` in `values/port.py` answers a marimo-export `ReadSpec`, a
 variable, an [RFC 6901 JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901),
 a transform, and accepted media types, with the client's rules ahead of the
-default rules. It answers as a recording answers a named read: `ReadInfo`
-with the revision and the accept entry that produced the value, and the
-value's bytes.
+default rules. It returns the variable ID, revision, accepted type, and
+media bytes.
 
-`ClientValueReader` (`client.py`) calls marimo-export's `read`, which binds
-the notebook's value reader, finds the variable by name, and resolves a
-handle to bytes, up to 64 MiB. A failed read carries the problem from
+`ClientValueReader` binds the notebook's driver with marimo-export's
+`resolve_drivers`. It checks the requested revision against the variable
+snapshot, passes that revision to the driver, and checks the ID and
+revision again before fetching any media. The default limit is 64 MiB.
+A failed read carries the problem from
 marimo-export's read problem table: `400 invalid-request` for a transform or
 rules source that does not load, `406 not-acceptable` for a value with no
 representation, `409 nondeterministic`, `413 too-large`, and
@@ -78,7 +77,10 @@ view's notebook through `read_public_file` and bounds the response size.
 
 `WidgetChannel` in `widgets/port.py` sends control values, widget model
 updates, and function calls, and reads the current control values and open
-widget models. Bodies stay opaque.
+widget models. Bodies stay opaque. A page sends the `runtime_id` it observed.
+The native widget route or marimo's editor adapter checks that ID before
+submission. A stale edit returns `409 conflict` even when a replacement
+runtime reused the control ID.
 
 `ClientWidgets` (`client.py`) sends and reads through `StudioWidgetChannel`
 when the host offers Studio's widget operations, and refuses one the

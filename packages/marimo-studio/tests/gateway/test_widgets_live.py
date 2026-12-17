@@ -114,9 +114,12 @@ async def send(
     kit: Kit,
     request: Mapping[str, object],
     key: str | None = None,
+    *,
+    runtime_id: str | None = None,
 ) -> httpx.Response:
     return await http.post(
         f"{kit.base}/runtime/studio/widgets/send",
+        params={"runtime_id": runtime_id} if runtime_id is not None else None,
         json=request,
         headers={"Idempotency-Key": key or uuid4().hex},
     )
@@ -302,11 +305,14 @@ async def test_a_retry_changes_nothing_and_another_request_conflicts(
     assert conflict.status_code == 409
 
 
-async def test_sends_reach_the_runtime_after_a_restart(
+async def test_a_restart_refuses_the_old_runtime_and_accepts_the_new_one(
     kit: Kit, http: httpx.AsyncClient
 ) -> None:
     async with observing(http, kit) as observer:
-        await send(http, kit, {"kind": "set_values", "values": {kit.slider: 12}})
+        first = await send(
+            http, kit, {"kind": "set_values", "values": {kit.slider: 12}}
+        )
+        previous = msgspec.json.decode(first.content, type=protocol.Runtime)
         restart = await http.post(
             f"{kit.base}/runtime/restart",
             json={},
@@ -327,7 +333,19 @@ async def test_sends_reach_the_runtime_after_a_restart(
         async with MarimoHost.from_record(kit.assembly.record.record) as client:
             outputs = outputs_by_cell(await client.notebook(kit.notebook_id))
         slider, _model_id, _table = widget_ids(outputs)
-        response = await send(http, kit, {"kind": "set_values", "values": {slider: 70}})
+        stale = await send(
+            http,
+            kit,
+            {"kind": "set_values", "values": {slider: 91}},
+            runtime_id=previous.id,
+        )
+        assert stale.status_code == 409, stale.text
+        response = await send(
+            http,
+            kit,
+            {"kind": "set_values", "values": {slider: 70}},
+            runtime_id=replaced.id,
+        )
         await observer.until(output_of(doubled(70)))
 
     assert response.status_code == 202, response.text

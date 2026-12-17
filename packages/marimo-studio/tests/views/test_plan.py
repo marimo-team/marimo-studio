@@ -77,3 +77,20 @@ def test_a_plan_that_names_rules_points_to_the_view_s_rules(
         'rules = ["rules.py"], which the page\'s reads and its recording share'
     )
     assert diagnostic.source is not None and diagnostic.source.line == 4
+
+
+def test_a_site_records_the_states_of_each_source_independently(tmp_path: Path) -> None:
+    (tmp_path / "states.lab.yaml").write_text(
+        "default_state: fair\nstates:\n  fair: {probability: 50}\n"
+        "  biased: {probability: 75}\n"
+    )
+    plan = load_plan(tmp_path, source="lab")
+    assert plan is not None and plan.states is not None
+    assert plan.states.states["biased"]["probability"] == 75
+    assert load_plan(tmp_path, source="theory") is None
+
+
+def test_a_site_plan_cannot_publish_cell_code(tmp_path: Path) -> None:
+    (tmp_path / "states.lab.yaml").write_text("include_code: true\n")
+    with pytest.raises(PlanError, match=r"states\.lab\.yaml"):
+        load_plan(tmp_path, source="lab")

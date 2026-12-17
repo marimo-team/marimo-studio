@@ -10,11 +10,18 @@ import httpx
 import msgspec
 import pytest
 
-from marimo_studio._host.errors import FileTooLarge, Rejected, TimedOut, Unreachable
+from marimo_studio._capabilities.media.client import ClientFiles
+from marimo_studio._host.errors import (
+    FileTooLarge,
+    Rejected,
+    TimedOut,
+    Unreachable,
+    Unsupported,
+)
 from marimo_studio._host.keys import is_own, new_key
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.marimo import MarimoHost
-from marimo_studio._upstream.port import Credentials, Forward
+from marimo_studio._upstream.port import Forward
 
 API = "http://127.0.0.1:2718/api/marimo/v1"
 NOTEBOOK = protocol.NotebookId("nb-1")
@@ -86,7 +93,7 @@ def test_a_host_url_must_be_plain_http_to_loopback(url: str) -> None:
     "url", ["http://127.0.0.1:2718/api/marimo/v1", "http://[::1]:2718/api/marimo/v1"]
 )
 def test_a_loopback_host_url_is_accepted(url: str) -> None:
-    assert MarimoHost.connect(url, "host-token").credentials is Credentials.BEARER
+    assert not MarimoHost.connect(url, "host-token").client.editor_access
 
 
 async def test_a_call_sends_its_key_body_and_bearer_token() -> None:
@@ -326,8 +333,10 @@ async def test_output_file_reads_use_the_access_token_below_the_server_root() ->
         return respond(200, b"chart", content_type="text/plain; charset=utf-8")
 
     async with host(answer, access_token="access-token") as upstream:
-        output = await upstream.read_output_file("5-chart.txt", max_bytes=5)
-        assert upstream.credentials is Credentials.EDITOR
+        output = await ClientFiles(upstream.client).read_output_file(
+            "5-chart.txt", max_bytes=5
+        )
+        assert upstream.client.editor_access
 
     (sent,) = seen
     assert str(sent.url) == "http://127.0.0.1:2718/@file/5-chart.txt"
@@ -345,7 +354,8 @@ async def test_a_host_that_cannot_supply_an_output_file_returns_none(
     async with host(
         lambda _request: respond(status, body), access_token="access-token"
     ) as upstream:
-        assert await upstream.read_output_file("5-chart.txt", max_bytes=10) is None
+        files = ClientFiles(upstream.client)
+        assert await files.read_output_file("5-chart.txt", max_bytes=10) is None
 
 
 @pytest.mark.parametrize("status", [302, 401, 403, 503])
@@ -355,8 +365,18 @@ async def test_an_unexpected_upstream_file_status_is_an_upstream_failure(
     async with host(
         lambda _request: respond(status), access_token="access-token"
     ) as upstream:
+        files = ClientFiles(upstream.client)
         with pytest.raises(Unreachable, match=f"HTTP {status}"):
-            await upstream.read_output_file("5-chart.txt", max_bytes=10)
+            await files.read_output_file("5-chart.txt", max_bytes=10)
+
+
+async def test_file_reads_require_the_host_access_token() -> None:
+    async with host(lambda _request: respond(200, b"chart")) as upstream:
+        files = ClientFiles(upstream.client)
+        with pytest.raises(Unsupported, match="access token"):
+            await files.read_output_file("5-chart.txt", max_bytes=10)
+        with pytest.raises(Unsupported, match="access token"):
+            await files.read_public_file(NOTEBOOK, "public/style.css", max_bytes=10)
 
 
 async def test_an_oversized_output_file_is_rejected_before_contacting_the_host() -> (
@@ -366,8 +386,9 @@ async def test_an_oversized_output_file_is_rejected_before_contacting_the_host()
         pytest.fail("The host received an oversized file request")
 
     async with host(answer, access_token="access-token") as upstream:
+        files = ClientFiles(upstream.client)
         with pytest.raises(FileTooLarge, match="4 bytes"):
-            await upstream.read_output_file("5-chart.txt", max_bytes=4)
+            await files.read_output_file("5-chart.txt", max_bytes=4)
 
 
 @pytest.mark.parametrize(
@@ -386,7 +407,24 @@ async def test_public_file_reads_refuse_paths_outside_the_public_directory(
         pytest.fail("The host received a request for a path outside public/")
 
     async with host(answer, access_token="access-token") as upstream:
-        assert await upstream.read_public_file(NOTEBOOK, path, max_bytes=64) is None
+        files = ClientFiles(upstream.client)
+        assert await files.read_public_file(NOTEBOOK, path, max_bytes=64) is None
+
+
+async def test_a_notebook_id_stays_in_one_path_segment() -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        assert request.url.raw_path == (
+            b"/api/marimo/v1/notebooks/report%3Fdraft%23a%2Fb%2520/events"
+        )
+        return respond(
+            200,
+            b"id: e-2\nevent: ready\ndata: {}\n\n",
+            content_type="text/event-stream",
+        )
+
+    async with host(answer) as upstream:
+        snapshot = await upstream.notebook(protocol.NotebookId("report?draft#a/b%20"))
+    assert snapshot.cursor == "e-2"
 
 
 async def test_a_stream_sends_its_cursor_kinds_and_run() -> None:

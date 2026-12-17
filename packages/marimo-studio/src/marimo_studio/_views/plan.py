@@ -23,7 +23,7 @@ the view's hosts show, so a view's plan names no `reads` and no `outputs`.
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import yaml
 from marimo_export import RecordingPlan
@@ -39,14 +39,16 @@ class PlanError(ViewProjectError):
 
     code = "prepared-states-invalid"
 
-    def __init__(self, message: str, line: int = 1) -> None:
-        self.location = SourceLocation(STATES_PATH, line, 1)
+    def __init__(
+        self, message: str, line: int = 1, *, path: PurePosixPath = STATES_PATH
+    ) -> None:
+        self.location = SourceLocation(path, line, 1)
         super().__init__(
-            f"{STATES_PATH}: {message}",
-            source=STATES_PATH.as_posix(),
+            f"{path}: {message}",
+            source=path.as_posix(),
             line=line,
             column=1,
-            hint="Fix states.yaml as the marimo-export recording plan reference "
+            hint=f"Fix {path} as the marimo-export recording plan reference "
             "describes, then build the view again.",
         )
         self.summary = message
@@ -70,21 +72,28 @@ _VIEW_OWNED = {
 """The plan keys a view project decides elsewhere, and what to do instead."""
 
 
-def load_plan(root: Path) -> RecordingPlan | None:
-    """The recording plan of the view project at `root`, or None without a
-    `states.yaml`. Raises `PlanError` for a symlink, an invalid plan, or
-    entries outside the view's recording contract. A key the view decides
+def load_plan(root: Path, *, source: str | None = None) -> RecordingPlan | None:
+    """Read a view's `states.yaml` or a site's `states.<source>.yaml`.
+    A missing plan selects the notebook defaults. Raises `PlanError` for a
+    symlink, an invalid plan, or entries outside the view's recording
+    contract. A key the view decides
     elsewhere fails before the plan resolves any file it names."""
-    path = root / STATES_PATH.name
+    name = STATES_PATH if source is None else PurePosixPath(f"states.{source}.yaml")
+    if name.parent != PurePosixPath("."):
+        raise PlanError("Expected a notebook source name")
+    path = root / name
     if path.is_symlink():
-        raise PlanError("states.yaml is a symlink")
+        raise PlanError("Expected a regular file, found a symlink", path=name)
     if not path.exists():
         return None
     _refuse_view_owned(path)
     try:
-        return RecordingPlan.from_file(path)
+        plan = RecordingPlan.from_file(path)
     except SpecError as error:
-        raise PlanError(str(error).replace(str(path), STATES_PATH.name)) from None
+        raise PlanError(str(error).replace(str(path), name.name), path=name) from None
+    if source is not None and plan.include_code:
+        raise PlanError("Site recordings require include_code = false", path=name)
+    return plan
 
 
 def _refuse_view_owned(path: Path) -> None:
@@ -100,4 +109,6 @@ def _refuse_view_owned(path: Path) -> None:
     for key, _value in document.value:
         message = _VIEW_OWNED.get(key.value) if isinstance(key.value, str) else None
         if message is not None:
-            raise PlanError(message, key.start_mark.line + 1)
+            raise PlanError(
+                message, key.start_mark.line + 1, path=PurePosixPath(path.name)
+            )

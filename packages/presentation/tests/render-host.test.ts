@@ -4,21 +4,19 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
 import type { RenderRecord } from "../src/api.ts";
 
-import { Claims } from "../src/cells/Claims.ts";
 import * as Outputs from "../src/outputs/Host.ts";
 import { Readiness } from "../src/Readiness.ts";
-import { fakeConnection } from "./fake-notebook.ts";
+import { fakeSource } from "./fake-notebook.ts";
 import { fakeRenders } from "./fake-renders.ts";
 
 const renders = fakeRenders();
+const source = fakeSource();
 customElements.define(
   "marimo-output",
   Outputs.define({
-    connection: fakeConnection(),
-    claims: new Claims(),
+    selectSource: () => source,
     readiness: new Readiness(document.documentElement),
     renders: renders.records,
-    declared: new Map(),
   }),
 );
 
@@ -26,11 +24,9 @@ customElements.define(
 customElements.define(
   "marimo-output-in-page",
   Outputs.define({
-    connection: fakeConnection(),
-    claims: new Claims(),
+    selectSource: () => source,
     readiness: new Readiness(document.documentElement),
     renders: null,
-    declared: new Map(),
   }),
 );
 
@@ -273,11 +269,9 @@ describe("<marimo-output render>", () => {
     customElements.define(
       "marimo-output-unloaded",
       Unloaded.define({
-        connection: fakeConnection(),
-        claims: new Claims(),
+        selectSource: () => source,
         readiness: new Readiness(document.createElement("html")),
         renders: renders.records,
-        declared: new Map(),
       }),
     );
     document.body.innerHTML = `<marimo-output-unloaded render="main.typ"></marimo-output-unloaded>`;

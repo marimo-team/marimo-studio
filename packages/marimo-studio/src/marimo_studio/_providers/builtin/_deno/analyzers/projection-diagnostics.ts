@@ -57,6 +57,27 @@ export const projectionAcceptDynamic = (): ProjectionCopy => ({
   hint: 'List image types, such as accept="image/svg+xml image/png".',
 });
 
+export const projectionSourceAttribute = (kind: ProjectionKind): string =>
+  kind === "value" ? "mo-source" : "source";
+
+export const validProjectionSource = (
+  source: string | null | undefined,
+): source is string | undefined =>
+  source === undefined || (source !== null && /^[a-z][a-z0-9-]*$/.test(source));
+
+export const projectionSourceInvalid = (
+  kind: ProjectionKind,
+): ProjectionCopy & { readonly code: "projection-source-invalid" } => {
+  const attribute = projectionSourceAttribute(kind);
+  return {
+    code: "projection-source-invalid",
+    message: `${
+      projection[kind].subject
+    } requires a literal notebook alias in ${attribute}.`,
+    hint: `Name the notebook with ${attribute}="lab".`,
+  };
+};
+
 export const projectionWildcardInvalid = (): ProjectionCopy => ({
   message: 'data-marimo-allow must be the literal "*".',
   hint:

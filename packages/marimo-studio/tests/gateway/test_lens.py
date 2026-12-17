@@ -34,14 +34,18 @@ from marimo_studio._host.capability import Capability
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.keys import new_key
 from marimo_studio._protocol import protocol
-from marimo_studio._upstream.port import Credentials
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._workspace.config import load_studio
 
 from ..capabilities.test_lens import cannot_import_marimo_lens, raised
 from ..capabilities.widgets_support import FakeWidgetChannel
 from ..cli.test_serve import notebook_with_controls
-from ..upstream.support import STABLE_OPERATIONS, FakeHost, until_ready
+from ..upstream.support import (
+    STABLE_OPERATIONS,
+    Credentials,
+    FakeHost,
+    until_ready,
+)
 from ..workspace_api.fakes import StaticViews
 from .asgi_support import composed_gateway, redeem
 from .test_widgets import frames, problem_of, publish
@@ -206,7 +210,10 @@ async def client_lens(fake: FakeHost) -> AsyncGenerator[ClientLens]:
     async with (
         client_for(upstream, port=UPSTREAM_PORT) as (_, transport),
         HostClient(
-            f"http://127.0.0.1:{UPSTREAM_PORT}{API}", TOKEN, transport=transport
+            f"http://127.0.0.1:{UPSTREAM_PORT}{API}",
+            TOKEN,
+            transport=transport,
+            name="marimo",
         ) as client,
     ):
         yield ClientLens(client)
@@ -356,7 +363,9 @@ async def studio_starts_fakes(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator
         ) as fake:
             yield fake, (fake.add_notebook(notebook.name, ("threshold",)),)
 
-    async with HostClient("http://127.0.0.1:9/api/marimo/v1", TOKEN) as client:
+    async with HostClient(
+        "http://127.0.0.1:9/api/marimo/v1", TOKEN, name="marimo", access_token="editor"
+    ) as client:
         monkeypatch.setattr(_composition, "start_upstream", start_upstream)
         monkeypatch.setattr(_composition, "_client", lambda _upstream: client)
         yield

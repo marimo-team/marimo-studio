@@ -7,6 +7,7 @@ import os
 import re
 from collections.abc import AsyncGenerator, AsyncIterator, Collection
 from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, TypeVar
 from urllib.parse import parse_qsl, urlsplit
@@ -16,24 +17,20 @@ import httpx
 import msgspec
 from marimo_export.host import HostClient
 from marimo_export.host import HostError as ClientError
-from marimo_export.host.experimental import MarimoResourceReader
 
 from marimo_studio._host import operations
 from marimo_studio._host.adapter import StudioAdapter
 from marimo_studio._host.errors import (
     Closed,
-    FileTooLarge,
     HostError,
     TimedOut,
     Uncertain,
     Unreachable,
-    Unsupported,
     problem_error,
 )
 from marimo_studio._host.keys import IDENTITY, RequestKey, new_key
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import (
-    Credentials,
     Forward,
     Frame,
     Reply,
@@ -153,15 +150,13 @@ class MarimoHost:
     """A connection to a marimo host's API over loopback HTTP.
 
     `client` speaks to the host. Its editor credential, when it holds one,
-    opens marimo's editor routes, so the connection's credentials are
-    `Credentials.EDITOR`. A call waits `CALL_TIMEOUT` seconds for each part
-    of its answer, and a stream ends with `TimedOut` after `silence` seconds
-    without a byte.
+    opens marimo's editor routes. A call waits `CALL_TIMEOUT` seconds for
+    each part of its answer, and a stream ends with `TimedOut` after
+    `silence` seconds without a byte.
     """
 
     def __init__(self, client: HostClient, *, silence: float = STREAM_SILENCE) -> None:
         self.client = client
-        self._files = MarimoResourceReader(client)
         self._silence = silence
 
     @classmethod
@@ -211,10 +206,6 @@ class MarimoHost:
     async def __aexit__(self, *_exc: object) -> None:
         await self.aclose()
 
-    @property
-    def credentials(self) -> Credentials:
-        return Credentials.EDITOR if self.client.editor_access else Credentials.BEARER
-
     async def operations(self) -> frozenset[str]:
         snapshot = await self._snapshot(None, ("host",))
         hosts = snapshot.messages("host", protocol.HostMessage)
@@ -249,38 +240,6 @@ class MarimoHost:
                 ),
                 _chunks(response, CALL_TIMEOUT),
             )
-
-    async def read_output_file(
-        self, name: str, *, max_bytes: int
-    ) -> tuple[str, bytes] | None:
-        return await self._read_file(None, f"@file/{name}", max_bytes=max_bytes)
-
-    async def read_public_file(
-        self, notebook_id: protocol.NotebookId, path: str, *, max_bytes: int
-    ) -> tuple[str, bytes] | None:
-        if not path.startswith("public/"):
-            return None
-        return await self._read_file(notebook_id, path, max_bytes=max_bytes)
-
-    async def _read_file(
-        self, notebook_id: protocol.NotebookId | None, path: str, *, max_bytes: int
-    ) -> tuple[str, bytes] | None:
-        if not self.client.editor_access:
-            raise Unsupported("Notebook files require the host's access token")
-        try:
-            return await self._files.read_file(
-                notebook_id, path, max_bytes=max_bytes, read_timeout=CALL_TIMEOUT
-            )
-        except ValueError:
-            return None
-        except ClientError as error:
-            if error.code == "too-large" or error.status == 413:
-                raise FileTooLarge(
-                    f"Notebook files must be at most {max_bytes} bytes"
-                ) from error
-            if error.code in {"invalid-response", "not-found"}:
-                return None
-            raise _failure(error) from error
 
     @asynccontextmanager
     async def _response(
@@ -459,19 +418,66 @@ class MarimoHost:
             ) from error
 
 
+@dataclass(frozen=True, slots=True)
+class CatalogNotebook:
+    """A notebook the host catalog serves, with its file when it has one."""
+
+    id: protocol.NotebookId
+    name: str
+    path: Path | None
+
+
+def catalog_notebooks(snapshot: Snapshot) -> tuple[CatalogNotebook, ...]:
+    """The catalog snapshot's current notebooks, in catalog order.
+
+    A later record replaces an earlier one with the same id. A `*.removed`
+    event discards it. The path comes from the notebook's project root, which
+    may be absent for a notebook that has no directory.
+    """
+    projects: dict[str, protocol.Project] = {}
+    notebooks: dict[str, protocol.Notebook] = {}
+    for frame in snapshot.frames:
+        if frame.event == "reset":
+            projects.clear()
+            notebooks.clear()
+        elif frame.event == "project":
+            project = frame.decode(protocol.ProjectMessage).project
+            projects.pop(project.id, None)
+            projects[project.id] = project
+        elif frame.event == "project.removed":
+            projects.pop(frame.decode(protocol.RemovedMessage).id, None)
+        elif frame.event == "notebook":
+            notebook = frame.decode(protocol.NotebookMessage).notebook
+            notebooks.pop(notebook.id, None)
+            notebooks[notebook.id] = notebook
+        elif frame.event == "notebook.removed":
+            notebooks.pop(frame.decode(protocol.RemovedMessage).id, None)
+    return tuple(
+        CatalogNotebook(
+            notebook.id,
+            notebook.name,
+            _notebook_path(notebook, projects.get(notebook.project_id)),
+        )
+        for notebook in notebooks.values()
+    )
+
+
+def _notebook_path(
+    notebook: protocol.Notebook, project: protocol.Project | None
+) -> Path | None:
+    if project is None or project.root is None or notebook.path is None:
+        return None
+    relative = Path(notebook.path)
+    if relative.is_absolute() or ".." in relative.parts:
+        return None
+    return Path(project.root) / relative
+
+
 def notebook_at(snapshot: Snapshot, path: Path) -> protocol.NotebookId | None:
     """The id of the catalog's notebook whose file is `path`."""
-    roots = {
-        message.project.id: message.project.root
-        for message in snapshot.messages("project", protocol.ProjectMessage)
-    }
     target = _same_file_key(path)
-    for message in snapshot.messages("notebook", protocol.NotebookMessage):
-        notebook = message.notebook
-        root = roots.get(notebook.project_id)
-        if root is None or notebook.path is None:
-            continue
-        if _same_file_key(Path(root) / notebook.path) == target:
+    for notebook in catalog_notebooks(snapshot):
+        if notebook.path is not None and _same_file_key(notebook.path) == target:
             return notebook.id
     return None
 

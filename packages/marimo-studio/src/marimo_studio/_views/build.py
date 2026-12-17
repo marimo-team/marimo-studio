@@ -45,7 +45,9 @@ from marimo_studio._artifacts.publication import (
     record_build_started,
     restore_cached_artifact,
 )
+from marimo_studio._artifacts.records import ArtifactSource
 from marimo_studio._artifacts.retention import ArtifactLease
+from marimo_studio._host.values import NO_VALUES
 from marimo_studio._processes.cancellation import (
     ProviderOperationControl,
     current_provider_operation,
@@ -80,8 +82,10 @@ from marimo_studio._workspace.generation import view_generation
 from marimo_studio._workspace.mutation_lock import view_build_lock, view_mutation_lock
 from marimo_studio._workspace.project_manifest import (
     CatalogProject,
+    decode_view_manifest,
     load_view_project,
 )
+from marimo_studio._workspace.toml import read_toml
 from marimo_studio._workspace.tools import notebook_tools
 from marimo_studio._workspace.view_owners import require_view_generations
 from marimo_studio.errors import (
@@ -611,7 +615,27 @@ def _publish_locked(
                     project, profile, (error.diagnostic,), started, revision
                 )
             try:
-                declared = load_values(snapshot.root)
+                document = read_toml(snapshot.manifest)
+                manifest = decode_view_manifest(document, snapshot.manifest)
+                declared = (
+                    NO_VALUES
+                    if manifest.sources
+                    else load_values(snapshot.root, document)
+                )
+                sources = {
+                    alias: ArtifactSource(
+                        source.capabilities,
+                        load_values(
+                            snapshot.root,
+                            {
+                                "values": dict(source.values),
+                                "rules": list(source.rules),
+                            },
+                            notebook=alias,
+                        ),
+                    )
+                    for alias, source in manifest.sources.items()
+                }
             except ValuesError as error:
                 record_build_failure(
                     project, profile, (error.diagnostic,), started, revision
@@ -728,7 +752,9 @@ def _publish_locked(
                 revision,
                 started,
                 template=template,
+                capabilities=manifest.capabilities,
                 declared=declared,
+                sources=sources,
             )
             report = replace(
                 report,

@@ -17,7 +17,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import TypeAlias, TypeVar
@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import anyio
 import httpx
+from marimo_export import RecordingPlan
 from marimo_export.host import (
     CopyLimitError,
     HostClient,
@@ -36,6 +37,7 @@ from marimo_export.host import (
 from marimo_studio._artifacts.retention import ArtifactLease
 from marimo_studio._capabilities.lens.client import ClientLens
 from marimo_studio._capabilities.lens.routes import routes as lens_routes
+from marimo_studio._capabilities.media.client import ClientFiles
 from marimo_studio._capabilities.media.held import HeldMedia
 from marimo_studio._capabilities.media.routes import handles, output_files
 from marimo_studio._capabilities.values.client import ClientValueReader
@@ -43,6 +45,7 @@ from marimo_studio._capabilities.values.port import ValueReader
 from marimo_studio._capabilities.values.routes import routes as value_routes
 from marimo_studio._capabilities.widgets.client import ClientWidgets
 from marimo_studio._capabilities.widgets.routes import routes as widget_routes
+from marimo_studio._delivery import site as publication
 from marimo_studio._delivery import workflow
 from marimo_studio._delivery.asgi_client import PageRequests, client_for
 from marimo_studio._delivery.export import ExportResult
@@ -53,24 +56,30 @@ from marimo_studio._delivery.pages.assets import (
 from marimo_studio._delivery.pages.browser import BrowserWheel
 from marimo_studio._delivery.progress import StaticExportProgress
 from marimo_studio._delivery.published import PublishedViews
-from marimo_studio._delivery.recording import RECORD_TIMEOUT, Snapshot
+from marimo_studio._delivery.recording import (
+    RECORD_TIMEOUT,
+    Snapshot,
+    SourceRecordingHost,
+)
 from marimo_studio._filesystem.errors import FolderTooLargeError
-from marimo_studio._gateway.app import Gateway, InBrowser, ViewSite
+from marimo_studio._gateway.app import Gateway, InBrowser, LoopbackView, ViewSite
 from marimo_studio._gateway.auth import new_token
 from marimo_studio._gateway.files import Assets
 from marimo_studio._gateway.listeners import Serve, ViewListeners, loopback_socket
 from marimo_studio._gateway.origin import Public
 from marimo_studio._gateway.protocol.api import Upstream
-from marimo_studio._gateway.protocol.grants import serves
+from marimo_studio._gateway.protocol.grants import Access, serves
 from marimo_studio._gateway.protocol.relay import PING_INTERVAL
 from marimo_studio._gateway.record import HostRecordFile
-from marimo_studio._gateway.serving import ServingGateway
+from marimo_studio._gateway.serving import ServingGateway, SiteReaders
 from marimo_studio._gateway.startup import Failed, OpenRun
 from marimo_studio._gateway.studio import Studio
+from marimo_studio._gateway.viewing import Claim, ViewOrigin
 from marimo_studio._host import operations
-from marimo_studio._host.adapter import StudioAdapter
+from marimo_studio._host.adapter import StudioAdapter, read_backend
 from marimo_studio._host.capability import Capability, Receive, Scope, Send
-from marimo_studio._host.grant import READS, Grant
+from marimo_studio._host.errors import Conflict
+from marimo_studio._host.grant import READS, VIEW_STREAMS, Grant
 from marimo_studio._host.keys import new_shared_key
 from marimo_studio._host.operations import API_BASE
 from marimo_studio._host.values import Values
@@ -86,12 +95,21 @@ from marimo_studio._renders.service import Renders
 from marimo_studio._upstream.connection import open_upstream, start_upstream
 from marimo_studio._upstream.discovery import process_liveness
 from marimo_studio._upstream.marimo import MarimoHost
-from marimo_studio._upstream.port import Credentials, UpstreamHost
-from marimo_studio._upstream.process_per_reader import ProcessPerReader
+from marimo_studio._upstream.port import (
+    AmbiguousTarget,
+    MissingTarget,
+    Target,
+    TargetError,
+    UpstreamHost,
+)
+from marimo_studio._upstream.process_per_reader import RuntimePool
+from marimo_studio._upstream.targets import attach, select, targets
 from marimo_studio._views.build import build_view_project_sync
+from marimo_studio._views.plan import load_plan
 from marimo_studio._workspace.config import discover_studio_definition, load_studio
 from marimo_studio._workspace.locations import ARTIFACT_DIRECTORY
 from marimo_studio._workspace.models import StudioWorkspace
+from marimo_studio._workspace.site import Site, Source, load_site
 from marimo_studio._workspace.view_owners import VIEW_OWNER_DIRECTORY
 from marimo_studio._workspace_api.authoring import Authoring
 from marimo_studio._workspace_api.development import Development
@@ -458,62 +476,112 @@ async def _open_snapshot(
     environment: Mapping[str, str] | None = None,
 ) -> AsyncGenerator[Snapshot]:
     """Serve a view in process against a private notebook run for recording."""
-    environment = dict(os.environ if environment is None else environment)
     async with AsyncExitStack() as stack:
-        view_socket = stack.enter_context(
-            await anyio.to_thread.run_sync(loopback_socket)
-        )
-        port = view_socket.getsockname()[1]
-        upstream, ids = await _enter_host(
-            stack,
-            command,
-            start_upstream(
-                notebook,
-                command=command,
-                arguments=arguments,
-                environment=environment,
-                copy=True,
-                exclude=_COPY_EXCLUDE,
-            ),
-        )
-        notebook_id = _file_id(notebook, ids)
-        offered, capabilities = await _capabilities(
-            stack, upstream, value_bytes=member_bytes
-        )
         published = PublishedViews(studio, {view: lease})
-        renders = await _renders(
-            stack, upstream, offered, notebook_id, published, notebook
+        upstream = await _recording_upstream(
+            stack,
+            notebook,
+            command=command,
+            arguments=arguments,
+            environment=dict(os.environ if environment is None else environment),
+            member_bytes=member_bytes,
+            views=published,
         )
-        site = ViewSite(
-            notebook_id,
+        pages = ViewOrigin(
             published,
-            browser_assets_path(),
-            exported=READS | {operations.WIDGET_SEND} if controls else READS,
+            Assets(browser_assets_path()),
+            ping=PING_INTERVAL,
+            operations=READS | {operations.WIDGET_SEND} if controls else READS,
             controls=controls,
-            renders=renders,
         )
-        gateway = _gateway(upstream, offered, capabilities, new_token(), port, site)
-        stack.push_async_callback(gateway.aclose)
-        outcome = await OpenRun(upstream, notebook_id).run()
-        if isinstance(outcome, Failed):
-            raise ExportError(
-                f"Studio could not run the notebook's cells: {outcome.message}"
-            )
-        origin = gateway.view(view, port)
+        async with _recording_page(pages, view, upstream) as snapshot:
+            yield snapshot
+
+
+async def _recording_upstream(
+    stack: AsyncExitStack,
+    notebook: Path,
+    *,
+    command: Sequence[str],
+    arguments: Sequence[str],
+    environment: Mapping[str, str],
+    member_bytes: int | None = None,
+    views: Views | None = None,
+    copy_limit: int | None = None,
+) -> Upstream:
+    host, ids = await _enter_host(
+        stack,
+        command,
+        start_upstream(
+            notebook,
+            command=command,
+            arguments=arguments,
+            environment=environment,
+            copy=True,
+            exclude=_COPY_EXCLUDE,
+            copy_limit=copy_limit,
+        ),
+    )
+    notebook_id = _file_id(notebook, ids)
+    offered, capabilities = await _capabilities(stack, host, value_bytes=member_bytes)
+    renders = (
+        await _renders(stack, host, offered, notebook_id, views, notebook)
+        if views is not None
+        else None
+    )
+    outcome = await OpenRun(host, notebook_id).run()
+    if isinstance(outcome, Failed):
+        raise ExportError(f"Studio could not run {notebook.name}: {outcome.message}")
+    return Upstream(
+        host, offered, tuple(capabilities), notebook=notebook_id, renders=renders
+    )
+
+
+@asynccontextmanager
+async def _recording_page(
+    pages: ViewOrigin,
+    page: str,
+    upstream: Upstream,
+    alias: str | None = None,
+) -> AsyncGenerator[Snapshot]:
+    """Record through the same session and grant as a browser on this page."""
+
+    @asynccontextmanager
+    async def claim(source: str | None) -> AsyncGenerator[Upstream]:
+        if source != alias:
+            raise ExportError(f"Unexpected source {source!r} while recording {page}")
+        yield upstream
+
+    async with AsyncExitStack() as stack:
+        sock = stack.enter_context(await anyio.to_thread.run_sync(loopback_socket))
+        port = sock.getsockname()[1]
+        origin = LoopbackView(
+            page,
+            port,
+            ancestors=lambda _: (),
+            pages=pages,
+            claim=claim,
+            closed=lambda _: None,
+            elsewhere=None,
+        )
+        stack.push_async_callback(origin.aclose)
+        root = quote(page, safe="")
+        if alias is not None:
+            root += f"/sources/{quote(alias, safe='')}"
         async with client_for(origin, port=port) as (http, transport):
             await _open_session(http, origin.launch_link())
             session = "; ".join(
                 f"{cookie.name}={cookie.value}" for cookie in http.cookies.jar
             )
-            surface = HostClient(
-                f"{origin.origin.url}/{quote(view, safe='')}{API_BASE}",
+            client = HostClient if alias is None else SourceRecordingHost
+            async with client(
+                f"{origin.origin.url}/{root}{API_BASE}",
                 session,
                 key_factory=new_shared_key,
                 transport=PageRequests(transport, origin.origin.url, session),
                 adapters=(StudioAdapter(),),
-            )
-            async with surface:
-                yield Snapshot(surface, http, renders)
+            ) as surface:
+                yield Snapshot(surface, http, upstream.renders)
 
 
 async def export_view(
@@ -655,7 +723,7 @@ async def _enter_host(
         ) from error
     except RuntimeError as error:
         raise HostStartupError(shlex.join(command), str(error)) from error
-    except ValueError as error:
+    except (ValueError, TargetError) as error:
         raise ConfigurationError(str(error)) from error
 
 
@@ -711,14 +779,18 @@ async def _capabilities(
         capabilities.append(
             Capability({**value_routes(reader, held), **handles(held, upstream)})
         )
-    editor = upstream.credentials is Credentials.EDITOR
-    if editor:
-        capabilities.append(Capability({}, output_files(upstream)))
-    if client is not None and (
-        editor or {operations.WIDGET_SEND, operations.WIDGET_READ} <= offered
-    ):
-        capabilities.append(Capability(widget_routes(ClientWidgets(client))))
-        if lens and operations.RUNTIME_EXECUTE in offered:
+    if client is None:
+        return offered, capabilities
+    if client.editor_access:
+        capabilities.append(Capability({}, output_files(ClientFiles(client))))
+    widgets = {
+        route: handler
+        for route, handler in widget_routes(ClientWidgets(client)).items()
+        if client.editor_access or route.operation in offered
+    }
+    if widgets:
+        capabilities.append(Capability(widgets))
+        if lens and read_backend(client, offered, operations.LENS_READ) is not None:
             capabilities.append(Capability(lens_routes(ClientLens(client))))
     return offered, capabilities
 
@@ -732,10 +804,7 @@ def _reader(
     upstream: UpstreamHost, offered: frozenset[str], *, max_bytes: int | None = None
 ) -> ValueReader | None:
     client = _client(upstream)
-    if (
-        client is None
-        or not {operations.VALUE_READ, operations.RUNTIME_EXECUTE} & offered
-    ):
+    if client is None or read_backend(client, offered, operations.VALUE_READ) is None:
         return None
     return ClientValueReader(client, max_bytes=max_bytes)
 
@@ -813,8 +882,19 @@ class ReaderAssembly:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _ReaderUpstream(Upstream):
+class _Attachment(Upstream):
     alive: Callable[[], bool]
+    observe: bool = False
+
+    def access(self, grant: Grant) -> Access:
+        if self.observe:
+            reads = READS & self.offered
+            client = _client(self.host)
+            # A Studio gateway may implement its advertised read with runtime.execute.
+            if client is not None and client.name == HOST_NAME:
+                reads = reads - {operations.VALUE_READ}
+            grant = grant.within(VIEW_STREAMS | reads)
+        return super().access(grant)
 
 
 @asynccontextmanager
@@ -870,8 +950,12 @@ async def compose_readers(
         except ValueError as error:
             raise ConfigurationError(str(error)) from None
     await anyio.to_thread.run_sync(validate_browser_sources)
-    studio = await anyio.to_thread.run_sync(load_studio, notebook)
-    if studio.default_host == "browser":
+    studio: Site | StudioWorkspace
+    if notebook.name == "studio.toml" or notebook.is_dir():
+        studio = await anyio.to_thread.run_sync(load_site, notebook)
+    else:
+        studio = await anyio.to_thread.run_sync(load_studio, notebook)
+    if isinstance(studio, StudioWorkspace) and studio.default_host == "browser":
         raise ConfigurationError(
             f'{notebook.name} sets host = "browser", so its views run in each '
             "reader's browser. Export them with `marimo-studio view export` and "
@@ -883,23 +967,20 @@ async def compose_readers(
     )
     if program is None:
         raise _missing_program(command[0])
-    try:
-        await anyio.to_thread.run_sync(
-            partial(measure_copy, notebook, exclude=_COPY_EXCLUDE, limit=copy_limit)
-        )
-    except CopyLimitError as error:
-        raise _folder_too_large(error) from None
-    async with AsyncExitStack() as stack:
-        leases: dict[str, ArtifactLease] = {}
-        for name in studio.views:
-            lease = await run_provider_operation(
-                partial(
-                    build_view_project_sync, studio.view(name), profile="production"
-                ),
-                discard=lambda built: built.close(),
+    files = (
+        [notebook]
+        if isinstance(studio, StudioWorkspace)
+        else [_file_source(alias, source) for alias, source in studio.sources.items()]
+    )
+    for path in files:
+        try:
+            await anyio.to_thread.run_sync(
+                partial(measure_copy, path, exclude=_COPY_EXCLUDE, limit=copy_limit)
             )
-            stack.push_async_callback(_finish_reader_cleanup, lease.close)
-            leases[name] = lease
+        except CopyLimitError as error:
+            raise _folder_too_large(error) from None
+    async with AsyncExitStack() as stack:
+        leases = await _production_views(stack, studio)
         views = PublishedViews(studio, leases)
         listener, cancelled = await settle_ownership(
             asyncio.to_thread(_listening_socket, host, port)
@@ -919,23 +1000,46 @@ async def compose_readers(
             _finish_reader_cleanup, partial(shutil.rmtree, state, ignore_errors=True)
         )
         propagate_cancellation(cancelled)
-        readers = await stack.enter_async_context(
-            ProcessPerReader(
-                partial(
-                    _reader_upstream,
-                    notebook,
-                    command=command,
-                    arguments=arguments,
-                    environment={**environment, "XDG_STATE_HOME": os.fsdecode(state)},
-                    copy_limit=copy_limit,
-                    views=views,
-                    report=report or _to_stderr,
-                ),
-                limit=limit,
-                idle=idle,
-                alive=lambda upstream: upstream.alive(),
-            )
+        private = {**environment, "XDG_STATE_HOME": os.fsdecode(state)}
+        start = partial(
+            _reader_upstream,
+            command=command,
+            arguments=arguments,
+            environment=private,
+            copy_limit=copy_limit,
+            report=report or _to_stderr,
         )
+        if isinstance(studio, StudioWorkspace):
+            readers = await stack.enter_async_context(
+                RuntimePool(
+                    lambda _: start(notebook, views=views),
+                    limit=limit,
+                    idle=idle,
+                    alive=lambda upstream: upstream.alive(),
+                )
+            )
+        else:
+            recordings = Path(os.fsdecode(state)) / "recordings"
+            await _record_shared(
+                studio,
+                leases,
+                recordings,
+                command=command,
+                arguments=arguments,
+                environment=private,
+                copy_limit=copy_limit,
+            )
+            factories = {
+                alias: partial(start, _file_source(alias, source), views=None)
+                for alias, source in studio.sources.items()
+                if source.delivery == "private"
+            }
+            pools = await stack.enter_async_context(
+                RuntimePool(
+                    lambda _: _source_claims(factories, idle), limit=limit, idle=idle
+                )
+            )
+            readers = SiteReaders(studio, pools, recordings)
         gateway = ServingGateway(
             views,
             browser_assets_path(),
@@ -966,9 +1070,9 @@ async def _reader_upstream(
     arguments: Sequence[str],
     environment: Mapping[str, str],
     copy_limit: int,
-    views: Views,
+    views: Views | None,
     report: Callable[[str], None],
-) -> AsyncGenerator[_ReaderUpstream]:
+) -> AsyncGenerator[_Attachment]:
     """Start the reader's host and run its notebook with the view capabilities."""
     async with AsyncExitStack() as stack:
         host, ids = await _enter_host(
@@ -997,8 +1101,12 @@ async def _reader_upstream(
         tasks = await stack.enter_async_context(anyio.create_task_group())
         stack.callback(tasks.cancel_scope.cancel)
         tasks.start_soon(_open, OpenRun(host, notebook_id), report)
-        renders = await _renders(stack, host, offered, notebook_id, views, notebook)
-        yield _ReaderUpstream(
+        renders = (
+            await _renders(stack, host, offered, notebook_id, views, notebook)
+            if views is not None
+            else None
+        )
+        yield _Attachment(
             host,
             offered,
             tuple(capabilities),
@@ -1018,3 +1126,352 @@ def _listening_socket(host: str, port: int) -> socket.socket:
     system picks when `port` is 0."""
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
     return socket.create_server((host, port), family=family)
+
+
+@dataclass(frozen=True)
+class SiteAssembly:
+    """Launch links for the pages of an authoring site."""
+
+    url: str
+    views: tuple[ViewLink, ...]
+
+
+async def site_targets() -> Sequence[Target]:
+    """List attachable notebooks without exposing host credentials."""
+    return await targets()
+
+
+async def _resolve_sources(
+    site: Site,
+    bindings: Mapping[str, tuple[str, str]],
+    environment: Mapping[str, str],
+) -> dict[str, Target]:
+    """Pin each target before issuing page links. Confirm it again on use."""
+    for alias in bindings:
+        if alias not in site.sources:
+            raise ConfigurationError(f"Unknown source {alias!r} in --bind")
+    available = await targets(environment=environment)
+    resolved: dict[str, Target] = {}
+    for alias, source in site.sources.items():
+        pair = bindings.get(alias)
+        if pair is None and source.notebook is None:
+            raise ConfigurationError(
+                f"Select a running notebook with --bind {alias} HOST_ID NOTEBOOK_ID"
+            )
+        try:
+            resolved[alias] = (
+                select(available, notebook=source.notebook)
+                if pair is None
+                else select(
+                    available, notebook=None, host_id=pair[0], notebook_id=pair[1]
+                )
+            )
+        except AmbiguousTarget as error:
+            choices = " or ".join(
+                shlex.join(["--bind", alias, item.host_id, item.notebook_id])
+                for item in error.targets
+            )
+            raise ConfigurationError(
+                f"Several hosts serve source {alias!r}. Choose {choices}."
+            ) from error
+        except TargetError as error:
+            if isinstance(error, MissingTarget) and pair is None and not source.observe:
+                continue
+            raise ConfigurationError(
+                f"Source {alias!r}: {error} Run `marimo-studio site targets` "
+                f"and select a notebook with --bind {alias} HOST_ID NOTEBOOK_ID."
+            ) from error
+    return resolved
+
+
+async def _production_views(
+    stack: AsyncExitStack, site: StudioWorkspace | Site
+) -> dict[str, ArtifactLease]:
+    leases: dict[str, ArtifactLease] = {}
+    for name, project in site.views.items():
+        lease = await run_provider_operation(
+            partial(
+                build_view_project_sync,
+                project,
+                profile="production",
+            ),
+            discard=lambda built: built.close(),
+        )
+        stack.push_async_callback(_finish_reader_cleanup, lease.close)
+        leases[name] = lease
+    return leases
+
+
+def _file_source(alias: str, source: Source) -> Path:
+    if source.notebook is None:
+        raise ConfigurationError(
+            f"Source {alias!r} needs a notebook file for this operation."
+        )
+    return source.notebook
+
+
+@asynccontextmanager
+async def _author_source(
+    alias: str,
+    source: Source,
+    binding: Target | None,
+    *,
+    command: Sequence[str],
+    arguments: Sequence[str],
+    environment: Mapping[str, str],
+) -> AsyncGenerator[_Attachment]:
+    async with AsyncExitStack() as stack:
+        if binding is not None:
+            try:
+                host, notebook_id = await stack.enter_async_context(
+                    attach(
+                        notebook=None,
+                        host_id=binding.host_id,
+                        notebook_id=binding.notebook_id,
+                        environment=environment,
+                    )
+                )
+            except TargetError as error:
+                raise Conflict(
+                    f"Source {alias!r} is unavailable. Reopen the site to select it."
+                ) from error
+        else:
+            notebook = _file_source(alias, source)
+            host, ids = await _enter_host(
+                stack,
+                command,
+                start_upstream(
+                    notebook,
+                    command=command,
+                    arguments=arguments,
+                    environment=environment,
+                    copy=False,
+                ),
+            )
+            notebook_id = _file_id(notebook, ids)
+            tasks = await stack.enter_async_context(anyio.create_task_group())
+            stack.callback(tasks.cancel_scope.cancel)
+            tasks.start_soon(_open, OpenRun(host, notebook_id), _to_stderr)
+        offered, capabilities = await _capabilities(stack, host)
+        alive = (
+            await anyio.to_thread.run_sync(
+                process_liveness, host.client.api_url, hosts_directory(environment)
+            )
+            if isinstance(host, MarimoHost)
+            else lambda: True
+        )
+        yield _Attachment(
+            host,
+            offered,
+            tuple(capabilities),
+            notebook=notebook_id,
+            alive=alive,
+            observe=source.observe,
+        )
+
+
+@asynccontextmanager
+async def _source_claims(
+    factories: Mapping[str, Callable[[], AbstractAsyncContextManager[_Attachment]]],
+    idle: float,
+) -> AsyncGenerator[Claim]:
+    """Each notebook opens on first use and survives navigation between pages."""
+    async with RuntimePool(
+        lambda name: factories[name](),
+        limit=max(len(factories), 1),
+        idle=idle,
+        alive=lambda up: up.alive(),
+    ) as pool:
+
+        @asynccontextmanager
+        async def claim(name: str | None) -> AsyncGenerator[Upstream]:
+            if name is None or name not in factories:
+                raise ConfigurationError(f"Unknown notebook source {name!r}")
+            async with pool.claim(name) as upstream:
+                yield upstream
+
+        yield claim
+
+
+@asynccontextmanager
+async def compose_site(
+    target: Path,
+    *,
+    command: Sequence[str],
+    arguments: Sequence[str] = (),
+    serve: Serve,
+    bindings: Mapping[str, tuple[str, str]] | None = None,
+    environment: Mapping[str, str] | None = None,
+) -> AsyncGenerator[SiteAssembly]:
+    """Serve each page on a separate authoring origin, sharing notebook attachments."""
+
+    site = await anyio.to_thread.run_sync(load_site, target)
+    environment = dict(os.environ if environment is None else environment)
+    selected = await _resolve_sources(site, bindings or {}, environment)
+    await anyio.to_thread.run_sync(validate_browser_sources)
+    async with AsyncExitStack() as stack:
+        development = await stack.enter_async_context(
+            Development(site.config_path, watching=Watcher)
+        )
+        pages = ViewOrigin(
+            development,
+            Assets(browser_assets_path()),
+            ping=PING_INTERVAL,
+            site=site,
+        )
+        factories = {}
+        for alias, source in site.sources.items():
+            factories[alias] = partial(
+                _author_source,
+                alias,
+                source,
+                selected.get(alias),
+                command=command,
+                arguments=arguments,
+                environment=environment,
+            )
+        claim = await stack.enter_async_context(_source_claims(factories, idle=600))
+        origins: dict[str, LoopbackView] = {}
+
+        async def elsewhere(page: str, name: str) -> str | None:
+            origin = origins.get(page)
+            return origin.launch_link(name) if origin is not None else None
+
+        for page in site.pages:
+            sock = stack.enter_context(await anyio.to_thread.run_sync(loopback_socket))
+            origin = LoopbackView(
+                page,
+                sock.getsockname()[1],
+                ancestors=lambda _: (),
+                pages=pages,
+                claim=claim,
+                closed=lambda _: None,
+                elsewhere=elsewhere,
+            )
+            origins[page] = origin
+            await stack.enter_async_context(serve(origin, sock))
+            stack.push_async_callback(origin.aclose)
+        yield SiteAssembly(
+            origins[site.default_view].launch_link(),
+            tuple(
+                ViewLink(page, origin.origin.url, origin.launch_link())
+                for page, origin in origins.items()
+            ),
+        )
+
+
+def _site_recordings(
+    stack: AsyncExitStack,
+    site: Site,
+    leases: Mapping[str, ArtifactLease],
+    *,
+    command: Sequence[str],
+    arguments: Sequence[str],
+    environment: Mapping[str, str],
+    copy_limit: int | None = None,
+) -> Callable[[str, str], AbstractAsyncContextManager[Snapshot]]:
+    """Run each source once, then record each page under its own grant."""
+    views = PublishedViews(site, leases)
+    plans: dict[str, RecordingPlan] = {}
+    runs: dict[str, Upstream] = {}
+
+    @asynccontextmanager
+    async def snapshot(page: str, alias: str) -> AsyncGenerator[Snapshot]:
+        if alias not in runs:
+            plans[alias] = (
+                await anyio.to_thread.run_sync(
+                    partial(load_plan, site.root, source=alias)
+                )
+                or RecordingPlan()
+            )
+            runs[alias] = await _recording_upstream(
+                stack,
+                _file_source(alias, site.sources[alias]),
+                command=command,
+                arguments=arguments,
+                environment=environment,
+                copy_limit=copy_limit,
+                member_bytes=plans[alias].limits.member_bytes,
+            )
+        plan = plans[alias]
+        controls = frozenset(
+            name
+            for state in (() if plan.states is None else plan.states.states.values())
+            for name in state
+        )
+        pages = ViewOrigin(
+            views,
+            Assets(browser_assets_path()),
+            ping=PING_INTERVAL,
+            site=site,
+            operations=READS | {operations.WIDGET_SEND} if controls else READS,
+            controls=controls,
+        )
+        async with _recording_page(pages, page, runs[alias], alias) as recorded:
+            yield replace(recorded, plan=plan)
+
+    return snapshot
+
+
+async def export_site(
+    target: Path,
+    output: Path,
+    *,
+    force: bool,
+    command: Sequence[str],
+    arguments: Sequence[str] = (),
+    environment: Mapping[str, str] | None = None,
+) -> None:
+    """Publish the site's pages with independent recordings for their inputs."""
+
+    site = await anyio.to_thread.run_sync(load_site, target)
+    await anyio.to_thread.run_sync(validate_browser_sources)
+    async with AsyncExitStack() as stack:
+        leases = await _production_views(stack, site)
+
+        await publication.export_site(
+            site,
+            leases,
+            output,
+            force=force,
+            open_snapshot=_site_recordings(
+                stack,
+                site,
+                leases,
+                command=command,
+                arguments=arguments,
+                environment=dict(os.environ if environment is None else environment),
+            ),
+        )
+
+
+async def _record_shared(
+    site: Site,
+    leases: Mapping[str, ArtifactLease],
+    recordings: Path,
+    *,
+    command: Sequence[str],
+    arguments: Sequence[str],
+    environment: Mapping[str, str],
+    copy_limit: int,
+) -> None:
+    async with AsyncExitStack() as recording:
+        snapshot_for = _site_recordings(
+            recording,
+            site,
+            leases,
+            command=command,
+            arguments=arguments,
+            environment=environment,
+            copy_limit=copy_limit,
+        )
+        for page, lease in leases.items():
+            for alias in lease.artifact.sources:
+                if site.sources[alias].delivery != "recorded":
+                    continue
+                destination = recordings / page / alias
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                async with snapshot_for(page, alias) as snapshot:
+                    await publication.record_source(
+                        lease.artifact, page, alias, snapshot, destination
+                    )

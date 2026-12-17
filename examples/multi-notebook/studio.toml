@@ -1,0 +1,15 @@
+title = "The Coin Lab"
+default = "compare"
+
+[sources.theory]
+notebook = "theory.py"
+delivery = "recorded"
+
+[sources.lab]
+notebook = "lab.py"
+
+[pages.compare]
+title = "Compare"
+
+[pages.lesson]
+title = "Lesson"

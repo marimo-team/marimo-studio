@@ -159,6 +159,8 @@ def notebook_provider_tools(notebook: Path) -> ProviderTools:
     failed install leaves the directories empty and names the failure in
     ``ProviderTools.problem``.
     """
+    if notebook.name == "studio.toml":
+        return NO_TOOLS
     metadata = _pixi_metadata(notebook)
     if metadata is None or not _COMMAND_INSTALLS.get() or not _standalone(notebook):
         return NO_TOOLS

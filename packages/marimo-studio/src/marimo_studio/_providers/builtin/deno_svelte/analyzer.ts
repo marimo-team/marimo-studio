@@ -18,10 +18,13 @@ import {
   projectionAttributeDuplicate,
   projectionAttributeMissing,
   projectionKindConflict,
+  projectionSourceAttribute,
+  projectionSourceInvalid,
   projectionTargetUnbounded,
   projectionUsageHint,
   projectionWildcardInvalid,
   RENDER_HOST_UNAVAILABLE,
+  validProjectionSource,
 } from "../_deno/analyzers/projection-diagnostics.ts";
 import { TypeScriptModules } from "../_deno/analyzers/typescript-modules.ts";
 import { evaluateTypeScript } from "../_deno/analyzers/typescript-values.ts";
@@ -44,6 +47,7 @@ type Site = {
   readonly column: number;
   readonly offset: number;
   readonly accept?: string;
+  readonly notebook?: string;
 };
 
 type AstNode = {
@@ -470,14 +474,11 @@ const literal = (item: AstNode): string | null => {
   return result?.trim() ?? null;
 };
 
-/** Return an output's literal accept text, or null when it is not literal. */
-const acceptOf = (node: AstNode): string | null | undefined => {
-  const matches = attributes(node, "accept");
+const literalAttribute = (matches: AstNode[]): string | null | undefined => {
   if (matches.length === 0) return undefined;
   if (matches.length !== 1) return null;
   const text = literal(matches[0]);
   if (text !== null) return text;
-  // `accept={"image/png"}` is a string literal inside an expression tag.
   const expression = attributeExpression(matches[0]);
   if (expression?.type === "Literal" && typeof expression.value === "string") {
     return expression.value.trim();
@@ -517,7 +518,30 @@ const reportTarget = (
   scope: Scope,
 ): void => {
   const point = pointAt(document.source, node.start ?? 0);
-  const accept = acceptOf(node);
+  const allAttributes = node.attributes ?? [];
+  const alias = projectionSourceAttribute(kind);
+  const aliases = attributes(node, alias);
+  const misplaced = attributes(
+    node,
+    alias === "source" ? "mo-source" : "source",
+  );
+  const aliasAttribute = aliases[0];
+  const notebook = literalAttribute(aliases);
+  if (
+    misplaced.length || !validProjectionSource(notebook) ||
+    (aliasAttribute &&
+      allAttributes.slice(allAttributes.indexOf(aliasAttribute) + 1)
+        .some((item) => item.type === "SpreadAttribute"))
+  ) {
+    diagnostics.push({
+      ...projectionSourceInvalid(kind),
+      severity: "error",
+      path: document.path,
+      ...point,
+    });
+    return;
+  }
+  const accept = literalAttribute(attributes(node, "accept"));
   if (accept === null) {
     diagnostics.push({
       code: "projection-accept-dynamic",
@@ -558,7 +582,6 @@ const reportTarget = (
     return;
   }
   const targetAttribute = matches[0];
-  const allAttributes = node.attributes ?? [];
   const spreadCanProvideTarget = allAttributes.some((item) =>
     item.type === "SpreadAttribute"
   );
@@ -581,6 +604,7 @@ const reportTarget = (
       ...point,
       offset: openingOffset(document.source, node),
       ...(accept === undefined ? {} : { accept }),
+      ...(notebook === undefined ? {} : { notebook }),
     });
     return;
   }
@@ -654,6 +678,7 @@ const reportTarget = (
     ...point,
     offset: openingOffset(document.source, node),
     ...(accept === undefined ? {} : { accept }),
+    ...(notebook === undefined ? {} : { notebook }),
   });
 };
 

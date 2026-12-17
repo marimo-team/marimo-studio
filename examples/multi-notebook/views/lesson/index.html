@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lesson · The Coin Lab</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --paper: #f7f4eb;
+        --ink: #222b24;
+        --muted: #525e53;
+        --rule: #d4d8cc;
+        --green: #255845;
+        --rust: #8d432d;
+        --serif: Georgia, serif;
+        --mono: ui-monospace, monospace;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          1rem/1.55 system-ui,
+          sans-serif;
+      }
+      main {
+        width: min(69rem, calc(100% - clamp(2rem, 8vw, 7rem)));
+        margin-inline: auto;
+        padding-block: clamp(2rem, 4.5vw, 3.75rem) 2.5rem;
+      }
+      h1,
+      h2,
+      p,
+      ol {
+        margin: 0;
+      }
+      h1,
+      h2 {
+        font-family: var(--serif);
+        font-weight: 400;
+      }
+      h1 {
+        font-size: clamp(2.6rem, 5vw, 4.5rem);
+        line-height: 1;
+        letter-spacing: -0.05em;
+      }
+      h2 {
+        font-size: clamp(1.55rem, 2.5vw, 2.1rem);
+        line-height: 1.1;
+      }
+      .eyebrow {
+        color: var(--accent, var(--green));
+        font: 650 0.75rem/1.4 var(--mono);
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+      }
+      .hero {
+        margin-bottom: clamp(1.5rem, 3vw, 2.5rem);
+      }
+      .hero h1 {
+        margin-block: 0.5rem 0.72rem;
+      }
+      .hero p:last-child {
+        max-width: 60ch;
+        color: var(--muted);
+      }
+      .lesson {
+        display: grid;
+        grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+        align-items: start;
+        gap: 1rem;
+      }
+      .card {
+        box-sizing: border-box;
+        min-width: 0;
+        padding: clamp(1rem, 2.4vw, 1.75rem);
+        border: 1px solid var(--rule);
+        border-top: 3px solid var(--accent);
+        background: #fcfbf6;
+      }
+      .worked {
+        --accent: var(--green);
+      }
+      .exercise {
+        --accent: var(--rust);
+      }
+      .card h2 {
+        margin-block: 0.25rem 0.75rem;
+      }
+      ol {
+        padding-left: 1.5rem;
+      }
+      li {
+        padding-left: 0.2rem;
+        margin-bottom: 0.6rem;
+      }
+      li::marker {
+        color: var(--green);
+        font-family: var(--mono);
+      }
+      .equation {
+        margin-top: 1rem;
+        padding: 0.75rem 1rem;
+        background: #e8ede2;
+        color: var(--green);
+        font: 400 clamp(1.25rem, 3.2vw, 1.75rem)/1.2 var(--serif);
+      }
+      .equation strong {
+        font-weight: 400;
+      }
+      [mo-value]:empty::before {
+        content: "…";
+      }
+      .caption {
+        margin-block: 1.15rem 0.3rem;
+        color: var(--muted);
+        font-size: 0.85rem;
+      }
+      marimo-cell {
+        display: block;
+      }
+      marimo-cell[name="probability_chart"]:empty {
+        aspect-ratio: 418 / 186;
+      }
+      .exercise marimo-cell {
+        margin-block: 1.15rem 0.85rem;
+      }
+      .measure {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+      }
+      .measure strong {
+        min-inline-size: 1.6ch;
+        color: var(--rust);
+        font: 400 2.65rem/1 var(--serif);
+        font-variant-numeric: tabular-nums;
+      }
+      .measure span {
+        color: var(--muted);
+        font-size: 0.85rem;
+      }
+      details {
+        margin-top: 1.1rem;
+        padding-top: 0.85rem;
+        border-top: 1px solid var(--rule);
+      }
+      summary {
+        width: fit-content;
+        cursor: pointer;
+        color: var(--rust);
+        font-weight: 600;
+      }
+      details p {
+        margin-top: 0.55rem;
+      }
+      @media (max-width: 44rem) {
+        .lesson {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main id="app-shell">
+      <header class="hero">
+        <p class="eyebrow">02 / Lesson</p>
+        <h1>Why the middle wins</h1>
+        <p>
+          With a fair coin, every particular sequence of ten flips is equally likely. The middle
+          bars are taller because there are more sequences with those head counts.
+        </p>
+      </header>
+
+      <div class="lesson">
+        <section class="card worked" aria-labelledby="worked-title">
+          <p class="eyebrow">Worked example / Fair coin</p>
+          <h2 id="worked-title">Exactly five heads</h2>
+          <ol>
+            <li>
+              Each flip has two outcomes, so ten flips give
+              <strong>2<sup>10</sup> = 1,024</strong> equally likely sequences.
+            </li>
+            <li>
+              Choose five of the ten positions for heads. There are <strong>252</strong> ways to
+              choose them.
+            </li>
+            <li>Divide the sequences with five heads by the total number of sequences.</li>
+          </ol>
+          <p class="equation">
+            252 ÷ 1,024 ≈ <strong mo-value="probability_of_five" mo-source="theory"></strong>%
+          </p>
+          <p class="caption">Find the bar at five heads.</p>
+          <marimo-cell source="theory" name="probability_chart"></marimo-cell>
+        </section>
+
+        <section class="card exercise" aria-labelledby="exercise-title">
+          <p class="eyebrow">Try it / Adjustable coin</p>
+          <h2 id="exercise-title">Predict the average</h2>
+          <p>
+            If the chance of heads on each flip is 30%, how many heads would you average per ten
+            flips? Make a prediction and use the slider to check.
+          </p>
+          <marimo-cell source="lab" name="coin_bias"></marimo-cell>
+          <p class="measure">
+            <strong mo-value="expected_heads" mo-source="lab" aria-live="polite"></strong>
+            <span>expected heads<br />per ten flips</span>
+          </p>
+          <details>
+            <summary>Why does this work?</summary>
+            <p>
+              At 30%, each flip contributes an average of 0.3 heads. Add ten of those contributions
+              to get 3 heads on average. A particular set of ten flips can still give anywhere from
+              zero to ten heads.
+            </p>
+          </details>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

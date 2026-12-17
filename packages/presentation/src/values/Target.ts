@@ -91,13 +91,12 @@ export function observe(
     return { kind: "connecting" };
   }
   const state = value.value;
-  if (state.notebook !== null && !state.notebook.operations.includes(Operations.ValueRead)) {
+  if (!state.notebook?.operations.includes(Operations.ValueRead)) {
     return {
       kind: "unavailable",
       failure: {
-        code: "forbidden",
-        message: "This view may not read notebook values.",
-        hint: 'Add "values" to the capabilities in the view\'s `view.toml`.',
+        code: "value-unavailable",
+        message: "Notebook value reads are unavailable for this source.",
       },
     };
   }

@@ -37,7 +37,9 @@ const fakeBundle = Effect.gen(function* () {
           log.push(`resolve ${call}`);
           Queue.offerUnsafe(applied, result);
         },
+        rejectCalls: () => log.push("reject calls"),
         clear: () => log.push("clear"),
+        refresh: () => log.push("refresh"),
         disconnect: () => {
           client = null;
           log.push("disconnect");
@@ -219,6 +221,7 @@ describe("Marimo.make", () => {
 
       expect(container?.hasAttribute(Marimo.CONTROLS_UNAVAILABLE_ATTRIBUTE)).toBe(true);
       expect(control?.getAttribute("aria-disabled")).toBe("true");
+      expect(control?.hasAttribute("inert")).toBe(true);
       const sent = yield* Effect.promise(() =>
         fake
           .client()
@@ -241,10 +244,10 @@ describe("Marimo.make", () => {
       const widgets = Layer.succeed(
         Widgets.Service,
         Widgets.Service.of({
-          enabled: true,
-          controls: new Set(["Xref-0"]),
           send: () => Effect.void,
-          messages: Stream.empty,
+          messages: Stream.make(
+            Widgets.Event.Access({ writes: { controls: new Set(["Xref-0"]) } }),
+          ),
         }),
       );
       const other = SLIDER.replace("Xref-0", "Other-0");
@@ -260,16 +263,38 @@ describe("Marimo.make", () => {
     }),
   );
 
+  it.effect("keeps links and text outside controls available in read-only output", () =>
+    Effect.gen(function* () {
+      const renderer = yield* adapter(yield* fakeBundle);
+      const { container } = yield* mountIn(
+        renderer,
+        html(
+          '<marimo-ui-element object-id="wrapper-0"><marimo-lazy></marimo-lazy></marimo-ui-element>',
+        ),
+      );
+      const plugin = container?.shadowRoot?.querySelector("marimo-lazy");
+      const nested = plugin?.attachShadow({ mode: "open" });
+      if (nested === undefined) {
+        throw new Error("Expected a plugin shadow root.");
+      }
+      nested.innerHTML = '<p>Selectable text <a href="/details">Details</a></p>' + SLIDER;
+      yield* Effect.promise(() => Promise.resolve());
+
+      expect(nested.querySelector("a")?.getAttribute("href")).toBe("/details");
+      expect(nested.querySelector("p")?.closest("[inert]")).toBeNull();
+      expect(plugin?.closest("[inert]")).toBeNull();
+      expect(nested.querySelector("marimo-ui-element")?.hasAttribute("inert")).toBe(true);
+    }),
+  );
+
   it.effect("with a channel, sends reach Widgets with their key", () =>
     Effect.gen(function* () {
       const sends: Array<[Widgets.Request, string]> = [];
       const widgets = Layer.succeed(
         Widgets.Service,
         Widgets.Service.of({
-          enabled: true,
-          controls: null,
           send: (request, key) => Effect.sync(() => void sends.push([request, key])),
-          messages: Stream.empty,
+          messages: Stream.make(Widgets.Event.Access({ writes: { controls: null } })),
         }),
       );
       const fake = yield* fakeBundle;
@@ -289,10 +314,8 @@ describe("Marimo.make", () => {
       const widgets = Layer.succeed(
         Widgets.Service,
         Widgets.Service.of({
-          enabled: true,
-          controls: null,
           send: () => Effect.andThen(Deferred.succeed(started, undefined), Effect.never),
-          messages: Stream.empty,
+          messages: Stream.make(Widgets.Event.Access({ writes: { controls: null } })),
         }),
       );
       const fake = yield* fakeBundle;
@@ -339,9 +362,9 @@ const synced = (slider: number, models: ReadonlyArray<unknown> = [], runtime = "
     state: decodeState({ runtime_id: runtime, values: { "Xref-0": slider }, models }),
   });
 
-const runtimeMessage = (message: Schema.Json, requestId: string | null = null) =>
+const runtimeMessage = (message: Schema.Json, requestId: string | null = null, runtime = "rt-1") =>
   Widgets.Event.Message({
-    runtimeId: decodeState({ runtime_id: "rt-1", values: {}, models: [] }).runtime_id,
+    runtimeId: decodeState({ runtime_id: runtime, values: {}, models: [] }).runtime_id,
     requestId,
     message,
   });
@@ -357,29 +380,30 @@ const live = Effect.gen(function* () {
   const widgets = Layer.succeed(
     Widgets.Service,
     Widgets.Service.of({
-      enabled: true,
-      controls: null,
       send: () =>
         state.failing
           ? Effect.fail(Widgets.WidgetsError.make({ reason: "unavailable", message: "Lost." }))
           : Effect.void,
-      messages: Stream.fromQueue(events),
+      messages: Stream.make(Widgets.Event.Access({ writes: { controls: null } })).pipe(
+        Stream.concat(Stream.fromQueue(events)),
+      ),
     }),
   );
-  yield* mountIn(yield* adapter(fake, widgets), html(SLIDER));
+  const mounted = yield* mountIn(yield* adapter(fake, widgets), html(SLIDER));
   return {
     fake,
+    mounted,
     offer: (...offered: ReadonlyArray<Widgets.Event>) =>
       Effect.asVoid(Queue.offerAll(events, offered)),
     applied: (count: number) =>
       Effect.forEach(Array.from({ length: count }), () => Queue.take(fake.applied), {
         concurrency: 1,
       }),
-    send: (request: Widgets.Request, key: string) =>
+    send: (request: Widgets.Request, key: string, previous?: Bundle.ControlValues) =>
       Effect.promise(() =>
         fake
           .client()
-          .send(request, key)
+          .send(request, key, previous)
           .then(
             () => "sent",
             () => "failed",
@@ -467,6 +491,16 @@ describe("Marimo.make with live widgets", () => {
     }),
   );
 
+  it.effect("a rejected first edit restores the control value present before the edit", () =>
+    Effect.gen(function* () {
+      const { applied, send, failing } = yield* live;
+      failing(true);
+
+      expect(yield* send(setSlider(56), "first", { "Xref-0": 10 })).toBe("failed");
+      expect(yield* applied(1)).toStrictEqual([uiValue("Xref-0", 10)]);
+    }),
+  );
+
   it.effect("holds back only the model members an edit changed", () =>
     Effect.gen(function* () {
       const { offer, applied, send } = yield* live;
@@ -504,15 +538,69 @@ describe("Marimo.make with live widgets", () => {
     }),
   );
 
-  it.effect("clears the registries when the runtime is replaced", () =>
+  it.effect("hydrates the replacement runtime and ignores messages from the previous one", () =>
     Effect.gen(function* () {
       const { fake, offer, applied } = yield* live;
       yield* offer(synced(55));
       yield* applied(1);
-      yield* offer(synced(3, [], "rt-2"));
+      yield* offer(
+        synced(3, [], "rt-2"),
+        runtimeMessage(uiValue("Xref-0", 55)),
+        runtimeMessage({ op: "function-call-result" }, "old-call"),
+        runtimeMessage(uiValue("Xref-0", 4), null, "rt-2"),
+      );
 
-      expect(yield* applied(1)).toStrictEqual([uiValue("Xref-0", 3)]);
-      expect(fake.log.slice(-2)).toStrictEqual(["clear", "apply"]);
+      expect(yield* applied(2)).toStrictEqual([uiValue("Xref-0", 3), uiValue("Xref-0", 4)]);
+      expect(fake.log.slice(-4)).toStrictEqual(["clear", "apply", "refresh", "apply"]);
+    }),
+  );
+
+  it.effect("restores confirmed values and updates mounted controls as write access changes", () =>
+    Effect.gen(function* () {
+      const { mounted, offer, applied, send, fake } = yield* live;
+      const control = mounted.container?.shadowRoot?.querySelector("marimo-ui-element");
+      yield* offer(synced(55));
+      yield* applied(1);
+      expect(yield* send(setSlider(56), "first")).toBe("sent");
+      expect(control?.getAttribute("aria-disabled")).toBeNull();
+      expect(control?.hasAttribute("inert")).toBe(false);
+
+      yield* offer(Widgets.Event.Access({ writes: null }));
+      expect(yield* applied(1)).toStrictEqual([uiValue("Xref-0", 55)]);
+      expect(fake.log).toContain("reject calls");
+      expect(control?.getAttribute("aria-disabled")).toBe("true");
+      expect(control?.hasAttribute("inert")).toBe(true);
+      expect(yield* send(setSlider(57), "blocked")).toBe("failed");
+
+      yield* offer(Widgets.Event.Access({ writes: { controls: new Set(["Xref-0"]) } }), synced(58));
+      yield* applied(1);
+      expect(control?.getAttribute("aria-disabled")).toBeNull();
+      expect(control?.hasAttribute("inert")).toBe(false);
+      expect(yield* send(setSlider(59), "restored")).toBe("sent");
+    }),
+  );
+
+  it.effect("keeps the last output on reset and refreshes it after the new widget read", () =>
+    Effect.gen(function* () {
+      const { fake, offer, applied, send } = yield* live;
+      yield* offer(synced(55, [counter({ count: 3 })]));
+      yield* applied(2);
+      expect(yield* send(setSlider(56), "first")).toBe("sent");
+
+      yield* offer(Widgets.Event.Reset(), Widgets.Event.Access({ writes: null }));
+      expect(yield* applied(1)).toStrictEqual([uiValue("Xref-0", 55)]);
+      yield* TestClock.adjust(Marimo.CONFIRM_WAIT);
+      expect(fake.log).not.toContain("clear");
+      expect(fake.log).not.toContain("refresh");
+
+      yield* offer(Widgets.Event.Access({ writes: { controls: null } }));
+      expect(yield* send(setSlider(57), "while-waiting-for-read")).toBe("failed");
+      yield* offer(synced(54, [counter({ count: 4 })]));
+      expect(yield* applied(2)).toStrictEqual([uiValue("Xref-0", 54), counter({ count: 4 })]);
+      yield* offer(runtimeMessage(uiValue("Xref-1", 9)));
+      yield* applied(1);
+      expect(fake.log.slice(-5)).toStrictEqual(["clear", "apply", "apply", "refresh", "apply"]);
+      expect(yield* send(setSlider(59), "after-read")).toBe("sent");
     }),
   );
 });
@@ -525,13 +613,11 @@ describe("Marimo.make sends", () => {
       const widgets = Layer.succeed(
         Widgets.Service,
         Widgets.Service.of({
-          enabled: true,
-          controls: null,
           send: (_request, key) =>
             Effect.sync(() => {
               keys.push(key);
             }),
-          messages: Stream.never,
+          messages: Stream.make(Widgets.Event.Access({ writes: { controls: null } })),
         }),
       );
       yield* mountIn(yield* adapter(fake, widgets), html(SLIDER));

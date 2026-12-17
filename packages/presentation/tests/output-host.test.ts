@@ -3,13 +3,13 @@ import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 
 import type { Lease } from "../src/Connection.ts";
 
-import { Claims } from "../src/cells/Claims.ts";
 import * as Outputs from "../src/outputs/Host.ts";
 import { Readiness } from "../src/Readiness.ts";
 import {
   completed,
   fakeConnection,
   fakeHost,
+  fakeSource,
   reading,
   run,
   snapshot,
@@ -19,14 +19,13 @@ import { fakeRenders } from "./fake-renders.ts";
 
 const connection = fakeConnection();
 const readiness = new Readiness(document.documentElement);
+const source = fakeSource(connection, new Map([["order-counts", "chart"]]));
 customElements.define(
   "marimo-output",
   Outputs.define({
-    connection,
-    claims: new Claims(),
+    selectSource: () => source,
     readiness,
     renders: fakeRenders().records,
-    declared: new Map([["order-counts", "chart"]]),
   }),
 );
 
@@ -78,8 +77,9 @@ const next = (element: Element, type: string) =>
     );
   });
 
-const media = (mimetype: string, data: string, execution = "e1") => ({
+const media = (mimetype: string, data: string, execution = "e1", variableId = "v1") => ({
   kind: "media" as const,
+  variableId,
   revision: { execution_id: execution, update: 0 },
   media: { mimetype, data },
 });
@@ -109,7 +109,11 @@ describe("<marimo-output value>", () => {
 
     const request = await host.read(media("text/html", "<b id='chart'>bars</b>"));
 
-    expect(request).toEqual({ name: "chart@display", accept: "*/*" });
+    expect(request).toEqual({
+      name: "chart@display",
+      accept: "*/*",
+      revision: { execution_id: "e1", update: 0 },
+    });
     expect((await ready).detail).toEqual({
       selector: "chart",
       cellId: "c1",
@@ -125,7 +129,11 @@ describe("<marimo-output value>", () => {
     const request = await host.read(media("text/plain", "north: 2"));
     await reaches(counts, "ready");
 
-    expect(request).toEqual({ name: "order-counts@display", accept: "*/*" });
+    expect(request).toEqual({
+      name: "order-counts@display",
+      accept: "*/*",
+      revision: { execution_id: "e1", update: 0 },
+    });
     expect(counts.textContent).toContain("north: 2");
   });
 
@@ -138,12 +146,13 @@ describe("<marimo-output value>", () => {
     expect(request).toEqual({
       name: "chart@image/svg+xml,image/png",
       accept: "image/svg+xml,image/png",
+      revision: { execution_id: "e1", update: 0 },
     });
     expect(figure.querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
 
     figure.setAttribute("accept", "image/gif");
     await rerun();
-    expect((await host.read(media("image/svg+xml", SVG, "e2"))).accept).toBe(
+    expect((await host.read(media("image/svg+xml", SVG, "e2", "v2"))).accept).toBe(
       "image/svg+xml,image/png",
     );
   });
@@ -161,7 +170,10 @@ describe("<marimo-output value>", () => {
     };
     expect(size()).toEqual(["272", "198"]);
     await rerun();
-    await host.read({ ...media("image/png", PNG, "e2"), metadata: { width: 136, height: 99 } });
+    await host.read({
+      ...media("image/png", PNG, "e2", "v2"),
+      metadata: { width: 136, height: 99 },
+    });
     await reaches(figure, "ready");
     expect(size()).toEqual(["136", "99"]);
   });
@@ -174,7 +186,7 @@ describe("<marimo-output value>", () => {
     const updated = next(chart, "marimo-output-updated");
 
     await rerun();
-    await host.read(media("text/html", "<b>4</b>", "e2"));
+    await host.read(media("text/html", "<b>4</b>", "e2", "v2"));
 
     expect((await updated).detail).toMatchObject({ selector: "chart", mimetype: "text/html" });
     expect(chart.textContent).toBe("4");

@@ -10,6 +10,7 @@ from marimo_studio._cli.commands.doctor import doctor
 from marimo_studio._cli.commands.notebook import notebook
 from marimo_studio._cli.commands.open import demo, open_
 from marimo_studio._cli.commands.serve import serve
+from marimo_studio._cli.commands.site import site
 from marimo_studio._cli.commands.starters import starters
 from marimo_studio._cli.commands.status import status
 from marimo_studio._cli.commands.validate import validate
@@ -50,6 +51,7 @@ cli.add_command(doctor)
 cli.add_command(notebook)
 cli.add_command(open_)
 cli.add_command(serve)
+cli.add_command(site)
 cli.add_command(starters)
 cli.add_command(status)
 cli.add_command(validate)

@@ -158,7 +158,7 @@ def test_a_destination_that_holds_or_sits_in_an_export_source_is_refused(
 
 
 def test_a_committed_export_replaces_the_previous_folder(
-    studio: StudioWorkspace, tmp_path: Path
+    studio: StudioWorkspace, tmp_path: Path, filesystem_shape: str
 ) -> None:
     output = tmp_path / "site"
     output.mkdir()

@@ -35,6 +35,13 @@ export const ROOT = "data-marimo-studio-root";
 export const VALUES = "data-marimo-studio-values";
 
 /**
+ * A site's notebook sources, as a JSON object keyed by source name. Each
+ * source can declare `values` and a `snapshot` URL relative to the document.
+ * Live sources reach their APIs below `sources/<name>/` at the view root.
+ */
+export const SOURCES = "data-marimo-studio-sources";
+
+/**
  * The `type` of the message a served view's page in a frame posts to the
  * window that frames it once it loads. `view` names the view whose page it
  * is, the last segment of its root. The Studio shell follows it, so a link

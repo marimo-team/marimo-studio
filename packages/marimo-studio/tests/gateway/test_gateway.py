@@ -23,7 +23,7 @@ from marimo_studio._host.operations import ROUTE_BY_OPERATION, Operation
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Forward, Frame, FrameReader, Reply
 
-from ..upstream.support import STABLE_OPERATIONS, FakeHost
+from ..upstream.support import STABLE_OPERATIONS, Credentials, FakeHost
 
 pytestmark = pytest.mark.anyio
 
@@ -64,7 +64,7 @@ class UnreachableHost(FakeHost):
 
 @pytest.fixture
 async def fake(tmp_path: Path) -> AsyncIterator[TrackedHost]:
-    host = TrackedHost(tmp_path)
+    host = TrackedHost(tmp_path, credentials=Credentials.EDITOR)
     async with host:
         yield host
 
@@ -666,3 +666,188 @@ async def test_a_capability_serves_its_route_and_advertises_its_operation(
     assert (response.status_code, response.content) == (200, b"value")
     assert seen == [("host", {"notebook_id": notebook_id, "name": "a/b"})]
     assert "studio.value.read" in msgspec.json.decode(host.data)["host"]["operations"]
+
+
+@pytest.mark.parametrize("native", [False, True], ids=["emulates", "forwards"])
+async def test_value_reads_follow_each_notebooks_permissions(
+    tmp_path: Path, native: bool
+) -> None:
+    value = Operation("studio.value.read")
+    offered = STABLE_OPERATIONS | ({value} if native else set())
+    required = value if native else "runtime.execute"
+    alternate = {"runtime.execute"} if native else set()
+    calls: list[str] = []
+
+    async def read(caller: Caller, scope: Scope, receive: Receive, send: Send) -> None:
+        calls.append(scope["path_params"]["notebook_id"])
+        await answer_nothing(caller, scope, receive, send)
+
+    capability = Capability({ROUTE_BY_OPERATION[value]: read})
+    async with FakeHost(tmp_path, operations=offered) as fake:
+        first = fake.add_notebook("first.py", ("answer",))
+        second = fake.add_notebook("second.py", ("answer",))
+        fake.permit(first, {required})
+        fake.permit(second, alternate)
+        served = gateway(fake, grant=Grant(serves((value,))), capabilities=[capability])
+
+        async with client_for(served, port=PORT) as (http, _):
+            with anyio.fail_after(DEADLINE):
+                async with http.stream(
+                    "GET", f"{API}/events", headers=BEARER, params={"kinds": "notebook"}
+                ) as response:
+                    stream = frames(response)
+                    opening = (await until_ready(stream))[:-1]
+                    books = [
+                        frame.decode(protocol.NotebookMessage).notebook
+                        for frame in opening
+                    ]
+                    assert [(book.id, value in book.operations) for book in books] == [
+                        (first, True),
+                        (second, False),
+                    ]
+                    first_read = f"{API}/notebooks/{first}/studio/values/answer"
+                    second_read = f"{API}/notebooks/{second}/studio/values/answer"
+                    assert (
+                        await http.get(first_read, headers=BEARER)
+                    ).status_code == 204
+                    denied = await http.get(second_read, headers=BEARER)
+                    assert isinstance(problem_of(denied), protocol.ForbiddenProblem)
+
+                    changed = fake.permit(second, {required})
+                    update = await anext(stream)
+                    assert (update.event, update.id) == ("notebook", changed.id)
+                    assert (
+                        value
+                        in update.decode(protocol.NotebookMessage).notebook.operations
+                    )
+                    assert (
+                        await http.get(second_read, headers=BEARER)
+                    ).status_code == 204
+
+    assert calls == [first, second]
+
+
+async def test_stable_routes_use_the_notebooks_permission(
+    fake: TrackedHost, notebook_id: protocol.NotebookId
+) -> None:
+    # Runtime.run authorizes interrupt even when execute is forbidden.
+    fake.permit(notebook_id, {"runtime.run"})
+    base = f"/notebooks/{notebook_id}/runtime"
+    fake.reply("POST", f"{base}/interrupt", 202, b"{}")
+
+    async with client_for(gateway(fake), port=PORT) as (http, _):
+        denied = await http.post(f"{API}{base}/execute", headers=BEARER)
+        interrupt = await http.post(f"{API}{base}/interrupt", headers=BEARER)
+
+    assert isinstance(problem_of(denied), protocol.ForbiddenProblem)
+    assert interrupt.status_code == 202
+    assert [request.path for request in fake.forwarded] == [f"{base}/interrupt"]
+
+
+@pytest.mark.parametrize(
+    ("last", "expected"),
+    [
+        ("notebook", protocol.ForbiddenProblem),
+        ("notebook.removed", protocol.NotFoundProblem),
+        ("reset", protocol.NotFoundProblem),
+    ],
+)
+async def test_notebook_permissions_are_resolved_at_catalog_ready(
+    fake: TrackedHost,
+    notebook_id: protocol.NotebookId,
+    monkeypatch: pytest.MonkeyPatch,
+    last: str,
+    expected: type[protocol.ForbiddenProblem | protocol.NotFoundProblem],
+) -> None:
+    def book(*allowed: str) -> bytes:
+        return msgspec.json.encode(
+            {"notebook": {"id": notebook_id, "operations": allowed}}
+        )
+
+    @asynccontextmanager
+    async def events(*, kinds: Collection[str]) -> AsyncGenerator[AsyncIterator[Frame]]:
+        assert kinds == ("notebook",)
+
+        async def opening() -> AsyncIterator[Frame]:
+            yield Frame.of("notebook", book("notebook.edit"))
+            ending = {
+                "notebook": book(),
+                "notebook.removed": msgspec.json.encode({"id": notebook_id}),
+                "reset": b"{}",
+            }
+            yield Frame.of(
+                last, ending[last], "opaque-cursor" if last != "reset" else None
+            )
+            yield Frame.of("ready", b"{}", "ready-cursor")
+
+        yield opening()
+
+    monkeypatch.setattr(fake, "events", events)
+    async with client_for(gateway(fake), port=PORT) as (http, _):
+        response = await http.post(
+            f"{API}/notebooks/{notebook_id}/edits", headers=BEARER
+        )
+
+    assert isinstance(problem_of(response), expected)
+    assert fake.forwarded == []
+
+
+async def test_widget_relay_follows_current_notebook_permissions(
+    tmp_path: Path,
+) -> None:
+    read = Operation("studio.widget.read")
+    send = Operation("studio.widget.send")
+    widget = (
+        b'{"custom":{"type":"studio.widget-message","data":{}},'
+        b'"time":"2026-11-23T12:00:00Z"}'
+    )
+    selected = {"kinds": "notebook,custom"}
+    async with FakeHost(tmp_path, operations=STABLE_OPERATIONS | {read, send}) as fake:
+        notebook_id = fake.add_notebook("widgets.py", ("slider",))
+        fake.permit(notebook_id, {read})
+        served = gateway(
+            fake, grant=Grant(serves(WIDGETS.operations)), capabilities=[WIDGETS]
+        )
+        path = f"{API}/notebooks/{notebook_id}/events"
+        async with client_for(served, port=PORT) as (http, _):
+            with anyio.fail_after(DEADLINE):
+                async with http.stream(
+                    "GET", path, headers=BEARER, params=selected
+                ) as response:
+                    stream = frames(response)
+                    ready = (await until_ready(stream))[-1]
+                    first = fake.publish(notebook_id, "custom", widget)
+                    assert (await anext(stream)).id == first.id
+
+                    fake.permit(notebook_id, set())
+                    revoked = await anext(stream)
+                    assert (
+                        revoked.decode(protocol.NotebookMessage).notebook.operations
+                        == ()
+                    )
+                    fake.publish(notebook_id, "custom", widget)
+                    marker = fake.publish(notebook_id, "custom", AGENT_MESSAGE)
+                    assert (await anext(stream)).raw == marker.raw
+
+                async with http.stream(
+                    "GET",
+                    path,
+                    headers=BEARER,
+                    params={**selected, "cursor": ready.id or ""},
+                ) as replay:
+                    replayed = await until_ready(frames(replay))
+                    assert [frame.event for frame in replayed] == [
+                        "notebook",
+                        "custom",
+                        "ready",
+                    ]
+
+                async with http.stream(
+                    "GET", path, headers=BEARER, params={"cursor": "expired"}
+                ) as reset:
+                    opening = await until_ready(frames(reset))
+                    assert opening[0].event == "reset"
+                    book = next(frame for frame in opening if frame.event == "notebook")
+                    assert (
+                        book.decode(protocol.NotebookMessage).notebook.operations == ()
+                    )

@@ -31,6 +31,7 @@ from marimo_studio._host.values import (
     VALUE_UNDECLARED,
     VALUES_INVALID,
     DeclarationError,
+    declaration_scopes,
     declared_files,
     load_declarations,
     selector_read,
@@ -116,7 +117,7 @@ else:
 
 _PROFILES = frozenset({"development", "production"})
 _MAX_MANIFEST_BYTES = 1024 * 1024
-_BUILD_CONTRACT_VERSION = 4
+_BUILD_CONTRACT_VERSION = 5
 _GUIDANCE_DOCUMENTS = (PurePosixPath("AGENTS.md"), PurePosixPath("DESIGN.md"))
 _MAX_OPTIONS = 256
 _MAX_BUILD_INPUTS = BUILD_INPUT_BUDGET.max_files
@@ -218,9 +219,11 @@ def _value_diagnostics(
     declaration: Mapping[str, object],
     sites: Collection[ProjectionSite],
     renders: Collection[Render],
+    notebook: str | None,
 ) -> tuple[ProjectDiagnostic, ...]:
     """Problems with the values `view.toml` declares, and with hosts and
     render reads that name a value it does not declare."""
+    prefix = "" if notebook is None else f"sources.{notebook}."
     try:
         declared = load_declarations(root, declaration).declared
     except DeclarationError as error:
@@ -228,21 +231,22 @@ def _value_diagnostics(
             ProjectDiagnostic(
                 VALUES_INVALID,
                 "error",
-                str(error),
-                "Fix the [values] entries and rules in view.toml.",
+                f"{prefix}{error}",
+                f"Fix the [{prefix}values] entries and rules in view.toml.",
                 SourceLocation(MANIFEST_PATH, 1, 1),
             ),
         )
     named = [
         (target, site.source)
         for site in sites
-        if site.kind != "cell" and site.targets != "*"
+        if site.notebook == notebook and site.kind != "cell" and site.targets != "*"
         for target in site.targets
     ]
     named.extend(
         (read.target, read.source)
         for render in renders
         for read in (*render.values, *render.outputs)
+        if read.notebook == notebook
     )
     diagnostics: dict[str, ProjectDiagnostic] = {}
     readers = [
@@ -253,17 +257,19 @@ def _value_diagnostics(
             site.source,
         )
         for site in sites
-        if site.kind != "cell" and site.targets != "*"
+        if site.notebook == notebook and site.kind != "cell" and site.targets != "*"
     ]
     for render in renders:
         reader = f"The render of {render.source.as_posix()}"
         readers.extend(
             (reader, (read.target,), ("application/json",), read.source)
             for read in render.values
+            if read.notebook == notebook
         )
         readers.extend(
             (reader, (read.target,), read.accept, read.source)
             for read in render.outputs
+            if read.notebook == notebook
         )
     for reader, targets, accept, source in readers:
         for target in targets:
@@ -272,9 +278,10 @@ def _value_diagnostics(
                 continue
             wanted = ", ".join(accept)
             listed = ", ".join(value.read.accept)
+            field = f"[{prefix}values.{target}]"
             if reader != _OUTPUT_HOST:
                 hint = (
-                    f"Add one of {wanted} to [values.{target}].accept in view.toml, "
+                    f"Add one of {wanted} to {field}.accept in view.toml, "
                     "or remove its accept so the value reads in the types each "
                     "host asks for."
                 )
@@ -289,18 +296,16 @@ def _value_diagnostics(
                     else "add an image type such as image/png to it and list that type "
                     "in the host's accept attribute"
                 )
-                hint = (
-                    f'Add "*/*" to [values.{target}].accept in view.toml, or {image}.'
-                )
+                hint = f'Add "*/*" to {field}.accept in view.toml, or {image}.'
             else:
                 hint = (
-                    f"Add one of {wanted} to [values.{target}].accept in view.toml, "
+                    f"Add one of {wanted} to {field}.accept in view.toml, "
                     f"or list one of {listed} in the host's accept attribute."
                 )
             diagnostics[f"{target}@{wanted}"] = ProjectDiagnostic(
                 VALUE_NOT_ACCEPTABLE,
                 "error",
-                f"{reader} reads {target} in {wanted}, and [values.{target}] in "
+                f"{reader} reads {target} in {wanted}, and {field} in "
                 f"view.toml accepts only {listed}.",
                 hint,
                 source,
@@ -315,7 +320,7 @@ def _value_diagnostics(
                 VALUE_UNDECLARED,
                 "error",
                 f"{target} names no value that view.toml declares.",
-                f"Declare [values.{target}] in view.toml with the variable it reads.",
+                f"Set the variable in [{prefix}values.{target}] in view.toml.",
                 source,
             )
     return tuple(diagnostics.values())
@@ -510,6 +515,28 @@ class ProviderConformance:
 
         manifest = MANIFEST_PATH
         declaration = _view_manifest(root)
+        scopes = declaration_scopes(declaration)
+        source_errors: list[ProjectDiagnostic] = []
+
+        def bind_source(
+            notebook: str | None, source: SourceLocation, hint: str
+        ) -> str | None:
+            if notebook is None and len(scopes) == 1:
+                return next(iter(scopes))
+            if notebook not in scopes:
+                source_errors.append(
+                    ProjectDiagnostic(
+                        "projection-source-invalid",
+                        "error",
+                        "Choose the notebook for this result."
+                        if notebook is None
+                        else f"Unknown notebook source {notebook!r}.",
+                        hint,
+                        source,
+                    )
+                )
+            return notebook
+
         added = [
             path
             for path in (manifest, STATES_PATH, *declared_files(declaration))
@@ -557,6 +584,15 @@ class ProviderConformance:
             except ValueError as error:
                 raise conformance_error(self.key, str(error)) from error
             require_input(validated_site.source.path, "a projection site")
+            attribute = "mo-source" if validated_site.kind == "value" else "source"
+            notebook = bind_source(
+                validated_site.notebook,
+                validated_site.source,
+                f"Set {attribute} to a source declared in view.toml.",
+            )
+            if notebook not in scopes:
+                continue
+            validated_site = replace(validated_site, notebook=notebook)
             site_bytes += len(
                 json.dumps(
                     validated_site.to_dict(),
@@ -576,6 +612,7 @@ class ProviderConformance:
             "projection site offsets",
         )
         invalid_reads: list[ProjectDiagnostic] = []
+        named_renders = bool(value.renders) and None not in scopes
         read_counts = {"value": 0, "output": 0, "cell": 0}
 
         def reads(items: object, record: type[_Read], kind: str) -> tuple[_Read, ...]:
@@ -612,12 +649,23 @@ class ProviderConformance:
                 except ValueError as error:
                     raise conformance_error(self.key, str(error)) from error
                 require_input(item.source.path, f"a render {kind}")
+                if item.notebook is not None and not named_renders:
+                    invalid_reads.append(
+                        ProjectDiagnostic(
+                            "projection-source-invalid",
+                            "error",
+                            f"Unknown notebook source {item.notebook!r}.",
+                            "Use the view's implicit notebook for render reads.",
+                            item.source,
+                        )
+                    )
+                    continue
                 validated.append(item)
             limit = MAX_CELL_TARGETS if kind == "cell" else MAX_VALUE_TARGETS
-            if len({item.target for item in validated}) > limit:
+            if len({(item.notebook, item.target) for item in validated}) > limit:
                 raise conformance_error(
                     self.key,
-                    f"limits {label} to {limit} unique targets",
+                    f"limits {label} to {limit} unique notebook targets",
                 )
             return tuple(validated)
 
@@ -629,6 +677,20 @@ class ProviderConformance:
                 raise conformance_error(self.key, "requires Render records")
             source = provider_path(render.source, self.key, "render source")
             require_input(source, "a render")
+            if named_renders:
+                invalid_reads.append(
+                    _located(
+                        ProjectDiagnostic(
+                            "render-source-unavailable",
+                            "error",
+                            "Server-side renders require an implicit notebook.",
+                            "Use page projection hosts for named sources, or build "
+                            "the render as a standalone view.",
+                            SourceLocation(source, 1, 1),
+                        ),
+                        document_set,
+                    )
+                )
             renders.append(
                 Render(
                     source,
@@ -650,8 +712,15 @@ class ProviderConformance:
                 *diagnostics,
                 *invalid_sites,
                 *invalid_reads,
+                *source_errors,
                 *accept_diagnostics(sites, renders),
-                *_value_diagnostics(root, declaration, sites, renders),
+                *(
+                    diagnostic
+                    for notebook, scope in scopes.items()
+                    for diagnostic in _value_diagnostics(
+                        root, scope, sites, renders, notebook
+                    )
+                ),
             ),
         )
 

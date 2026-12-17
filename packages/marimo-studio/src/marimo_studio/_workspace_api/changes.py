@@ -34,6 +34,7 @@ from marimo_studio._workspace.locations import ARTIFACT_DIRECTORY
 from marimo_studio._workspace.metadata import notebook_config
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio._workspace.project_manifest import CatalogProject
+from marimo_studio._workspace.site import Site, load_site
 from marimo_studio._workspace.tools import notebook_tools
 from marimo_studio.errors import ConfigurationError, MarimoStudioError
 from marimo_studio.view_providers import ProjectInspection, ViewProject
@@ -65,11 +66,11 @@ class SourceChange:
 class SourceChangeProducer:
     """Return changes after one provider inspection and cheap tree scans."""
 
-    def __init__(self, studio: StudioWorkspace, view_name: str | None) -> None:
+    def __init__(self, studio: StudioWorkspace | Site, view_name: str | None) -> None:
         self._studio = studio
         self._view_name = view_name
         self._config_stamp = _config_stamp(studio)
-        self._notebook_stamp = _path_stamp(studio.notebook)
+        self._notebook_stamp = _notebook_stamp(studio)
         self._view_catalog = _view_catalog(studio)
         self._project: CatalogProject | None = None
         self._inspection: ProjectInspection | None = None
@@ -92,7 +93,7 @@ class SourceChangeProducer:
         self._select_project()
 
     @property
-    def studio(self) -> StudioWorkspace:
+    def studio(self) -> StudioWorkspace | Site:
         """Return the latest successfully loaded workspace."""
         return self._studio
 
@@ -100,7 +101,6 @@ class SourceChangeProducer:
     def watch_plan(self) -> ProjectWatchPlan:
         """Return provider documents and bounded build-input directories."""
         files = {
-            self._studio.notebook,
             self._studio.config_path,
             self._studio.view_root,
             *(
@@ -108,6 +108,8 @@ class SourceChangeProducer:
                 for name, _stamp in self._view_catalog
             ),
         }
+        if isinstance(self._studio, StudioWorkspace):
+            files.add(self._studio.notebook)
         files.update(self._scope_files)
         files.update(path for path in self._provider_source if not path.is_dir())
         roots = {
@@ -171,11 +173,13 @@ class SourceChangeProducer:
             if project_change:
                 self._pending.append(SourceChange(kind="project", files=()))
             return SourceChange(kind="views", files=())
-        notebook_stamp = _path_stamp(self._studio.notebook)
+        notebook_stamp = _notebook_stamp(self._studio)
         notebook_change = notebook_stamp != self._notebook_stamp
         config_stamp = (
             _config_stamp(self._studio)
-            if notebook_change or not self._studio.uses_notebook_config
+            if notebook_change
+            or isinstance(self._studio, Site)
+            or not self._studio.uses_notebook_config
             else self._config_stamp
         )
         view_catalog = _view_catalog(self._studio)
@@ -239,7 +243,11 @@ class SourceChangeProducer:
 
     def _reload_workspace(self, *, rebind_selected: bool) -> bool:
         try:
-            current = load_studio(self._studio.config_path)
+            if isinstance(self._studio, StudioWorkspace):
+                current = load_studio(self._studio.config_path)
+            else:
+                current = load_site(self._studio.config_path)
+                self._studio.validate_reload(current)
         except (MarimoStudioError, OSError) as error:
             self._inspection = None
             self._inspection_error = error
@@ -250,7 +258,7 @@ class SourceChangeProducer:
         )
         self._studio = current
         self._config_stamp = _config_stamp(self._studio)
-        self._notebook_stamp = _path_stamp(self._studio.notebook)
+        self._notebook_stamp = _notebook_stamp(self._studio)
         self._view_catalog = _view_catalog(self._studio)
         if rebind_selected or _project_identity(previous) != _project_identity(
             selected
@@ -494,8 +502,13 @@ def _catalog_stamps(
     return {path: _stat_stamp(path) for path in paths}
 
 
-def _config_stamp(studio: StudioWorkspace) -> _FileStamp:
-    if not studio.uses_notebook_config:
+def _notebook_stamp(studio: StudioWorkspace | Site) -> _FileStamp | None:
+    # A site follows notebook changes through each source's host stream.
+    return _path_stamp(studio.notebook) if isinstance(studio, StudioWorkspace) else None
+
+
+def _config_stamp(studio: StudioWorkspace | Site) -> _FileStamp:
+    if isinstance(studio, Site) or not studio.uses_notebook_config:
         return _optional_stamp(studio.config_path)
     try:
         config = notebook_config(studio.config_path)
@@ -504,7 +517,7 @@ def _config_stamp(studio: StudioWorkspace) -> _FileStamp:
     return hashlib.sha256(repr(config).encode("utf-8")).hexdigest()
 
 
-def _view_catalog(studio: StudioWorkspace) -> _StructuralStamp:
+def _view_catalog(studio: StudioWorkspace | Site) -> _StructuralStamp:
     try:
         directories = tuple(
             path

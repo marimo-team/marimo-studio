@@ -34,13 +34,15 @@ from marimo_studio._artifacts.paths import normalized_artifact_path
 from marimo_studio._artifacts.retention import ArtifactIntegrityError, ArtifactLease
 from marimo_studio._delivery.pages.assets import ASSETS_PATH
 from marimo_studio._delivery.pages.browser import BrowserWheel, configuration
-from marimo_studio._delivery.pages.html import runtime_document
+from marimo_studio._delivery.pages.html import runtime_document, site_document
 from marimo_studio._delivery.published import grant_for
 from marimo_studio._gateway import pages
 from marimo_studio._gateway.files import (
     Assets,
     artifact_path,
+    asset_file,
     send_artifact_file,
+    send_asset,
     send_rendered_file,
 )
 from marimo_studio._gateway.preview import EVENTS_PATH, send_view_events
@@ -61,6 +63,7 @@ from marimo_studio._host.grant import Grant
 from marimo_studio._host.operations import API_BASE
 from marimo_studio._protocol import protocol, workspace
 from marimo_studio._renders.service import RENDERS_PATH
+from marimo_studio._workspace.site import Site
 from marimo_studio._workspace_api.feed import Change, Removed
 from marimo_studio._workspace_api.port import Published, Served, Unpublished, Views
 from marimo_studio.errors import BrowserConfigurationTooLargeError, ConfigurationError
@@ -72,7 +75,7 @@ _VIEW_API = API_BASE.removeprefix("/")
 _HTML = frozenset({".html", ".htm"})
 _READS = frozenset({"GET", "HEAD"})
 
-Claim = Callable[[], AbstractAsyncContextManager[Upstream]]
+Claim = Callable[[str | None], AbstractAsyncContextManager[Upstream]]
 """Hold the upstream host that serves this request's views."""
 
 
@@ -88,10 +91,14 @@ class Target:
     segment: str
     rest: str
     slash: bool
+    source: str | None = None
 
     @classmethod
-    def of(cls, raw: str) -> Target:
+    def of(cls, raw: str, *, named: bool = False) -> Target:
         segment, slash, rest = raw.removeprefix("/").partition("/")
+        if named and rest.startswith("sources/"):
+            source, _, relative = rest.removeprefix("sources/").partition("/")
+            return cls(raw, segment, relative, bool(slash), source)
         return cls(raw, segment, rest, bool(slash))
 
     @property
@@ -102,7 +109,11 @@ class Target:
     def fetched(self) -> bool:
         """Whether a page reads the path, rather than opening it as a page:
         the view's API, event stream, and configuration."""
-        return self.api or f"/{self.rest}" in {EVENTS_PATH, BROWSER_PATH}
+        return (
+            self.source is not None
+            or self.api
+            or f"/{self.rest}" in {EVENTS_PATH, BROWSER_PATH}
+        )
 
     @property
     def root(self) -> str:
@@ -145,6 +156,8 @@ class ViewOrigin:
         operations: frozenset[str] | None = None,
         controls: frozenset[str] = frozenset(),
         browser: InBrowser | None = None,
+        site: Site | None = None,
+        recordings: Path | None = None,
     ) -> None:
         self.views = views
         self.assets = assets
@@ -152,6 +165,8 @@ class ViewOrigin:
         self._operations = operations
         self._controls = controls
         self._browser = browser
+        self.site = site
+        self._recordings = recordings
 
     def is_published_page(self, target: Target) -> bool:
         served = self.views.served(target.segment)
@@ -202,17 +217,57 @@ class ViewOrigin:
             else:
                 await pages.send_page(send, 404, pages.NOT_FOUND, ancestors=ancestors)
             return
+        alias = target.source
+        if alias is not None:
+            if (
+                not isinstance(served, Published)
+                or alias not in served.artifact.sources
+            ):
+                await send_problem(
+                    send, protocol.NotFoundProblem(detail="No such source")
+                )
+                return
+            if self._recorded(alias):
+                assert self._recordings is not None
+                path = await anyio.to_thread.run_sync(
+                    asset_file, self._recordings / segment / alias, unquote(rest)
+                )
+                if reading and path is not None:
+                    await send_asset(path, scope, send, immutable=False)
+                else:
+                    await send_problem(
+                        send, protocol.NotFoundProblem(detail="No such recording file")
+                    )
+                return
+            if not target.api and not f"/{rest}".startswith(
+                (VIRTUAL_FILES, PUBLIC_FILES)
+            ):
+                await send_problem(
+                    send, protocol.NotFoundProblem(detail="No such source route")
+                )
+                return
+        elif self.site is not None and (
+            target.api or f"/{rest}".startswith((VIRTUAL_FILES, PUBLIC_FILES))
+        ):
+            await send_problem(
+                send, protocol.NotFoundProblem(detail="Select a notebook source")
+            )
+            return
         if target.api:
-            if not isinstance(served, Published):
+            if not isinstance(served, Published) or (
+                self.site is None and served.artifact.sources
+            ):
                 await send_problem(
                     send,
                     protocol.NotFoundProblem(detail=f"{segment} has no publication"),
                 )
                 return
             relative = rest.removeprefix(_VIEW_API) or "/"
-            async with claim() as upstream:
+            async with claim(alias) as upstream:
                 current = self.views.served(segment)
-                if not isinstance(current, Published):
+                if not isinstance(current, Published) or (
+                    alias is not None and alias not in current.artifact.sources
+                ):
                     await send_problem(
                         send,
                         protocol.NotFoundProblem(
@@ -220,7 +275,7 @@ class ViewOrigin:
                         ),
                     )
                     return
-                grant = self._grant(current)
+                grant = self._grant(current, alias)
                 surface = upstream.surface(f"view:{segment}", grant)
                 await answer(
                     upstream,
@@ -230,7 +285,7 @@ class ViewOrigin:
                     send,
                     relative,
                     ping=self._ping,
-                    stream_guard=partial(self._stream_grant, segment, grant),
+                    stream_guard=partial(self._stream_grant, segment, grant, alias),
                 )
             return
         below = f"/{rest}"
@@ -254,7 +309,12 @@ class ViewOrigin:
                     ),
                 )
                 return
-            async with claim() as upstream:
+            if self.site is not None:
+                await send_view_events(
+                    self.views, None, segment, scope, receive, send, ping=self._ping
+                )
+                return
+            async with claim(None) as upstream:
                 await send_view_events(
                     self.views,
                     upstream.renders,
@@ -265,7 +325,7 @@ class ViewOrigin:
                     ping=self._ping,
                 )
             return
-        if below.startswith(RENDERS_PATH):
+        if below.startswith(RENDERS_PATH) and self.site is None:
             await self._rendered(scope, send, segment, below, claim, ancestors)
             return
         if below == BROWSER_PATH and self._browser is not None:
@@ -280,16 +340,18 @@ class ViewOrigin:
             await _views_answer_reads(send)
             return
         if isinstance(served, Published):
-            path = artifact_path(served.artifact, unquote(rest))
+            path = (
+                artifact_path(served.artifact, unquote(rest)) if alias is None else None
+            )
             if path is not None:
                 await self._file(scope, send, target, path, framing, ancestors)
                 return
             if below.startswith((VIRTUAL_FILES, PUBLIC_FILES)):
-                async with claim() as upstream:
+                async with claim(alias) as upstream:
                     for prefix, handler in upstream.view_paths.items():
                         if below.startswith(prefix):
                             surface = upstream.surface(
-                                f"view:{segment}", self._grant(served)
+                                f"view:{segment}", self._grant(served, alias)
                             )
                             caller = Caller(surface.name, surface.access.grant)
                             await handler(
@@ -313,17 +375,30 @@ class ViewOrigin:
             return
         await pages.send_page(send, 404, pages.NOT_FOUND, ancestors=ancestors)
 
-    def _grant(self, served: Published) -> Grant:
-        grant = grant_for(served.artifact).reading(self._controls)
+    def _recorded(self, alias: str) -> bool:
+        return (
+            self._recordings is not None
+            and self.site is not None
+            and self.site.sources[alias].delivery == "recorded"
+        )
+
+    def _grant(self, served: Published, alias: str | None) -> Grant:
+        grant = grant_for(served.artifact, alias).reading(self._controls)
         return grant if self._operations is None else grant.within(self._operations)
 
     @asynccontextmanager
-    async def _stream_grant(self, view: str, grant: Grant) -> AsyncGenerator[None]:
+    async def _stream_grant(
+        self, view: str, grant: Grant, alias: str | None
+    ) -> AsyncGenerator[None]:
         with anyio.CancelScope() as scope:
 
             def check() -> None:
                 current = self.views.served(view)
-                if not isinstance(current, Published) or self._grant(current) != grant:
+                if (
+                    not isinstance(current, Published)
+                    or (alias is not None and alias not in current.artifact.sources)
+                    or self._grant(current, alias) != grant
+                ):
                     scope.cancel()
 
             def changed(change: Change) -> None:
@@ -356,7 +431,15 @@ class ViewOrigin:
                 browser = None
                 if self._browser is not None:
                     browser = f"{target.view_root}{BROWSER_PATH.removeprefix('/')}"
-                document = await _document(lease, path, target.view_root, browser)
+                document = await _document(
+                    lease,
+                    path,
+                    target.view_root,
+                    browser,
+                    self.site,
+                    target.segment,
+                    self._recorded,
+                )
                 if document is None:
                     await pages.send_page(
                         send, 404, pages.NOT_FOUND, ancestors=ancestors
@@ -398,7 +481,7 @@ class ViewOrigin:
         except ConfigurationError:
             path = None
         if path is not None and path.as_posix() == relative:
-            async with claim() as upstream:
+            async with claim(None) as upstream:
                 if upstream.renders is not None:
                     found = await anyio.to_thread.run_sync(
                         upstream.renders.open_file, view, bundle, path
@@ -441,7 +524,13 @@ async def redirect(scope: Scope, send: Send, location: str) -> None:
 
 
 async def _document(
-    lease: ArtifactLease, path: PurePosixPath, root: str, browser: str | None
+    lease: ArtifactLease,
+    path: PurePosixPath,
+    root: str,
+    browser: str | None,
+    site: Site | None,
+    page: str,
+    recorded: Callable[[str], bool],
 ) -> str | None:
     """An HTML file of the artifact, with the runtime when it is the entry
     document, `root` naming the view's root relative to the document, and
@@ -456,6 +545,24 @@ async def _document(
     except ConfigurationError:
         return None
     if path == lease.artifact.document:
+        if site is not None:
+            sources: dict[str, dict[str, object]] = {}
+            for alias in lease.artifact.sources:
+                metadata: dict[str, object] = {}
+                variables = grant_for(lease.artifact, alias).values.variables
+                if variables:
+                    metadata["values"] = variables
+                if recorded(alias):
+                    metadata["snapshot"] = f"{root}sources/{alias}/"
+                sources[alias] = metadata
+            return site_document(
+                source,
+                site=site,
+                page=page,
+                root=root,
+                sources=sources,
+                revision=lease.artifact.artifact_revision,
+            )
         return runtime_document(
             source,
             lease.artifact.artifact_revision,

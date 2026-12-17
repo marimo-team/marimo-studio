@@ -4,7 +4,7 @@ of their own, behind a sign-in and a reverse proxy.
 Readers are httpx clients with cookie jars of their own, which reach the
 gateway as a proxy forwards a browser's requests: from a non-loopback
 address, with the public `Host`. Each reader's host is a `FakeHost` from a
-`FakeLocator`, behind a real `ProcessPerReader`, and the views are real
+`FakeLocator`, behind a real `RuntimePool`, and the views are real
 publications of Vanilla projects.
 """
 
@@ -16,7 +16,6 @@ import re
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import ExitStack, asynccontextmanager
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import cast
 from urllib.parse import urljoin
@@ -37,7 +36,7 @@ from marimo_studio._protocol import protocol
 from marimo_studio._renders.service import Renders
 from marimo_studio._renders.store import Bundles
 from marimo_studio._upstream.port import Frame, FrameReader
-from marimo_studio._upstream.process_per_reader import ProcessPerReader
+from marimo_studio._upstream.process_per_reader import RuntimePool
 from marimo_studio._views.build import publish_view
 from marimo_studio._views.renders import BundleFile, RenderBundle
 from marimo_studio._workspace.project_manifest import encode_view_manifest
@@ -118,7 +117,7 @@ class Served:
     gateway: ServingGateway
     locator: FakeLocator
     clock: ManualClock
-    readers: ProcessPerReader[Upstream]
+    readers: RuntimePool[Upstream]
 
 
 @asynccontextmanager
@@ -134,8 +133,8 @@ async def serving(
 ) -> AsyncGenerator[Served]:
     locator = FakeLocator()
     clock = ManualClock()
-    async with ProcessPerReader(
-        partial(connected, locator, notebook, renders),
+    async with RuntimePool(
+        lambda _: connected(locator, notebook, renders),
         limit=limit,
         idle=IDLE,
         clock=clock,

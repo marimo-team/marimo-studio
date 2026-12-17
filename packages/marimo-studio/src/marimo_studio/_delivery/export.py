@@ -60,6 +60,7 @@ from marimo_studio._delivery.recording import ExportWarning
 from marimo_studio._filesystem.errors import UnsafePathError
 from marimo_studio._filesystem.files import ConditionalWriteError, FileTree, Version
 from marimo_studio._workspace.models import StudioWorkspace
+from marimo_studio._workspace.site import Site
 from marimo_studio.errors import ExportError
 
 ENTRY = PurePosixPath("index.html")
@@ -106,7 +107,34 @@ class ExportDestination:
 def destination(
     output: Path, studio: StudioWorkspace, *, force: bool
 ) -> ExportDestination:
-    """The resolved directory an export of `studio`'s view may replace.
+    """The resolved directory an export of `studio`'s view may replace."""
+    return _destination(
+        output,
+        force,
+        (
+            studio.notebook,
+            studio.view_root,
+            *(project.root for project in studio.views.values()),
+        ),
+    )
+
+
+def site_destination(output: Path, site: Site, *, force: bool) -> ExportDestination:
+    """The resolved directory an export of `site` may replace."""
+    return _destination(
+        output,
+        force,
+        (
+            site.root,
+            *(project.root for project in site.views.values()),
+        ),
+    )
+
+
+def _destination(
+    output: Path, force: bool, protected: Iterable[Path]
+) -> ExportDestination:
+    """Resolve an export directory that replaces no source.
 
     Raises `ExportError` for a symlink, a filesystem root, the home
     directory, a path that contains or sits within an export source, a file,
@@ -118,13 +146,7 @@ def destination(
     resolved = expanded.resolve()
     if resolved == Path(resolved.anchor) or resolved == Path.home().resolve():
         raise ExportError(f"Choose a dedicated export directory, not {resolved}")
-    sources = (
-        studio.notebook,
-        studio.view_root,
-        *(project.root for project in studio.views.values()),
-        browser_assets_path(),
-    )
-    for source in sources:
+    for source in (*protected, browser_assets_path()):
         source = source.resolve()
         if source == resolved or source.is_relative_to(resolved):
             raise ExportError(f"The export destination contains {source}")
@@ -220,6 +242,21 @@ def recording_directory(output: Path) -> Path:
     return output.parent / f".{output.name}.{secrets.token_hex(6)}.recording"
 
 
+def stage_files(staging: Path, files: Iterable[tuple[PurePosixPath, bytes]]) -> None:
+    """Add files to an export's staging directory, preserving occupied paths."""
+    for path, data in files:
+        target = staging.joinpath(*path.parts)
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as stream:
+                stream.write(data)
+        except (FileExistsError, NotADirectoryError) as error:
+            raise ExportError(
+                f"The export path {path} is already occupied",
+                hint="Rename the view's file or give the recorded file another name.",
+            ) from error
+
+
 def write_export(
     destination: ExportDestination,
     files: Iterable[tuple[PurePosixPath, bytes]],
@@ -244,16 +281,7 @@ def write_export(
         staging = output.parent / f".{output.name}.{token}.staging"
         staging.mkdir()
     try:
-        for path, data in files:
-            target = staging.joinpath(*path.parts)
-            if target.exists():
-                raise ExportError(
-                    f"The view's file {path} takes the place of a file of its "
-                    "recording",
-                    hint="Rename the view's file.",
-                )
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
+        stage_files(staging, files)
         count = size = 0
         for item in staging.rglob("*"):
             if item.is_file():
@@ -312,6 +340,44 @@ def _replace(staging: Path, output: Path, token: str) -> None:
         raise ExportError(f"The export destination is not a directory: {output}")
 
     previous = output.parent / f".{output.name}.{token}.previous"
+    # The caller always cleans staging. Keep the old tree at a separate
+    # recovery path until we have checked the identity of the swapped entry.
+    incoming = staging.stat()
+    tree.publish(staging, previous)
+    try:
+        exchanged = tree.exchange(previous, output)
+    except OSError as error:
+        tree.remove(previous)
+        raise ExportError(
+            f"Could not replace the export at {output}: {error}"
+        ) from error
+    if exchanged:
+        try:
+            moved = tree.stat(previous)
+        except UnsafePathError:
+            moved = None
+        if moved is not None and os.path.samestat(original, moved):
+            tree.remove(previous)
+            return
+        changed = f"The export destination changed during export: {output}"
+        try:
+            current = tree.stat(output)
+            if (
+                current is not None
+                and os.path.samestat(current, incoming)
+                and tree.exchange(previous, output)
+            ):
+                recovered = tree.stat(previous)
+                if recovered is not None and os.path.samestat(recovered, incoming):
+                    tree.remove(previous)
+                    raise ExportError(changed)
+        except OSError as error:
+            raise ExportError(
+                changed, hint=f"Recover the previous entry at {previous}."
+            ) from error
+        raise ExportError(changed, hint=f"Recover the previous entry at {previous}.")
+
+    tree.publish(previous, staging)
     try:
         tree.publish(output, previous)
     except (FileNotFoundError, FileExistsError) as error:

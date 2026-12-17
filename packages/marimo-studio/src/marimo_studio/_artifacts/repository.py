@@ -262,6 +262,7 @@ def artifact_from_publication(
         provider=publication.provider,
         template=manifest.template,
         declared=manifest.declared,
+        sources=manifest.sources,
     )
 
 

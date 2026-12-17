@@ -521,7 +521,7 @@ def inspection_from_payload(value: object) -> ProjectInspection:
         {"schema", "documents", "inputs", "sites", "diagnostics", "renders"},
         "provider inspection",
     )
-    if data["schema"] != 4:
+    if data["schema"] != 5:
         raise ValueError("Provider inspection schema is unsupported")
     return ProjectInspection(
         tuple(_source_document(item) for item in _items(data["documents"])),
@@ -679,7 +679,9 @@ def _accept(value: object, label: str) -> tuple[str, ...]:
 
 def _site(value: object) -> ProjectionSite:
     data = _record(
-        value, {"kind", "targets", "source", "offset", "accept"}, "projection site"
+        value,
+        {"kind", "targets", "source", "offset", "accept", "notebook"},
+        "projection site",
     )
     raw_targets = data["targets"]
     targets: tuple[str, ...] | Literal["*"] = (
@@ -698,32 +700,36 @@ def _site(value: object) -> ProjectionSite:
         _source_location(data["source"]),
         offset,
         _accept(data["accept"], "projection site media type"),
+        _optional_text(data["notebook"], "projection site notebook"),
     )
 
 
 def _render_value(value: object) -> RenderValue:
-    data = _record(value, {"target", "source"}, "render value")
+    data = _record(value, {"target", "source", "notebook"}, "render value")
     return RenderValue(
         _text(data["target"], "render value target"),
         _source_location(data["source"]),
+        _optional_text(data["notebook"], "render value notebook"),
     )
 
 
 def _render_output(value: object) -> RenderOutput:
-    data = _record(value, {"target", "source", "accept"}, "render output")
+    data = _record(value, {"target", "source", "accept", "notebook"}, "render output")
     return RenderOutput(
         _text(data["target"], "render output target"),
         _source_location(data["source"]),
         _accept(data["accept"], "render output media type"),
+        _optional_text(data["notebook"], "render output notebook"),
     )
 
 
 def _render_cell(value: object) -> RenderCell:
-    data = _record(value, {"target", "source", "accept"}, "render cell")
+    data = _record(value, {"target", "source", "accept", "notebook"}, "render cell")
     return RenderCell(
         _text(data["target"], "render cell target"),
         _source_location(data["source"]),
         _accept(data["accept"], "render cell media type"),
+        _optional_text(data["notebook"], "render cell notebook"),
     )
 
 

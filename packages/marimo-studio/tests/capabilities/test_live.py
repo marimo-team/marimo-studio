@@ -20,10 +20,14 @@ import anyio
 import pyarrow
 import pytest
 from marimo_export import ReadSpec
-from marimo_export.recording import MediaValue, ReadInfo
+from marimo_export.recording import MediaValue
 
 from marimo_studio._capabilities.values.client import ClientValueReader
-from marimo_studio._capabilities.values.port import ValueReader
+from marimo_studio._capabilities.values.port import (
+    ReadInfo,
+    ValueReader,
+    ValueUnavailable,
+)
 from marimo_studio._host.errors import NoRuntime, Rejected, ValueProblem
 from marimo_studio._host.keys import new_key
 from marimo_studio._protocol import protocol
@@ -236,6 +240,10 @@ async def test_a_rerun_gives_a_new_revision(
         after.revision.update,
     )
     assert after.revision != before.revision
+    with pytest.raises(ValueUnavailable):
+        await reader.read(
+            served.notebook_id, ReadSpec("produced"), revision=before.revision
+        )
 
 
 async def test_a_read_without_a_runtime_has_no_runtime(

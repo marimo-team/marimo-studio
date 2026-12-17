@@ -12,6 +12,7 @@ import type { WidgetMessage, WidgetRequest } from "@marimo-studio/protocol/exper
 
 export type Media = OutputRenderer.Media;
 export type Request = typeof WidgetRequest.Type;
+export type ControlValues = Extract<Request, { readonly kind: "set_values" }>["values"];
 /** A notification from the runtime's widgets, as the runtime sent it. */
 export type Notification = (typeof WidgetMessage.Type)["message"];
 
@@ -21,9 +22,11 @@ export interface Client {
    * Hand `request` to the runtime. `key` identifies the request: an `invoke`
    * passes its function call id, which the result names, and the adapter
    * draws a key for any other request. Rejects when the request does not
-   * reach the runtime.
+   * reach the runtime. `previous` holds control values before the input event.
    */
-  readonly send: (request: Request, key?: string) => Promise<void>;
+  readonly send: (request: Request, key?: string, previous?: ControlValues) => Promise<void>;
+  /** The page whose theme an embedded output follows. */
+  readonly themeDocument?: Document | undefined;
 }
 
 /** How the adapter feeds marimo's registries while the bundle is connected. */
@@ -32,11 +35,15 @@ export interface Session {
   readonly apply: (notification: Notification) => Promise<void>;
   /** Settle the function call `callId` with the runtime's `function-call-result`. */
   readonly resolve: (callId: string, result: Notification) => void;
+  /** Reject outstanding function calls when their send permission changes. */
+  readonly rejectCalls: () => void;
   /**
    * Forget the controls and models of the runtime the registries followed,
-   * fail its pending function calls, and mount every rendered view afresh.
+   * and fail its pending function calls.
    */
   readonly clear: () => void;
+  /** Mount every rendered view afresh after the registries are hydrated. */
+  readonly refresh: () => void;
   /** Remove the client. Sends after this reject. */
   readonly disconnect: () => void;
 }
@@ -62,3 +69,6 @@ export interface Bundle {
   /** Render `media` into `root` with marimo's `OutputRenderer`. */
   readonly render: (root: ShadowRoot, media: Media) => View;
 }
+
+export const READY = "marimo-studio-renderer-ready";
+export const ENTRY_ATTRIBUTE = "data-marimo-studio-renderer-entry";

@@ -32,6 +32,7 @@ MAX_PROVIDER_TEXT_BYTES = 64 * 1024
 MAX_SAFE_INTEGER = (1 << 53) - 1
 
 _PROJECTION_SITE_ID = re.compile(r"[a-z0-9][a-z0-9._:-]{0,127}")
+_SOURCE_ALIAS = re.compile(r"[a-z][a-z0-9-]*")
 _PROVIDER_KEY = re.compile(
     r"[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?"
 )
@@ -54,6 +55,15 @@ def validate_provider_key(value: object, *, field: str) -> str:
         or value != value.strip()
     ):
         raise ValueError(f"{field} must use distribution/entry-point form")
+    return value
+
+
+def source_alias(value: object) -> str:
+    if not isinstance(value, str) or _SOURCE_ALIAS.fullmatch(value) is None:
+        raise ValueError(
+            f"Invalid notebook source {value!r}. Use lowercase letters, digits, "
+            "and dashes, starting with a letter."
+        )
     return value
 
 
@@ -119,6 +129,8 @@ def validate_projection_site(
     if value.kind not in {"cell", "output", "value"}:
         raise ValueError("Projection site kind is invalid")
     _validate_source_location(value.source, documents, label="Projection source")
+    if value.notebook is not None:
+        source_alias(value.notebook)
     _validate_targets(value.kind, value.targets, value.source)
     _validate_accept(value.kind, value.accept, optional=True)
     _validate_page_media(value.accept)
@@ -214,6 +226,8 @@ def validate_render_value(
     source = _validate_source_location(
         value.source, documents, label=f"Render {kind} source"
     )
+    if value.notebook is not None:
+        source_alias(value.notebook)
     if not isinstance(value, RenderValue):
         _validate_accept(kind, value.accept, optional=False, kinds=("output", "cell"))
     try:
@@ -229,10 +243,8 @@ def accept_diagnostics(
 ) -> tuple[ProjectDiagnostic, ...]:
     """Report output and cell reads whose media types the view cannot resolve.
 
-    A page reads each output target once, so every page host of one target
-    accepts the same media types, and a host that selects its target at
-    runtime reads it in the types its literal hosts declare. Each render reads
-    its targets on its own, so its reads of one target agree with each other.
+    Page hosts of the same notebook and target agree on media types. Each
+    render checks its reads separately.
     """
     conflicts = [
         ProjectDiagnostic(
@@ -246,11 +258,13 @@ def accept_diagnostics(
         if site.kind == "output" and site.targets == "*" and site.accept
     ]
     first: dict[
-        tuple[PurePosixPath | None, str, str], tuple[tuple[str, ...], SourceLocation]
+        tuple[PurePosixPath | None, str | None, str, str],
+        tuple[tuple[str, ...], SourceLocation],
     ] = {}
 
     def check(
         scope: PurePosixPath | None,
+        notebook: str | None,
         kind: str,
         targets: Iterable[str],
         accept: tuple[str, ...],
@@ -260,7 +274,7 @@ def accept_diagnostics(
         # site and read counts.
         for target in targets:
             expected, location = first.setdefault(
-                (scope, kind, target), (accept, source)
+                (scope, notebook, kind, target), (accept, source)
             )
             if accept != expected:
                 conflicts.append(
@@ -280,11 +294,12 @@ def accept_diagnostics(
 
     for site in sites:
         if site.kind == "output" and site.targets != "*":
-            check(None, "output", site.targets, site.accept, site.source)
+            check(None, site.notebook, "output", site.targets, site.accept, site.source)
     for render in renders:
         for read in (*render.outputs, *render.cells):
             check(
                 render.source,
+                read.notebook,
                 render_read_kind(read),
                 (read.target,),
                 read.accept,
@@ -304,6 +319,8 @@ def validate_artifact_site(value: object) -> ArtifactSite:
     if value.kind not in {"cell", "output", "value"}:
         raise ValueError("Projection site kind is invalid")
     _validate_source_location(value.source, None, label="Projection source")
+    if value.notebook is not None:
+        source_alias(value.notebook)
     _validate_targets(
         value.kind,
         "*" if value.targets is None else value.targets,

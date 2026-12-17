@@ -1,12 +1,11 @@
 # Architecture
 
-Marimo Studio is a standalone host for custom notebook views. It stands in
-front of a marimo host and reaches it only over marimo's
-[host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host):
-HTTP operations and server-sent event streams at `/api/marimo/v1`. Studio
-imports nothing from marimo. A view page talks to Studio through the same
-protocol, narrowed to the view's grant, with the experimental Values, Widgets,
-and Lens features.
+Studio connects custom views to a marimo kernel through the
+[host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host).
+The gateway uses HTTP operations and server-sent events at `/api/marimo/v1`
+to read cell outputs, follow changes, and request runs. Each view receives
+the operations its grant allows, including Studio’s experimental Values,
+Widgets, and Lens features. Studio imports nothing from marimo.
 
 ```text
 browser                         Studio (Python)                     marimo
@@ -126,8 +125,10 @@ libraries. Ruff also rejects imports from `marimo`.
 | Runtime        | Root                                          | Connects                                                                               |
 | -------------- | --------------------------------------------- | -------------------------------------------------------------------------------------- |
 | `open`         | `compose_host` in `_composition.py`           | Upstream, capabilities, development loop, renders, and listeners                       |
+| `open SITE`    | `compose_site` in `_composition.py`           | Page origins, source bindings, and a shared pool of notebook attachments               |
+| `site export`  | `export_site` in `_composition.py`            | Per-page recordings, source revisions, and publication of the complete site            |
 | `view export`  | `export_view` in `_composition.py`            | The export workflow in `_delivery.workflow` and a factory for a private read-only view |
-| `serve`        | `compose_readers` in `_composition.py`        | `ProcessPerReader` and `ServingGateway`                                                |
+| `serve`        | `compose_readers` in `_composition.py`        | `RuntimePool` and `ServingGateway`                                                     |
 | `marimo edit`  | `_marimo_server`, with `compose_attached`     | The host record of marimo's server, the dock, and Studio for each notebook it shows    |
 | Runtime checks | `create_notebook_runner` in `_composition.py` | A `HostNotebookRunner` for notebook validation and inspection                          |
 | View page      | `packages/presentation/src/composition.ts`    | Transport, notebook, widgets, output renderer, and view stream                         |

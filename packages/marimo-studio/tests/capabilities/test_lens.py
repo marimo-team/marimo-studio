@@ -25,8 +25,9 @@ from anyio.streams.memory import MemoryObjectReceiveStream
 from marimo_export.host import HostClient
 
 from marimo_studio._capabilities.lens.client import PROGRAM, ClientLens
-from marimo_studio._host.errors import Unreachable
+from marimo_studio._host.errors import Forbidden, Unreachable
 from marimo_studio._protocol import protocol
+from marimo_studio._upstream.port import Frame
 
 
 def shown(program: str) -> object:
@@ -114,6 +115,27 @@ class _Events(httpx.AsyncByteStream):
             yield frame
 
 
+def catalog(offered: list[str], permitted: list[str]) -> httpx.Response:
+    return httpx.Response(
+        200,
+        headers={"Content-Type": "text/event-stream"},
+        content=b"".join(
+            [
+                Frame.of(
+                    "host", msgspec.json.encode({"host": {"operations": offered}})
+                ).raw,
+                Frame.of(
+                    "notebook",
+                    msgspec.json.encode(
+                        {"notebook": {"id": NOTEBOOK, "operations": permitted}}
+                    ),
+                ).raw,
+                Frame.of("ready", b"{}", "opaque").raw,
+            ]
+        ),
+    )
+
+
 class AcceptingHost:
     """A marimo host API that accepts a read's scratch run and publishes it
     on the notebook's stream, then holds its answer when `held`, or answers
@@ -127,6 +149,8 @@ class AcceptingHost:
 
     async def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if request.method == "GET" and path == "/api/marimo/v1/events":
+            return catalog(["runtime.execute"], ["runtime.execute"])
         if request.method == "GET" and path.endswith("/events"):
             return httpx.Response(
                 200,
@@ -154,6 +178,7 @@ def lens_over(host: AcceptingHost) -> HostClient:
         "http://127.0.0.1:9/api/marimo/v1",
         "token",
         transport=httpx.MockTransport(host.handle),
+        name="marimo",
     )
 
 
@@ -176,3 +201,36 @@ async def test_a_read_whose_run_answer_is_not_a_run_cancels_its_run() -> None:
             await ClientLens(client).read(NOTEBOOK)
 
     assert host.cancelled == [RUN.id]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("permitted", [True, False])
+async def test_a_native_lens_read_uses_its_own_permission(permitted: bool) -> None:
+    overlay = "studio.lens.read"
+    dock = protocol.LensDock(installed=True, media=None, runtime_id=RUN.runtime_id)
+    requests: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api/marimo/v1")
+        requests.append(path)
+        if path == "/events":
+            return catalog(
+                ["runtime.execute", overlay],
+                [overlay] if permitted else ["runtime.execute"],
+            )
+        assert (request.method, path) == ("GET", f"/notebooks/{NOTEBOOK}/studio/lens")
+        return httpx.Response(200, content=msgspec.json.encode(dock))
+
+    async with HostClient(
+        "http://127.0.0.1:9/api/marimo/v1",
+        "token",
+        transport=httpx.MockTransport(handle),
+    ) as client:
+        reader = ClientLens(client)
+        if permitted:
+            assert await reader.read(NOTEBOOK) == dock
+            assert requests == ["/events", f"/notebooks/{NOTEBOOK}/studio/lens"]
+        else:
+            with pytest.raises(Forbidden):
+                await reader.read(NOTEBOOK)
+            assert requests == ["/events"]

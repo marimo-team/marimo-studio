@@ -221,25 +221,44 @@ class DeclarationError(ValueError):
     entry and how to fix it."""
 
 
+def declaration_scopes(
+    document: Mapping[str, object],
+) -> dict[str | None, Mapping[str, object]]:
+    """Group a view manifest's declarations by notebook source.
+
+    ``None`` refers to the implicit notebook. Manifest decoding checks the
+    shape of the source tables.
+    """
+    sources = document.get("sources")
+    if not isinstance(sources, dict):
+        return {None: document}
+    return {
+        alias: table
+        for alias, table in sources.items()
+        if isinstance(alias, str) and isinstance(table, dict)
+    }
+
+
 def declared_files(document: Mapping[str, object]) -> tuple[PurePosixPath, ...]:
     """The files in the view's directory that `document`'s `rules` and value
     transforms name, for a build to snapshot. Entries that name no file are
     left out, and `load_declarations` reports them."""
     names: list[str] = []
-    rules = document.get("rules")
-    if isinstance(rules, list):
-        names.extend(item for item in rules if isinstance(item, str))
-    values = document.get("values")
-    if isinstance(values, dict):
-        for entry in values.values():
-            transform = entry.get("transform") if isinstance(entry, dict) else None
-            found = (
-                _TRANSFORM_FILE.fullmatch(transform)
-                if isinstance(transform, str)
-                else None
-            )
-            if found is not None:
-                names.append(found["path"])
+    for declaration in declaration_scopes(document).values():
+        rules = declaration.get("rules")
+        if isinstance(rules, list):
+            names.extend(item for item in rules if isinstance(item, str))
+        values = declaration.get("values")
+        if isinstance(values, dict):
+            for entry in values.values():
+                transform = entry.get("transform") if isinstance(entry, dict) else None
+                found = (
+                    _TRANSFORM_FILE.fullmatch(transform)
+                    if isinstance(transform, str)
+                    else None
+                )
+                if found is not None:
+                    names.append(found["path"])
     paths: dict[PurePosixPath, None] = {}
     for name in names:
         try:

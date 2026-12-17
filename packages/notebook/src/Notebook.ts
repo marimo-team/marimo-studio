@@ -10,16 +10,16 @@
  */
 import type { NotebookEvent } from "@marimo-studio/protocol/Client";
 import type { LensDock } from "@marimo-studio/protocol/experimental/Lens";
-import type { MediaMetadata } from "@marimo-studio/protocol/experimental/Values";
+import type { MediaMetadata, ReadQuery } from "@marimo-studio/protocol/experimental/Values";
 import type * as Problems from "@marimo-team/host-protocol/Problems";
 import type * as S from "@marimo-team/host-protocol/Schemas";
-import type { Scope } from "effect";
+import type { Scope, Types } from "effect";
 import type { SecureRandom } from "effect/crypto";
 import type { HttpClient } from "effect/http";
 import type { Atom } from "effect/reactivity";
 
 import * as Operations from "@marimo-studio/protocol/Operations";
-import { Context, Effect, Layer, PubSub, Result, Schema, Stream } from "effect";
+import { Context, Effect, Latch, Layer, PubSub, Result, Schema, Stream } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 
 import type { HostClient } from "./internal/client.ts";
@@ -31,7 +31,13 @@ import * as State from "./State.ts";
 /** A request the notebook refused, or an answer it could not use. */
 export class NotebookError extends Schema.TaggedError<NotebookError>()("NotebookError", {
   /** The operation or lifecycle constraint that prevented progress. */
-  reason: Schema.Literals(["not-connected", "forbidden", "too-large", "invalid-response"]),
+  reason: Schema.Literals([
+    "not-connected",
+    "forbidden",
+    "too-large",
+    "invalid-response",
+    "revision-mismatch",
+  ]),
   /** A description suitable for displaying to a caller. */
   message: Schema.String,
 }) {}
@@ -76,6 +82,11 @@ export interface ValueRead {
    * `NotebookError` reason `too-large` before its bytes are fetched.
    */
   readonly limit?: number | undefined;
+  /** Read at this revision and verify the returned variable before fetching any handle. */
+  readonly expected?: {
+    readonly variableId: typeof S.ItemId.Type;
+    readonly revision: typeof S.Revision.Encoded;
+  };
 }
 
 /** A value as the host read it. */
@@ -135,7 +146,8 @@ export interface Interface {
    * handle. Requires `studio.value.read`. A read takes no idempotency key,
    * so running the Effect again reads again. A host problem fails with that
    * problem, and a body whose length differs from its handle's `size` with
-   * `NotebookError` reason `invalid-response`.
+   * `NotebookError` reason `invalid-response`. Losing read access during a
+   * request fails with reason `forbidden`, including while fetching the handle.
    */
   readonly readValue: (request: ValueRead) => Effect.Effect<Value, CommandError>;
   /**
@@ -158,9 +170,9 @@ export class Service extends Context.Service<Service, Interface>()(
 ) {}
 
 /**
- * What the notebook's records took, in order: an event of the notebook
- * stream, or a connection without a cursor, which starts the records over
- * the way a `reset` does.
+ * What the notebook's records took, in order. A connection without a cursor
+ * starts the records over. `ready` carries the notebook and runtime at the
+ * end of the opening, even for a subscriber that missed their records.
  */
 export type Applied =
   | {
@@ -169,7 +181,9 @@ export type Applied =
       /** Whether the event's connection had passed `ready`. */
       readonly ready: boolean;
     }
-  | { readonly kind: "restarted" };
+  | { readonly kind: "ready"; readonly snapshot: Pick<State.State, "notebook" | "runtime"> }
+  | { readonly kind: "restarted" }
+  | { readonly kind: "failed" };
 
 const discover = Effect.fnUntraced(function* (client: HostClient) {
   const events = yield* client.Host.events({ query: {}, headers: {} });
@@ -229,6 +243,19 @@ const make = Effect.fnUntraced(function* (): Effect.fn.Return<
     | { kind: "found"; id: NotebookId }
     | { kind: "missing"; id: NotebookId; problem: typeof Problems.UnknownProblem.Type }
     | undefined;
+  let valueAccess: { readonly id: NotebookId; readonly ended: Latch.Latch } | null = null;
+  // Replay can revoke access before ready publishes the new notebook state.
+  const observeValueAccess = (notebook: State.State["notebook"]) => {
+    if (notebook !== null && notebook.operations.includes(Operations.ValueRead)) {
+      if (valueAccess?.id !== notebook.id) {
+        valueAccess?.ended.openUnsafe();
+        valueAccess = { id: notebook.id, ended: Latch.makeUnsafe() };
+      }
+    } else {
+      valueAccess?.ended.openUnsafe();
+      valueAccess = null;
+    }
+  };
   const state = yield* Client.follow({
     initial: State.initial,
     reduce: (records, event: NotebookEvent) => {
@@ -236,12 +263,29 @@ const make = Effect.fnUntraced(function* (): Effect.fn.Return<
       if (owner !== undefined && owner !== target?.id) {
         throw new Error("A record belongs to another notebook.");
       }
-      return State.reduce(records, event);
+      const next = State.reduce(records, event);
+      if (next.notebook !== records.notebook || event.event === "reset") {
+        observeValueAccess(next.notebook);
+      }
+      return next;
     },
     resume: State.resume,
     value: State.view,
-    applied: (event, ready) => PubSub.publishUnsafe(applied, { kind: "event", event, ready }),
-    restarted: () => PubSub.publishUnsafe(applied, { kind: "restarted" }),
+    applied: (event, ready, records) =>
+      PubSub.publishUnsafe(
+        applied,
+        event.event === "ready"
+          ? { kind: "ready", snapshot: { notebook: records.notebook, runtime: records.runtime } }
+          : { kind: "event", event, ready },
+      ),
+    restarted: () => {
+      observeValueAccess(null);
+      PubSub.publishUnsafe(applied, { kind: "restarted" });
+    },
+    failed: () => {
+      observeValueAccess(null);
+      PubSub.publishUnsafe(applied, { kind: "failed" });
+    },
     open: (cursor, restart) =>
       Effect.gen(function* () {
         if (target?.kind !== "found") {
@@ -288,6 +332,11 @@ const make = Effect.fnUntraced(function* (): Effect.fn.Return<
       : Effect.succeed({ notebookId: target.id }),
   );
 
+  const forbidden = (operation: string) =>
+    Effect.fail(
+      NotebookError.make({ reason: "forbidden", message: `This page may not call ${operation}.` }),
+    );
+
   const permitted = (operation: string) =>
     Effect.suspend(() => {
       const current = registry.get(state);
@@ -301,14 +350,9 @@ const make = Effect.fnUntraced(function* (): Effect.fn.Return<
         );
       }
       if (!notebook.operations.includes(operation)) {
-        return Effect.fail(
-          NotebookError.make({
-            reason: "forbidden",
-            message: `This page may not call ${operation}.`,
-          }),
-        );
+        return forbidden(operation);
       }
-      return Effect.void;
+      return Effect.succeed(notebook.id);
     });
 
   // One mutation per command call keeps its key across retries of that call.
@@ -325,50 +369,87 @@ const make = Effect.fnUntraced(function* (): Effect.fn.Return<
     return Effect.andThen(permitted(operation), mutation);
   };
 
-  const readValue = (request: ValueRead): Effect.Effect<Value, CommandError> =>
-    Effect.gen(function* () {
-      yield* permitted(Operations.ValueRead);
-      const { notebookId } = yield* connected;
-      const read = yield* commands.owned(
-        client.Notebook.readValue({
-          params: { notebookId, name: request.name },
-          query: request.accept.length > 0 ? { accept: request.accept.join(",") } : {},
-        }),
-      );
-      const value = read.value;
-      if (value.kind === "media") {
-        return {
-          variableId: read.variable_id,
-          revision: read.revision,
-          accepted: read.accepted,
-          content: { kind: "media", media: value.media, metadata: value.metadata },
-        };
-      }
-      if (request.limit !== undefined && value.size > request.limit) {
-        return yield* NotebookError.make({
-          reason: "too-large",
-          message: `The value has ${value.size.toLocaleString("en")} bytes, above the ${request.limit.toLocaleString("en")}-byte limit.`,
-        });
-      }
-      const bytes = yield* commands.owned(
-        Effect.flatMap(
-          client.Notebook.readMedia({ params: { notebookId, mediaId: value.media_id } }),
-          (body) => collect(body, value.size),
-        ),
-      );
-      if (bytes === null) {
-        return yield* NotebookError.make({
-          reason: "invalid-response",
-          message: `The host's body differs from the handle's ${value.size} bytes.`,
-        });
-      }
+  const valueForbidden = forbidden(Operations.ValueRead);
+  const fetchValue = Effect.fnUntraced(function* (
+    notebookId: NotebookId,
+    request: ValueRead,
+    ended: Latch.Latch,
+  ): Effect.fn.Return<Value, CommandError> {
+    if (ended.isOpen()) {
+      return yield* valueForbidden;
+    }
+    const { expected } = request;
+    const query: Types.Mutable<typeof ReadQuery.Type> = {};
+    if (request.accept.length > 0) {
+      query.accept = request.accept.join(",");
+    }
+    if (expected !== undefined) {
+      query.executionId = expected.revision.execution_id;
+      query.update = expected.revision.update;
+    }
+    const read = yield* client.Notebook.readValue({
+      params: { notebookId, name: request.name },
+      query,
+    });
+    if (ended.isOpen()) {
+      return yield* valueForbidden;
+    }
+    if (
+      expected !== undefined &&
+      (read.variable_id !== expected.variableId ||
+        read.revision.execution_id !== expected.revision.execution_id ||
+        read.revision.update !== expected.revision.update)
+    ) {
+      return yield* NotebookError.make({
+        reason: "revision-mismatch",
+        message: "The host answered with a different variable or revision than Studio requested.",
+      });
+    }
+    const value = read.value;
+    if (value.kind === "media") {
       return {
         variableId: read.variable_id,
         revision: read.revision,
         accepted: read.accepted,
-        content: { kind: "bytes", mimetype: value.mimetype, bytes, metadata: value.metadata },
+        content: { kind: "media", media: value.media, metadata: value.metadata },
       };
-    });
+    }
+    if (request.limit !== undefined && value.size > request.limit) {
+      return yield* NotebookError.make({
+        reason: "too-large",
+        message: `The value has ${value.size.toLocaleString("en")} bytes, above the ${request.limit.toLocaleString("en")}-byte limit.`,
+      });
+    }
+    const bytes = yield* Effect.flatMap(
+      client.Notebook.readMedia({ params: { notebookId, mediaId: value.media_id } }),
+      (body) => collect(body, value.size),
+    );
+    if (bytes === null) {
+      return yield* NotebookError.make({
+        reason: "invalid-response",
+        message: `The host's body differs from the handle's ${value.size} bytes.`,
+      });
+    }
+    return {
+      variableId: read.variable_id,
+      revision: read.revision,
+      accepted: read.accepted,
+      content: { kind: "bytes", mimetype: value.mimetype, bytes, metadata: value.metadata },
+    };
+  });
+
+  const readValue = Effect.fnUntraced(function* (request: ValueRead) {
+    const notebookId = yield* permitted(Operations.ValueRead);
+    const access = valueAccess;
+    if (access?.id !== notebookId) {
+      return yield* valueForbidden;
+    }
+    const { ended } = access;
+    const value = yield* commands
+      .owned(fetchValue(notebookId, request, ended))
+      .pipe(Effect.raceFirst(Effect.andThen(ended.await, valueForbidden)));
+    return ended.isOpen() ? yield* valueForbidden : value;
+  });
 
   const readLens: Effect.Effect<typeof LensDock.Type, CommandError> = Effect.gen(function* () {
     yield* permitted(Operations.LensRead);

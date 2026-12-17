@@ -1,11 +1,4 @@
-"""`ClientValueReader`: read values with marimo-export's `read`.
-
-`read` reads through the value reader the client's adapters bind for the
-notebook: marimo-export's `MarimoAdapter` answers with the read program
-through `runtime.execute`, under Studio's private request keys, and
-`StudioAdapter` forwards to a host that serves `studio.value.read`. It
-resolves a handle in its answer to bytes, so the gateway issues its own
-handle for the surface that read the value.
+"""Read a variable through the host driver at the revision the view observed.
 
 A failure that carries a problem keeps its title, status, detail, and the
 members of a failed read: `path`, `value_type`, `accept`, `available`, and
@@ -20,13 +13,15 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+import anyio
 import msgspec
-from marimo_export import ReadSpec, Rules, read
-from marimo_export.host import HostClient
+from marimo_export import ReadSpec, Rules
+from marimo_export.host import HostClient, MediaHandle, Revision
 from marimo_export.host import HostError as ClientError
-from marimo_export.recording import MediaValue, ReadInfo
+from marimo_export.host.experimental import require_driver, resolve_drivers
+from marimo_export.recording import MediaValue
 
-from marimo_studio._capabilities.values.port import ValueUnavailable
+from marimo_studio._capabilities.values.port import ReadInfo, ValueUnavailable
 from marimo_studio._host.adapter import MEDIA_BYTES
 from marimo_studio._host.errors import (
     Closed,
@@ -58,12 +53,60 @@ class ClientValueReader:
         spec: ReadSpec,
         *,
         rules: Sequence[Rules] = (),
+        revision: protocol.Revision | None = None,
     ) -> tuple[ReadInfo, MediaValue]:
         budget = MEDIA_BYTES if self._max_bytes is None else self._max_bytes
         try:
-            return await read(
-                self._client, notebook_id, spec, rules=rules, max_bytes=budget
+            client = self._client
+            drivers = await resolve_drivers(client, notebook_id)
+            reader = require_driver(drivers.values, "read notebook values")
+            reader.check({spec.variable: spec}, rules)
+            snapshot = await client.snapshot(notebook_id, kinds=("variable",))
+            variables = (
+                msgspec.convert(event.data, protocol.VariableMessage).variable
+                for event in snapshot
+                if event.kind == "variable"
             )
+            variable = next(
+                (item for item in variables if item.name == spec.variable), None
+            )
+            if variable is None:
+                raise NotFound(f"The notebook has no variable {spec.variable!r}.")
+            actual = variable.revision
+            if revision is not None and revision != actual:
+                raise ValueUnavailable("The variable changed before the read.")
+            expected = Revision(actual.execution_id, actual.update)
+            with anyio.fail_after(client.timeout):
+                answer = await reader.read(
+                    notebook_id,
+                    variable.id,
+                    variable_name=spec.variable,
+                    revision=expected,
+                    pointer=spec.pointer,
+                    transform=spec.transform,
+                    accept=spec.accept,
+                    size=spec.size,
+                    rules=rules,
+                    max_bytes=budget,
+                )
+                if answer.variable_id != variable.id or answer.revision != expected:
+                    raise ValueUnavailable("The variable changed during the read.")
+                content = answer.content
+                data = (
+                    await reader.read_media(notebook_id, content, max_bytes=budget)
+                    if isinstance(content, MediaHandle)
+                    else content.decoded()
+                )
+            info = ReadInfo(variable.id, actual, answer.accepted)
+            return info, MediaValue(
+                content.mimetype, len(data), data, content.width, content.height
+            )
+        except msgspec.ValidationError as error:
+            raise Unreachable(
+                f"The host returned an invalid variable: {error}"
+            ) from error
+        except TimeoutError as error:
+            raise TimedOut("The host timed out reading a value.") from error
         except ClientError as error:
             raise self._error(error) from error
 
@@ -78,6 +121,8 @@ class ClientValueReader:
                 return NotFound(detail)
             case "no-runtime":
                 return NoRuntime(detail)
+            case "conflict":
+                return ValueUnavailable(detail)
             case "forbidden":
                 return Forbidden(detail)
             case "unsupported-operation":
@@ -112,8 +157,6 @@ class ClientValueReader:
                         detail=message,
                     )
                 )
-            case "conflict":
-                return ValueUnavailable(message)
         return Unreachable(message)
 
 

@@ -41,9 +41,7 @@ def _idle(_context: click.Context, _parameter: click.Parameter, value: float) ->
 
 
 @click.command("serve", cls=MarimoCommand)
-@click.argument(
-    "notebook", type=click.Path(exists=True, dir_okay=False, path_type=Path)
-)
+@click.argument("notebook", type=click.Path(exists=True, path_type=Path))
 @click.option(
     "--host",
     default="127.0.0.1",
@@ -140,6 +138,9 @@ def serve(
     --no-token to serve without signing in. Behind a reverse proxy, set
     --origin to the address readers open, and --base-url when the proxy
     keeps a path prefix. GET /health answers while Studio serves.
+
+    When NOTEBOOK is a studio.toml site or the directory that holds it,
+    Studio serves the site's pages.
     """
     if (token_password_file is None) == (not no_token):
         raise click.UsageError(

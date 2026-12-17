@@ -140,6 +140,24 @@ test("a switch leaves ready once and paints no mix of two states", async ({ page
   }
 });
 
+test("controls accept the next click as soon as a recorded state is painted", async ({
+  page,
+  exported,
+}) => {
+  await open(page, exported.url("states"));
+  // A page animation makes the browser's transition overlay outlive the update.
+  await page.addStyleTag({
+    content: `@keyframes reveal { from { opacity: 0; } }
+      ::view-transition-new(root) { animation: reveal 5s !important; }`,
+  });
+  await dropdown(page).selectOption("blue");
+  await shows(page, "blue 1");
+
+  // An ordinary Playwright click waits for anything covering the slider to disappear.
+  await slider(page).click({ force: true });
+  await expect(slider(page)).toBeFocused();
+});
+
 test("a slow state response keeps the newer selection on screen", async ({ page, exported }) => {
   const base = exported.url("states");
   const manifest = Schema.decodeSync(Schema.fromJsonString(Manifest))(

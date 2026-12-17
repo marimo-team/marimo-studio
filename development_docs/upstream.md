@@ -22,12 +22,13 @@ priority 10, ahead of `MarimoAdapter`:
 | `values` | `StudioValueReader` reads by value name through `studio.value.read` and fetches handles from the media route                     | `PythonScratchValueReader` runs marimo-export's read program through `runtime.execute`, in base64 slices that each recheck the variable's revision and the value's digest                                                    |
 | `inputs` | `MarimoWidgetDriver` over `StudioWidgetChannel`, which reads through `studio.widget.read` and sends through `studio.widget.send` | `MarimoWidgetDriver` over `MarimoWidgetChannel`, which drives marimo's editor routes through a kiosk session, with the access token of a host `open_host` started, and keeps a receipt per `Idempotency-Key` for 300 seconds |
 
-When the host offers a Studio operation that the notebook does not permit,
-`StudioAdapter` binds marimo-export's `DeniedDriver`, so the client refuses
-the operation with `forbidden` instead of serving it through marimo's native
-drivers. `MarimoAdapter` binds only on a host whose runtime reports a
-`marimo_version`, or whose discovery record names it `marimo`, so
-`MarimoHost.from_record` passes the record's name to its client.
+`read_backend` in `_host/adapter.py` selects the operation for value and
+Lens reads. A native operation takes precedence. If the notebook denies
+it, Studio refuses the read. Python emulation requires a discovery record
+named `marimo` and permission for `runtime.execute`. A runtime version alone
+cannot establish which language a host executes. The discovery name selects
+an implementation. The notebook's operations and the view's grant authorize
+each request.
 
 `StudioValueReader` sends no code: `studio.value.read` takes a value name.
 It declares no transform languages and the `pointer` feature, and reads a
@@ -49,19 +50,20 @@ routes.
 | Widget routes under a view's grant                                                                                                                                                                                                                                                                    | `_capabilities/widgets/{client,routes}.py`                                                                           | Stays                                                                                                                                                                        |
 | The notebook's Lens dock, read by running `marimo_lens.notebook_lens()` as scratch code                                                                                                                                                                                                               | `_capabilities/lens/{client,routes}.py`                                                                              | A host route that answers the runtime's Lens display. The `lens` capability forwards it                                                                                      |
 | Studio's emulated reads, marimo-export's value reads and the Lens read, run as scratch code. marimo's editor files an execution without a cell under its scratchpad (`useNotebookSession.tsx`, `onExecution`), so the scratchpad panel of an editor open on the same notebook can show Studio's reads | `marimo_export.host` (`read_value`), `_capabilities/lens/client.py`                                                  | Value, widget, and Lens reads served by marimo's host protocol, or an editor that leaves out executions other clients start. Studio's reads then stay out of the scratchpad  |
-| Files that outputs reference, read through marimo's `/@file/`                                                                                                                                                                                                                                         | `_upstream/marimo.py` (`read_output_file`)                                                                           | A host protocol route for those files. The view's `/@file/` path forwards it, and the path needs only the bearer token                                                       |
+| Files that outputs reference, read through marimo's `/@file/`                                                                                                                                                                                                                                         | `_capabilities/media/client.py` (`ClientFiles`)                                                                      | A host protocol route for those files. The view's `/@file/` path forwards it, and the path needs only the bearer token                                                       |
 | Widget messages rewritten from marimo's internal `marimo` events                                                                                                                                                                                                                                      | `_gateway/protocol/frames.py`, `packages/hosts/src/internal/browser/access.ts`                                       | Widget message events on marimo's notebook stream. The relay forwards them unchanged. Delete the rewrite and the `marimo` kind handling in `_gateway/protocol/forwarding.py` |
-| The access token for editor routes                                                                                                                                                                                                                                                                    | `Credentials.EDITOR` in `_upstream/port.py`                                                                          | The widget and output file features above. A managed host needs only the bearer token. The gateway serves output files with bearer credentials                               |
+| The access token for editor routes                                                                                                                                                                                                                                                                    | `HostClient.editor_access` in `_composition.py`                                                                      | The widget and output file features above. A managed host needs only the bearer token. The gateway serves output files with bearer credentials                               |
 | The access token of marimo's editor when Studio runs inside marimo's server, read from marimo's internal `app.state.session_manager.auth_token`. `marimo edit --no-token` keeps no token, so views in that editor show their controls read-only                                                       | `_marimo_server/server.py` (`editor_access_token`)                                                                   | Widget and output file operations on marimo's host. Delete `editor_access_token`, and the extension connects with the record's bearer token                                  |
 | Whether marimo's server serves its editor, read from marimo's internal `app.state.session_manager.mode`, since marimo loads the extension under `marimo run` too                                                                                                                                      | `_marimo_server/server.py` (`editor`)                                                                                | Extension entry points that marimo loads only for its editor, or a public session mode. Delete the mode read in `editor`                                                     |
 | One managed host per reader on a private copy of the folder                                                                                                                                                                                                                                           | `_upstream/process_per_reader.py`                                                                                    | Per-client notebooks in marimo. `ReaderNotebooks` gets an adapter over that feature                                                                                          |
 | Value reads in the browser host                                                                                                                                                                                                                                                                       | `packages/hosts/src/internal/browser/values.ts`, with marimo-export's read program from `@marimo-team/marimo-export` | marimo's in-browser host serving value reads. Delete `values.ts`                                                                                                             |
 | The browser host's worker driving marimo's private in-browser modules `marimo._pyodide.bootstrap` and `marimo._server.host.events`                                                                                                                                                                    | `packages/hosts/src/internal/browser/worker.py`                                                                      | A public in-browser host entry point in marimo. `worker.py` calls it                                                                                                         |
 
-`_composition.py` registers value and media handlers when the
-upstream host offers `studio.value.read` or `runtime.execute`, and
-widgets when it offers both widget operations or the connection holds
-`EDITOR` credentials. `tests/gateway/test_live.py` runs marimo's conformance
+`_composition.py` installs each widget operation independently. Studio can
+emulate a missing operation when the connection has editor access and the
+notebook has a file. The media capability owns the editor's file routes.
+
+`tests/gateway/test_live.py` runs marimo's conformance
 suite against the gateway and against marimo's own host and requires the
 same passing tests, so a forwarding change is checked against the reference
 host.
@@ -69,7 +71,7 @@ host.
 ## Forward a feature marimo ships
 
 Values, Widgets, and Lens use `defineFeature` as
-[experimental protocol features](../protocols/studio/README.md#feature-placement)
+[experimental protocol features](../protocols/studio/README.md#how-studio-extends-the-protocol)
 until marimo serves the corresponding operations.
 
 To move a feature into marimo, move its files: its Effect module into
@@ -82,7 +84,7 @@ commit:
    `src/Operations.ts`, and in `src/Studio.ts` replace its `feature` in
    `features` with marimo's, from `@marimo-team/host-protocol/experimental`.
    Update `tests/host/openapi.test.ts`.
-2. Delete `protocols/studio/<feature>/` and its row in
+2. Delete `protocols/studio/<feature>/` and its entries in
    `protocols/studio/README.md`.
 3. Run `pnpm protocol:generate`, then rename the constants in
    `_host/operations.py` and `GRANTED_BY` in `_host/grant.py`.

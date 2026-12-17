@@ -15,7 +15,7 @@ from typing import TypeVar
 from hypothesis import given
 from hypothesis import strategies as st
 
-from marimo_studio._gateway.protocol.grants import STABLE, Access
+from marimo_studio._gateway.protocol.grants import STABLE, Access, NotebookPermissions
 from marimo_studio._host.grant import (
     VIEW_CAPABILITIES,
     VIEW_OPERATIONS,
@@ -47,13 +47,17 @@ def subsets(names: Sequence[T]) -> st.SearchStrategy[list[T]]:
 
 @st.composite
 def cases(draw: st.DrawFn) -> Case:
-    offered = draw(subsets(sorted(STABLE)))
+    offered = draw(subsets(sorted(STABLE | set(CAPABILITIES))))
     advertised = draw(st.permutations([*offered, "notebook.future"]))
     advertised = [name for name in advertised if name in draw(subsets(advertised))]
     extended = draw(subsets(CAPABILITIES))
     granted = draw(subsets(sorted(VIEW_OPERATIONS)))
     grant = Grant(frozenset(Operation(name) for name in granted))
-    access = Access.of(offered, (Operation(name) for name in extended), grant)
+    access = Access.of(
+        offered,
+        (Operation(name) for name in extended),
+        grant,
+    )
     return Case(access, advertised)
 
 
@@ -66,13 +70,13 @@ PERMITTED_BY = {
 }
 
 
-@given(cases(), st.sampled_from(sorted(ROUTE_BY_OPERATION)))
+@given(cases(), st.sampled_from(sorted(STABLE | STREAMS)))
 def test_an_operation_the_gateway_does_not_serve_answers_501_before_403(
     case: Case, name: str
 ) -> None:
     access = case.access
     alternatives = PERMITTED_BY.get(name, frozenset({name}))
-    served = alternatives & (STREAMS | access.extended | (STABLE & access.offered))
+    served = alternatives & (STREAMS | access.offered)
     granted = served & access.grant.operations
 
     problem = access.check(Operation(name))
@@ -100,23 +104,33 @@ def test_a_view_reads_the_lens_dock_exactly_when_it_drives_widgets(
 def test_a_record_lists_only_operations_the_client_may_call(
     case: Case, kind: str
 ) -> None:
-    listed = case.access.narrow(kind, case.advertised)
+    notebook = (
+        NotebookPermissions("nb", tuple(case.advertised), "report.py")
+        if kind == "notebook"
+        else None
+    )
+    listed = case.access.narrow(kind, case.advertised, notebook)
 
     assert len(listed) == len(set(listed))
     for name in listed:
-        assert case.access.check(Operation(name)) is None, name
+        assert case.access.check(Operation(name), notebook) is None, name
 
 
 @given(cases(), st.sampled_from(["host", "notebook"]))
 def test_a_record_lists_every_advertised_operation_the_client_may_call(
     case: Case, kind: str
 ) -> None:
-    listed = case.access.narrow(kind, case.advertised)
+    notebook = (
+        NotebookPermissions("nb", tuple(case.advertised), "report.py")
+        if kind == "notebook"
+        else None
+    )
+    listed = case.access.narrow(kind, case.advertised, notebook)
 
     reachable = [*case.advertised, *case.access.extended]
     for name in reachable:
         if name in STABLE | case.access.extended:
-            allowed = case.access.check(Operation(name)) is None
+            allowed = case.access.check(Operation(name), notebook) is None
             assert (name in listed) == allowed, name
 
 

@@ -69,7 +69,9 @@ test("marimo's theme follows the page's color scheme", async ({ studio }) => {
   await page.close();
 });
 
-test("controls render read-only and an interaction does not throw", async ({ studio }) => {
+test("a read-only slider keeps its displayed value after keyboard and pointer input", async ({
+  studio,
+}) => {
   const page = await studio.open("native");
   const errors: Array<Error> = [];
   page.on("pageerror", (error) => errors.push(error));
@@ -82,17 +84,32 @@ test("controls render read-only and an interaction does not throw", async ({ stu
   await slider.focus();
   await page.keyboard.press("ArrowRight");
 
-  await expect(slider).toHaveAttribute("aria-valuenow", "4");
+  await expect(slider).toHaveAttribute("aria-valuenow", "3");
+  await slider.scrollIntoViewIfNeeded();
+  const bounds = await slider.boundingBox();
+  if (bounds === null) {
+    throw new Error("The slider has no bounds");
+  }
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 40, bounds.y + bounds.height / 2);
+  await page.mouse.up();
+  await expect(slider).toHaveAttribute("aria-valuenow", "3");
   expect(errors).toStrictEqual([]);
   await page.close();
 });
 
 test("an output update leaves an unrelated control focused", async ({ studio }) => {
-  const page = await studio.open("native");
-  await ready(page);
+  const page = await studio.open("controls");
   const summary = page.locator(`${host("summary")} #summary`);
+  await expect(summary).toHaveText(/^Run [0-9]+$/);
   const before = await summary.textContent();
-  const slider = page.locator(host("level")).getByRole("slider");
+  const slider = page.locator(host("threshold")).getByRole("slider");
+  await expect(page.locator(`${host("threshold")} marimo-ui-element`)).toHaveCount(1);
+  await expect(page.locator(`${host("threshold")} marimo-ui-element`)).not.toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
   await slider.focus();
   await expect(slider).toBeFocused();
 

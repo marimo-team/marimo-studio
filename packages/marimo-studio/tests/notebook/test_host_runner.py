@@ -9,9 +9,9 @@ from pathlib import Path
 import anyio
 import pytest
 from marimo_export import ReadSpec, Rules
-from marimo_export.recording import MediaValue, ReadInfo
+from marimo_export.recording import MediaValue
 
-from marimo_studio._capabilities.values.port import ValueReader
+from marimo_studio._capabilities.values.port import ReadInfo, ValueReader
 from marimo_studio._host.errors import Conflict
 from marimo_studio._notebook.cell_refs import cell_refs
 from marimo_studio._notebook.host_runner import HostNotebookRunner
@@ -248,6 +248,7 @@ class Refusing:
         spec: ReadSpec,
         *,
         rules: Sequence[Rules] = (),
+        revision: protocol.Revision | None = None,
     ) -> tuple[ReadInfo, MediaValue]:
         raise Conflict("The value changed during every attempt to read it")
 
@@ -278,6 +279,7 @@ class Stalled:
         spec: ReadSpec,
         *,
         rules: Sequence[Rules] = (),
+        revision: protocol.Revision | None = None,
     ) -> tuple[ReadInfo, MediaValue]:
         self.started.set()
         await anyio.sleep_forever()

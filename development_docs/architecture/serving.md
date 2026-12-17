@@ -19,13 +19,25 @@ seconds) bound the reader processes.
 `compose_readers` in `_composition.py` refuses a wildcard address without
 `--origin` and a notebook whose host is `browser`, builds each view for
 production unless its publication is current, then assembles
-`ProcessPerReader` and `ServingGateway`. Reader hosts get a private
+`RuntimePool` and `ServingGateway`. Reader hosts get a private
 `XDG_STATE_HOME`, so their discovery records stay out of the user's. Serving
 publishes no discovery record of its own.
 
+## Sites
+
+`compose_readers` builds the site pages and records each shared source
+under each page's grant. It runs the notebook once and closes that host
+before admitting readers. Each recording lives under the private state
+directory, keyed by page and source. Its files require a reader session.
+
+`SiteReaders` holds a reader slot while a request uses a live source.
+Inside that slot, a second `RuntimePool` keys private hosts by source name.
+Navigation preserves each kernel until its own idle timeout. Page HTML,
+shared recordings and page revision streams acquire no kernel.
+
 ## Reader hosts
 
-`ProcessPerReader` in `_upstream/process_per_reader.py` implements the
+`RuntimePool` in `_upstream/process_per_reader.py` implements the
 `ReaderNotebooks` port. The composition starts each reader's host with marimo-export's
 `open_host` on a private copy of the notebook's folder. Cells read the
 same files through the same relative paths, and writes to copied files
@@ -54,7 +66,7 @@ page of its reader open for `--idle-timeout` seconds is reclaimed.
 
 `ServingGateway` in `_gateway/serving.py` serves the view pages and each
 reader's view surface through `ViewOrigin` with an operation set that
-leaves out `edit`. Readers sign in once at `/_studio/login` with the password
+excludes `edit` and `execute`. Readers sign in once at `/_studio/login` with the password
 from `--token-password-file`. An address that sends `LOGIN_ATTEMPTS` (10)
 wrong passwords within `LOGIN_WINDOW` (60 s) gets `429 too-many-attempts`
 with `Retry-After` until the oldest of them is that old. The reader cookie is

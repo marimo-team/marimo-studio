@@ -40,7 +40,7 @@ def test_react_output_hosts_report_their_literal_accept_list(tmp_path: Path) -> 
         """const formats = "image/png";
 export const App = () => (
   <main>
-    <marimo-output value="chart" accept="image/svg+xml, image/png" />
+    <marimo-output source="lab-1" value="chart" accept="image/svg+xml, image/png" />
     <marimo-output value="table" accept={formats} />
     <marimo-output value="report" accept="" />
     <marimo-cell name="summary" accept="image/png" />
@@ -54,6 +54,7 @@ export const App = () => (
 
     (site,) = inspection.sites
     assert (site.targets, site.accept) == (("chart",), ("image/svg+xml", "image/png"))
+    assert site.notebook == "lab-1"
     assert [
         (diagnostic.code, diagnostic.source and diagnostic.source.line)
         for diagnostic in inspection.diagnostics
@@ -62,6 +63,22 @@ export const App = () => (
         ("projection-accept-invalid", 6),
         ("projection-accept-invalid", 7),
     ]
+
+
+def test_react_rejects_a_dynamic_notebook_source(tmp_path: Path) -> None:
+    root, project = _project(tmp_path, react_provider, "marimo-studio/react")
+    (root / "src" / "App.tsx").write_text(
+        "export const App = ({ alias }) =>\n"
+        '  <span mo-value="score" mo-source={alias} />;\n',
+        encoding="utf-8",
+    )
+
+    inspection = _inspect(react_provider, project)
+
+    assert inspection.sites == ()
+    (diagnostic,) = inspection.diagnostics
+    assert diagnostic.code == "projection-source-invalid"
+    assert 'mo-source="lab"' in diagnostic.hint
 
 
 @pytest.mark.skipif(

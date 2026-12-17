@@ -14,6 +14,7 @@ from marimo_studio._workspace.config import discover_studio_definition
 from marimo_studio._workspace.generation import unconfigured_catalog_generation
 from marimo_studio._workspace.locations import default_view_root
 from marimo_studio._workspace.models import StudioWorkspace
+from marimo_studio._workspace.site import Site
 from marimo_studio.errors import ConfigurationError, MarimoStudioError
 from marimo_studio.view_providers import (
     ProjectDiagnostic,
@@ -75,7 +76,7 @@ def _relative(notebook: Path, root: Path) -> str:
 
 
 def view_record(
-    studio: StudioWorkspace, name: str, revision: str | None
+    studio: StudioWorkspace | Site, name: str, revision: str | None
 ) -> workspace.View:
     """The view `name` of `studio`, serving `revision`."""
     return workspace.View(

@@ -1,15 +1,15 @@
-# Pinned npm package
+# marimo host protocol
 
-This directory holds `@marimo-team/host-protocol`, built from the marimo
-commit that `marimo.revision` in the root [`package.json`](../package.json)
-names. Workspace packages depend on it through a
-`file:../../vendor/host-protocol` specifier.
+Studio uses the TypeScript package `@marimo-team/host-protocol` built from
+the marimo commit pinned in [package.json](../package.json) under
+`marimo.revision`. Workspace packages import that build through
+`file:../../vendor/host-protocol`.
 
-`pnpm bootstrap` fills it by running `node scripts/setup.ts upstream`, which
-fetches the commit into `.cache/marimo` and builds the package with marimo's
-lockfile. Your pnpm must match the version marimo's `packageManager` names.
-The script reuses builds of the pinned commit. Version control ignores the
-prepared package in this directory.
+[Workspace setup](../development_docs/README.md#install-the-workspace)
+builds the package here. To refresh it after changing the pin, run
+`node scripts/setup.ts upstream` at the repository root. The script uses
+marimo’s lockfile and requires the pnpm version in marimo’s `packageManager`
+field. It reuses an existing build for the same commit.
 
-[Upstream relationship](../development_docs/upstream.md#when-marimo-publishes-its-npm-packages) lists
-the changes that replace this directory once marimo publishes the package.
+See [upstream integration](../development_docs/upstream.md#when-marimo-publishes-its-npm-packages)
+for the switch to a published package.

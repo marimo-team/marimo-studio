@@ -23,13 +23,10 @@ import type {
 } from "./api.ts";
 import type { Connection, Lease, Services } from "./Connection.ts";
 import type { Failure, Problem } from "./problems.ts";
-import type { Decoded } from "./values/Decode.ts";
-import type { Answer } from "./values/Lifecycle.ts";
-import type { Declared, Key, Target } from "./values/Target.ts";
+import type { Declared } from "./values/Target.ts";
 
 import { describe, PageError } from "./problems.ts";
 import { ARROW, ARROW_LIMIT, JSON_LIMIT, JSON_TYPE } from "./values/Decode.ts";
-import { RETRIES } from "./values/Lifecycle.ts";
 import * as Reads from "./values/Reads.ts";
 import { observe, rootOf, sameKey } from "./values/Target.ts";
 
@@ -156,7 +153,7 @@ function follow(
   let connection: NotebookSnapshot["connection"] = "live";
   let snapshot: NotebookSnapshot | undefined;
   const listeners = new Set<(snapshot: NotebookSnapshot) => void>();
-  let closed = false;
+  const lifetime = new AbortController();
   const current = (): NotebookSnapshot => (snapshot ??= snapshotOf(state, connection));
   const stop = registry.subscribe(
     notebook.state,
@@ -197,7 +194,7 @@ function follow(
     },
     snapshot: current,
     subscribe: (listener) => {
-      if (closed) {
+      if (lifetime.signal.aborted) {
         return () => {};
       }
       listeners.add(listener);
@@ -208,9 +205,7 @@ function follow(
     cell: (name) => current().cells.find((cell) => cell.name === name),
     run: async (names, options = {}) => {
       options.signal?.throwIfAborted();
-      if (closed) {
-        throw fail({ code: "closed", message: "This notebook connection is closed." });
-      }
+      lifetime.signal.throwIfAborted();
       if (names.length === 0) {
         throw fail({ code: "invalid-request", message: "Name at least one cell to run." });
       }
@@ -224,11 +219,11 @@ function follow(
       await settle(lease, notebook.run(cells), options.signal, fail);
     },
     value: async (name: string, options: ValueOptions = {}) => {
-      const { signal } = options;
-      signal?.throwIfAborted();
-      if (closed) {
-        throw fail({ code: "closed", message: "This notebook connection is closed." });
-      }
+      const signal =
+        options.signal === undefined
+          ? lifetime.signal
+          : AbortSignal.any([options.signal, lifetime.signal]);
+      signal.throwIfAborted();
       const resolved = rootOf(declared, name);
       if (resolved.kind === "invalid") {
         throw fail(resolved);
@@ -241,21 +236,18 @@ function follow(
         lease,
         Effect.gen(function* () {
           const reads = yield* Reads.Service;
-          // A read answered at a later update than the record waits for the
-          // record that names it.
-          let behind: Key | null = null;
-          for (let attempt = 0; attempt <= RETRIES; attempt += 1) {
-            const skipped: Key | null = behind;
-            const target: Target = yield* head(
-              AtomRegistry.toStream(registry, notebook.state).pipe(
-                Stream.map((result) => observe(result, root)),
-                Stream.filter((target) =>
-                  target.kind === "bound"
-                    ? skipped === null || !sameKey(target.key, skipped)
-                    : target.kind === "missing" || target.kind === "unavailable",
-                ),
+          const targets = AtomRegistry.toStream(registry, notebook.state).pipe(
+            Stream.map((result) => observe(result, root)),
+          );
+          const available = head(
+            targets.pipe(
+              Stream.filter(
+                ({ kind }) => kind === "bound" || kind === "missing" || kind === "unavailable",
               ),
-            );
+            ),
+          );
+          while (true) {
+            const target = yield* available;
             if (target.kind === "unavailable") {
               return yield* PageError.make(target.failure);
             }
@@ -265,34 +257,38 @@ function follow(
                 message: `No cell binds ${root}.`,
               });
             }
-            const key: Key = target.key;
-            const answer: Answer<Decoded> = yield* Effect.scoped(
-              reads.value({ key, attempt, name, accept, limit }),
+            const { key } = target;
+            const replaced = head(
+              targets.pipe(
+                Stream.filter((next) => next.kind !== "bound" || !sameKey(next.key, key)),
+              ),
             );
+            const answer = yield* Effect.raceFirst(
+              Effect.scoped(reads.value({ key, name, accept, limit })),
+              Effect.as(replaced, null),
+            );
+            const current = observe(registry.get(notebook.state), root);
+            if (answer === null || current.kind !== "bound" || !sameKey(current.key, key)) {
+              continue;
+            }
             if (!answer.ok) {
               return yield* PageError.make(answer.failure);
             }
-            const { revision, payload } = answer;
-            if (revision.executionId === key.executionId && revision.update === key.update) {
-              return { value: payload.value, revision };
-            }
-            behind =
-              revision.executionId === key.executionId && revision.update > key.update ? key : null;
+            return {
+              value: answer.payload.value,
+              revision: { executionId: key.executionId, update: key.update },
+            };
           }
-          return yield* PageError.make({
-            code: "value-changed",
-            message: "The value kept changing while Studio read it.",
-          });
         }),
         signal,
         fail,
       );
     },
     close: () => {
-      if (closed) {
+      if (lifetime.signal.aborted) {
         return;
       }
-      closed = true;
+      lifetime.abort(fail({ code: "closed", message: "This notebook connection is closed." }));
       listeners.clear();
       stop();
       lease.release();

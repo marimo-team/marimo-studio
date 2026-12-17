@@ -17,7 +17,7 @@ from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.values import Values
 
-from ..upstream.support import FakeHost
+from ..upstream.support import Credentials, FakeHost
 
 
 def page_headers(link: str) -> dict[str, str]:
@@ -49,13 +49,24 @@ async def composed_gateway(
     site: ViewSite | None = None,
     value_bytes: int | None = None,
     lens: bool = False,
+    name: str = "marimo",
 ) -> AsyncGenerator[Gateway]:
     # Keep the fake's protocol responses while binding the production adapters.
     async with (
-        HostClient("http://127.0.0.1:9/api/marimo/v1", token) as client,
+        HostClient(
+            "http://127.0.0.1:9/api/marimo/v1",
+            token,
+            name=name,
+            access_token="editor"
+            if upstream.credentials is Credentials.EDITOR
+            else None,
+        ) as client,
         AsyncExitStack() as stack,
     ):
         monkeypatch.setattr(_composition, "_client", lambda _upstream: client)
+        monkeypatch.setattr(
+            _composition, "ClientFiles", lambda _client: upstream.files()
+        )
         offered, capabilities = await _composition._capabilities(
             stack, upstream, value_bytes=value_bytes, lens=lens
         )

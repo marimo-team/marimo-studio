@@ -224,7 +224,9 @@ async def _read(
             f"The running notebook binds no variable {request.read.variable!r}",
         )
     try:
-        _info, value = await reader.read(notebook_id, request.read, rules=request.rules)
+        _info, value = await reader.read(
+            notebook_id, request.read, rules=request.rules, revision=variable.revision
+        )
     except NotFound as error:
         return ValueFailure("not-found", str(error))
     except ValueUnavailable as error:

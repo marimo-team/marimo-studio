@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from types import MappingProxyType
 from typing import Any, Literal
+
+from marimo_export import Rules, Transform
 
 from marimo_studio._filesystem.files import TreeVersion
 from marimo_studio._host.grant import ViewCapability
@@ -78,10 +81,48 @@ class ArtifactTemplate:
     renders: tuple[PurePosixPath, ...]
 
 
-def view_values(declared: Values, sites: Iterable[ArtifactSite]) -> Values:
-    """The values a page reads: those `view.toml` declares, and one for each
-    target and accept list of the page's value and output hosts, under the
-    name `host_name` gives it, with the view's rules.
+@dataclass(frozen=True)
+class ArtifactSource:
+    """Capabilities, values, and rules captured for one notebook source."""
+
+    capabilities: tuple[ViewCapability, ...]
+    values: Values = NO_VALUES
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "capabilities": list(self.capabilities),
+            "values": {
+                name: {
+                    "variable": entry.read.variable,
+                    "pointer": entry.read.pointer,
+                    "transform": (
+                        None
+                        if entry.read.transform is None
+                        else _source_record(entry.read.transform)
+                    ),
+                    "accept": (list(entry.read.accept) if entry.fixed_accept else None),
+                }
+                for name, entry in sorted(self.values.declared.items())
+            },
+            "rules": [_source_record(rules) for rules in self.values.rules],
+        }
+
+
+def _source_record(source: Transform | Rules) -> dict[str, object]:
+    record: dict[str, object] = {
+        "language": source.language,
+        "source": source.source,
+        "filename": source.filename,
+    }
+    if isinstance(source, Transform):
+        record["call"] = source.call
+    return record
+
+
+def view_values(
+    declared: Values, sites: Iterable[ArtifactSite], *, notebook: str | None = None
+) -> Values:
+    """The declared values and page hosts for one notebook source.
 
     A host reads in the types `read_accept` gives it. A host that shows a
     declared value reads that value in its types, unless the declaration
@@ -92,7 +133,7 @@ def view_values(declared: Values, sites: Iterable[ArtifactSite]) -> Values:
     hosts: dict[str, tuple[str, tuple[str, ...]]] = {}
     any_selector = False
     for site in page_sites(sites):
-        if site.kind == "cell":
+        if site.notebook != notebook or site.kind == "cell":
             continue
         if site.targets is None:
             any_selector = True
@@ -117,9 +158,9 @@ def view_values(declared: Values, sites: Iterable[ArtifactSite]) -> Values:
 class ViewArtifact:
     """One immutable browser artifact published beneath a view project.
 
-    ``capabilities`` and ``values`` say what the page may do with its
-    notebook. They come from the artifact's manifest: ``declared`` holds the
-    values and rules ``view.toml`` declared when the view was built.
+    The artifact manifest captures the page's grant at build time. For an
+    implicit notebook, ``capabilities`` and ``values`` describe its grant.
+    Named notebooks carry their own declarations in ``sources``.
     """
 
     root: Path
@@ -133,14 +174,21 @@ class ViewArtifact:
     provider: ProviderProvenance
     template: ArtifactTemplate | None = None
     declared: Values = NO_VALUES
+    sources: Mapping[str, ArtifactSource] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
 
     @property
     def values(self) -> Values:
         return view_values(self.declared, self.sites)
 
+    def source_values(self, alias: str) -> Values:
+        """The values a named source's page reads, in that source alone."""
+        return view_values(self.sources[alias].values, self.sites, notebook=alias)
+
     def to_dict(self) -> dict[str, Any]:
         return {
-            "schema": 5,
+            "schema": 6,
             "root": str(self.root),
             "profile": self.profile,
             "document": self.document.as_posix(),
@@ -150,6 +198,9 @@ class ViewArtifact:
             ],
             "sites": [item.to_dict() for item in self.sites],
             "capabilities": list(self.capabilities),
+            "sources": {
+                alias: source.to_dict() for alias, source in self.sources.items()
+            },
             "project_revision": self.project_revision,
             "artifact_revision": self.artifact_revision,
             "provider": self.provider.to_dict(),
@@ -160,10 +211,9 @@ class ViewArtifact:
 class ArtifactManifest:
     """Content identity stored once for every immutable artifact revision.
 
-    ``capabilities`` holds the words of the view's ``view.toml`` when it was
-    built, and ``declared`` its values and rules. ``values`` adds the values
-    the page's hosts show, derived from ``sites``. Together they bound what a
-    browser showing this revision may do with the notebook.
+    ``capabilities`` and ``declared`` capture the implicit notebook's grant.
+    Its ``values`` also include reads derived from its page hosts in ``sites``.
+    Each named notebook has its own capabilities and declarations in ``sources``.
     """
 
     artifact_revision: str
@@ -173,6 +223,9 @@ class ArtifactManifest:
     capabilities: tuple[ViewCapability, ...]
     template: ArtifactTemplate | None = None
     declared: Values = NO_VALUES
+    sources: Mapping[str, ArtifactSource] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
 
     @property
     def values(self) -> Values:

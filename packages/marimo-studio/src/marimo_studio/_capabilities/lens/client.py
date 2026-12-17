@@ -1,10 +1,10 @@
 """`ClientLens`: read the Lens dock through marimo-export's `HostClient`.
 
-The client runs `PROGRAM` as scratch code on the `runtime.execute` route,
-under Studio's private request keys, so the gateway keeps the run's events
-off every stream it relays. The scratch execution's outcome says whether the
-runtime can import marimo-lens, and its output is the dock, or nothing while
-the runtime holds no open Lens.
+When the host has no Lens route, the client runs `PROGRAM` through
+`runtime.execute` under Studio's private request keys. The gateway drops
+the run's events. Its outcome says whether the runtime can import
+marimo-lens, and its output is the dock, or nothing while the runtime
+holds no open Lens.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import suppress
 from typing import Any, TypeVar
-from urllib.parse import quote
 
 import anyio
 import msgspec
@@ -20,6 +19,7 @@ from marimo_export.host import HostClient, HostEvent
 from marimo_export.host import HostError as ClientError
 
 from marimo_studio._host import operations
+from marimo_studio._host.adapter import read_backend, require_operation
 from marimo_studio._host.errors import (
     Closed,
     Forbidden,
@@ -73,8 +73,18 @@ class ClientLens:
 
     async def _read(self, notebook_id: protocol.NotebookId) -> protocol.LensDock:
         client = self._client
+        capabilities = await client.capabilities(notebook_id)
+        backend = read_backend(client, capabilities.offered, operations.LENS_READ)
+        if backend is None:
+            raise Unsupported("The host cannot read a Lens dock.")
+        require_operation(capabilities, backend)
+        if backend == operations.LENS_READ:
+            route = operations.route_path(
+                operations.LENS_READ, notebook_id=notebook_id
+            ).removeprefix("/")
+            return _decode(await client.request("GET", route), protocol.LensDock)
         route = operations.route_path(
-            operations.RUNTIME_EXECUTE, notebook_id=quote(notebook_id, safe="")
+            operations.RUNTIME_EXECUTE, notebook_id=notebook_id
         ).removeprefix("/")
         async with client.events(notebook_id, kinds=_WATCHED) as frames:
             async for frame in frames:
