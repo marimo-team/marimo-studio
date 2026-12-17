@@ -1,17 +1,14 @@
 /**
  * Edit one source document of a view and keep it on disk.
  *
- * `make` reads the document, holds the author's draft, and writes the draft
- * 350 ms after the last edit, or at once on `save`, with `If-Match` on the
- * revision it read. It follows the document's record on the workspace
- * stream: a change on disk replaces a draft that has no unsaved edits, and
- * makes a draft with unsaved edits a conflict that carries the version on
- * disk, or null once the file is gone. Every later change on disk updates
- * that version and keeps the draft. The author resolves a conflict by taking
- * the version on disk or by writing the draft over it. Taking a removed file
- * drops the draft, and the document is unavailable until the file returns.
+ * The workspace stream reports the file on disk. A matching write or reread
+ * advances the base revision while preserving edits made during the request.
+ * When the document leaves the workspace, a pending draft loses its base.
+ * Reusing the path then requires a fresh comparison.
  *
- * `transition` is the model's pure lifecycle. Messages are past-tense facts.
+ * `transition` decides whether a save can start. `make` serializes reads and
+ * writes while the author can keep editing. Each edit starts a 350 ms delay.
+ * A due save waits for a blocked write or conflict to clear.
  *
  * @module
  */
@@ -33,8 +30,8 @@ export interface Version {
 export type Phase = Data.TaggedEnum<{
   /** No write is in flight. */
   Idle: {};
-  /** `content` is being written over `saved`. */
-  Saving: { readonly content: string };
+  /** `content` is being written over the version at `revision`. */
+  Saving: { readonly revision: Version["revision"]; readonly content: string };
   /**
    * The version on disk differs from a draft with unsaved edits. `current`
    * is null when the file is gone.
@@ -46,13 +43,21 @@ export type Phase = Data.TaggedEnum<{
 export const Phase = Data.taggedEnum<Phase>();
 
 export interface Open {
-  /** The version on disk the draft is based on. */
-  readonly saved: Version;
+  /**
+   * The version on disk the draft is based on, or null once the document's
+   * record left the workspace while the draft held unsaved edits.
+   */
+  readonly saved: Version | null;
   readonly draft: string;
   readonly access: State.Document["access"];
   readonly phase: Phase;
-  /** Why the last write failed, until the next one starts. */
+  /** Why the last write failed, until the next one starts or the draft is on disk. */
   readonly error: string | null;
+  /**
+   * The text of the last write that failed, which may have reached disk all
+   * the same. A version on disk with this text holds the author's own edits.
+   */
+  readonly unconfirmed: string | null;
   /** Whether the draft was last replaced from disk. */
   readonly external: boolean;
   /** How many times the draft was replaced by a version on disk. An editor takes each replacement. */
@@ -71,10 +76,15 @@ export type Message = Data.TaggedEnum<{
   ReadFailed: { readonly message: string };
   Edited: { readonly draft: string };
   AccessChanged: { readonly access: State.Document["access"] };
-  WriteStarted: { readonly content: string };
+  /** Autosave or the author asked to write the draft over `saved`. */
+  SaveRequested: {};
+  /** The author asked to write the draft over the conflict's version at `revision`. */
+  OverwriteRequested: { readonly revision: Version["revision"] };
   Written: { readonly saved: Version };
   WriteFailed: { readonly message: string };
   Removed: {};
+  /** The document's record left the workspace, with its view or alone. */
+  Withdrawn: {};
   Conflicted: { readonly current: Version | null };
   SavedVersionTaken: {};
 }>;
@@ -85,24 +95,53 @@ const version = (content: State.DocumentContent): Version => ({
   content: content.content,
 });
 
-/** Whether the draft holds edits that are not on disk. */
+/**
+ * Whether the draft may hold edits that are not on disk: it differs from the
+ * saved text, or a write failed and its text may stand on disk instead.
+ */
 export const dirty = (model: Model): boolean =>
-  model._tag === "Open" && model.draft !== model.saved.content;
+  model._tag === "Open" && (model.draft !== model.saved?.content || model.unconfirmed !== null);
+
+/**
+ * Whether the model holds work the author has not let go of: edits that may
+ * not be on disk, a write in flight, or a conflict.
+ */
+export const pending = (model: Model): boolean =>
+  dirty(model) || (model._tag === "Open" && model.phase._tag !== "Idle");
+
+/**
+ * Unsaved edits against `disk`, a version on disk the author has not taken.
+ * The edits stay. A version that holds the author's text becomes their base,
+ * the version they were made against leaves them unsaved, and any other is
+ * the conflict's version.
+ */
+const against = (model: Open, disk: Version): Model => {
+  if (disk.content === model.draft || disk.content === model.unconfirmed) {
+    return Model.Open({
+      ...model,
+      saved: disk,
+      phase: Phase.Idle(),
+      error: null,
+      unconfirmed: null,
+    });
+  }
+  return disk.revision === model.saved?.revision
+    ? Model.Open({ ...model, phase: Phase.Idle() })
+    : Model.Open({ ...model, phase: Phase.Conflict({ current: disk }) });
+};
 
 export function transition(model: Model, message: Message): Model {
   switch (message._tag) {
     case "Read": {
       const saved = version(message.content);
-      if (model._tag === "Open" && (model.phase._tag !== "Idle" || dirty(model))) {
-        // Unsaved edits stay. A version on disk that matches them, or the
-        // version they were made against, resolves a conflict. Any other is
-        // the conflict's version.
-        if (message.content.content === model.draft) {
-          return Model.Open({ ...model, saved, phase: Phase.Idle() });
+      if (model._tag === "Open") {
+        if (model.phase._tag !== "Idle" || dirty(model)) {
+          return against(model, saved);
         }
-        return saved.revision === model.saved.revision
-          ? Model.Open({ ...model, phase: Phase.Idle() })
-          : Model.Open({ ...model, phase: Phase.Conflict({ current: saved }) });
+        // A reread that trails a write the model already holds changes nothing.
+        if (saved.revision === model.saved?.revision) {
+          return Model.Open({ ...model, access: message.content.access, error: null });
+        }
       }
       return Model.Open({
         saved,
@@ -110,6 +149,7 @@ export function transition(model: Model, message: Message): Model {
         access: message.content.access,
         phase: Phase.Idle(),
         error: null,
+        unconfirmed: null,
         external: message.external,
         replaced: model._tag === "Open" ? model.replaced + 1 : 0,
       });
@@ -124,23 +164,40 @@ export function transition(model: Model, message: Message): Model {
       return model._tag === "Open" && model.access === "edit"
         ? Model.Open({ ...model, draft: message.draft, external: false })
         : model;
-    case "WriteStarted": {
-      if (model._tag !== "Open") {
+    case "SaveRequested":
+      return model._tag === "Open" &&
+        model.saved !== null &&
+        model.phase._tag === "Idle" &&
+        model.access === "edit" &&
+        dirty(model)
+        ? Model.Open({
+            ...model,
+            phase: Phase.Saving({ revision: model.saved.revision, content: model.draft }),
+            error: null,
+          })
+        : model;
+    case "OverwriteRequested": {
+      if (model._tag !== "Open" || model.access !== "edit" || model.phase._tag !== "Conflict") {
         return model;
       }
-      const { phase } = model;
-      const next =
-        phase._tag === "Conflict" && phase.current !== null
-          ? Phase.Overwriting({ current: phase.current, content: message.content })
-          : Phase.Saving({ content: message.content });
-      return Model.Open({ ...model, phase: next, error: null });
+      const { current } = model.phase;
+      return current?.revision === message.revision
+        ? Model.Open({
+            ...model,
+            phase: Phase.Overwriting({ current, content: model.draft }),
+            error: null,
+          })
+        : model;
     }
     case "Written":
       return model._tag === "Open"
-        ? Model.Open({ ...model, saved: message.saved, phase: Phase.Idle() })
+        ? Model.Open({ ...model, saved: message.saved, phase: Phase.Idle(), unconfirmed: null })
         : model;
     case "WriteFailed":
-      if (model._tag !== "Open") {
+      if (
+        model._tag !== "Open" ||
+        (model.phase._tag !== "Saving" && model.phase._tag !== "Overwriting")
+      ) {
         return model;
       }
       return Model.Open({
@@ -150,16 +207,30 @@ export function transition(model: Model, message: Message): Model {
             ? Phase.Conflict({ current: model.phase.current })
             : Phase.Idle(),
         error: message.message,
+        unconfirmed: model.phase.content,
       });
     case "Removed":
       if (model._tag === "Open" && (dirty(model) || model.phase._tag === "Conflict")) {
         return Model.Open({ ...model, phase: Phase.Conflict({ current: null }) });
       }
       return Model.Unavailable({ message: "The file is no longer on disk." });
+    case "Withdrawn":
+      if (model._tag === "Open" && (dirty(model) || model.phase._tag === "Conflict")) {
+        return Model.Open({
+          ...model,
+          saved: null,
+          phase: Phase.Conflict({ current: null }),
+          unconfirmed: null,
+        });
+      }
+      return Model.Unavailable({ message: "The document is no longer in the view." });
     case "Conflicted":
-      return model._tag === "Open"
-        ? Model.Open({ ...model, phase: Phase.Conflict({ current: message.current }) })
-        : model;
+      if (model._tag !== "Open") {
+        return model;
+      }
+      return message.current === null
+        ? Model.Open({ ...model, phase: Phase.Conflict({ current: null }) })
+        : against(model, message.current);
     case "SavedVersionTaken": {
       if (model._tag !== "Open" || model.phase._tag !== "Conflict") {
         return model;
@@ -174,6 +245,7 @@ export function transition(model: Model, message: Message): Model {
         draft: current.content,
         phase: Phase.Idle(),
         error: null,
+        unconfirmed: null,
         external: true,
         replaced: model.replaced + 1,
       });
@@ -209,7 +281,7 @@ export function status(model: Model): Status {
           if (model.error !== null) {
             return "error";
           }
-          if (model.draft !== model.saved.content) {
+          if (dirty(model)) {
             return "unsaved";
           }
           return model.external ? "external" : "saved";
@@ -219,7 +291,10 @@ export function status(model: Model): Status {
 
 export interface Interface {
   readonly model: Atom.Atom<Model>;
-  /** Replace the draft. It is written 350 ms after the last edit. */
+  /**
+   * Replace the draft. It is written 350 ms after the last edit, or as soon
+   * as a write in flight or a conflict lets it be written after that.
+   */
   readonly edit: (draft: string) => void;
   /** Write the draft now. */
   readonly save: () => void;
@@ -233,12 +308,17 @@ export interface Interface {
 }
 
 type Command =
-  | { readonly kind: "save" }
-  | { readonly kind: "overwrite"; readonly revision: Version["revision"] }
+  | { readonly kind: "save"; readonly edit: number }
+  | { readonly kind: "overwrite"; readonly edit: number; readonly revision: Version["revision"] }
+  | { readonly kind: "withdrawn" }
   | { readonly kind: "changed" };
 
 const isConflict = (error: Workspace.CommandError): error is Api.SourceConflictProblem =>
   Schema.is(Api.SourceConflictProblem)(error);
+
+/** Whether a save would write the draft now. */
+const writable = (model: Model): boolean =>
+  model._tag === "Open" && model.phase._tag === "Idle" && model.access === "edit" && dirty(model);
 
 /** The document at `address`, until the scope that runs `make` closes. */
 export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
@@ -246,10 +326,24 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
   const registry = yield* AtomRegistry.AtomRegistry;
   const current = Atom.make<Model>(Model.Loading());
   yield* Atom.mount(current);
-  const dispatch = (message: Message) =>
-    registry.update(current, (model) => transition(model, message));
   const commands = yield* Queue.unbounded<Command>();
-  const edits = yield* Queue.sliding<void>(1);
+  const edits = yield* Queue.sliding<number>(1);
+  // A due save may still be queued behind a request when typing resumes.
+  let edit = 0;
+  // A save asked for while the draft could not be written, or whose write met
+  // a version on disk instead, waited out its 350 ms already. It starts once
+  // the draft can be written, and an edit hands the draft back to autosave.
+  let owed = false;
+  const dispatch = (message: Message) => {
+    registry.update(current, (model) => transition(model, message));
+    const model = registry.get(current);
+    if (!dirty(model)) {
+      owed = false;
+    } else if (owed && writable(model)) {
+      owed = false;
+      Queue.offerUnsafe(commands, { kind: "save", edit });
+    }
+  };
 
   /** The document's record in the workspace's records. */
   const record = (state: State.State): State.Document | undefined =>
@@ -263,91 +357,99 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
       }),
     );
 
-  const write = (against: Version, content: string) =>
+  const write = (revision: Version["revision"], content: string) =>
+    workspace.writeDocument({ document: address, revision, content }).pipe(
+      Effect.match({
+        onSuccess: (document) =>
+          dispatch(
+            Message.Written({ saved: { revision: document.revision ?? revision, content } }),
+          ),
+        onFailure: (error) => {
+          if (!isConflict(error)) {
+            dispatch(Message.WriteFailed({ message: describe(error) }));
+            return;
+          }
+          const model = registry.get(current);
+          owed = model._tag === "Open" && model.draft === content;
+          dispatch(
+            Message.Conflicted({
+              current: error.document === null ? null : version(error.document),
+            }),
+          );
+        },
+      }),
+    );
+
+  /**
+   * Ask the model to start a write and send the write it started. The model
+   * decides in the same step that it enters the write, so nothing the author
+   * does between the request and the write can change what is written.
+   */
+  const start = (request: Message) =>
     Effect.suspend(() => {
-      dispatch(Message.WriteStarted({ content }));
-      return workspace
-        .writeDocument({ document: address, revision: against.revision, content })
-        .pipe(
-          Effect.match({
-            onSuccess: (document) => {
-              dispatch(
-                Message.Written({
-                  saved: { revision: document.revision ?? against.revision, content },
-                }),
-              );
-              // Edits made while the write was in flight are written next.
-              if (dirty(registry.get(current))) {
-                Queue.offerUnsafe(edits, undefined);
-              }
-            },
-            onFailure: (error) =>
-              dispatch(
-                isConflict(error)
-                  ? Message.Conflicted({
-                      current: error.document === null ? null : version(error.document),
-                    })
-                  : Message.WriteFailed({ message: describe(error) }),
-              ),
-          }),
-        );
+      dispatch(request);
+      const model = registry.get(current);
+      if (model._tag !== "Open") {
+        return Effect.void;
+      }
+      // Only `run` starts writes, one at a time, so a write phase is this one.
+      switch (model.phase._tag) {
+        case "Saving":
+          owed = false;
+          return write(model.phase.revision, model.phase.content);
+        case "Overwriting":
+          owed = false;
+          return write(model.phase.current.revision, model.phase.content);
+        default:
+          owed ||= request._tag === "SaveRequested" && dirty(model);
+          return Effect.void;
+      }
     });
 
-  /** The revision of the last record the stream reported, once it reported one. */
-  let streamed: string | null | undefined;
-
   const run = Effect.fnUntraced(function* (command: Command) {
-    const model = registry.get(current);
-    if (model._tag !== "Open") {
-      if (command.kind === "changed" && model._tag === "Unavailable") {
-        yield* read(true);
-      }
-      return;
-    }
     switch (command.kind) {
       case "save":
-        if (model.phase._tag === "Idle" && model.access === "edit" && dirty(model)) {
-          yield* write(model.saved, model.draft);
+        if (command.edit === edit) {
+          yield* start(Message.SaveRequested());
         }
         return;
       case "overwrite":
-        if (
-          model.access === "edit" &&
-          model.phase._tag === "Conflict" &&
-          model.phase.current?.revision === command.revision
-        ) {
-          yield* write(model.phase.current, model.draft);
+        if (command.edit === edit) {
+          yield* start(Message.OverwriteRequested({ revision: command.revision }));
         }
         return;
+      case "withdrawn":
+        return dispatch(Message.Withdrawn());
       case "changed": {
-        const document = Option.getOrUndefined(
-          Option.flatMapNullishOr(yield* workspace.current, record),
-        );
-        if (document === undefined) {
+        const model = registry.get(current);
+        const records = yield* workspace.current;
+        if (model._tag === "Loading" || Option.isNone(records)) {
           return;
+        }
+        const document = record(records.value);
+        if (document === undefined) {
+          dispatch(Message.Withdrawn());
+          return;
+        }
+        if (model._tag === "Unavailable") {
+          return yield* read(true);
         }
         if (document.access !== model.access) {
           dispatch(Message.AccessChanged({ access: document.access }));
         }
         const { phase } = model;
-        const first = streamed === undefined;
-        streamed = document.revision;
         // During a conflict the latest version on disk is the conflict's,
-        // so a later return to the draft's base is a change to read. The
-        // stream's first record can trail a write's answer, so its base
-        // revision carries nothing new.
-        const latest =
-          phase._tag === "Conflict" || phase._tag === "Overwriting"
-            ? phase.current?.revision
-            : model.saved.revision;
+        // so a later return to the draft's base is a change to read. A record
+        // that trails a write's answer reads back the revision the model
+        // holds, which changes nothing.
+        const latest = phase._tag === "Conflict" ? phase.current?.revision : model.saved?.revision;
         if (document.revision === null) {
           dispatch(Message.Removed());
           return;
         }
-        if (document.revision === latest || (first && document.revision === model.saved.revision)) {
-          return;
+        if (document.revision !== latest) {
+          yield* read(true);
         }
-        yield* read(true);
       }
     }
   });
@@ -360,26 +462,37 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
   yield* Effect.forkScoped(
     Stream.fromQueue(edits).pipe(
       Stream.debounce("350 millis"),
-      Stream.runForEach(() => Queue.offer(commands, { kind: "save" })),
+      Stream.runForEach((edit) => Queue.offer(commands, { kind: "save", edit })),
     ),
   );
   yield* Effect.forkScoped(
     workspace.changes.pipe(
       Stream.map(record),
       Stream.changesWith((a, b) => a?.revision === b?.revision && a?.access === b?.access),
-      Stream.runForEach(() => Queue.offer(commands, { kind: "changed" })),
+      Stream.runForEach((document) => {
+        if (document === undefined) {
+          // The path can return with the same revision before a pending read
+          // finishes. Invalidate queued writes now and preserve the removal.
+          edit += 1;
+          owed = false;
+          return Queue.offer(commands, { kind: "withdrawn" });
+        }
+        return Queue.offer(commands, { kind: "changed" });
+      }),
     ),
   );
   return {
     model: Atom.readable((get) => get(current)),
     edit: (draft) => {
+      owed = false;
+      edit += 1;
       dispatch(Message.Edited({ draft }));
-      Queue.offerUnsafe(edits, undefined);
+      Queue.offerUnsafe(edits, edit);
     },
-    save: () => Queue.offerUnsafe(commands, { kind: "save" }),
+    save: () => Queue.offerUnsafe(commands, { kind: "save", edit }),
     // A removed file leaves the document unavailable. The stream's next
     // revision for the record opens it again.
     takeSaved: () => dispatch(Message.SavedVersionTaken()),
-    overwrite: (revision) => Queue.offerUnsafe(commands, { kind: "overwrite", revision }),
+    overwrite: (revision) => Queue.offerUnsafe(commands, { kind: "overwrite", revision, edit }),
   } satisfies Interface;
 });

@@ -17,8 +17,9 @@ import type { Atom } from "effect/reactivity";
 
 import * as Client from "@marimo-studio/notebook/Client";
 import * as Api from "@marimo-studio/protocol/Workspace";
-import { Context, Data, Effect, Filter, Layer, Stream } from "effect";
+import { Context, Data, Effect, Filter, Layer, Schedule, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { HttpClientError } from "effect/http";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 
 import * as State from "./State.ts";
@@ -104,6 +105,16 @@ export const starterPreviewPath = (starter: typeof Api.Starter.Type): string | n
     ? null
     : `${Api.BASE_PATH}/starters/${encodeURIComponent(starter.id)}/preview?etag=${encodeURIComponent(starter.preview)}`;
 
+// A document may have no further stream updates after a lost read. Launch
+// links are single use, so each attempt must request a fresh key.
+const retryTransport = <A>(request: Effect.Effect<A, CommandError>) =>
+  Effect.retry(request, {
+    while: (error) =>
+      HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError",
+    times: 4,
+    schedule: Schedule.exponential("200 millis"),
+  });
+
 export const make: Effect.Effect<
   Interface,
   never,
@@ -174,9 +185,12 @@ export const make: Effect.Effect<
             }),
           ),
         ),
+        retryTransport,
       ),
     readDocument: ({ view, path }) =>
-      commands.owned(client.Workspace.readDocument({ params: { viewName: view, path } })),
+      commands
+        .owned(client.Workspace.readDocument({ params: { viewName: view, path } }))
+        .pipe(retryTransport),
     writeDocument: ({ document, revision, content }) =>
       keyed(["document.write", document.view, document.path, revision, content], (idempotencyKey) =>
         client.Workspace.writeDocument({
