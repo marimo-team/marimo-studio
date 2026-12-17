@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import signal
 import subprocess
 import sys
 import threading
@@ -21,6 +20,7 @@ import marimo_studio._processes.process_owner as process_owner
 import marimo_studio._processes.supervisor as process_supervisor
 
 from ..async_test_support import wait_for_event
+from ..process_test_support import kill_survivors, live_process, wait_until_dead
 
 pytestmark = pytest.mark.native_process
 
@@ -299,7 +299,7 @@ def test_process_supervisor_does_not_start_after_early_cancellation(
 
 def test_process_supervisor_cleans_descendants_after_the_worker_exits() -> None:
     supervisor = process_supervisor.ProcessSupervisor()
-    child_pid = 0
+    child = ""
 
     try:
         result = supervisor.run(
@@ -307,31 +307,22 @@ def test_process_supervisor_cleans_descendants_after_the_worker_exits() -> None:
                 sys.executable,
                 "-c",
                 (
-                    "import subprocess, sys; "
+                    "import psutil, subprocess, sys; "
                     "child = subprocess.Popen([sys.executable, '-c', "
                     "'import time; time.sleep(30)']); "
-                    "print(child.pid, flush=True)"
+                    "process = psutil.Process(child.pid); "
+                    "print(f'{process.pid}_{process.create_time()!r}', flush=True)"
                 ),
             ],
             timeout=5,
         )
-        child_pid = int(result.stdout)
-        deadline = time.monotonic() + 2
-        while _process_exists(child_pid) and time.monotonic() < deadline:
-            time.sleep(0.01)
+        child = result.stdout.decode().strip()
 
         assert result.returncode == 0
-        assert not _process_exists(child_pid)
+        wait_until_dead((child,), timeout=2)
     finally:
-        if child_pid and _process_exists(child_pid):
-            if os.name == "nt":
-                subprocess.run(
-                    ["taskkill", "/PID", str(child_pid), "/F"],
-                    check=False,
-                    capture_output=True,
-                )
-            else:
-                os.kill(child_pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        if child:
+            kill_survivors((child,))
 
 
 def test_process_supervisor_cleans_up_when_exit_observer_setup_fails(
@@ -382,10 +373,10 @@ def test_observer_setup_failure_terminates_a_fast_detached_descendant(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     marker = tmp_path / "detached-child.pid"
-    child_pid = 0
+    child = ""
 
     def fail_observer(_process: object) -> object:
-        _wait_for_pid(marker)
+        _wait_for_process(marker)
         raise RuntimeError("observer setup failed")
 
     monkeypatch.setattr(process_supervisor, "_ProcessExitObserver", fail_observer)
@@ -396,20 +387,22 @@ def test_observer_setup_failure_terminates_a_fast_detached_descendant(
                     sys.executable,
                     "-c",
                     (
-                        "import pathlib, subprocess, sys, time; "
+                        "import pathlib, psutil, subprocess, sys, time; "
                         "child = subprocess.Popen([sys.executable, '-c', "
                         "'import time; time.sleep(30)'], start_new_session=True); "
-                        f"pathlib.Path({str(marker)!r}).write_text(str(child.pid)); "
+                        "process = psutil.Process(child.pid); "
+                        f"pathlib.Path({str(marker)!r}).write_text("
+                        "f'{process.pid}_{process.create_time()!r}'); "
                         "time.sleep(30)"
                     ),
                 ],
                 timeout=30,
             )
-        child_pid = _wait_for_pid(marker)
-        assert not _process_exists(child_pid)
+        child = _wait_for_process(marker)
+        assert live_process(child) is None
     finally:
-        if child_pid and _process_exists(child_pid):
-            os.kill(child_pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        if child:
+            kill_survivors((child,))
 
 
 def test_process_supervisor_cleans_up_partially_started_readers(
@@ -687,7 +680,7 @@ def test_process_supervisor_terminates_detached_descendant_and_returns(
 ) -> None:
     supervisor = process_supervisor.ProcessSupervisor()
     marker = tmp_path / "detached-child.pid"
-    child_pid = 0
+    child = ""
     executor = ThreadPoolExecutor(max_workers=1)
 
     try:
@@ -697,28 +690,27 @@ def test_process_supervisor_terminates_detached_descendant_and_returns(
                 sys.executable,
                 "-c",
                 (
-                    "import pathlib, subprocess, sys; "
+                    "import pathlib, psutil, subprocess, sys; "
                     "child = subprocess.Popen([sys.executable, '-c', "
                     "'import time; time.sleep(30)'], start_new_session=True); "
-                    f"pathlib.Path({str(marker)!r}).write_text(str(child.pid)); "
-                    "print(child.pid, flush=True)"
+                    "process = psutil.Process(child.pid); "
+                    "identity = f'{process.pid}_{process.create_time()!r}'; "
+                    f"pathlib.Path({str(marker)!r}).write_text(identity); "
+                    "print(identity, flush=True)"
                 ),
             ],
             2,
         )
         result = future.result(timeout=5)
-        child_pid = int(result.stdout)
+        child = result.stdout.decode().strip()
 
         assert result.returncode == 0
-        deadline = time.monotonic() + 2
-        while _process_exists(child_pid) and time.monotonic() < deadline:
-            time.sleep(0.01)
-        assert not _process_exists(child_pid)
+        wait_until_dead((child,), timeout=2)
     finally:
-        if not child_pid and marker.is_file():
-            child_pid = int(marker.read_text(encoding="utf-8"))
-        if child_pid and _process_exists(child_pid):
-            os.kill(child_pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        if not child and marker.is_file():
+            child = marker.read_text(encoding="utf-8")
+        if child:
+            kill_survivors((child,))
         executor.shutdown(wait=True, cancel_futures=True)
 
 
@@ -731,7 +723,7 @@ def test_process_supervisor_terminates_detached_process_on_early_finish(
     supervisor = process_supervisor.ProcessSupervisor()
     marker = tmp_path / "detached-child.pid"
     executor = ThreadPoolExecutor(max_workers=1)
-    child_pid = 0
+    child = ""
     try:
         future = executor.submit(
             supervisor.run,
@@ -739,56 +731,39 @@ def test_process_supervisor_terminates_detached_process_on_early_finish(
                 sys.executable,
                 "-c",
                 (
-                    "import pathlib, subprocess, sys, time; "
+                    "import pathlib, psutil, subprocess, sys, time; "
                     "child = subprocess.Popen([sys.executable, '-c', "
                     "'import time; time.sleep(30)'], start_new_session=True); "
-                    f"pathlib.Path({str(marker)!r}).write_text(str(child.pid)); "
+                    "process = psutil.Process(child.pid); "
+                    f"pathlib.Path({str(marker)!r}).write_text("
+                    "f'{process.pid}_{process.create_time()!r}'); "
                     "time.sleep(30)"
                 ),
             ],
             # The budget starts at launch, so it must outlast two interpreter starts.
             5 if finish == "timeout" else 30,
         )
-        child_pid = _wait_for_pid(marker, timeout=15)
+        child = _wait_for_process(marker, timeout=15)
         if finish == "cancel":
             supervisor.cancel()
         result = future.result(timeout=30)
 
         assert result.timed_out is (finish == "timeout")
-        deadline = time.monotonic() + 2
-        while _process_exists(child_pid) and time.monotonic() < deadline:
-            time.sleep(0.01)
-        assert not _process_exists(child_pid)
+        wait_until_dead((child,), timeout=2)
     finally:
-        if child_pid and _process_exists(child_pid):
-            os.kill(child_pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        if child:
+            kill_survivors((child,))
         executor.shutdown(wait=True, cancel_futures=True)
 
 
-def _process_exists(pid: int) -> bool:
-    if os.name == "nt":
-        result = subprocess.run(
-            ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        return f'"{pid}"' in result.stdout
-    result = subprocess.run(
-        ["ps", "-o", "stat=", "-p", str(pid)],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    state = result.stdout.strip()
-    return bool(state) and not state.startswith("Z")
-
-
-def _wait_for_pid(marker: Path, timeout: float = 2) -> int:
+def _wait_for_process(marker: Path, timeout: float = 2) -> str:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
-            return int(marker.read_text(encoding="utf-8"))
-        except (FileNotFoundError, ValueError):
-            time.sleep(0.01)
-    pytest.fail(f"Process PID was not published to {marker}")
+            identity = marker.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            identity = ""
+        if identity:
+            return identity
+        time.sleep(0.01)
+    pytest.fail(f"Process identity was not published to {marker}")
