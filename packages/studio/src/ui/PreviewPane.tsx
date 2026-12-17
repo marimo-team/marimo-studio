@@ -111,7 +111,11 @@ const StatusPanel = ({
 };
 
 const decodeViewShown = Schema.decodeUnknownOption(
-  Schema.Struct({ type: Schema.Literal(Entry.VIEW_SHOWN), view: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal(Entry.VIEW_SHOWN),
+    view: Schema.String,
+    revision: Schema.String,
+  }),
 );
 
 /** The scheme and host of `url`, which every view origin of one Studio shares. */
@@ -150,14 +154,20 @@ const Frames = ({
       }
       const [key, frame] = entry;
       if (shown.value.view === view.name && event.origin === new URL(frame.src).origin) {
-        preview.shown(key);
+        if (
+          model.phase.kind === "loading" &&
+          shown.value.revision === model.phase.frame.revision &&
+          shown.value.revision === view.revision
+        ) {
+          preview.shown(key);
+        }
       } else if (key === model.shown?.key) {
         onShow(shown.value.view);
       }
     };
     window.addEventListener("message", follow);
     return () => window.removeEventListener("message", follow);
-  }, [onShow, preview, view.name, model.shown]);
+  }, [onShow, preview, view.name, view.revision, model]);
   return (
     <>
       {Preview.frames(model).map((frame) => (
@@ -177,7 +187,7 @@ const Frames = ({
           data-preview-revision={frame.revision}
           data-loading={frame !== model.shown || undefined}
           aria-hidden={frame !== model.shown || undefined}
-          tabIndex={frame !== model.shown ? -1 : undefined}
+          inert={frame !== model.shown}
         />
       ))}
       {status === null ? null : (
