@@ -80,16 +80,24 @@ let opened = 0;
 /**
  * Open a preview frame of one view in the shell's tab. Frames share the tab's
  * session storage, a later frame has a later time origin, and the frame
- * clamps its scroll position to its content's height.
+ * clamps its scroll position to its content's height. As in a browser, the
+ * frame fires `scroll` once a step ends, after the page's own handlers ran.
  */
 const open = () => {
   const { window } = new JSDOM();
   let height = VIEWPORT;
   let y = 0;
+  let scrolled = false;
   const scrollTo = (_x: number, next: number) => {
     const clamped = Math.max(0, Math.min(next, height - VIEWPORT));
     if (clamped !== y) {
       y = clamped;
+      scrolled = true;
+    }
+  };
+  const render = () => {
+    if (scrolled) {
+      scrolled = false;
       window.dispatchEvent(new window.Event("scroll"));
     }
   };
@@ -100,10 +108,7 @@ const open = () => {
     scrollY: { get: () => y },
     scrollTo: { value: scrollTo },
   });
-  // The page runs in its frame's realm, whose listeners take its own `AbortSignal`.
-  vi.stubGlobal("AbortController", window.AbortController);
   Revisions.previewScroll(window);
-  vi.stubGlobal("AbortController", AbortController);
   return {
     get scrollY() {
       return y;
@@ -113,11 +118,13 @@ const open = () => {
       height = next;
       scrollTo(0, y);
       resizes.get(window.document.body)?.();
+      render();
     },
     /** The user scrolls the frame to `next` with the mouse wheel. */
     wheel(next: number) {
       window.dispatchEvent(new window.Event("wheel"));
       scrollTo(0, next);
+      render();
     },
   };
 };
@@ -174,6 +181,19 @@ describe("preview scroll", () => {
     shown.wheel(1500);
     loading.resize(2000);
     assert.strictEqual(loading.scrollY, 1500);
+  });
+
+  it("follows a scroll of the shown frame after a hidden frame restores the position", () => {
+    const shown = scrolled(800);
+    const hidden = open();
+    hidden.resize(2000);
+    assert.strictEqual(hidden.scrollY, 800);
+    shown.wheel(1500);
+
+    // The shell discards the hidden frame and opens the next revision.
+    const latest = open();
+    latest.resize(2000);
+    assert.strictEqual(latest.scrollY, 1500);
   });
 
   it("stops restoring once the user scrolls the frame", () => {

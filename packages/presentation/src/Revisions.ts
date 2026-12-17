@@ -95,39 +95,48 @@ export function takeScroll(window: Window): readonly [number, number] | null {
  * their height, and the shell can start the next frame before this one
  * reaches the position. So the frame scrolls to the saved position each time
  * its content resizes, and leaves that position saved for the next frame. It
- * stops when it reaches the position or the user scrolls it, and saves its
- * own scroll position from then on.
+ * stops when it reaches the position or the user scrolls it.
+ *
+ * The shell keeps a frame inert until it shows the frame, so only the shown
+ * frame receives input. A frame saves its scroll position once the user acts
+ * in it. Scrolls the frame makes itself, restoring or clamping to its
+ * content, save nothing, so a hidden frame never replaces the position of
+ * the frame on screen.
  */
 export function previewScroll(window: Window): void {
-  const restoring = new AbortController();
-  window.addEventListener(
-    "scroll",
-    () => {
-      if (restoring.signal.aborted) {
-        saveScroll(window);
-      }
-    },
-    { passive: true },
-  );
-  if (readScroll(window) === null) {
-    restoring.abort();
-    return;
-  }
+  let phase: "restoring" | "resting" | "owning" =
+    readScroll(window) === null ? "resting" : "restoring";
   const observer = new ResizeObserver(() => {
     const target = readScroll(window);
     if (target !== null) {
       window.scrollTo(target.x, target.y);
     }
     if (target === null || (window.scrollX === target.x && window.scrollY === target.y)) {
-      stop();
+      enter("resting");
     }
   });
-  function stop() {
-    observer.disconnect();
-    restoring.abort();
+  function enter(next: "resting" | "owning") {
+    if (phase === "restoring") {
+      observer.disconnect();
+    }
+    if (phase !== "owning") {
+      phase = next;
+    }
   }
-  for (const event of ["wheel", "touchstart", "pointerdown", "keydown", "pagehide"]) {
-    window.addEventListener(event, stop, { passive: true, signal: restoring.signal });
+  for (const event of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+    window.addEventListener(event, () => enter("owning"), { passive: true });
   }
-  observer.observe(window.document.body);
+  window.addEventListener("pagehide", () => enter("resting"));
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (phase === "owning") {
+        saveScroll(window);
+      }
+    },
+    { passive: true },
+  );
+  if (phase === "restoring") {
+    observer.observe(window.document.body);
+  }
 }

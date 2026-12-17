@@ -252,14 +252,9 @@ test("a shorter intermediate preview preserves the reading position for the next
     const title = preview(shell, "shell").locator("#title");
     const position = () => title.evaluate(() => window.scrollY);
     await expect(title).toHaveText("Article");
-    await title.evaluate(
-      () =>
-        new Promise<void>((resolve) => {
-          window.addEventListener("scroll", () => resolve(), { once: true });
-          window.scrollTo(0, 2400);
-        }),
-    );
-    expect(await position()).toBe(2400);
+    await title.hover();
+    await shell.mouse.wheel(0, 2400);
+    await expect.poll(position).toBe(2400);
 
     await writeFile(file, article("Excerpt", 40));
     await expect(title).toHaveText("Excerpt");
