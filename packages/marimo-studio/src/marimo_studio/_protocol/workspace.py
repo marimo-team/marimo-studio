@@ -1056,7 +1056,7 @@ class ViewLaunch(Struct, frozen=True):
     url: Annotated[
         str,
         Meta(
-            description="The launch page on the view's own origin, with a one-time key in\nits fragment, such as\n`http://127.0.0.1:53124/_studio/open?view=report#key=…`.\n"
+            description="The launch page on the view's own origin, with a one-time key in\nits fragment, such as\n`http://127.0.0.1:53124/_studio/open?view=report#key=…`, or, when\nStudio serves on the origin of marimo's editor, the view's page below a\npath token, relative to the shell's document, such as\n`../../v/<token>/report/`.\n"
         ),
     ]
     view: ViewName

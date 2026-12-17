@@ -21,7 +21,7 @@ host hold it through the `claim` the app passes.
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from dataclasses import dataclass
 from functools import partial
@@ -34,7 +34,11 @@ from marimo_studio._artifacts.paths import normalized_artifact_path
 from marimo_studio._artifacts.retention import ArtifactIntegrityError, ArtifactLease
 from marimo_studio._delivery.pages.assets import ASSETS_PATH
 from marimo_studio._delivery.pages.browser import BrowserWheel, configuration
-from marimo_studio._delivery.pages.html import runtime_document, site_document
+from marimo_studio._delivery.pages.html import (
+    NO_HEADERS,
+    runtime_document,
+    site_document,
+)
 from marimo_studio._delivery.published import grant_for
 from marimo_studio._gateway import pages
 from marimo_studio._gateway.files import (
@@ -185,12 +189,15 @@ class ViewOrigin:
         target: Target,
         *,
         claim: Claim,
-        framing: tuple[str, ...],
+        framing: tuple[str, ...] | None,
+        headers: Mapping[str, str] = NO_HEADERS,
     ) -> None:
         """Answer an admitted request. `framing` holds the origins that may
         frame the views' pages beside the view origin's own, such as the
-        Studio shell's."""
-        ancestors = " ".join(framing) or "'self'"
+        Studio shell's, or is None when the pages follow the framing of the
+        page that embeds them. Each entry document names `headers`, which
+        every request of its page carries."""
+        ancestors = None if framing is None else " ".join(framing) or "'self'"
         reading = scope["method"] in _READS
         segment, rest = target.segment, target.rest
         if segment == "_studio":
@@ -348,7 +355,7 @@ class ViewOrigin:
                 artifact_path(served.artifact, unquote(rest)) if alias is None else None
             )
             if path is not None:
-                await self._file(scope, send, target, path, framing, ancestors)
+                await self._file(scope, send, target, path, framing, ancestors, headers)
                 return
             if below.startswith((VIRTUAL_FILES, PUBLIC_FILES)):
                 async with claim(alias) as upstream:
@@ -423,8 +430,9 @@ class ViewOrigin:
         send: Send,
         target: Target,
         path: PurePosixPath,
-        framing: tuple[str, ...],
-        ancestors: str,
+        framing: tuple[str, ...] | None,
+        ancestors: str | None,
+        headers: Mapping[str, str],
     ) -> None:
         lease = await self.views.lease(target.segment)
         if lease is None:
@@ -443,6 +451,7 @@ class ViewOrigin:
                     self.site,
                     target.segment,
                     self._recorded,
+                    headers,
                 )
                 if document is None:
                     await pages.send_page(
@@ -466,7 +475,7 @@ class ViewOrigin:
         view: str,
         below: str,
         claim: Claim,
-        ancestors: str,
+        ancestors: str | None,
     ) -> None:
         """Answer one rendered file of `view`, named below `RENDERS_PATH` as
         `<bundle id>/<file path>`."""
@@ -535,11 +544,13 @@ async def _document(
     site: Site | None,
     page: str,
     recorded: Callable[[str], bool],
+    headers: Mapping[str, str],
 ) -> str | None:
     """An HTML file of the artifact, with the runtime when it is the entry
-    document, `root` naming the view's root relative to the document, and
-    the URL of the `browser` host's configuration when the notebook runs in
-    the browser. None when its bytes fail verification."""
+    document, `root` naming the view's root relative to the document, the
+    URL of the `browser` host's configuration when the notebook runs in the
+    browser, and the `headers` its page's requests carry. None when its
+    bytes fail verification."""
     try:
         source = await anyio.to_thread.run_sync(lease.read_text, path)
     except ArtifactIntegrityError as error:
@@ -573,6 +584,7 @@ async def _document(
             root=root,
             browser=browser,
             variables=lease.artifact.declared.variables,
+            headers=headers,
         )
     return source
 
@@ -581,7 +593,7 @@ async def _send_document(
     scope: Scope,
     send: Send,
     document: str,
-    framing: tuple[str, ...],
+    framing: tuple[str, ...] | None,
     *,
     browser: bool,
 ) -> None:

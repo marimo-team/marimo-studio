@@ -29,7 +29,7 @@ export const fixtures = join(appDirectory, "fixtures");
 const manifest = JSON.parse(readFileSync(join(repository, "package.json"), "utf8")) as {
   readonly marimo: { readonly version: string };
 };
-const version = manifest.marimo.version;
+export const version = manifest.marimo.version;
 // The fixture notebook shows pandas DataFrames, Plotly charts, a matplotlib
 // figure, and an anywidget, and its views read DataFrames as Arrow.
 export const marimo = `uv run --no-project --with marimo==${version} --with pandas --with plotly --with matplotlib --with pyarrow --with anywidget marimo`;

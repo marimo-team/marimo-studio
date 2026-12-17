@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import pytest
 from starlette.applications import Starlette
+from starlette.authentication import AuthCredentials
 
+from marimo_studio._marimo_server.compose import on_editor_origin
 from marimo_studio._marimo_server.server import (
     Editor,
+    admitted,
     editor,
     editor_access_token,
 )
@@ -74,3 +78,58 @@ def test_a_missing_piece_leaves_studio_without_the_access_token() -> None:
         )
         is None
     )
+
+
+def test_the_editor_names_marimos_address_and_the_header_it_requires() -> None:
+    sessions = SessionManager(SessionMode.EDIT)
+    sessions.skew_protection_token = "skew-1"
+    state = {"port": 2718, "base_url": "/proxy/abc", "host": "0.0.0.0"}
+
+    protected = editor(application(**state, session_manager=sessions))
+    unprotected = editor(
+        application(**state, session_manager=sessions, skew_protection=False)
+    )
+
+    assert protected == Editor(
+        2718, "/proxy/abc", "0.0.0.0", (("Marimo-Server-Token", "skew-1"),)
+    )
+    assert unprotected == Editor(2718, "/proxy/abc", "0.0.0.0")
+
+
+@pytest.mark.parametrize(
+    ("host", "base", "at_loopback"),
+    [
+        ("127.0.0.1", "", True),
+        ("localhost", "", True),
+        ("::1", "", True),
+        ("127.0.0.1", "/notebooks", False),
+        ("0.0.0.0", "", False),
+        ("notebooks.example.com", "", False),
+    ],
+)
+def test_studio_serves_on_the_editors_origin_unless_marimo_is_at_a_loopback_root(
+    host: str, base: str, at_loopback: bool
+) -> None:
+    address = Editor(2718, base, host)
+
+    assert on_editor_origin(address, "") is not at_loopback
+    assert on_editor_origin(address, "editor") is True
+    assert on_editor_origin(address, "loopback") is False
+
+
+def test_without_a_token_marimo_opens_its_editor_routes_to_any_credential() -> None:
+    app = application(
+        enable_auth=False,
+        session_manager=SessionManager(auth_token=AuthToken("")),
+    )
+
+    first, second = editor_access_token(app), editor_access_token(app)
+
+    assert first and second
+
+
+def test_a_request_marimo_admitted_to_its_editor_is_admitted() -> None:
+    assert admitted({"type": "http", "auth": AuthCredentials(["read", "edit"])})
+    assert not admitted({"type": "http", "auth": AuthCredentials(["read"])})
+    assert not admitted({"type": "http", "auth": AuthCredentials()})
+    assert not admitted({"type": "http"})

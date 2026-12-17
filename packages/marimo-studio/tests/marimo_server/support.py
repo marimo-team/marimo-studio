@@ -16,6 +16,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import cast
 from urllib.parse import parse_qs, urlsplit
 
 import anyio
@@ -23,20 +24,25 @@ import httpx
 import pytest
 from marimo_export.host import HostRecord
 from starlette.applications import Starlette
+from starlette.authentication import AuthCredentials
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import (
     HTMLResponse,
     JSONResponse,
+    PlainTextResponse,
     RedirectResponse,
     Response,
     StreamingResponse,
 )
 from starlette.routing import Route
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 import marimo_studio._marimo_server.compose as compose_module
 from marimo_studio._composition import Attached
 from marimo_studio._delivery.asgi_client import client_for
 from marimo_studio._gateway.files import Assets
+from marimo_studio._gateway.mounted import Mounted
 from marimo_studio._marimo_server.dock import Dock
 from marimo_studio._marimo_server.extension import lifespan, middleware
 from marimo_studio._marimo_server.runtime import EditorStudio
@@ -70,6 +76,7 @@ class SessionManager:
     def __init__(self, mode: object = SessionMode.EDIT, auth_token: object = None):
         self.mode = mode
         self.auth_token = auth_token
+        self.skew_protection_token: object = None
 
 
 class Stream:
@@ -87,11 +94,32 @@ class Stream:
 ETAG = f'"{hashlib.sha256(DOCUMENT.encode()).hexdigest()}"'
 
 
-def marimo_app(stream: Stream, mode: SessionMode = SessionMode.EDIT) -> Starlette:
+SIGNED_OUT = {"X-Signed-Out": "1"}
+"""Headers of a request marimo's authentication does not admit."""
+
+
+class Authentication:
+    """marimo's authentication middleware, which runs before Studio's: it
+    admits every request to the editor, as under `--no-token`, except one
+    that carries `SIGNED_OUT`."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            signed_out = any(name == b"x-signed-out" for name, _ in scope["headers"])
+            scope["auth"] = AuthCredentials([] if signed_out else ["read", "edit"])
+        await self.app(scope, receive, send)
+
+
+def marimo_app(
+    stream: Stream, mode: SessionMode = SessionMode.EDIT, base: str = ""
+) -> Starlette:
     """marimo's server as Studio meets it: routes, state, and middleware,
-    serving sessions in `mode`. Like marimo, the editor redirects a request
-    with an `access_token` to the same page without it, and answers a
-    matching `If-None-Match` with `304`."""
+    serving sessions in `mode` below prefix `base`. Like marimo, the editor
+    redirects a request with an `access_token` to the same page without it,
+    and answers a matching `If-None-Match` with `304`."""
     etag = ETAG
 
     async def editor(request: Request) -> Response:
@@ -114,15 +142,15 @@ def marimo_app(stream: Stream, mode: SessionMode = SessionMode.EDIT) -> Starlett
 
     app = Starlette(
         routes=[
-            Route("/", editor),
-            Route("/auth/login", login),
-            Route("/events", events),
-            Route("/api/data", data),
+            Route(f"{base}/", editor),
+            Route(f"{base}/auth/login", login),
+            Route(f"{base}/events", events),
+            Route(f"{base}/api/data", data),
         ],
-        middleware=[middleware],
+        middleware=[Middleware(Authentication), middleware],
     )
     app.state.port = PORT
-    app.state.base_url = ""
+    app.state.base_url = base
     app.state.session_manager = SessionManager(mode)
     return app
 
@@ -144,6 +172,7 @@ class Fakes:
     crash: anyio.Event | None = None
     closing: anyio.Event | None = None
     composed: list[Path] = field(default_factory=list)
+    mounted: bool = False
 
     async def find(self) -> HostRecord | None:
         return RECORD if self.found else None
@@ -167,12 +196,43 @@ class Fakes:
             async with anyio.create_task_group() as tasks:
                 if crash is not None:
                     tasks.start_soon(_server_until, crash)
-                yield Attached(lambda at: f"http://{at}:4100/open#key=shell-{count}")
+                yield (
+                    Attached(
+                        lambda _at: f"s/shell-{count}/", _mounted(f"shell-{count}")
+                    )
+                    if self.mounted
+                    else Attached(lambda at: f"http://{at}:4100/open#key=shell-{count}")
+                )
                 tasks.cancel_scope.cancel()
         finally:
             if closing is not None:
                 with anyio.CancelScope(shield=True):
                     await closing.wait()
+
+
+class FakeMounted:
+    """Studio on the editor's origin, as the dock reaches it: the shell
+    under token `token` answers with the path below `/_studio/` it got."""
+
+    def __init__(self, token: str) -> None:
+        self._token = token
+
+    def serves(self, below: str) -> bool:
+        return below.startswith(f"s/{self._token}/")
+
+    async def answer(
+        self, scope: Scope, receive: Receive, send: Send, below: str
+    ) -> None:
+        del receive
+        await PlainTextResponse(below)(scope, _nothing, send)
+
+
+async def _nothing() -> Message:
+    return {"type": "http.request", "body": b"", "more_body": False}
+
+
+def _mounted(token: str) -> Mounted:
+    return cast(Mounted, FakeMounted(token))
 
 
 async def _server_until(crash: anyio.Event) -> None:
@@ -183,8 +243,11 @@ async def _server_until(crash: anyio.Event) -> None:
 OpenDock = Callable[[Starlette], AbstractAsyncContextManager["Dock | None"]]
 
 
-def dock_over(fakes: Fakes, assets: Path, reports: list[str]) -> OpenDock:
-    """`open_dock` with the runtime over `fakes`."""
+def dock_over(
+    fakes: Fakes, assets: Path, reports: list[str], *, base: str = ""
+) -> OpenDock:
+    """`open_dock` with the runtime over `fakes`, on the editor's origin
+    when `fakes.mounted`, below prefix `base`."""
 
     @asynccontextmanager
     async def open_dock(_app: Starlette) -> AsyncGenerator[Dock | None]:
@@ -197,7 +260,9 @@ def dock_over(fakes: Fakes, assets: Path, reports: list[str]) -> OpenDock:
             poll=0.01,
         )
         async with studio:
-            yield Dock(Editor(PORT, ""), studio, Assets(assets))
+            yield Dock(
+                Editor(PORT, base), studio, Assets(assets), mounted=fakes.mounted
+            )
 
     return open_dock
 
@@ -208,11 +273,12 @@ async def serving(
     open_dock: OpenDock,
     stream: Stream | None = None,
     mode: SessionMode = SessionMode.EDIT,
+    base: str = "",
 ) -> AsyncGenerator[httpx.AsyncClient]:
-    """A client of marimo's server in `mode` with Studio's entry points,
-    while the lifespan holds."""
+    """A client of marimo's server in `mode` below prefix `base` with
+    Studio's entry points, while the lifespan holds."""
     monkeypatch.setattr(compose_module, "open_dock", open_dock)
-    app = marimo_app(stream or Stream(), mode)
+    app = marimo_app(stream or Stream(), mode, base)
     async with lifespan(app), client_for(app, port=PORT) as (http, _):
         yield http
 
@@ -230,14 +296,17 @@ async def exchange(
     *,
     wait: float = 1.0,
     host: str = f"127.0.0.1:{PORT}",
+    base: str = "",
+    headers: dict[str, str] | None = None,
 ) -> httpx.Response:
     """What the dock sends to learn where Studio stands for its page."""
     return await http.get(
-        f"/_studio/dock?wait={wait}",
+        f"{base}/_studio/dock?wait={wait}",
         headers={
             "Marimo-Studio-Dock": key,
             "Sec-Fetch-Site": "same-origin",
             "Host": host,
+            **(headers or {}),
         },
     )
 

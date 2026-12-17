@@ -5,6 +5,7 @@
 | `/` | marimo's editor document, with the dock's script before `</body>` |
 | `/_studio/dock.js` | The dock, a module from Studio's browser assets |
 | `/_studio/dock` | Where Studio stands for the page that holds a dock key |
+| `/_studio/s/...`, `/_studio/v/...` | Studio on the editor's origin, as `Mounted` |
 
 Every other request reaches marimo untouched, streaming as marimo sends it.
 
@@ -13,9 +14,14 @@ key in the document reaches only that viewer. The dock sends the key in the
 `Marimo-Studio-Dock` header of a `GET`, because marimo refuses a `POST`
 without the token its own frontend sends. The editor document carries a key
 each time, so it is served fresh: Studio drops marimo's `ETag` and the
-request's `If-None-Match`, and the document is `no-store`. Studio's origins
-answer only at loopback names, so a page reached at another address gets no
-dock.
+request's `If-None-Match`, and the document is `no-store`. The script names
+the dock's paths relative to the document, so they hold below any prefix.
+
+With Studio's pages on loopback origins of their own, a page reached at
+another address gets no dock, since its browser cannot reach them. With
+Studio's pages on the editor's origin, every page gets the dock, and every
+request below `/_studio/` but the script needs marimo's authentication to
+admit it to the editor.
 """
 
 from __future__ import annotations
@@ -34,12 +40,13 @@ from marimo_studio._gateway.origin import Origin, loopback_name
 from marimo_studio._gateway.problems import send_problem
 from marimo_studio._host.capability import Receive, Scope, Send, header
 from marimo_studio._marimo_server.runtime import EditorStudio
-from marimo_studio._marimo_server.server import Editor
+from marimo_studio._marimo_server.server import Editor, admitted
 from marimo_studio._protocol import protocol
 
 App = Callable[[Scope, Receive, Send], Awaitable[None]]
 Message = MutableMapping[str, Any]
 
+STUDIO_PATH = "/_studio/"
 SCRIPT_PATH = "/_studio/dock.js"
 EXCHANGE_PATH = "/_studio/dock"
 KEY_HEADER = b"marimo-studio-dock"
@@ -53,12 +60,21 @@ _BODY_END = b"</body>"
 
 class Dock:
     """The dock of `studio` in marimo's editor at `editor`, with the dock's
-    script from `assets`."""
+    script from `assets`. `mounted` says Studio serves its pages on the
+    editor's origin."""
 
-    def __init__(self, editor: Editor, studio: EditorStudio, assets: Assets) -> None:
+    def __init__(
+        self,
+        editor: Editor,
+        studio: EditorStudio,
+        assets: Assets,
+        *,
+        mounted: bool = False,
+    ) -> None:
         self._editor = editor
         self._studio = studio
         self._assets = assets
+        self._mounted = mounted
 
     async def answer(
         self, scope: Scope, receive: Receive, send: Send, app: App
@@ -72,14 +88,35 @@ class Dock:
             await self._script(scope, send)
         elif path == self._editor.path(EXCHANGE_PATH):
             await self._exchange(scope, send)
+        elif self._mounted and path.startswith(self._editor.path(STUDIO_PATH)):
+            await self._below(scope, receive, send)
         elif (
             scope["method"] == "GET"
             and path == self._editor.path("/")
-            and self._at_loopback(scope)
+            and (self._mounted or self._at_loopback(scope))
         ):
             await self._editor_document(scope, receive, send, app)
         else:
             await app(scope, receive, send)
+
+    async def _below(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Answer a request for Studio on the editor's origin."""
+        if not admitted(scope):
+            await send_problem(send, _SIGN_IN)
+            return
+        raw = bytes(scope.get("raw_path") or scope["path"].encode()).decode("latin-1")
+        prefix = self._editor.path(STUDIO_PATH)
+        below = raw.removeprefix(prefix) if raw.startswith(prefix) else ""
+        mounted = self._studio.mounted(below)
+        if mounted is None:
+            await send_problem(
+                send,
+                protocol.NotFoundProblem(
+                    detail="This Studio link ended. Reload marimo's editor."
+                ),
+            )
+            return
+        await mounted.answer(scope, receive, send, below)
 
     def _at_loopback(self, scope: Scope) -> bool:
         name, _, port = (header(scope, b"host") or "").lower().rpartition(":")
@@ -101,7 +138,11 @@ class Dock:
             )
 
     async def _exchange(self, scope: Scope, send: Send) -> None:
-        refused = Origin(self._editor.port).refusal(scope, navigation=False)
+        refused = (
+            (None if admitted(scope) else _SIGN_IN)
+            if self._mounted
+            else Origin(self._editor.port).refusal(scope, navigation=False)
+        )
         if refused is not None:
             await send_problem(send, refused)
             return
@@ -201,10 +242,15 @@ class Dock:
 
     def _script_tag(self, key: str) -> bytes:
         return (
-            f'<script type="module" src="{escape(self._editor.path(SCRIPT_PATH))}"'
-            f' data-marimo-studio-dock="{escape(self._editor.path(EXCHANGE_PATH))}"'
+            f'<script type="module" src="{escape(SCRIPT_PATH.removeprefix("/"))}"'
+            f' data-marimo-studio-dock="{escape(EXCHANGE_PATH.removeprefix("/"))}"'
             f' data-key="{escape(key)}"></script>'
         ).encode()
+
+
+_SIGN_IN = protocol.UnauthorizedProblem(
+    detail="Open marimo's editor first, so marimo admits this browser"
+)
 
 
 def _is_document(start: Message) -> bool:

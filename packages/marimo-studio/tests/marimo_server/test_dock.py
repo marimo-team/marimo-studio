@@ -18,6 +18,7 @@ from .support import (
     DOCUMENT,
     ETAG,
     PORT,
+    SIGNED_OUT,
     Fakes,
     Stream,
     dock_key,
@@ -53,8 +54,8 @@ async def test_the_editor_document_carries_one_dock_script(
     body = response.text
     assert response.status_code == 200
     assert body.count("<script") == 1
-    assert body.count('data-marimo-studio-dock="/_studio/dock"') == 1
-    assert '<script type="module" src="/_studio/dock.js"' in body
+    assert body.count('data-marimo-studio-dock="_studio/dock"') == 1
+    assert '<script type="module" src="_studio/dock.js"' in body
     assert body.index("<script") < body.index("</body>")
     assert body.replace(body[body.index("<script") : body.index("</body>")], "") == (
         DOCUMENT
@@ -304,3 +305,58 @@ async def test_the_dock_script_comes_from_studios_assets(
     assert script.status_code == 200
     assert script.text == "export {};"
     assert script.headers["content-type"] == "text/javascript"
+
+
+# Studio on the editor's origin
+
+
+@pytest.fixture
+def mounted(tmp_path: Path) -> Fakes:
+    return Fakes({None: tmp_path / "analysis.py"}, mounted=True)
+
+
+@pytest.mark.parametrize("host", ["192.168.1.5:2718", "notebooks.example.com"])
+async def test_on_the_editors_origin_a_page_at_any_address_gets_the_dock(
+    monkeypatch: pytest.MonkeyPatch, mounted: Fakes, assets: Path, host: str
+) -> None:
+    base = "/proxy/abc"
+    async with serving(
+        monkeypatch, dock_over(mounted, assets, [], base=base), base=base
+    ) as http:
+        document = await http.get(f"{base}/", headers={"Host": host})
+        opened = await exchange(http, dock_key(document.text), host=host, base=base)
+        script = await http.get(f"{base}/_studio/dock.js", headers={"Host": host})
+
+    assert 'src="_studio/dock.js"' in document.text
+    assert opened.json() == {"state": "ready", "shell": "s/shell-1/"}
+    assert script.status_code == 200
+
+
+async def test_on_the_editors_origin_studio_answers_below_its_token(
+    monkeypatch: pytest.MonkeyPatch, mounted: Fakes, assets: Path
+) -> None:
+    async with serving(monkeypatch, dock_over(mounted, assets, [])) as http:
+        document = await http.get("/")
+        await exchange(http, dock_key(document.text))
+        shell = await http.get("/_studio/s/shell-1/api/workspace")
+        unknown = await http.get("/_studio/s/someone-else/")
+        marimo = await http.get("/api/data")
+
+    assert shell.text == "s/shell-1/api/workspace"
+    assert unknown.status_code == 404
+    assert marimo.json() == {"answer": 42}
+
+
+async def test_on_the_editors_origin_studio_needs_marimos_admission(
+    monkeypatch: pytest.MonkeyPatch, mounted: Fakes, assets: Path
+) -> None:
+    async with serving(monkeypatch, dock_over(mounted, assets, [])) as http:
+        document = await http.get("/")
+        key = dock_key(document.text)
+        refused = await exchange(http, key, headers=SIGNED_OUT)
+        opened = await exchange(http, key)
+        shell = await http.get("/_studio/s/shell-1/", headers=SIGNED_OUT)
+
+    assert refused.status_code == 401
+    assert opened.json()["state"] == "ready"
+    assert shell.status_code == 401
