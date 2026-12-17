@@ -765,7 +765,19 @@ class NotebookSource(Struct, frozen=True):
     )
     items: tuple[SourceItem, ...]
     path: str | None
-    status: Literal["connected", "offline", "ambiguous", "unavailable"]
+    status: Annotated[
+        Literal[
+            "connected",
+            "offline",
+            "ambiguous",
+            "unavailable",
+            "unauthorized",
+            "forbidden",
+        ],
+        Meta(
+            description="Whether Studio reads the notebook. `unauthorized` means the host refused Studio's bearer token, and `forbidden` that the token may not open the notebook."
+        ),
+    ]
     target: SourceTarget | None
     views: tuple[str, ...]
 

@@ -12,7 +12,8 @@ import msgspec
 
 from marimo_studio._host.errors import HostError
 from marimo_studio._protocol import protocol, workspace
-from marimo_studio._upstream.discovery import DiscoveryLocator, select
+from marimo_studio._upstream.configured import ConfiguredHost, status_of
+from marimo_studio._upstream.discovery import select
 from marimo_studio._upstream.inventory import inventory
 from marimo_studio._upstream.marimo import MarimoHost
 from marimo_studio._upstream.port import (
@@ -21,6 +22,11 @@ from marimo_studio._upstream.port import (
     TargetError,
     UpstreamHost,
 )
+from marimo_studio._upstream.targets import probe
+
+Status = Literal[
+    "connected", "offline", "ambiguous", "unavailable", "unauthorized", "forbidden"
+]
 
 
 @dataclass(frozen=True)
@@ -61,13 +67,14 @@ def public(target: Target) -> workspace.SourceTarget:
 async def inspect_sources(
     inputs: Sequence[Input],
     environment: Mapping[str, str] | None = None,
+    hosts: Sequence[ConfiguredHost] = (),
 ) -> workspace.SourceList:
-    probe = await DiscoveryLocator(environment=environment).probe()
+    found = await probe(environment, hosts)
     try:
         available = tuple(
             target
-            for catalog in probe.catalogs
-            if catalog.record.name != "Marimo Studio"
+            for catalog in found.catalogs
+            if catalog.name != "Marimo Studio"
             for target in catalog.targets
         )
         results: dict[str | None, workspace.NotebookSource] = {}
@@ -75,9 +82,7 @@ async def inspect_sources(
 
         async def read(source: Input) -> None:
             selected = None
-            status: Literal["connected", "offline", "ambiguous", "unavailable"] = (
-                "offline"
-            )
+            status: Status = "offline"
             items: tuple[workspace.SourceItem, ...] = ()
             try:
                 if source.active is not None and isinstance(
@@ -88,8 +93,8 @@ async def inspect_sources(
                     selected = next(
                         (
                             target
-                            for catalog in probe.catalogs
-                            if catalog.record.url.rstrip("/") == api_url
+                            for catalog in found.catalogs
+                            if catalog.url.rstrip("/") == api_url
                             for target in catalog.targets
                             if target.notebook_id == notebook_id
                         ),
@@ -97,8 +102,9 @@ async def inspect_sources(
                     )
                 elif source.binding is not None:
                     host_id, notebook_id = source.binding
+                    status = found.refused.get(host_id, status)
                     selected = select(
-                        probe.targets,
+                        found.targets,
                         notebook=None,
                         host_id=host_id,
                         notebook_id=notebook_id,
@@ -114,7 +120,7 @@ async def inspect_sources(
             connection = source.active
             if connection is None and selected is not None:
                 connection = (
-                    probe.owner_of(selected).host,
+                    found.owner_of(selected).host,
                     protocol.NotebookId(selected.notebook_id),
                 )
             if connection is not None:
@@ -123,7 +129,9 @@ async def inspect_sources(
                         rows = await inventory(*connection)
                     items = msgspec.convert(rows, type=tuple[workspace.SourceItem, ...])
                     status = "connected"
-                except (HostError, TimeoutError, msgspec.DecodeError, OSError):
+                except HostError as error:
+                    status = status_of(error)
+                except (TimeoutError, msgspec.DecodeError, OSError):
                     status = "unavailable"
             editor = _editor(*source.active) if source.active else None
             results[source.alias] = workspace.NotebookSource(
@@ -146,4 +154,4 @@ async def inspect_sources(
             ),
         )
     finally:
-        await probe.aclose()
+        await found.aclose()

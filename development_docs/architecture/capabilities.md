@@ -18,12 +18,12 @@ gateway advertises an experimental operation when its handler is registered and
 the client's grant allows it. Only `open` passes `lens=True`, so `serve` and
 `view export` compose no Lens dock.
 
-| Unit      | Operations                                           | Composed when                                                                            | Omit otherwise            |
-| --------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------- |
-| `values`  | `studio.value.read`                                  | Native read or marimo scratch execution                                                  | No value reads            |
-| `media`   | The media route, `/<view>/@file/`, `/<view>/public/` | Handles with `values`, file routes with editor access                                    | No handles or file routes |
-| `widgets` | `studio.widget.send`, `studio.widget.read`           | Each native operation independently, or editor access                                    | Controls render read-only |
-| `lens`    | `studio.lens.read`                                   | Authoring with both widget operations and a native Lens read or marimo scratch execution | Pages show no Lens dock   |
+| Unit      | Operations                                           | Composed when                                                                                         | Omit otherwise            |
+| --------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------- |
+| `values`  | `studio.value.read`                                  | Native read, or `runtime.execute` on a host whose discovery record names marimo or that has no record | No value reads            |
+| `media`   | The media route, `/<view>/@file/`, `/<view>/public/` | Handles with `values`, file routes with editor access                                                 | No handles or file routes |
+| `widgets` | `studio.widget.send`, `studio.widget.read`           | Each native operation independently, or editor access                                                 | Controls render read-only |
+| `lens`    | `studio.lens.read`                                   | Authoring with both widget operations and a native Lens read or marimo scratch execution              | Pages show no Lens dock   |
 
 An observed site source permits the notebook streams and granted native
 reads. The gateway excludes writes and scratch execution for that source.
@@ -35,6 +35,13 @@ variable, an [RFC 6901 JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901),
 a transform, and accepted media types, with the client's rules ahead of the
 default rules. It returns the variable ID, revision, accepted type, and
 media bytes.
+
+`read_backend` in `_host/adapter.py` decides at composition whether a host
+without the native read gets the scratch read, from its operations and the
+name of its discovery record. A host named after another engine gets none.
+Each read then resolves the driver, and marimo-export binds the scratch
+reader to a runtime that reports a marimo version, or on a host whose record
+names marimo. A read without a driver answers `501`.
 
 `ClientValueReader` binds the notebook's driver with marimo-export's
 `resolve_drivers`. It checks the requested revision against the variable

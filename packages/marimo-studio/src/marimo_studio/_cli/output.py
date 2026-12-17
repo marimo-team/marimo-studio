@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +15,7 @@ from marimo_studio._cli.environment import (
 from marimo_studio._cli.print import echo, green, light_blue, red, yellow
 from marimo_studio._delivery.export import ExportResult
 from marimo_studio._notebook.records import CellRun, InspectionResult
-from marimo_studio._upstream.port import Target
+from marimo_studio._upstream.port import HostStatus, Target, refusal
 from marimo_studio._views.overview import StudioOverview
 from marimo_studio._views.records import (
     ViewCatalog,
@@ -103,16 +103,20 @@ def render_site_export(site: Path, output: Path) -> None:
     )
 
 
-def render_site_targets(targets: Sequence[Target]) -> None:
-    """Write attachable notebooks without host credentials."""
-    if not targets:
+def render_site_targets(
+    targets: Sequence[Target], refused: Mapping[str, HostStatus] | None = None
+) -> None:
+    """Write attachable notebooks without host credentials, then each
+    configured host that refused."""
+    if not targets and not refused:
         echo("No running notebooks found. Start a local marimo host and try again.")
-        return
     for target in targets:
         location = f" {target.path}" if target.path is not None else ""
         echo(
             f"{light_blue(target.name)} {target.host_id} {target.notebook_id}{location}"
         )
+    for host_id, status in (refused or {}).items():
+        echo(f"{red(status)} {refusal(host_id, status)}", err=True)
 
 
 def render_readers(

@@ -72,7 +72,7 @@ from marimo_studio._gateway.protocol.grants import Access, serves
 from marimo_studio._gateway.protocol.relay import PING_INTERVAL
 from marimo_studio._gateway.record import HostRecordFile
 from marimo_studio._gateway.serving import ServingGateway, SiteReaders
-from marimo_studio._gateway.startup import Failed, OpenRun
+from marimo_studio._gateway.startup import Failed, OpenRun, Undecided
 from marimo_studio._gateway.studio import Studio
 from marimo_studio._gateway.viewing import Claim, ViewOrigin
 from marimo_studio._gateway.workspace import Sources
@@ -93,19 +93,22 @@ from marimo_studio._processes.ownership import (
 )
 from marimo_studio._protocol import protocol, workspace
 from marimo_studio._renders.service import Renders
+from marimo_studio._upstream.configured import ConfiguredHost
 from marimo_studio._upstream.connection import open_upstream, start_upstream
 from marimo_studio._upstream.discovery import process_liveness
 from marimo_studio._upstream.marimo import MarimoHost
 from marimo_studio._upstream.port import (
     AmbiguousTarget,
+    HostStatus,
     MissingTarget,
     Target,
     TargetError,
     UpstreamHost,
+    refusal,
 )
 from marimo_studio._upstream.process_per_reader import RuntimePool
 from marimo_studio._upstream.sources import Input, editor_links, inspect_sources, public
-from marimo_studio._upstream.targets import attach, select, targets
+from marimo_studio._upstream.targets import attach, probe, select, targets
 from marimo_studio._upstream.unsaved import unsaved_hosts as _unsaved_hosts
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._views.plan import load_plan
@@ -881,10 +884,54 @@ def _gateway(
     )
 
 
-async def _open(opened: OpenRun, report: Callable[[str], None]) -> None:
+async def _open(
+    opened: OpenRun, report: Callable[[str], None], source: str | None = None
+) -> None:
     outcome = await opened.run()
     if isinstance(outcome, Failed):
         report(f"Studio could not run the notebook's cells: {outcome.message}")
+    elif isinstance(outcome, Undecided):
+        report(_undecided(outcome.problem, source))
+
+
+def _undecided(problem: protocol.DecisionRequiredProblem, source: str | None) -> str:
+    """The host's questions, their answers, and how to give one."""
+    subject = "the notebook" if source is None else f"source {source!r}"
+    lines = [f"The host needs a choice before it starts the runtime of {subject}."]
+    if isinstance(problem.detail, str):
+        lines.append(problem.detail)
+    for decision in problem.decisions:
+        lines.append(f"  {decision.id}: {decision.prompt}")
+        lines.extend(f"    {option.id}  {option.label}" for option in decision.options)
+    if source is not None:
+        lines.append(f"Reopen the site with --decide {source} DECISION OPTION.")
+    return "\n".join(lines)
+
+
+def _omitted(
+    alias: str, upstream: UpstreamHost, capabilities: Sequence[Capability]
+) -> str | None:
+    """What a source's pages lack on this host, or None when they lack
+    nothing Studio can add."""
+    served = {op for capability in capabilities for op in capability.operations}
+    client = _client(upstream)
+    files = client is not None and client.editor_access
+    missing = [
+        text
+        for text, absent in (
+            ("values", operations.VALUE_READ not in served),
+            ("controls", operations.WIDGET_SEND not in served),
+            ("output files", not files),
+        )
+        if absent
+    ]
+    if not missing:
+        return None
+    listed = " or ".join(filter(None, (", ".join(missing[:-1]), missing[-1])))
+    return (
+        f"Source {alias!r}: pages show no {listed}. The host serves no "
+        "operation for them and gives Studio no marimo editor credential."
+    )
 
 
 async def _open_when_shown(
@@ -1177,7 +1224,7 @@ def _inputs(site: Site, bindings: Mapping[str, tuple[str, str]]) -> list[Input]:
             tuple(
                 name for name, project in site.views.items() if alias in project.sources
             ),
-            bindings.get(alias),
+            bindings.get(alias, source.binding),
         )
         for alias, source in site.sources.items()
     ]
@@ -1186,6 +1233,7 @@ def _inputs(site: Site, bindings: Mapping[str, tuple[str, str]]) -> list[Input]:
 async def site_sources(
     target: Path, bindings: Mapping[str, tuple[str, str]]
 ) -> workspace.SourceList:
+    hosts: tuple[ConfiguredHost, ...] = ()
     if target.is_dir() or target.name == "studio.toml":
         site = await anyio.to_thread.run_sync(load_site, target)
         inputs = _inputs(site, bindings)
@@ -1193,12 +1241,13 @@ async def site_sources(
             raise ConfigurationError(
                 "Each --bind name must be declared in studio.toml."
             )
+        hosts = await configured_hosts(site, os.environ)
     else:
         inputs = [Input(None, target)]
         inputs.extend(
             Input(name, None, binding=pair) for name, pair in bindings.items()
         )
-    return await inspect_sources(inputs)
+    return await inspect_sources(inputs, hosts=hosts)
 
 
 def _source_api(
@@ -1207,6 +1256,7 @@ def _source_api(
     include: Callable[[str, Target, str], Awaitable[None]],
     environment: Mapping[str, str] | None,
     editors: Callable[[], Mapping[str, str]],
+    hosts: Sequence[ConfiguredHost] = (),
 ) -> Sources:
     lock = anyio.Lock()
 
@@ -1220,7 +1270,7 @@ def _source_api(
             alias = validate_source_alias(request.alias, Path(current.notebook))
             try:
                 chosen = select(
-                    await targets(environment),
+                    await targets(environment, hosts),
                     notebook=None,
                     host_id=request.host_id,
                     notebook_id=request.notebook_id,
@@ -1242,27 +1292,84 @@ async def unsaved_hosts(notebook: Path) -> tuple[str, ...]:
     return await _unsaved_hosts(notebook)
 
 
-async def site_targets() -> Sequence[Target]:
-    """List attachable notebooks without exposing host credentials."""
-    return await targets()
+async def site_targets(
+    site: Path | None = None,
+) -> tuple[Sequence[Target], Mapping[str, HostStatus]]:
+    """List attachable notebooks without exposing host credentials: those
+    of discovered hosts and of the hosts `site` configures, and each
+    configured host that refused."""
+    hosts: tuple[ConfiguredHost, ...] = ()
+    if site is not None:
+        loaded = await anyio.to_thread.run_sync(load_site, site)
+        hosts = await configured_hosts(loaded, os.environ)
+    found = await probe(hosts=hosts)
+    await found.aclose()
+    return found.targets, found.refused
+
+
+async def configured_hosts(
+    site: Site, environment: Mapping[str, str]
+) -> tuple[ConfiguredHost, ...]:
+    """The site's hosts with their tokens, each URL accepted by the host
+    client. Raises `ConfigurationError` naming the host and the fix."""
+    hosts: list[ConfiguredHost] = []
+    for name, host in site.hosts.items():
+        if host.token_env is not None:
+            token = environment.get(host.token_env, "").strip()
+            if not token:
+                raise ConfigurationError(
+                    f"Set {host.token_env} to the bearer token of host {name!r}."
+                )
+        else:
+            assert host.token_file is not None
+            try:
+                token = (
+                    await anyio.Path(host.token_file).read_text(encoding="utf-8")
+                ).strip()
+            except (OSError, UnicodeDecodeError) as error:
+                raise ConfigurationError(
+                    f"Could not read the token of host {name!r} from "
+                    f"{host.token_file}: {error}"
+                ) from None
+            if not token:
+                raise ConfigurationError(
+                    f"Write the bearer token of host {name!r} to {host.token_file}."
+                )
+        configured = ConfiguredHost(name, host.url, token)
+        try:
+            await configured.connect().aclose()
+        except ValueError as error:
+            raise ConfigurationError(
+                f"Studio cannot reach host {name!r} at {host.url}: {error} "
+                "Use an address the installed marimo-export host client accepts."
+            ) from None
+        hosts.append(configured)
+    return tuple(hosts)
 
 
 async def _resolve_sources(
     sources: Mapping[str, Source],
     bindings: Mapping[str, tuple[str, str]],
     environment: Mapping[str, str],
+    hosts: Sequence[ConfiguredHost] = (),
 ) -> dict[str, Target | None]:
     """Pin each target before issuing page links. Confirm it again on use."""
     for alias in bindings:
         if alias not in sources:
             raise ConfigurationError(f"Unknown source {alias!r} in --bind")
-    available = await targets(environment=environment)
+    found = await probe(environment, hosts)
+    await found.aclose()
+    available = found.targets
     resolved: dict[str, Target | None] = {}
     for alias, source in sources.items():
-        pair = bindings.get(alias)
+        pair = bindings.get(alias, source.binding)
         if pair is None and source.notebook is None:
             raise ConfigurationError(
                 f"Select a running notebook with --bind {alias} HOST_ID NOTEBOOK_ID"
+            )
+        if pair is not None and pair[0] in found.refused:
+            raise ConfigurationError(
+                f"Source {alias!r}: {refusal(pair[0], found.refused[pair[0]])}"
             )
         try:
             resolved[alias] = (
@@ -1327,8 +1434,13 @@ async def _author_source(
     command: Sequence[str],
     arguments: Sequence[str],
     environment: Mapping[str, str],
+    hosts: Sequence[ConfiguredHost] = (),
+    decisions: Mapping[str, str] | None = None,
 ) -> AsyncGenerator[_Attachment]:
     async with AsyncExitStack() as stack:
+        configured = binding is not None and any(
+            host.id == binding.host_id for host in hosts
+        )
         if binding is not None:
             try:
                 host, notebook_id = await stack.enter_async_context(
@@ -1337,12 +1449,23 @@ async def _author_source(
                         host_id=binding.host_id,
                         notebook_id=binding.notebook_id,
                         environment=environment,
+                        hosts=hosts,
                     )
                 )
             except TargetError as error:
                 raise Conflict(
-                    f"Source {alias!r} is unavailable. Reopen the site to select it."
+                    f"Source {alias!r} is unavailable. {error} "
+                    "Reopen the site to select it."
                 ) from error
+            if decisions and not source.observe:
+                # The step may adopt another notebook, which the attachment
+                # serves from the start.
+                opened = OpenRun(host, notebook_id, decisions=decisions)
+                tasks = await stack.enter_async_context(anyio.create_task_group())
+                stack.callback(tasks.cancel_scope.cancel)
+                tasks.start_soon(_open, opened, _to_stderr, alias)
+                await opened.located.wait()
+                notebook_id = opened.notebook_id
         else:
             notebook = _file_source(alias, source)
             host, ids = await _enter_host(
@@ -1361,11 +1484,14 @@ async def _author_source(
             stack.callback(tasks.cancel_scope.cancel)
             tasks.start_soon(_open, OpenRun(host, notebook_id), _to_stderr)
         offered, capabilities = await _capabilities(stack, host)
+        if binding is not None and (omitted := _omitted(alias, host, capabilities)):
+            _to_stderr(omitted)
+        # A configured host has no process here, so its connection is its life.
         alive = (
             await anyio.to_thread.run_sync(
                 process_liveness, host.client.api_url, hosts_directory(environment)
             )
-            if isinstance(host, MarimoHost)
+            if isinstance(host, MarimoHost) and not configured
             else lambda: True
         )
         connection = (host, notebook_id)
@@ -1417,14 +1543,22 @@ async def compose_site(
     arguments: Sequence[str] = (),
     serve: Serve,
     bindings: Mapping[str, tuple[str, str]] | None = None,
+    decisions: Mapping[str, Mapping[str, str]] | None = None,
     start_sources: bool = False,
     environment: Mapping[str, str] | None = None,
 ) -> AsyncGenerator[SiteAssembly]:
-    """Serve each page on a separate authoring origin, sharing notebook attachments."""
+    """Serve each page on a separate authoring origin, sharing notebook
+    attachments. Studio starts the runtime of a source on a host it did not
+    launch only for a source in `decisions`, whose answers by decision and
+    option ID go with the start."""
 
     site = await anyio.to_thread.run_sync(load_site, target)
     environment = dict(os.environ if environment is None else environment)
-    selected = await _resolve_sources(site.sources, bindings or {}, environment)
+    for alias in decisions or {}:
+        if alias not in site.sources:
+            raise ConfigurationError(f"Unknown source {alias!r} in --decide")
+    hosts = await configured_hosts(site, environment)
+    selected = await _resolve_sources(site.sources, bindings or {}, environment, hosts)
     await anyio.to_thread.run_sync(validate_browser_sources)
     async with AsyncExitStack() as stack:
         development = await stack.enter_async_context(
@@ -1461,7 +1595,9 @@ async def compose_site(
                     if alias not in selected:
                         try:
                             selected.update(
-                                await _resolve_sources({alias: source}, {}, environment)
+                                await _resolve_sources(
+                                    {alias: source}, {}, environment, hosts
+                                )
                             )
                         except ConfigurationError as error:
                             raise Conflict(str(error)) from error
@@ -1473,6 +1609,8 @@ async def compose_site(
                 command=command,
                 arguments=arguments,
                 environment=environment,
+                hosts=hosts,
+                decisions=(decisions or {}).get(alias),
             ) as attachment:
                 yield attachment
 
@@ -1504,13 +1642,24 @@ async def compose_site(
                     if source.alias is not None
                 ],
                 environment,
+                hosts,
             )
 
         async def include(alias: str, target: Target, etag: str) -> None:
+            binding = (
+                (target.host_id, target.notebook_id)
+                if target.host_id in site.hosts
+                else None
+            )
             async with selecting:
                 try:
                     await anyio.to_thread.run_sync(
-                        add_source, current_site(), alias, target.path, etag
+                        add_source,
+                        current_site(),
+                        alias,
+                        target.path,
+                        etag,
+                        binding,
                     )
                 except WorkspaceGenerationConflictError as error:
                     await development.reload()
@@ -1555,6 +1704,7 @@ async def compose_site(
                 include,
                 environment,
                 lambda: editor_links(active.values()),
+                hosts,
             ),
         )
         await _served(stack, serve, shell, studio_socket)

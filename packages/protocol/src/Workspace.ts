@@ -317,7 +317,17 @@ export const NotebookSource = Schema.Struct({
     description:
       "A Studio session path that opens the editor while the notebook Studio launched is active. Null for other sources.",
   }),
-  status: Schema.Literals(["connected", "offline", "ambiguous", "unavailable"]),
+  status: Schema.Literals([
+    "connected",
+    "offline",
+    "ambiguous",
+    "unavailable",
+    "unauthorized",
+    "forbidden",
+  ]).annotateKey({
+    description:
+      "Whether Studio reads the notebook. `unauthorized` means the host refused Studio's bearer token, and `forbidden` that the token may not open the notebook.",
+  }),
   items: Schema.Array(SourceItem),
   views: Schema.Array(Schema.String),
 }).annotate({ identifier: "NotebookSource" });

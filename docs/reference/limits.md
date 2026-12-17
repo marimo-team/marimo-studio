@@ -72,21 +72,23 @@ A notebook has no fixed limit on the number of views.
 
 ## Commands and servers
 
-| Limit                               | Value                                       | When exceeded                                         |
-| ----------------------------------- | ------------------------------------------- | ----------------------------------------------------- |
-| `--runtime-timeout`                 | Above 0, at most 300 seconds, default 60    | `usage-error`, or `runtime-timeout` when exceeded     |
-| `view hold --ttl`                   | Above 0, at most 3,600 seconds, default 300 | `usage-error`                                         |
-| `view hold --owner`                 | 1 to 256 non-blank characters               | `usage-error`                                         |
-| marimo startup discovery            | 60 seconds                                  | `no-host-record` or `host-startup-error`              |
-| Upstream request to marimo          | 30 seconds to answer, 30 between chunks     | `internal` problem                                    |
-| Upstream event stream idle timeout  | 45 seconds                                  | `internal` problem                                    |
-| `Idempotency-Key` receipt retention | 300 seconds                                 | Subsequent calls execute again                        |
-| `serve --max-readers`               | At least 1, default 4                       | `503` page for browsers, `500 internal` for API calls |
-| `serve --idle-timeout`              | Above 0 seconds, default 600                | Reader marimo process stops                           |
-| `serve --max-copy-size`             | At least 0 MB, default 1000                 | `serve` refuses to start, or reader gets `internal`   |
-| Workspace API request body          | 64 KiB (384 MiB for document writes)        | `invalid-request`                                     |
-| Widget message body                 | 32 MiB                                      | `invalid-request`                                     |
-| Sign-in body, launch key            | 4 KiB, 1 KiB                                | Refused                                               |
+| Limit                               | Value                                        | When exceeded                                         |
+| ----------------------------------- | -------------------------------------------- | ----------------------------------------------------- |
+| `--runtime-timeout`                 | Above 0, at most 300 seconds, default 60     | `usage-error`, or `runtime-timeout` when exceeded     |
+| `view hold --ttl`                   | Above 0, at most 3,600 seconds, default 300  | `usage-error`                                         |
+| `view hold --owner`                 | 1 to 256 non-blank characters                | `usage-error`                                         |
+| marimo startup discovery            | 60 seconds                                   | `no-host-record` or `host-startup-error`              |
+| Upstream request to marimo          | 30 seconds to answer, 30 between chunks      | `internal` problem                                    |
+| Keyed upstream mutation retries     | Same key after `503` or timeout, 300 seconds | `internal` problem, or the host's `503` problem       |
+| Configured host catalog read        | 30 seconds                                   | Host listed as `unavailable`                          |
+| Upstream event stream idle timeout  | 45 seconds                                   | `internal` problem                                    |
+| `Idempotency-Key` receipt retention | 300 seconds                                  | Subsequent calls execute again                        |
+| `serve --max-readers`               | At least 1, default 4                        | `503` page for browsers, `500 internal` for API calls |
+| `serve --idle-timeout`              | Above 0 seconds, default 600                 | Reader marimo process stops                           |
+| `serve --max-copy-size`             | At least 0 MB, default 1000                  | `serve` refuses to start, or reader gets `internal`   |
+| Workspace API request body          | 64 KiB (384 MiB for document writes)         | `invalid-request`                                     |
+| Widget message body                 | 32 MiB                                       | `invalid-request`                                     |
+| Sign-in body, launch key            | 4 KiB, 1 KiB                                 | Refused                                               |
 
 ## Provider records {#provider-records}
 

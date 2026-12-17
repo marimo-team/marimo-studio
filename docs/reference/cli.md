@@ -92,8 +92,8 @@ With `--json`, the dashboard prints the same startup summary as
 
 ```console
 marimo-studio site sources [PATH] [--bind NAME HOST_ID NOTEBOOK_ID]... [--json]
-marimo-studio site targets [--json]
-marimo-studio open SITE [--bind NAME HOST_ID NOTEBOOK_ID]...
+marimo-studio site targets [SITE] [--json]
+marimo-studio open SITE [--bind NAME HOST_ID NOTEBOOK_ID]... [--decide NAME DECISION OPTION]...
 marimo-studio serve SITE [OPTIONS]
 marimo-studio site export SITE --output DIR [--force] [--marimo TEXT] [--json]
 ```
@@ -108,7 +108,31 @@ site directory. The JSON result groups variables and named cells in
 An offline notebook stays stopped. `available` lists other running notebooks.
 
 Use `site targets` to find the host and notebook IDs for an existing session.
+It lists the notebooks of local marimo hosts and, with `SITE`, of the hosts
+under `[hosts.NAME]` in that site's `studio.toml`. Each configured host that
+refuses appears on standard error with its status, `unauthorized`,
+`forbidden`, or `unavailable`, and in the JSON `refused` list:
+
+```json
+{
+  "schema": 1,
+  "targets": [
+    {
+      "host_id": "hub",
+      "notebook_id": "proj-vy3520knwts9dkne:nb-ts5q3espzb61mewp",
+      "name": "Coin flips",
+      "path": null
+    }
+  ],
+  "refused": []
+}
+```
+
 Each `--bind` selects a running notebook for a source in this invocation.
+`HOST_ID` is a local host's ID or a configured host's name. Studio starts
+nothing on a running host, except for a source named in `--decide`: it
+starts that source's runtime with the answers and runs every cell once. See
+[Build views over another host](../guide/other-hosts.md#host-questions).
 `serve` uses the site's delivery settings and [reader options](#serve).
 `site export` writes the pages and their recordings together. See
 [Combine notebooks in a site](../guide/sites.md).
