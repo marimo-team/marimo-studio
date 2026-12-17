@@ -153,6 +153,7 @@ layer(Server.workspaceLayer, { buildPerTest: true })((it) => {
               }),
               revision: S.Etag.make("sha256:e3b0c442"),
               content: "<h1>Sales</h1>",
+              retry: false,
             }),
           ),
         );

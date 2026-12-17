@@ -41,6 +41,27 @@ describe("Client.commands", () => {
         assert.strictEqual(keys[0] === keys[1], uncertain);
       }).pipe(Effect.scoped, Effect.provide(SecureRandom.layerWebCrypto)),
   );
+
+  it.effect("a fresh keyed request replaces the key its identity held across a lost answer", () =>
+    Effect.gen(function* () {
+      const commands = yield* Client.commands();
+      const keys: Array<string> = [];
+      const unavailable = { type: "urn:example:unavailable", title: "Unavailable", status: 503 };
+      const lost = (key: string) =>
+        Effect.suspend(() => {
+          keys.push(key);
+          return Effect.fail(unavailable);
+        });
+      yield* Effect.flip(commands.keyed("write", lost));
+      yield* Effect.flip(commands.keyed("write", lost));
+      yield* Effect.flip(commands.keyed("write", lost, { fresh: true }));
+      yield* Effect.flip(commands.keyed("write", lost));
+      assert.deepStrictEqual(
+        keys.map((key) => keys.indexOf(key)),
+        [0, 0, 2, 2],
+      );
+    }).pipe(Effect.scoped, Effect.provide(SecureRandom.layerWebCrypto)),
+  );
 });
 
 /** The view stream over a server that answers every request with `body` as its event stream. */

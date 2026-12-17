@@ -184,7 +184,9 @@ export const api = Effect.fnUntraced(function* <
  * same request, and retires the key on success or rejection. `keyed` keeps
  * the key for a request `identity` instead, so a new Effect for the same
  * request retries it, and a request whose window has passed draws a new key.
- * Keys are UUIDv4 strings drawn from `SecureRandom`.
+ * A `fresh` request draws a new key and replaces the one held for its
+ * identity, for a caller that repeats a request it knows is settled. Keys are
+ * UUIDv4 strings drawn from `SecureRandom`.
  */
 export const commands = Effect.fnUntraced(function* (retryWindow: Duration.Input = "60 seconds") {
   const retryMillis = Duration.toMillis(Duration.fromInputUnsafe(retryWindow));
@@ -202,13 +204,17 @@ export const commands = Effect.fnUntraced(function* (retryWindow: Duration.Input
   const keys = new Map<string, { readonly key: string; readonly started: number }>();
   return {
     owned,
-    keyed: <A, E>(identity: string, prepare: (key: string) => Effect.Effect<A, E>) =>
+    keyed: <A, E>(
+      identity: string,
+      prepare: (key: string) => Effect.Effect<A, E>,
+      options: { readonly fresh?: boolean } = {},
+    ) =>
       owned(
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
           const held = keys.get(identity);
           const entry =
-            held !== undefined && now - held.started < retryMillis
+            options.fresh !== true && held !== undefined && now - held.started < retryMillis
               ? held
               : { key: yield* random.uuidV4(), started: now };
           keys.set(identity, entry);

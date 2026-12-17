@@ -396,33 +396,35 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
       }),
     );
 
-  const write = (attempt: Attempt) =>
-    workspace.writeDocument({ document: address, ...attempt }).pipe(
-      Effect.match({
-        onSuccess: (document) =>
-          dispatch(
-            Message.Written({
-              saved: {
-                revision: document.revision ?? attempt.revision,
-                content: attempt.content,
-              },
-            }),
-          ),
-        onFailure: (error) => {
-          if (!isConflict(error)) {
-            dispatch(Message.WriteFailed({ message: describe(error) }));
-            return;
-          }
-          const model = registry.get(current);
-          owed = model._tag === "Open" && model.draft === attempt.content;
-          dispatch(
-            Message.Conflicted({
-              current: error.document === null ? null : version(error.document),
-            }),
-          );
-        },
-      }),
-    );
+  const write = (model: Open, attempt: Attempt) =>
+    workspace
+      .writeDocument({ document: address, ...attempt, retry: retrying(model, attempt) })
+      .pipe(
+        Effect.match({
+          onSuccess: (document) =>
+            dispatch(
+              Message.Written({
+                saved: {
+                  revision: document.revision ?? attempt.revision,
+                  content: attempt.content,
+                },
+              }),
+            ),
+          onFailure: (error) => {
+            if (!isConflict(error)) {
+              dispatch(Message.WriteFailed({ message: describe(error) }));
+              return;
+            }
+            const model = registry.get(current);
+            owed = model._tag === "Open" && model.draft === attempt.content;
+            dispatch(
+              Message.Conflicted({
+                current: error.document === null ? null : version(error.document),
+              }),
+            );
+          },
+        }),
+      );
 
   /**
    * Ask the model to start a write and send the write it started. The model
@@ -443,7 +445,7 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
         return Effect.void;
       }
       owed = false;
-      return write(attempt);
+      return write(model, attempt);
     });
 
   const run = Effect.fnUntraced(function* (command: Command) {

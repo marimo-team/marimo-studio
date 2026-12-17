@@ -713,6 +713,52 @@ layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
     }),
   );
 
+  it.effect("resends a write whose answer was lost under the same idempotency key", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      model.edit("<h1>Revenue</h1>");
+      model.save();
+      const lost = yield* server.answer({ kind: "drop", body: document({ revision: "sha256:2" }) });
+      yield* until(registry, model, "error");
+      model.save();
+      const retry = yield* server.answer({
+        kind: "accept",
+        body: document({ revision: "sha256:2" }),
+      });
+      expect(retry).toMatchObject({ ifMatch: lost.ifMatch, payload: lost.payload });
+      expect(retry.idempotencyKey).toBe(lost.idempotencyKey);
+      yield* until(registry, model, "saved");
+    }),
+  );
+
+  // The gateway answers a key it holds a receipt for with the receipt, and
+  // revisions name their text, so a redo repeats the lost write's request.
+  it.effect("writes a redo of a lost write that a reread confirmed under a new key", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      const base = disk();
+      model.edit("<h1>Revenue</h1>");
+      model.save();
+      const lost = yield* server.answer({ kind: "drop", body: document({ revision: "sha256:2" }) });
+      yield* until(registry, model, "error");
+      yield* announce(server, "sha256:2");
+      yield* server.answer({
+        kind: "accept",
+        body: disk({ revision: "sha256:2", content: "<h1>Revenue</h1>" }),
+      });
+      yield* until(registry, model, "saved");
+      model.edit(base.content);
+      model.save();
+      yield* server.answer({ kind: "accept", body: document({ revision: base.revision }) });
+      yield* until(registry, model, "saved");
+      model.edit("<h1>Revenue</h1>");
+      model.save();
+      const redo = yield* server.received(({ operation }) => operation === "document.write");
+      expect(redo).toMatchObject({ ifMatch: lost.ifMatch, payload: lost.payload });
+      expect(redo.idempotencyKey).not.toBe(lost.idempotencyKey);
+    }),
+  );
+
   it.effect("continues from the earlier of two lost writes when its text is on disk", () =>
     Effect.gen(function* () {
       const { server, registry, document: model } = yield* open;
