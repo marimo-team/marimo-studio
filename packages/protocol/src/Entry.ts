@@ -56,3 +56,15 @@ export interface ViewShown {
   readonly view: string;
   readonly revision: string;
 }
+
+/**
+ * The `type` of the message the Studio shell posts to a view's page once the
+ * page's frame is the one on screen. The page saves its scroll position for
+ * the next revision's frame from then on. A frame that loads behind the
+ * visible one receives no message.
+ */
+export const FRAME_SHOWN = "marimo.studio.frame-shown";
+
+export interface FrameShown {
+  readonly type: typeof FRAME_SHOWN;
+}

@@ -10,6 +10,7 @@
  *
  * @module
  */
+import * as Entry from "@marimo-studio/protocol/Entry";
 import { Effect, Option, Schema, Stream } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 
@@ -97,36 +98,41 @@ export function takeScroll(window: Window): readonly [number, number] | null {
  * its content resizes, and leaves that position saved for the next frame. It
  * stops when it reaches the position or the user scrolls it.
  *
- * The shell keeps a frame inert until it shows the frame, so only the shown
- * frame receives input. A frame saves its scroll position once the user acts
- * in it. Scrolls the frame makes itself, restoring or clamping to its
- * content, save nothing, so a hidden frame never replaces the position of
- * the frame on screen.
+ * A frame saves its scroll position once it is the frame on screen: the
+ * window that frames it says so with `Entry.FRAME_SHOWN`, or the user acts
+ * in it. The shell keeps a frame inert until it shows the frame, so a hidden
+ * frame receives neither. A page whose cells render in frames of their own
+ * never sees the wheel or touch that scrolls it, which is why the shell's
+ * message counts. Scrolls a frame makes while it restores save nothing, so a
+ * hidden frame never replaces the position of the frame on screen.
  */
 export function previewScroll(window: Window): void {
-  let phase: "restoring" | "resting" | "owning" =
-    readScroll(window) === null ? "resting" : "restoring";
+  let phase: ScrollPhase = readScroll(window) === null ? "resting" : "restoring";
   const observer = new ResizeObserver(() => {
     const target = readScroll(window);
     if (target !== null) {
       window.scrollTo(target.x, target.y);
     }
     if (target === null || (window.scrollX === target.x && window.scrollY === target.y)) {
-      enter("resting");
+      step("reached");
     }
   });
-  function enter(next: "resting" | "owning") {
-    if (phase === "restoring") {
+  function step(event: ScrollEvent) {
+    const next = scrollPhases[phase][event];
+    if (restoringPhases.has(phase) && !restoringPhases.has(next)) {
       observer.disconnect();
     }
-    if (phase !== "owning") {
-      phase = next;
-    }
+    phase = next;
   }
   for (const event of ["wheel", "touchstart", "pointerdown", "keydown"]) {
-    window.addEventListener(event, () => enter("owning"), { passive: true });
+    window.addEventListener(event, () => step("input"), { passive: true });
   }
-  window.addEventListener("pagehide", () => enter("resting"));
+  window.addEventListener("pagehide", () => step("reached"));
+  window.addEventListener("message", (event) => {
+    if (event.source === window.parent && isFrameShown(event.data)) {
+      step("shown");
+    }
+  });
   window.addEventListener(
     "scroll",
     () => {
@@ -140,3 +146,21 @@ export function previewScroll(window: Window): void {
     observer.observe(window.document.body);
   }
 }
+
+/**
+ * Where a preview frame is: scrolling to the saved position (`restoring`),
+ * or done with it (`resting`), each before and after the frame is the one on
+ * screen. Only `owning`, a shown frame that has stopped restoring, saves.
+ */
+type ScrollPhase = "restoring" | "shown-restoring" | "resting" | "owning";
+type ScrollEvent = "reached" | "shown" | "input";
+
+const scrollPhases: Readonly<Record<ScrollPhase, Readonly<Record<ScrollEvent, ScrollPhase>>>> = {
+  restoring: { reached: "resting", shown: "shown-restoring", input: "owning" },
+  "shown-restoring": { reached: "owning", shown: "shown-restoring", input: "owning" },
+  resting: { reached: "resting", shown: "owning", input: "owning" },
+  owning: { reached: "owning", shown: "owning", input: "owning" },
+};
+const restoringPhases: ReadonlySet<ScrollPhase> = new Set(["restoring", "shown-restoring"]);
+
+const isFrameShown = Schema.is(Schema.Struct({ type: Schema.Literal(Entry.FRAME_SHOWN) }));

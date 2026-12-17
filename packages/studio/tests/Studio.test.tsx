@@ -77,11 +77,16 @@ describe("views", () => {
         }),
       );
 
+    const posted = vi.spyOn(frame.contentWindow ?? window, "postMessage");
+
     announce("sha256:other");
     expect(screen.getByText("Preparing preview")).toBeVisible();
+    expect(posted).not.toHaveBeenCalled();
     announce(report.revision);
     await waitFor(() => expect(screen.queryByText("Preparing preview")).toBeNull());
     expect(frame).toBeVisible();
+    // The page saves its scroll position once the shell says its frame is on screen.
+    expect(posted).toHaveBeenCalledWith({ type: Entry.FRAME_SHOWN }, new URL(frame.src).origin);
   });
 
   test("switching views opens the chosen view with a launch of its own", async () => {
