@@ -9,7 +9,6 @@ import subprocess
 import sys
 import threading
 import time
-from contextlib import suppress
 from dataclasses import replace
 from importlib.metadata import EntryPoint
 from pathlib import Path, PurePosixPath
@@ -60,6 +59,7 @@ from marimo_studio.view_providers import (
     render_page,
 )
 
+from ..process_test_support import kill_survivors, process_identity, wait_until_dead
 from ..provider_test_support import (
     ProviderStub,
     inspection,
@@ -75,14 +75,14 @@ _IMPORT_MARKER = os.environ.get("MARIMO_STUDIO_PROVIDER_IMPORT_MARKER")
 if _IMPORT_MARKER:
     marker = Path(_IMPORT_MARKER)
     marker.mkdir(parents=True, exist_ok=True)
-    (marker / f"{os.getpid()}-{time.time_ns()}").touch()
+    (marker / process_identity()).touch()
 if os.environ.get("MARIMO_STUDIO_PROVIDER_BLOCK") == "describe":
     threading.Event().wait(30)
 _DISCOVERY_BARRIER = os.environ.get("MARIMO_STUDIO_PROVIDER_DISCOVERY_BARRIER")
 if _DISCOVERY_BARRIER:
     barrier = Path(_DISCOVERY_BARRIER)
     barrier.mkdir(parents=True, exist_ok=True)
-    (barrier / f"{os.getpid()}-{time.time_ns()}").touch()
+    (barrier / process_identity()).touch()
     deadline = time.monotonic() + _PROCESS_START_TIMEOUT
     while len(tuple(barrier.iterdir())) < 2 and time.monotonic() < deadline:
         threading.Event().wait(0.01)
@@ -95,14 +95,15 @@ if _DISCOVERY_BARRIER:
 
 def _run_process_tree(request: Any) -> None:
     marker = Path(str(request.project.options["marker"]))
-    marker.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    marker.write_text(f"{process_identity()}\n", encoding="utf-8")
     command = (
-        "import os, pathlib, subprocess, sys, time; "
+        "import os, pathlib, subprocess, sys, time, psutil; "
         "child = subprocess.Popen([sys.executable, '-c', "
         "'import time; time.sleep(30)']); "
         f"marker = pathlib.Path({str(marker)!r}); "
         "stream = marker.open('a'); "
-        "stream.write(f'{os.getpid()}\\n{child.pid}\\n'); "
+        "stream.write(''.join(f'{process.pid}_{process.create_time()!r}\\n' "
+        "for process in (psutil.Process(), psutil.Process(child.pid)))); "
         "stream.flush(); os.fsync(stream.fileno()); stream.close(); "
         "time.sleep(30)"
     )
@@ -165,7 +166,7 @@ class _CatalogProvider(ProviderStub):
         if marker:
             root = Path(marker)
             root.mkdir(parents=True, exist_ok=True)
-            root.joinpath(f"{operation}-{os.getpid()}-{time.time_ns()}").touch()
+            root.joinpath(f"{operation}-{process_identity()}").touch()
 
     @staticmethod
     def _block(operation: str) -> None:
@@ -231,7 +232,7 @@ class _BlockingDescriptionProvider:
     def info(self) -> ProviderInfo:
         marker = os.environ.get("MARIMO_STUDIO_PROVIDER_DESCRIPTION_MARKER")
         if marker:
-            Path(marker).write_text(str(os.getpid()), encoding="utf-8")
+            Path(marker).write_text(process_identity(), encoding="utf-8")
         threading.Event().wait(30)
         raise AssertionError("Unreachable")
 
@@ -618,75 +619,27 @@ def _external_build_studio(
     return load_studio(notebook_path), marker
 
 
-def _wait_for_pids(marker: Path, count: int) -> tuple[int, ...]:
+def _reported_processes(marker: Path) -> tuple[str, ...]:
+    try:
+        text = marker.read_text(encoding="utf-8")
+    except OSError:
+        return ()
+    # A line counts once its writer has finished it.
+    return tuple(text.splitlines()) if text.endswith("\n") else ()
+
+
+def _wait_for_processes(marker: Path, count: int) -> tuple[str, ...]:
     deadline = time.monotonic() + _PROCESS_START_TIMEOUT
     while time.monotonic() < deadline:
-        if marker.is_file():
-            try:
-                pids = tuple(
-                    int(line)
-                    for line in marker.read_text(encoding="utf-8").splitlines()
-                )
-            except ValueError:
-                pids = ()
-            if len(pids) == count:
-                return pids
+        processes = _reported_processes(marker)
+        if len(processes) == count:
+            return processes
         threading.Event().wait(0.01)
-    raise AssertionError("Provider process tree did not report every PID")
+    raise AssertionError("Provider process tree did not report every process")
 
 
-def _pid_is_live(pid: int) -> bool:
-    if os.name == "nt":
-        result = subprocess.run(
-            ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        return f'"{pid}"' in result.stdout
-    result = subprocess.run(
-        ["ps", "-o", "stat=", "-p", str(pid)],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    state = result.stdout.strip()
-    return bool(state) and not state.startswith("Z")
-
-
-def _wait_until_dead(pids: tuple[int, ...]) -> None:
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and any(_pid_is_live(pid) for pid in pids):
-        threading.Event().wait(0.01)
-    assert all(not _pid_is_live(pid) for pid in pids)
-
-
-def _kill_survivors(pids: tuple[int, ...]) -> None:
-    for pid in pids:
-        if not _pid_is_live(pid):
-            continue
-        if os.name == "nt":
-            subprocess.run(
-                ["taskkill", "/PID", str(pid), "/T", "/F"],
-                check=False,
-                capture_output=True,
-            )
-        else:
-            with suppress(ProcessLookupError):
-                os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
-
-
-def _kill_reported_processes(marker: Path, pids: tuple[int, ...]) -> None:
-    if not pids and marker.is_file():
-        try:
-            pids = tuple(
-                int(line)
-                for line in marker.read_text(encoding="utf-8").splitlines()
-                if line
-            )
-        except (OSError, ValueError):
-            pids = ()
-    _kill_survivors(pids)
+def _kill_reported_processes(marker: Path, processes: tuple[str, ...]) -> None:
+    kill_survivors(processes or _reported_processes(marker))
 
 
 @pytest.mark.parametrize("finish", ("cancel", "timeout"))
@@ -712,10 +665,10 @@ def test_isolated_provider_owns_its_complete_command_tree(
     operation = threading.Thread(
         target=lambda: _capture_error(errors, installed.inspect, request)
     )
-    pids: tuple[int, ...] = ()
+    processes: tuple[str, ...] = ()
     try:
         operation.start()
-        pids = _wait_for_pids(marker, 3)
+        processes = _wait_for_processes(marker, 3)
         if finish == "cancel":
             cancellation.cancel()
         operation.join(timeout=_PROCESS_START_TIMEOUT)
@@ -725,9 +678,9 @@ def test_isolated_provider_owns_its_complete_command_tree(
         assert isinstance(errors[0], ViewProjectError)
         expected = ("cancelled",) if finish == "cancel" else ("budget", "exceeded")
         assert any(marker in str(errors[0]).lower() for marker in expected)
-        _wait_until_dead(pids)
+        wait_until_dead(processes)
     finally:
-        _kill_survivors(pids)
+        kill_survivors(processes)
 
 
 @pytest.mark.parametrize(
@@ -769,22 +722,22 @@ def test_stopped_cli_leaves_no_provider_process_tree(
         stderr=subprocess.DEVNULL,
         env=environment,
     )
-    pids: tuple[int, ...] = ()
+    processes: tuple[str, ...] = ()
     try:
-        pids = _wait_for_pids(marker, 3)
+        processes = _wait_for_processes(marker, 3)
         if stop == "interrupt":
             os.kill(process.pid, signal.SIGINT)
         else:
             process.kill()
         process.wait(timeout=5)
-        _wait_until_dead(pids)
+        wait_until_dead(processes)
         if stop == "interrupt":
             assert process.returncode != 0
     finally:
         if process.poll() is None:
             process.kill()
             process.wait(timeout=5)
-        _kill_reported_processes(marker, pids)
+        _kill_reported_processes(marker, processes)
 
 
 def _capture_error(

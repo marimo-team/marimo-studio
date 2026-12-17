@@ -26,12 +26,11 @@ from marimo_studio.view_providers import (
     ProviderCancellation,
 )
 
+from ..process_test_support import identity_pid, kill_survivors, wait_until_dead
 from ..provider_test_support import inspection, provider_starter_context
 from .test_process_isolation import (
-    _kill_survivors,
     _project,
     _registry,
-    _wait_until_dead,
     catalog_provider,
 )
 
@@ -61,19 +60,19 @@ def _candidate(
     )
 
 
-def _import_pids(marker: Path) -> tuple[int, ...]:
+def _imported_processes(marker: Path) -> tuple[str, ...]:
     if not marker.is_dir():
         return ()
-    return tuple(int(item.name.split("-", 1)[0]) for item in marker.iterdir())
+    return tuple(item.name for item in marker.iterdir())
 
 
-def _catalog_operations(marker: Path) -> tuple[tuple[str, int], ...]:
+def _catalog_operations(marker: Path) -> tuple[tuple[str, str], ...]:
     if not marker.is_dir():
         return ()
-    operations: list[tuple[str, int]] = []
+    operations: list[tuple[str, str]] = []
     for item in marker.iterdir():
-        operation, pid, _nonce = item.name.split("-", 2)
-        operations.append((operation, int(pid)))
+        operation, process = item.name.split("-", 1)
+        operations.append((operation, process))
     return tuple(operations)
 
 
@@ -112,16 +111,18 @@ def test_external_catalog_and_starter_creation_stay_out_of_process(
     assert availability == ProviderAvailability(True)
     assert plan.files == catalog_provider.plan
     operations = _catalog_operations(catalog_marker)
-    assert sorted(operation for operation, _pid in operations) == [
+    assert sorted(operation for operation, _process in operations) == [
         "availability",
         "create",
         "starters",
     ]
-    worker_pids = _import_pids(import_marker)
-    assert worker_pids
-    assert os.getpid() not in worker_pids
-    assert all(pid != os.getpid() for _operation, pid in operations)
-    _wait_until_dead(worker_pids)
+    workers = _imported_processes(import_marker)
+    assert workers
+    assert os.getpid() not in map(identity_pid, workers)
+    assert all(
+        identity_pid(process) != os.getpid() for _operation, process in operations
+    )
+    wait_until_dead(workers)
 
 
 def test_cancelled_initial_discovery_retries_without_a_partial_catalog(
@@ -150,16 +151,15 @@ def test_cancelled_initial_discovery_retries_without_a_partial_catalog(
 
     worker = threading.Thread(target=discover)
     worker.start()
-    pids: tuple[int, ...] = ()
+    processes: tuple[str, ...] = ()
     try:
         deadline = time.monotonic() + _PROCESS_START_TIMEOUT
         while time.monotonic() < deadline:
-            if marker.is_dir():
-                pids = _import_pids(marker)
-                if len(pids) == 2:
-                    break
+            processes = _imported_processes(marker)
+            if len(processes) == 2:
+                break
             threading.Event().wait(0.01)
-        assert len(pids) == 2
+        assert len(processes) == 2
 
         control.cancel()
         worker.join(timeout=_PROCESS_START_TIMEOUT)
@@ -168,17 +168,16 @@ def test_cancelled_initial_discovery_retries_without_a_partial_catalog(
         assert results == []
         assert len(errors) == 1
         assert isinstance(errors[0], ProviderOperationCancelled)
-        _wait_until_dead(pids)
+        wait_until_dead(processes)
 
         monkeypatch.delenv("MARIMO_STUDIO_PROVIDER_BLOCK")
         assert registry.ids == ("test-retry/first", "test-retry/second")
         assert all(diagnostic.loaded for diagnostic in registry.diagnostics())
-        _wait_until_dead(_import_pids(marker))
+        wait_until_dead(_imported_processes(marker))
     finally:
         control.cancel()
         worker.join(timeout=_PROCESS_START_TIMEOUT)
-        if marker.is_dir():
-            _kill_survivors(_import_pids(marker))
+        kill_survivors(_imported_processes(marker))
 
 
 def test_external_descriptions_run_concurrently_in_candidate_order(
@@ -203,7 +202,7 @@ def test_external_descriptions_run_concurrently_in_candidate_order(
     monkeypatch.delenv("MARIMO_STUDIO_PROVIDER_DISCOVERY_DELAY")
 
     assert ids == ("test-parallel/first", "test-parallel/second")
-    assert len(set(_import_pids(barrier))) == 2
+    assert len(_imported_processes(barrier)) == 2
     assert [item.registration for item in registry.diagnostics()] == [
         "second",
         "first",
@@ -229,14 +228,14 @@ def test_timed_out_description_keeps_a_healthy_provider_usable(
         isolate_operations=True,
         extension_timeout=_METADATA_OPERATION_TIMEOUT,
     )
-    blocked_pid = 0
+    blocked = ""
 
     try:
         ids = registry.ids
 
         assert ids == ("test-timeout/healthy",)
-        blocked_pid = int(marker.read_text(encoding="utf-8"))
-        _wait_until_dead((blocked_pid,))
+        blocked = marker.read_text(encoding="utf-8")
+        wait_until_dead((blocked,))
         diagnostics = registry.diagnostics()
         assert [item.registration for item in diagnostics] == ["blocked", "healthy"]
         assert f"exceeded its {_METADATA_OPERATION_TIMEOUT:g} second limit" in (
@@ -244,8 +243,8 @@ def test_timed_out_description_keeps_a_healthy_provider_usable(
         )
         assert diagnostics[1].loaded
     finally:
-        if blocked_pid:
-            _kill_survivors((blocked_pid,))
+        if blocked:
+            kill_survivors((blocked,))
 
 
 @pytest.mark.parametrize("operation", ("starters", "availability"))
@@ -277,18 +276,18 @@ def test_cancelled_parallel_catalog_probes_drain_every_provider_process(
     )
     registry = ProviderRegistry(candidates, isolate_operations=True)
     monkeypatch.setattr(providers_module, "_REGISTRY", registry)
-    pids: tuple[int, ...] = ()
+    processes: tuple[str, ...] = ()
 
-    async def exercise() -> tuple[int, ...]:
+    async def exercise() -> tuple[str, ...]:
         inventory = asyncio.create_task(run_provider_operation(catalog_module.starters))
         deadline = asyncio.get_running_loop().time() + _PROCESS_START_TIMEOUT
-        selected: tuple[int, ...] = ()
+        selected: tuple[str, ...] = ()
         while asyncio.get_running_loop().time() < deadline:
             selected = tuple(
                 sorted(
                     {
-                        pid
-                        for recorded_operation, pid in _catalog_operations(marker)
+                        process
+                        for recorded_operation, process in _catalog_operations(marker)
                         if recorded_operation == operation
                     }
                 )
@@ -300,18 +299,18 @@ def test_cancelled_parallel_catalog_probes_drain_every_provider_process(
         inventory.cancel()
         results = await asyncio.gather(inventory, return_exceptions=True)
         assert isinstance(results[0], asyncio.CancelledError)
-        await asyncio.to_thread(_wait_until_dead, selected)
+        await asyncio.to_thread(wait_until_dead, selected)
         return selected
 
     try:
-        pids = asyncio.run(exercise())
+        processes = asyncio.run(exercise())
     finally:
         recorded = tuple(
-            pid
-            for recorded_operation, pid in _catalog_operations(marker)
+            process
+            for recorded_operation, process in _catalog_operations(marker)
             if recorded_operation == operation
         )
-        _kill_survivors(tuple(set((*pids, *recorded))))
+        kill_survivors(set((*processes, *recorded)))
 
 
 @pytest.mark.parametrize(
