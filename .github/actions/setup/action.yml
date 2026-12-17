@@ -12,6 +12,11 @@ inputs:
       "python" for that package and the protocol package, which Python tests
       read.
     default: full
+  cache:
+    description: >-
+      Restore and save the pnpm, uv, and marimo caches. Release jobs pass
+      "false" so they build from the locked sources alone.
+    default: "true"
   python-version:
     description: Python version for uv.
     default: "3.12"
@@ -31,7 +36,7 @@ runs:
       with:
         node-version-file: package.json
         version: 1.7.0
-        cache: true
+        cache: ${{ inputs.cache }}
         run-install: false
 
     # Node.js 26 ships without Corepack, which provides the pnpm version that
@@ -63,7 +68,7 @@ runs:
     - name: Set up uv and Python
       uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       with:
-        enable-cache: true
+        enable-cache: ${{ inputs.cache }}
         cache-dependency-glob: uv.lock
         python-version: ${{ inputs.python-version }}
 

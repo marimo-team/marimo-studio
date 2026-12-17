@@ -53,7 +53,7 @@ test("platform consumers install the one package candidate the workflow builds",
 });
 
 test("preview publication waits for every workflow the release checks require", async () => {
-  const publish = await workflow("publish.yml");
+  const publish = await workflow("preview.yml");
   const triggers = publish.on.workflow_run?.workflows ?? [];
   const names = await Promise.all(
     requiredWorkflows.map(async ({ file }) => (await workflow(file)).name),

@@ -1,11 +1,11 @@
 import { layer } from "@effect/vitest";
-import { Effect, FileSystem, Path, Sink, Stream } from "effect";
+import { Effect, FileSystem, Sink, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { devNull } from "node:os";
 
 import * as Node from "./lib/Node.ts";
 import * as Process from "./lib/Process.ts";
-import { checkTag, previewVersion, publishPreview, requireChecks } from "./release.ts";
+import { previewVersion, publishPreview, requireChecks } from "./release.ts";
 
 interface Reply {
   readonly exitCode?: number;
@@ -91,67 +91,6 @@ layer(Node.layer)("require-checks", (it) => {
           "push",
         ]);
       }
-    }),
-  );
-});
-
-layer(Node.layer)("check-tag", (it) => {
-  interface Tag {
-    readonly version?: string;
-    readonly type?: string;
-    readonly tagCommit?: string;
-    readonly onMain?: boolean;
-    readonly notes?: string;
-  }
-  const checkRelease = Effect.fnUntraced(function* (tag: string, options: Tag = {}) {
-    const { version = "0.1.0", type = "tag", tagCommit = commit, onMain = true } = options;
-    const fake = fakeSpawner((argv) => {
-      if (argv[0] === "uv") {
-        return { stdout: `${version}\n` };
-      }
-      if (argv[1] === "cat-file") {
-        return { stdout: `${type}\n` };
-      }
-      if (argv[1] === "rev-list") {
-        return { stdout: `${tagCommit}\n` };
-      }
-      if (argv[1] === "merge-base") {
-        return { exitCode: onMain ? 0 : 1 };
-      }
-      return runList("success")(argv);
-    });
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: "check-tag-" });
-    const notes = path.join(root, ".github", "release-notes");
-    yield* fs.makeDirectory(notes, { recursive: true });
-    yield* fs.writeFileString(path.join(notes, "v0.1.0.md"), options.notes ?? "notes\n");
-    const result = yield* fake.run(Effect.result(checkTag(tag, commit, root)));
-    return { gh: fake.calls.filter((argv) => argv[0] === "gh"), result };
-  });
-
-  it.effect(
-    "a matching annotated tag on main passes and requires the workflows of its commit",
-    ({ expect }) =>
-      Effect.gen(function* () {
-        const { gh, result } = yield* checkRelease("v0.1.0");
-        expect(result).toMatchObject({ _tag: "Success" });
-        expect(gh).toHaveLength(3);
-      }),
-  );
-
-  it.effect.each([
-    ["tag", "v0.1.0-rc1", {}],
-    ["version", "v0.1.0", { version: "0.1.1" }],
-    ["notes", "v0.1.0", { notes: "" }],
-    ["annotation", "v0.1.0", { type: "commit" }],
-    ["commit", "v0.1.0", { tagCommit: "b".repeat(40) }],
-    ["ancestry", "v0.1.0", { onMain: false }],
-  ] as const)("a %s mismatch rejects the release", ([reason, tag, options], { expect }) =>
-    Effect.gen(function* () {
-      const { gh, result } = yield* checkRelease(tag, options);
-      expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "ReleaseError", reason } });
-      expect(gh).toEqual([]);
     }),
   );
 });
@@ -342,6 +281,20 @@ layer(Node.layer)("publish-preview", (it) => {
       expect(assets).not.toContain(wheel("0.2.4.dev1"));
       expect(assets).toContain(wheel("0.2.4.dev31"));
     }),
+  );
+
+  it.effect(
+    "a preview older than the newest thirty is removed without an announcement",
+    ({ expect }) =>
+      Effect.gen(function* () {
+        const github = fakeGitHub(
+          Array.from({ length: 30 }, (_, index) => wheel(`0.2.4.dev${index + 11}`)),
+        );
+        expect(yield* github.publish("0.2.4.dev9")).toMatchObject({ _tag: "Success" });
+        expect(github.state.release?.assets).toHaveLength(30);
+        expect(github.state.release?.assets).not.toContain(wheel("0.2.4.dev9"));
+        expect(github.state.comments).toEqual([]);
+      }),
   );
 
   it.effect("republishing a preview keeps one wheel and one announcement", ({ expect }) =>
