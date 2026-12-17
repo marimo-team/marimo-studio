@@ -6,9 +6,16 @@ The gateway runs in front of a `FakeHost` with the widgets capability over
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Mapping
-from contextlib import ExitStack, asynccontextmanager
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Collection,
+    Iterator,
+    Mapping,
+)
+from contextlib import AbstractAsyncContextManager, ExitStack, asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 import anyio
 import httpx
@@ -519,3 +526,101 @@ async def test_republishing_with_a_new_grant_ends_the_views_stream(
                     setup.fake.publish(setup.notebook_id, "marimo", MODEL_UPDATE)
                     marker = setup.fake.publish(setup.notebook_id, "custom", MARKER)
                     assert (await anext(reopened_events)).id == marker.id
+
+
+async def test_a_burst_of_widget_messages_reads_permissions_once_per_stream(
+    setup: Setup,
+    views: dict[str, ArtifactLease],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    catalogs: list[Collection[str]] = []
+    events = setup.fake.events
+
+    def counted(
+        notebook_id: protocol.NotebookId | None = None, **options: Any
+    ) -> AbstractAsyncContextManager[AsyncIterator[Frame]]:
+        if notebook_id is None:
+            catalogs.append(options.get("kinds", ()))
+        return events(notebook_id, **options)
+
+    monkeypatch.setattr(setup.fake, "events", counted)
+    path = f"/controls{API}/notebooks/{setup.notebook_id}/events"
+    with anyio.fail_after(3):
+        async with (
+            browser(gateway_for(setup, views, tmp_path)) as http,
+            http.stream("GET", path, headers=PAGE) as stream,
+        ):
+            received = frames(stream)
+            await until_ready(received)
+            for _ in range(5):
+                setup.fake.publish(setup.notebook_id, "marimo", MODEL_UPDATE)
+            setup.fake.publish(setup.notebook_id, "custom", MARKER)
+            relayed = [await anext(received) for _ in range(6)]
+
+    assert [frame.data == MARKER for frame in relayed] == [False] * 5 + [True]
+    assert len(catalogs) == 1
+
+
+async def test_widget_messages_stop_when_the_notebook_loses_its_path(
+    setup: Setup, views: dict[str, ArtifactLease], tmp_path: Path
+) -> None:
+    path = f"/controls{API}/notebooks/{setup.notebook_id}/events"
+    with anyio.fail_after(3):
+        async with (
+            browser(gateway_for(setup, views, tmp_path)) as http,
+            http.stream(
+                "GET", path, headers=PAGE, params={"kinds": "custom"}
+            ) as stream,
+        ):
+            received = frames(stream)
+            await until_ready(received)
+            setup.fake.publish(setup.notebook_id, "marimo", MODEL_UPDATE)
+            assert (await anext(received)).event == "custom"
+            setup.fake.move(setup.notebook_id, None)
+            # The gateway follows the record on its own catalog stream, which
+            # carries no order relative to this one.
+            await anyio.wait_all_tasks_blocked()
+            setup.fake.publish(setup.notebook_id, "marimo", MODEL_UPDATE)
+            marker = setup.fake.publish(setup.notebook_id, "custom", MARKER)
+            assert (await anext(received)).id == marker.id
+
+
+async def test_a_views_stream_ends_when_its_permission_catalog_ends(
+    setup: Setup,
+    views: dict[str, ArtifactLease],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events = setup.fake.events
+    catalog_ends = anyio.Event()
+
+    @asynccontextmanager
+    async def ending_catalog(
+        notebook_id: protocol.NotebookId | None = None, **options: Any
+    ) -> AsyncGenerator[AsyncIterator[Frame]]:
+        async with events(notebook_id, **options) as frames:
+            if notebook_id is not None:
+                yield frames
+                return
+
+            async def until_ended() -> AsyncIterator[Frame]:
+                async for frame in frames:
+                    yield frame
+                    if frame.event == "ready":
+                        await catalog_ends.wait()
+                        return
+
+            yield until_ended()
+
+    monkeypatch.setattr(setup.fake, "events", ending_catalog)
+    path = f"/controls{API}/notebooks/{setup.notebook_id}/events"
+    with anyio.fail_after(3):
+        async with (
+            browser(gateway_for(setup, views, tmp_path)) as http,
+            http.stream("GET", path, headers=PAGE) as stream,
+        ):
+            received = frames(stream)
+            await until_ready(received)
+            catalog_ends.set()
+            assert [frame async for frame in received] == []

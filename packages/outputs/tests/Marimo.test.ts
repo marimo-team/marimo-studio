@@ -16,6 +16,34 @@ const SLIDER =
   "<marimo-ui-element object-id='Xref-0'><marimo-slider data-initial-value='10'></marimo-slider></marimo-ui-element>";
 
 /**
+ * The input that reaches a control's plugin, of an arrow key, `Tab`, a
+ * pointer press, and a click dispatched inside it.
+ */
+const reached = (control: Element | null | undefined) => {
+  const plugin = control?.firstElementChild;
+  if (plugin === null || plugin === undefined) {
+    throw new Error("Expected a control with a plugin.");
+  }
+  const view = plugin.ownerDocument.defaultView ?? window;
+  const received: Array<string> = [];
+  const record = (event: Event) =>
+    received.push(event instanceof view.KeyboardEvent ? event.key : event.type);
+  const init = { bubbles: true, cancelable: true, composed: true };
+  const inputs = [
+    new view.KeyboardEvent("keydown", { ...init, key: "ArrowRight" }),
+    new view.KeyboardEvent("keydown", { ...init, key: "Tab" }),
+    new view.MouseEvent("mousedown", init),
+    new view.MouseEvent("click", init),
+  ];
+  for (const event of inputs) {
+    plugin.addEventListener(event.type, record);
+    plugin.dispatchEvent(event);
+    plugin.removeEventListener(event.type, record);
+  }
+  return received;
+};
+
+/**
  * A bundle that writes media into its root as HTML and logs what it is asked
  * to do. `applied` receives each notification the adapter applies, in order.
  */
@@ -221,7 +249,7 @@ describe("Marimo.make", () => {
 
       expect(container?.hasAttribute(Marimo.CONTROLS_UNAVAILABLE_ATTRIBUTE)).toBe(true);
       expect(control?.getAttribute("aria-disabled")).toBe("true");
-      expect(control?.hasAttribute("inert")).toBe(true);
+      expect(reached(control)).toStrictEqual(["Tab"]);
       const sent = yield* Effect.promise(() =>
         fake
           .client()
@@ -281,9 +309,8 @@ describe("Marimo.make", () => {
       yield* Effect.promise(() => Promise.resolve());
 
       expect(nested.querySelector("a")?.getAttribute("href")).toBe("/details");
-      expect(nested.querySelector("p")?.closest("[inert]")).toBeNull();
-      expect(plugin?.closest("[inert]")).toBeNull();
-      expect(nested.querySelector("marimo-ui-element")?.hasAttribute("inert")).toBe(true);
+      expect(reached(plugin?.parentElement)).toHaveLength(4);
+      expect(reached(nested.querySelector("marimo-ui-element"))).toStrictEqual(["Tab"]);
     }),
   );
 
@@ -563,19 +590,19 @@ describe("Marimo.make with live widgets", () => {
       yield* applied(1);
       expect(yield* send(setSlider(56), "first")).toBe("sent");
       expect(control?.getAttribute("aria-disabled")).toBeNull();
-      expect(control?.hasAttribute("inert")).toBe(false);
+      expect(reached(control)).toStrictEqual(["ArrowRight", "Tab", "mousedown", "click"]);
 
       yield* offer(Widgets.Event.Access({ writes: null }));
       expect(yield* applied(1)).toStrictEqual([uiValue("Xref-0", 55)]);
       expect(fake.log).toContain("reject calls");
       expect(control?.getAttribute("aria-disabled")).toBe("true");
-      expect(control?.hasAttribute("inert")).toBe(true);
+      expect(reached(control)).toStrictEqual(["Tab"]);
       expect(yield* send(setSlider(57), "blocked")).toBe("failed");
 
       yield* offer(Widgets.Event.Access({ writes: { controls: new Set(["Xref-0"]) } }), synced(58));
       yield* applied(1);
       expect(control?.getAttribute("aria-disabled")).toBeNull();
-      expect(control?.hasAttribute("inert")).toBe(false);
+      expect(reached(control)).toStrictEqual(["ArrowRight", "Tab", "mousedown", "click"]);
       expect(yield* send(setSlider(59), "restored")).toBe("sent");
     }),
   );

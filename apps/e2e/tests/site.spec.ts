@@ -108,6 +108,41 @@ test("identically named native controls update their own notebooks independently
   await compare(2, 8);
 });
 
+test("an isolated output shows a control's open menu over the content after it", async ({
+  page,
+  menuSite,
+}) => {
+  await page.goto(menuSite);
+  const output = page.frameLocator('marimo-cell[source="menus"] iframe');
+  const field = output.getByText("Select...");
+  const after = page.getByText("Below the flavors");
+  await expect(field).toBeVisible({ timeout: 45_000 });
+  const before = await after.boundingBox();
+  await field.click();
+  const last = output.getByRole("option", { name: "Flavor 5" });
+  await expect(last).toBeVisible();
+  // The frame draws everything inside its box and clips the rest, so the
+  // option shows where the page hit-tests to the frame.
+  const box = await last.boundingBox();
+  if (box === null) {
+    throw new Error("The option has no bounds");
+  }
+  const covered = () =>
+    page.evaluate(
+      ([x, y]) => document.elementFromPoint(x, y)?.localName,
+      [box.x + box.width / 2, box.y + box.height / 2],
+    );
+
+  await expect.poll(covered).toBe("iframe");
+  expect(await after.boundingBox()).toStrictEqual(before);
+  await last.click();
+  await expect(output.getByRole("option", { name: "Flavor 5", selected: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(output.getByRole("listbox")).toHaveCount(0);
+  await expect.poll(covered).not.toBe("iframe");
+  await expect(output.getByText("Flavor 5")).toBeVisible();
+});
+
 test("a discovered forecast restores its retained output alongside the live Coin Lab", async ({
   page,
   observedSite,

@@ -283,6 +283,17 @@ class FakeHost:
             None,
         )
 
+    def move(self, notebook_id: protocol.NotebookId, path: str | None) -> Frame:
+        """Give a notebook a new path, or none, and publish its updated record."""
+        notebook = self._notebook(notebook_id)
+        notebook.record = msgspec.structs.replace(notebook.record, path=path)
+        return self._publish(
+            frozenset({None, notebook_id}),
+            "notebook",
+            msgspec.json.encode(record(notebook.record, time=_now()).data),
+            None,
+        )
+
     def script_cell(
         self,
         notebook_id: protocol.NotebookId,

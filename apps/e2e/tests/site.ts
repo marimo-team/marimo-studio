@@ -6,7 +6,7 @@ import { Schema } from "effect";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -329,6 +329,7 @@ export const test = base.extend<{
   workspace: Workspace;
   openSite: string;
   twoLabs: string;
+  menuSite: string;
   observedSite: ObservedSite;
   servedSite: string;
   exportedSite: string;
@@ -353,6 +354,22 @@ export const test = base.extend<{
         join(repository, "apps/e2e/fixtures/two-labs"),
         join(workspace.project, "views/compare"),
         { recursive: true },
+      );
+      await launch(workspace, "open", use);
+    },
+    { timeout: 240_000 },
+  ],
+  menuSite: [
+    async ({ workspace }, use) => {
+      const fixture = join(repository, "apps/e2e/fixtures/menus");
+      await cp(join(fixture, "menus.py"), join(workspace.project, "menus.py"));
+      await rm(join(workspace.project, "views/compare"), { recursive: true });
+      await cp(join(fixture, "view"), join(workspace.project, "views/compare"), {
+        recursive: true,
+      });
+      await appendFile(
+        join(workspace.project, "studio.toml"),
+        '\n[sources.menus]\nnotebook = "menus.py"\n',
       );
       await launch(workspace, "open", use);
     },

@@ -79,18 +79,52 @@ export const followLayout = (
   const hostSize = new ResizeObserver(theme);
   hostSize.observe(element);
   theme();
-  const size = new ResizeObserver(() => {
+  const body = frame.contentDocument?.body;
+  const view = frame.contentWindow;
+  // marimo's menus and tooltips portal into the frame's body, outside
+  // `container`. While one is open the frame extends over the content after
+  // it, so the page keeps its layout and the overlay is not clipped.
+  const overlayBottom = (element: Element): number => {
+    const rect = element.getBoundingClientRect();
+    if (rect.width > 0 || rect.height > 0) {
+      return rect.bottom + (view?.scrollY ?? 0);
+    }
+    return Math.max(0, ...Array.from(element.children, overlayBottom));
+  };
+  const measure = () => {
     // Measure the output itself. The iframe's document height is at least the
     // viewport height, even after its output shrinks.
     const height = Math.ceil(
       Math.max(container.getBoundingClientRect().height, container.scrollHeight),
     );
-    frame.style.height = `${height}px`;
-  });
+    const bottoms = Array.from(body?.children ?? [], (child) =>
+      child === container ? 0 : overlayBottom(child),
+    );
+    const overhang = Math.max(0, Math.ceil(Math.max(0, ...bottoms)) - height);
+    frame.style.height = `${height + overhang}px`;
+    frame.style.marginBottom = overhang > 0 ? `${-overhang}px` : "";
+    frame.style.position = overhang > 0 ? "relative" : "";
+    frame.style.zIndex = overhang > 0 ? "1" : "";
+  };
+  const size = new ResizeObserver(measure);
   size.observe(container);
+  const overlays = new MutationObserver(measure);
+  if (body !== undefined) {
+    overlays.observe(body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style", "data-state"],
+    });
+    body.addEventListener("animationend", measure);
+    body.addEventListener("transitionend", measure);
+  }
 
   return () => {
     size.disconnect();
+    overlays.disconnect();
+    body?.removeEventListener("animationend", measure);
+    body?.removeEventListener("transitionend", measure);
     hostSize.disconnect();
     preferred.removeEventListener("change", theme);
     markers.disconnect();

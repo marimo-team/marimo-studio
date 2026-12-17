@@ -151,9 +151,10 @@ test("each source shares one connection across its hosts and API and owns its re
         ]),
       );
 
-      cell.setAttribute("source", "lab");
+      // The build trims source names when it inspects the page.
+      cell.setAttribute("source", " lab ");
       output.setAttribute("source", "lab");
-      value.setAttribute("mo-source", "lab");
+      value.setAttribute("mo-source", "\tlab\n");
       await vi.waitFor(() =>
         expect([cell.textContent, output.textContent, value.textContent]).toEqual(["7", "7", "7"]),
       );

@@ -9,8 +9,9 @@
  * messages it follows feed marimo's registries, so a control shows the
  * runtime's value whenever it mounts. A value the page just sent stays shown
  * until a read reports it, the runtime sends a newer one, or `CONFIRM_WAIT`
- * passes. Controls show as disabled and report `aria-disabled` while
- * their requests cannot reach the runtime.
+ * passes. While their requests cannot reach the runtime, controls show as
+ * disabled, report `aria-disabled`, and ignore pointer and keyboard input.
+ * They stay focusable, so assistive technology still reads their state.
  *
  * Theme the output with `--marimo-cell-*` custom properties on the host or
  * any ancestor. marimo's light or dark theme follows the page: a `dark` or
@@ -42,6 +43,21 @@ export const CONFIRM_WAIT = "10 seconds";
 
 /** Set on a mount's container while controls cannot reach a runtime. */
 export const CONTROLS_UNAVAILABLE_ATTRIBUTE = "data-marimo-controls-unavailable";
+
+/**
+ * The input a disabled control ignores. `Tab` keeps moving focus, and a
+ * pointer or wheel still scrolls the page.
+ */
+const REFUSED_INPUT = [
+  "beforeinput",
+  "click",
+  "dblclick",
+  "drop",
+  "keydown",
+  "mousedown",
+  "paste",
+  "pointerdown",
+];
 
 /** Marks a mount's container, the one host in the sheet that is a block. */
 const OUTPUT_ATTRIBUTE = "data-marimo-output";
@@ -149,7 +165,7 @@ const followOutput = (root: ShadowRoot, container: HTMLElement) => {
   const Element = root.ownerDocument.defaultView?.Element ?? window.Element;
   const sheets = root.adoptedStyleSheets;
   const seen = new WeakSet<ShadowRoot>();
-  const marked = new WeakMap<Element, ReadonlyArray<string>>();
+  const marked = new WeakMap<EventTarget, ReadonlyArray<string>>();
   let writes: Widgets.Writes = null;
   const mark = (control: Element) => {
     const plugin = control.firstElementChild?.localName;
@@ -171,7 +187,6 @@ const followOutput = (root: ShadowRoot, container: HTMLElement) => {
       const attributes = Object.entries({
         role: "group",
         "aria-disabled": "true",
-        inert: "",
         [CONTROLS_UNAVAILABLE_ATTRIBUTE]: "",
       }).filter(([name]) => !control.hasAttribute(name));
       for (const [name, value] of attributes) {
@@ -225,13 +240,32 @@ const followOutput = (root: ShadowRoot, container: HTMLElement) => {
   const observe = (root: ShadowRoot) =>
     observer.observe(root, { childList: true, subtree: true, attributeFilter: ["object-id"] });
   observe(root);
+  // Composed input from a plugin's shadow root passes this root in the
+  // capture phase, before any listener inside the control.
+  const refuse = (event: Event) => {
+    if (event.type === "keydown" && "key" in event && event.key === "Tab") {
+      return;
+    }
+    if (event.composedPath().some((node) => marked.has(node))) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+  for (const type of REFUSED_INPUT) {
+    root.addEventListener(type, refuse, { capture: true });
+  }
   return {
     access: (access: Widgets.Writes) => {
       writes = access;
       container.toggleAttribute(CONTROLS_UNAVAILABLE_ATTRIBUTE, writes === null);
       visit(root);
     },
-    disconnect: () => observer.disconnect(),
+    disconnect: () => {
+      observer.disconnect();
+      for (const type of REFUSED_INPUT) {
+        root.removeEventListener(type, refuse, { capture: true });
+      }
+    },
   };
 };
 

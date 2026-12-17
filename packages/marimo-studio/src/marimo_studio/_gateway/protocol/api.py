@@ -12,10 +12,11 @@ frame by frame.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import AbstractAsyncContextManager, nullcontext
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 
+import anyio
 import msgspec
 
 from marimo_studio._gateway.problems import send_problem
@@ -123,6 +124,25 @@ class Upstream:
         return Surface(name, self.access(grant), self.notebook, self.own)
 
 
+def _permissions_after(
+    frame: Frame, notebook_id: str, current: NotebookPermissions | None
+) -> NotebookPermissions | None:
+    """The permissions of `notebook_id` after one frame of a catalog stream."""
+    try:
+        match frame.event:
+            case "reset":
+                return None
+            case "notebook":
+                record = frame.decode(NotebookPermissionsMessage).notebook
+                return record if record.id == notebook_id else current
+            case "notebook.removed":
+                removed = frame.decode(protocol.RemovedMessage).id
+                return None if removed == notebook_id else current
+    except msgspec.DecodeError as error:
+        raise Unreachable("The catalog sent an invalid notebook event") from error
+    return current
+
+
 async def _notebook_permissions(
     host: UpstreamHost, notebook_id: str
 ) -> NotebookPermissions | None:
@@ -130,24 +150,66 @@ async def _notebook_permissions(
     current: NotebookPermissions | None = None
     async with host.events(kinds=("notebook",)) as frames:
         async for frame in frames:
-            try:
-                match frame.event:
-                    case "ready":
-                        return current
-                    case "reset":
-                        current = None
-                    case "notebook":
-                        record = frame.decode(NotebookPermissionsMessage).notebook
-                        if record.id == notebook_id:
-                            current = record
-                    case "notebook.removed":
-                        if frame.decode(protocol.RemovedMessage).id == notebook_id:
-                            current = None
-            except msgspec.DecodeError as error:
-                raise Unreachable(
-                    "The catalog sent an invalid notebook event"
-                ) from error
+            if frame.event == "ready":
+                return current
+            current = _permissions_after(frame, notebook_id, current)
     raise Unreachable("The host ended the catalog before `ready`")
+
+
+@dataclass(frozen=True)
+class _Reading:
+    ready: anyio.Event = field(default_factory=anyio.Event)
+
+
+@dataclass(frozen=True)
+class _Following:
+    notebook: NotebookPermissions | None
+
+
+class _NotebookWatch:
+    """The permissions of one notebook, followed on the host's catalog for
+    as long as one stream relays its widget messages.
+
+    `state` is `_Reading` until the catalog reaches `ready`, and again from a
+    `reset` until the next `ready`. When the catalog ends or breaks, the watch
+    ends the relayed stream, and its client resumes by cursor.
+    """
+
+    def __init__(self, host: UpstreamHost, notebook_id: str) -> None:
+        self.host = host
+        self.notebook_id = notebook_id
+        self.state: _Reading | _Following = _Reading()
+
+    async def current(self) -> NotebookPermissions | None:
+        while isinstance(state := self.state, _Reading):
+            await state.ready.wait()
+        return state.notebook
+
+    @asynccontextmanager
+    async def following(self) -> AsyncGenerator[None]:
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(self._follow, tasks.cancel_scope)
+            yield
+            tasks.cancel_scope.cancel()
+
+    async def _follow(self, relayed: anyio.CancelScope) -> None:
+        current: NotebookPermissions | None = None
+        try:
+            async with self.host.events(kinds=("notebook",)) as frames:
+                async for frame in frames:
+                    if frame.event != "ready":
+                        current = _permissions_after(frame, self.notebook_id, current)
+                    match self.state, frame.event:
+                        case _Reading() as reading, "ready":
+                            self.state = _Following(current)
+                            reading.ready.set()
+                        case _Following(), "reset":
+                            self.state = _Reading()
+                        case _Following(), _:
+                            self.state = _Following(current)
+        except HostError:
+            pass
+        relayed.cancel()
 
 
 async def _catalog_scope(host: UpstreamHost, notebook_id: str) -> CatalogScope:
@@ -253,6 +315,12 @@ async def answer(
                 else None
             )
 
+            watch = (
+                _NotebookWatch(upstream.host, notebook_id)
+                if notebook_id is not None and follows_widgets(surface.access)
+                else None
+            )
+
             async def decide(frame: Frame) -> Frame | None:
                 nonlocal catalog
                 relayed = surface.decide(frame, catalog)
@@ -260,13 +328,9 @@ async def answer(
                     catalog = await _catalog_scope(upstream.host, catalog.notebook)
                 if relayed is None or not is_widget_message(relayed):
                     return relayed
-                if notebook_id is None:
+                if watch is None:
                     return None
-                # Replays and filtered streams can lack the current notebook record.
-                try:
-                    notebook = await _notebook_permissions(upstream.host, notebook_id)
-                except HostError:
-                    return None
+                notebook = await watch.current()
                 return (
                     relayed
                     if notebook is not None
@@ -274,7 +338,15 @@ async def answer(
                     else None
                 )
 
-            await relay(reply, receive, send, decide, ping=ping, guard=stream_guard)
+            @asynccontextmanager
+            async def guard() -> AsyncGenerator[None]:
+                async with (
+                    stream_guard(),
+                    nullcontext() if watch is None else watch.following(),
+                ):
+                    yield
+
+            await relay(reply, receive, send, decide, ping=ping, guard=guard)
         else:
             await pass_through(reply, send)
 

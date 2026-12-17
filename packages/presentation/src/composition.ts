@@ -261,11 +261,13 @@ function invalidSource(name: string | null): SourceSelection {
   };
 }
 
-export const selectSource: SelectSource = (name) => {
+export const selectSource: SelectSource = (requested) => {
   if (sources.size === 0) {
     return invalidSource(null);
   }
-  if (name !== null) {
+  if (requested !== null) {
+    // The build trims a host's source name when it inspects the page.
+    const name = requested.trim();
     return (
       sources.get(name) ?? {
         failure: {
