@@ -17,7 +17,7 @@ import errno
 import hashlib
 import os
 import stat
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,7 +34,11 @@ from marimo_studio._filesystem._entry import (
     open_directory_without_links,
     retry_while_shared,
 )
-from marimo_studio._filesystem._publish import move_aside, publish_entry
+from marimo_studio._filesystem._publish import (
+    exchange_entries,
+    move_aside,
+    publish_entry,
+)
 from marimo_studio._filesystem.budgets import FileBudget
 from marimo_studio._filesystem.errors import (
     ConcurrentChangeError,
@@ -157,7 +161,7 @@ _PASSTHROUGH_ERRORS = (
 
 
 @contextmanager
-def _access(action: str, path: Path) -> Iterator[None]:
+def _access(action: str, path: Path) -> Generator[None]:
     try:
         yield
     except _PASSTHROUGH_ERRORS:
@@ -206,7 +210,7 @@ def _child_state(directory: int | Path, name: str) -> os.stat_result:
 @contextmanager
 def _child_directory(
     directory: int | Path, name: str, path: Path
-) -> Iterator[int | Path]:
+) -> Generator[int | Path]:
     if not isinstance(directory, int):
         yield directory / name
         return
@@ -238,7 +242,7 @@ def _visit(
 
 
 @contextmanager
-def _entry_directory(entry: Entry) -> Iterator[int | Path]:
+def _entry_directory(entry: Entry) -> Generator[int | Path]:
     if DESCRIPTORS:
         descriptor = open_directory(entry.name, parent=entry.parent, path=entry.path)
         try:
@@ -256,8 +260,7 @@ def _entry_directory(entry: Entry) -> Iterator[int | Path]:
     yield entry.path
 
 
-@contextmanager
-def _entry_reader(entry: Entry) -> Iterator[tuple[BinaryIO, os.stat_result]]:
+def _open_file(entry: Entry) -> tuple[BinaryIO, os.stat_result]:
     if not DESCRIPTORS:
         state = _lstat(entry)
         if state is None:
@@ -283,13 +286,16 @@ def _entry_reader(entry: Entry) -> Iterator[tuple[BinaryIO, os.stat_result]]:
     if not stat.S_ISREG(before.st_mode):
         os.close(descriptor)
         raise UnsafePathError(f"Path is not a regular file: {entry.path}")
-    stream = os.fdopen(descriptor, "rb")
-    try:
+    return os.fdopen(descriptor, "rb"), before
+
+
+@contextmanager
+def _entry_reader(entry: Entry) -> Generator[tuple[BinaryIO, os.stat_result]]:
+    stream, before = _open_file(entry)
+    with stream:
         yield stream, before
         if changed(before, os.fstat(stream.fileno())):
             raise ConcurrentChangeError(f"File changed while it was read: {entry.path}")
-    finally:
-        stream.close()
 
 
 def _entry_version(entry: Entry) -> Version | None:
@@ -460,7 +466,7 @@ class FileTree:
         return target
 
     @contextmanager
-    def _locate(self, path: Path, *, allow_root: bool = False) -> Iterator[Entry]:
+    def _locate(self, path: Path, *, allow_root: bool = False) -> Generator[Entry]:
         """Yield ``path`` with the directory that holds it open.
 
         Raises ``FileNotFoundError`` when an ancestor is missing.
@@ -511,7 +517,7 @@ class FileTree:
                 self._bind(state)
 
     @contextmanager
-    def _directory(self, path: Path) -> Iterator[int | Path]:
+    def _directory(self, path: Path) -> Generator[int | Path]:
         """Yield one directory as an open descriptor, or as a path on Windows."""
         if DESCRIPTORS and self._target(path, allow_root=True) == self.root:
             descriptor = self._open_root()
@@ -564,8 +570,14 @@ class FileTree:
             names = os.listdir(directory)
         return tuple(target / name for name in sorted(names))
 
+    def open(self, path: Path) -> BinaryIO:
+        """Open a regular file for reading. The caller closes the stream."""
+        with self._locate(path) as entry:
+            stream, _ = _open_file(entry)
+            return stream
+
     @contextmanager
-    def reader(self, path: Path) -> Iterator[tuple[BinaryIO, os.stat_result]]:
+    def reader(self, path: Path) -> Generator[tuple[BinaryIO, os.stat_result]]:
         """Open one regular file and verify it stayed unchanged while it was used."""
         with self._locate(path) as entry, _entry_reader(entry) as opened:
             yield opened
@@ -775,7 +787,7 @@ class FileTree:
             ) from error
 
     @contextmanager
-    def create(self, path: Path) -> Iterator[BinaryIO]:
+    def create(self, path: Path) -> Generator[BinaryIO]:
         """Create one new private file and yield it for streaming writes.
 
         Raises ``FileExistsError`` when an entry occupies ``path``. The file
@@ -801,6 +813,16 @@ class FileTree:
             _sync(target)
             if moved.path.parent != target.path.parent:
                 _sync(moved)
+
+    def exchange(self, first: Path, second: Path) -> bool:
+        """Swap two entries in one rename. Return False if unavailable."""
+        with self._locate(first) as left, self._locate(second) as right:
+            if not exchange_entries(left, right):
+                return False
+            _sync(left)
+            if left.path.parent != right.path.parent:
+                _sync(right)
+            return True
 
     def publish(self, source: Path, destination: Path) -> None:
         """Rename ``source`` to ``destination`` while the destination stays absent.
@@ -913,7 +935,7 @@ class FileTree:
         return True
 
     @contextmanager
-    def temporary_directory(self, parent: Path) -> Iterator[Path]:
+    def temporary_directory(self, parent: Path) -> Generator[Path]:
         """Create a fresh staging directory in ``parent`` and remove it on exit."""
         staging = self._target(parent, allow_root=True) / temporary_name("stage")
         self.create_directory(staging)
@@ -955,7 +977,7 @@ class FileTree:
         blocking: bool = True,
         create: bool = True,
         require_held: bool = False,
-    ) -> Iterator[bool]:
+    ) -> Generator[bool]:
         """Hold an exclusive cross-process lock on one persistent lock file.
 
         Yields ``False`` when ``blocking`` is false and another owner holds

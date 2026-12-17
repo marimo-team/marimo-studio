@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import errno
 import shutil
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -13,9 +13,9 @@ from click.testing import CliRunner
 
 import marimo_studio._views.rename as rename_module
 import marimo_studio._workspace.transactions as workspace_transactions
-from marimo_studio._cli import cli
+from marimo_studio._cli.main import cli
 from marimo_studio._filesystem.files import FileTree
-from marimo_studio._workspace import load_studio
+from marimo_studio._workspace.config import load_studio
 from marimo_studio.errors import (
     ConfigurationError,
     InvalidViewNameError,
@@ -74,7 +74,7 @@ def _around_transaction(
     transaction = workspace_transactions.write_file_transaction
 
     @contextmanager
-    def around(*args: Any, **kwargs: Any) -> Iterator[None]:
+    def around(*args: Any, **kwargs: Any) -> Generator[None]:
         with transaction(*args, **kwargs):
             before_body()
             yield

@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import secrets
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -45,6 +45,7 @@ from marimo_studio._artifacts.records import (
     ArtifactPublication,
     ArtifactRevision,
     ArtifactRevisionSnapshot,
+    ArtifactSource,
     ArtifactTemplate,
     ViewArtifact,
     ViewBuildState,
@@ -75,7 +76,10 @@ from marimo_studio._filesystem.files import (
     FileTree,
     TreeVersion,
 )
+from marimo_studio._host.grant import ViewCapability
+from marimo_studio._host.values import NO_VALUES, Values
 from marimo_studio._processes.cancellation import ProviderOperationControl
+from marimo_studio._providers.host.identity import ProviderProvenance
 from marimo_studio._workspace.project_manifest import CatalogProject
 from marimo_studio.errors import ConfigurationError, ViewProjectError
 from marimo_studio.view_providers import (
@@ -86,7 +90,6 @@ from marimo_studio.view_providers import (
     ViewProject,
 )
 from marimo_studio.view_providers._artifact_sites import ArtifactSite
-from marimo_studio.view_providers._host.records import ProviderProvenance
 
 _LOGGER = logging.getLogger("marimo.studio")
 
@@ -177,7 +180,7 @@ def project_build_error(
     project: ViewProject, errors: tuple[ProjectDiagnostic, ...]
 ) -> ViewProjectError:
     """Return a build rejection without changing publication state."""
-    # Code mode shows only the message, so it carries the location and count.
+    # Python callers see only the message, so it carries the location and count.
     first = errors[0]
     source = project.root / first.source.path if first.source else project.manifest
     message = first.message
@@ -282,7 +285,7 @@ def _tag_staging_directory(tree: FileTree, directory: Path) -> None:
 def capture_artifact_candidate(
     project: CatalogProject,
     inspection: ProjectInspection,
-) -> Iterator[ArtifactCandidate]:
+) -> Generator[ArtifactCandidate]:
     """Capture immutable build inputs and own their temporary generation."""
     generation_root = (
         artifact_root(project) / ".staging" / f"candidate-{secrets.token_hex(16)}"
@@ -401,8 +404,13 @@ def prepare_artifact_publication(
     started: float,
     *,
     template: TemplateCandidate | None,
+    capabilities: tuple[ViewCapability, ...],
+    declared: Values = NO_VALUES,
+    sources: Mapping[str, ArtifactSource] | None = None,
 ) -> PreparedArtifactPublication:
-    """Validate and copy one candidate before its receipt transaction."""
+    """Validate and copy one candidate before its receipt transaction.
+    `declared` holds the values and rules the snapshot's `view.toml`
+    declares. `sources` holds each named source's loaded declarations."""
     tree = FileTree(artifact_base(project))
     publication_root = candidate.generation_root / "publication"
     try:
@@ -446,7 +454,10 @@ def prepare_artifact_publication(
             document.as_posix(),
             files,
             sites,
+            capabilities,
             template_record,
+            declared,
+            sources,
         )
     except (OSError, ConfigurationError, ViewProjectError) as error:
         record_build_failure(
@@ -490,6 +501,28 @@ def prepare_artifact_publication(
     return PreparedArtifactPublication(publication_root, manifest, identity)
 
 
+def _intact_revision(
+    project: CatalogProject,
+    artifact_revision: str,
+    verified: ArtifactRevisionSnapshot | None,
+) -> ArtifactRevisionSnapshot | None:
+    """Return the installed revision when its bytes still match its manifest.
+
+    Every profile shares one directory per revision, and leases in other
+    profiles and processes read it outside the publication lock. Replacing an
+    intact directory would pull it from under those readers.
+    """
+    root = revision_root(project, artifact_revision)
+    if verified is not None and artifact_tree_identity(project, root) == (
+        verified.identity
+    ):
+        return verified
+    try:
+        return read_artifact_revision_snapshot(project, artifact_revision)
+    except (OSError, ConfigurationError):
+        return None
+
+
 def publish_artifact_candidate(
     project: CatalogProject,
     profile: BuildProfile,
@@ -515,14 +548,10 @@ def publish_artifact_candidate(
             tree = FileTree(artifact_base(project))
             destination = revision_root(project, manifest.artifact_revision)
             assert_secure_path(artifact_base(project), destination, "Artifact revision")
-            existing: ArtifactRevision | None = None
+            existing: ArtifactRevisionSnapshot | None = None
             if destination.exists():
-                current_identity = artifact_tree_identity(project, destination)
-                existing = (
-                    existing_snapshot.revision
-                    if existing_snapshot is not None
-                    and current_identity == existing_snapshot.identity
-                    else None
+                existing = _intact_revision(
+                    project, manifest.artifact_revision, existing_snapshot
                 )
                 if existing is None:
                     quarantine = quarantine_artifact_revision_locked(
@@ -534,7 +563,7 @@ def publish_artifact_candidate(
                     except BaseException:
                         tree.replace(quarantine, destination)
                         raise
-                elif existing.manifest != manifest:
+                elif existing.revision.manifest != manifest:
                     raise ConfigurationError(
                         f"Artifact revision collision for view {project.name!r}"
                     )
@@ -544,9 +573,7 @@ def publish_artifact_candidate(
                 tree.replace(publication_root, destination)
             installed_identity = artifact_tree_identity(project, destination)
             expected_identity = (
-                existing_snapshot.identity
-                if existing is not None and existing_snapshot is not None
-                else prepared.identity
+                existing.identity if existing is not None else prepared.identity
             )
             if installed_identity != expected_identity:
                 raise ConfigurationError(
@@ -554,7 +581,7 @@ def publish_artifact_candidate(
                     f"{project.name!r}"
                 )
             installed = (
-                existing
+                existing.revision
                 if existing is not None
                 else ArtifactRevision(destination / "files", manifest)
             )

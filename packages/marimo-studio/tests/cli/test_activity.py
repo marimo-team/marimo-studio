@@ -9,7 +9,6 @@ from threading import Event, Thread, current_thread
 from typing import TextIO
 
 import pytest
-from marimo_export.progress import CacheActivity, ProgressEvent
 
 from marimo_studio._cli.activity import activity
 from marimo_studio._cli.diagnostics import DiagnosticStream
@@ -63,7 +62,7 @@ def test_heartbeat_repeats_the_latest_progress_and_stops_on_exit(
         def write(self, value: str) -> int:
             written = super().write(value)
             arrived = (
-                '"heartbeat"' in value and '"reviewed"' in value
+                '"heartbeat"' in value and '"record_started"' in value
                 if jsonl
                 else value.startswith("Still running")
             )
@@ -73,16 +72,13 @@ def test_heartbeat_repeats_the_latest_progress_and_stops_on_exit(
 
     output = Output()
     stream = DiagnosticStream(
-        format=output_format, command="view export", diagnostic_stream=output
+        format=output_format, command="view build", diagnostic_stream=output
     )
-    latest = StaticExportProgress.from_export(
-        ProgressEvent(
-            kind="state_started",
-            state="reviewed",
-            cache=CacheActivity(authored_hits=2),
-        ),
+    latest = StaticExportProgress.from_step(
+        "record_started",
         view="report",
-        runtime="zero-python",
+        host="snapshot",
+        message="Running the notebook's cells",
     )
     with activity(stream, phase="prepare", view="report", interval=0.01) as progress:
         progress(latest)
@@ -97,8 +93,7 @@ def test_heartbeat_repeats_the_latest_progress_and_stops_on_exit(
     heartbeat = next(
         item for item in reversed(events) if item.get("code") == "heartbeat"
     )
-    assert heartbeat["details"]["state"] == "reviewed"
-    assert heartbeat["details"]["cache"]["authored_hits"] == 2
+    assert heartbeat["details"]["phase"] == "record_started"
     assert heartbeat["details"]["elapsed_seconds"] >= 0
 
 

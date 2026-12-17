@@ -2,29 +2,39 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta
       name="description"
       content="A three-page occupancy field report for one monitored room"
     />
-    <title>Building Occupancy · Field report</title>
+    <title>Building Occupancy | Field report</title>
+    <link rel="preload" href="./fonts/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="preload" href="./fonts/Inter-Medium.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="preload" href="./fonts/Inter-SemiBold.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="preload" href="./fonts/Newsreader-Regular.ttf" as="font" type="font/ttf" crossorigin />
     <style>
+      @font-face {
+        font-family: "Newsreader";
+        font-weight: 400;
+        font-display: swap;
+        src: url("./fonts/Newsreader-Regular.ttf") format("truetype");
+      }
       @font-face {
         font-family: "Inter";
         font-weight: 400;
-        font-display: swap;
+        font-display: optional;
         src: url("./fonts/Inter-Regular.ttf") format("truetype");
       }
       @font-face {
         font-family: "Inter";
         font-weight: 500;
-        font-display: swap;
+        font-display: optional;
         src: url("./fonts/Inter-Medium.ttf") format("truetype");
       }
       @font-face {
         font-family: "Inter";
         font-weight: 600;
-        font-display: swap;
+        font-display: optional;
         src: url("./fonts/Inter-SemiBold.ttf") format("truetype");
       }
     </style>

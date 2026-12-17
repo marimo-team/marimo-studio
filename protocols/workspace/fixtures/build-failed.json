@@ -1,0 +1,25 @@
+{
+  "id": "b-8",
+  "view": "report",
+  "started_at": "2026-11-23T12:01:00Z",
+  "state": {
+    "status": "completed",
+    "completed_at": "2026-11-23T12:01:01Z",
+    "outcome": {
+      "kind": "failed"
+    },
+    "diagnostics": [
+      {
+        "code": "view-project-error",
+        "severity": "error",
+        "message": "index.html: <marimo-cell> names no cell",
+        "hint": "Name a cell the notebook defines.",
+        "source": {
+          "path": "index.html",
+          "line": 2,
+          "column": 1
+        }
+      }
+    ]
+  }
+}

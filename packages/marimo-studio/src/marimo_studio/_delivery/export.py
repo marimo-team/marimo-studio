@@ -1,1201 +1,409 @@
-"""Export one view as a prepared or WebAssembly static site.
+"""Write one view as a folder of static files.
 
-Static export combines a production artifact, saved notebook source, packaged
-Studio browser runtime, notebook public files, and the same mount and runtime
-configuration used by live delivery. A prepared export reads notebook results
-computed during export. A WebAssembly export executes notebook logic in a
-browser worker.
+`write_export` lays out the folder an export commits. A `snapshot` host
+answers the page from the marimo-export recording at the folder's root:
 
-Studio verifies artifact membership, reserved routes, case-insensitive path
-collisions, source and configuration stability, runtime release identity, and
-every copied asset. The complete bundle is written to a private staging
-directory before it can replace the destination. The output transaction
-protects notebook and view source and preserves the previous bundle or a
-recoverable copy when replacement fails.
+```text
+recording.json                      the recording's manifest
+states/<sha256>.json                one recorded state
+media/<sha256>                      recorded values, files, and rendered files
+index.html                          the entry document, see `snapshot_document`
+<artifact files>                    the view's public files, at their paths
+_marimo-studio/assets/...           the page runtime and marimo's renderer
+@file/..., public/...               the files recorded outputs reference
+```
+
+marimo's renderer loads a widget's module only from a `./@file/` path, so
+the files the recording holds by digest are also copied to their paths.
+
+A `browser` host runs the notebook in the page:
+
+```text
+index.html                         the entry document, see `browser_document`
+<artifact files>                   the view's public files, at their paths
+_marimo-studio/assets/...          the page runtime, its worker, marimo's renderer
+_marimo-studio/assets/wheels/...   the marimo wheel the worker installs
+_marimo-studio/browser/...         the configuration: notebook source and grant
+```
+
+Every URL in it is relative, so the folder works below any path prefix of
+any static file server. The folder is written to a staging directory beside
+the destination and renamed into place, so a failed export leaves the
+previous folder as it was. A `snapshot` export's staging directory is the one
+marimo-export's recorder published, `recording_directory`.
 """
 
 from __future__ import annotations
 
 import hashlib
-import json
-import math
-import unicodedata
-from collections.abc import Callable
+import os
+import secrets
+import shutil
+import stat
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from tempfile import TemporaryDirectory
-from time import monotonic
-from typing import cast
-from urllib.parse import quote
 
-from marimo_export.delivery import DeliveryResult, StagedDelivery, stage
-from marimo_export.errors import MarimoExportError
-from marimo_export.manifest import prepared_manifest_bytes
-from marimo_export.progress import CacheActivity
-from marimo_export.result import ExportWarning
+from marimo_export.recording import Recording
 
-import marimo_studio._delivery.assets as _assets
-from marimo_studio._artifacts.inputs import project_revision
-from marimo_studio._artifacts.limits import (
-    ARTIFACT_OUTPUT_BUDGET,
-    FileBudgetTracker,
-)
-from marimo_studio._artifacts.records import ViewArtifact
 from marimo_studio._artifacts.retention import ArtifactLease
-from marimo_studio._composition import create_export_adapters
-from marimo_studio._delivery.export_output import (
-    ensure_output_parent as _ensure_output_parent,
+from marimo_studio._delivery.pages.assets import browser_assets_path, page_assets
+from marimo_studio._delivery.pages.browser import BrowserWheel
+from marimo_studio._delivery.pages.html import (
+    BROWSER_CONFIGURATION,
+    EXPORT_ASSETS,
+    browser_document,
+    snapshot_document,
 )
-from marimo_studio._delivery.export_output import validate_output as _validate_output
-from marimo_studio._delivery.html import runtime_document
-from marimo_studio._delivery.portability import (
-    StaticRuntime,
-    projection_portability,
-    verify_projection_portability,
-)
-from marimo_studio._delivery.ports import ExportAdapters
-from marimo_studio._delivery.preflight import (
-    StaticPreflightReport,
-    preflight_static_bundle,
-    uncovered_control_issues,
-)
-from marimo_studio._delivery.progress import StaticExportProgress
-from marimo_studio._delivery.renders import write_static_renders
-from marimo_studio._delivery.runtime_config import (
-    RuntimeConfigInputs,
-    encode_runtime_config,
-    runtime_projection_revision,
-)
-from marimo_studio._delivery.urls import SUPPORT_PATH, relative_url
-from marimo_studio._filesystem.files import FileTree
-from marimo_studio._prepared.coverage import uncovered_controls
-from marimo_studio._prepared.static import (
-    StaticPublication,
-    StaticPublicationSource,
-    publication_source,
-)
-from marimo_studio._processes.provider_operation import raise_process_cleanup
-from marimo_studio._projections.resolution import (
-    projection_policy,
-    projection_targets,
-)
-from marimo_studio._projections.resolved import ResolvedStudio
-from marimo_studio._views.build import publish_view
-from marimo_studio._views.inspection import (
-    inspect_view_project_sync,
-    project_provenance,
-)
-from marimo_studio._views.resolve import resolve_studio
-from marimo_studio._workspace.config import load_studio
-from marimo_studio._workspace.models import (
-    RESERVED_VIEW_ASSET_NAMES,
-    StudioWorkspace,
-)
-from marimo_studio._workspace.mutation_lock import (
-    view_mutation_lock,
-    workspace_catalog_lock,
-)
-from marimo_studio.errors import (
-    ConfigurationError,
-    MarimoStudioError,
-    PublicationError,
-    StaticExportError,
-    ViewGenerationConflictError,
-    ViewNotFoundError,
-    WorkspaceGenerationConflictError,
-)
-from marimo_studio.view_providers._host import provider_registry
+from marimo_studio._delivery.recording import ExportWarning
+from marimo_studio._filesystem.errors import UnsafePathError
+from marimo_studio._filesystem.files import ConditionalWriteError, FileTree, Version
+from marimo_studio._workspace.models import StudioWorkspace
+from marimo_studio._workspace.site import Site
+from marimo_studio.errors import ExportError
 
-SUPPORT_ROOT = Path(SUPPORT_PATH.removeprefix("/"))
+ENTRY = PurePosixPath("index.html")
 
 
 @dataclass(frozen=True)
-class _StaticViewPaths:
-    """App paths of one exported view beneath the static site root."""
-
-    document: str
-    support: str
-    config: str
-
-    @classmethod
-    def of(cls, view_name: str, artifact: ViewArtifact) -> _StaticViewPaths:
-        support = f"{SUPPORT_PATH}/views/{view_name}"
-        document = f"/{quote(artifact.document.as_posix())}"
-        return cls(document, support, f"{support}/config")
-
-
-DEFAULT_STATIC_RUNTIME: StaticRuntime = "zero-python"
-DEFAULT_PREPARE_TIMEOUT = 30.0
-
-
-@dataclass(frozen=True)
-class StaticExportResult:
-    """Describe one generated static view bundle."""
+class ExportResult:
+    """One committed export: where it is, what it holds, and the parts of
+    the page that show a problem, as the live page showed them."""
 
     notebook: Path
     view: str
-    runtime: StaticRuntime
-    document: PurePosixPath
-    cache_activity: CacheActivity | None
-    preflight: StaticPreflightReport
-    delivery: DeliveryResult
-
-    @property
-    def output(self) -> Path:
-        """Return the committed application directory."""
-        return self.delivery.path
-
-    @property
-    def files(self) -> int:
-        """Return the committed regular-file count."""
-        return self.delivery.files
-
-    @property
-    def warnings(self) -> tuple[ExportWarning, ...]:
-        """Return recoverable warnings emitted after publication."""
-        return self.delivery.warnings
+    revision: str
+    output: Path
+    files: int
+    size: int
+    warnings: tuple[ExportWarning, ...]
 
     @property
     def entrypoint(self) -> Path:
-        """Return the output path for the provider's artifact document."""
-        return self.output.joinpath(*self.document.parts)
+        return self.output / ENTRY
 
     def to_dict(self) -> dict[str, object]:
         return {
             "schema": 1,
             "notebook": str(self.notebook),
             "view": self.view,
-            "runtime": self.runtime,
+            "revision": self.revision,
             "output": str(self.output),
             "entrypoint": str(self.entrypoint),
             "files": self.files,
-            "cache_activity": (
-                None if self.cache_activity is None else self.cache_activity.to_dict()
-            ),
-            "preflight": self.preflight.to_dict(),
+            "bytes": self.size,
             "warnings": [warning.to_dict() for warning in self.warnings],
         }
 
 
 @dataclass(frozen=True)
-class _AssetCopy:
-    destination: Path
-    owner: str
-    sha256: str
-    mode: int | None
-    artifact_path: PurePosixPath | None = None
+class ExportDestination:
+    path: Path
+    force: bool
+    empty: Version | None
 
 
-ExportProgressCallback = Callable[[StaticExportProgress], None]
-
-
-def _emit_progress(
-    callback: ExportProgressCallback | None,
-    event: StaticExportProgress,
-) -> None:
-    if callback is not None:
-        callback(event)
-
-
-def _file_stamp(path: Path) -> tuple[int, int, int, int]:
-    stat = path.stat()
-    return stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino
-
-
-def _notebook_text(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8")
-    except UnicodeDecodeError as error:
-        raise ConfigurationError(f"Notebook is not UTF-8 text: {path}") from error
-
-
-def _destination_key(path: Path) -> tuple[str, ...]:
-    return tuple(unicodedata.normalize("NFC", part).casefold() for part in path.parts)
-
-
-def _digest(*values: str) -> str:
-    digest = hashlib.sha256()
-    for value in values:
-        digest.update(value.encode("utf-8"))
-        digest.update(b"\0")
-    return digest.hexdigest()
-
-
-def _projection_error(resolved: ResolvedStudio, view_name: str) -> None:
-    diagnostics = resolved.views[view_name].diagnostics
-    if not diagnostics:
-        return
-    first = diagnostics[0]
-    location = f"{first.source}:{first.line}:{first.column}"
-    remaining = len(diagnostics) - 1
-    suffix = f" and {remaining} more" if remaining else ""
-    raise StaticExportError(
-        f"View {view_name!r} has unresolved projections: "
-        f"{first.message} ({location}){suffix}. "
-        f"Run `marimo-studio validate {view_name} "
-        f"--target {resolved.workspace.notebook} "
-        "--level static` for repair details."
-    )
-
-
-def _wasm_runtime_config(
-    adapters: ExportAdapters,
-    studio: StudioWorkspace,
-    resolved: ResolvedStudio,
-    view_name: str,
-    artifact: ViewArtifact,
-    document: str,
-    notebook_source: str,
-) -> tuple[str, bytes, _assets.BrowserEntryClosure]:
-    projection = adapters.browser.project(
-        studio.notebook,
-        notebook_source,
-    )
-    cell_refs = resolved.runtime_cell_refs(None)
-    paths = _StaticViewPaths.of(view_name, artifact)
-    marimo_config = adapters.runtime_config(studio.notebook)
-    targets = projection_targets(resolved.symbols, artifact.sites)
-    sites = tuple(site.to_dict() for site in artifact.sites)
-    policy = projection_policy()
-    source_revision = _digest(
-        notebook_source,
-        studio.config_path.read_text(encoding="utf-8"),
-    )
-    projection_revision = runtime_projection_revision(
-        source_revision=source_revision,
-        view=view_name,
-        runtime_id="wasm",
-        runtime_instance=projection.instance,
-        sites=sites,
-        projection_targets=targets,
-        projection_policy=policy,
-        runtime_cell_refs=cell_refs,
-        diagnostics=(),
-    )
-    inputs = RuntimeConfigInputs(
-        view=view_name,
-        views=(view_name,),
-        runtime_id="wasm",
-        runtime_instance=projection.instance,
-        runtime_data=projection.runtime_data(),
-        runtime_paths={},
-        public_root_path="/",
-        document_root_path="/",
-        support_path=paths.support,
-        projection_revision=projection_revision,
-        show_cell_logs=studio.show_cell_logs,
-        projection_targets=targets,
-        sites=sites,
-        projection_policy=policy,
-        runtime_cell_refs=cell_refs,
-        diagnostics=(),
-        app_config=resolved.notebook.app_config,
-        user_config=marimo_config.user,
-        config_overrides=marimo_config.overrides,
-        dev=False,
-        mode="run",
-    )
-    runtime_fields = inputs.to_dict(revision="", base=paths.config)
-    runtime_fields.pop("revision")
-    canonical_runtime = json.dumps(
-        runtime_fields,
-        ensure_ascii=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
-    revision = _digest(
-        view_name,
-        document,
-        artifact.artifact_revision,
-        canonical_runtime,
-    )
-    config = inputs.to_dict(revision=revision, base=paths.config)
-    rendered = runtime_document(
-        document,
-        root_url="./",
-        support_url=relative_url(paths.document, paths.support),
-        assets_url=relative_url(paths.document, f"{SUPPORT_PATH}/assets"),
-        dev=False,
-        revision=revision,
-        runtime="wasm",
-        runtime_explicit=False,
-        replay=False,
-        renewal_token=None,
-        filename="notebook.py",
-        marimo_version=projection.version,
-    )
-    return (
-        rendered,
-        encode_runtime_config(config),
-        _assets.browser_entry_closure("runtime"),
-    )
-
-
-def _zero_python_runtime_config(
-    adapters: ExportAdapters,
-    studio: StudioWorkspace,
-    resolved: ResolvedStudio,
-    view_name: str,
-    artifact: ViewArtifact,
-    document: str,
-    notebook_source: str,
-    publication: StaticPublication | None,
-) -> tuple[str, bytes, bytes | None, _assets.BrowserEntryClosure]:
-    cell_refs = resolved.runtime_cell_refs(None)
-    paths = _StaticViewPaths.of(view_name, artifact)
-    # A template view without projection sites has no prepared publication.
-    instance = (
-        artifact.artifact_revision if publication is None else publication.instance
-    )
-    sites = tuple(site.to_dict() for site in artifact.sites)
-    targets = projection_targets(resolved.symbols, artifact.sites)
-    policy = projection_policy()
-    projection_revision = runtime_projection_revision(
-        source_revision=_digest(
-            notebook_source,
-            studio.config_path.read_text(encoding="utf-8"),
-            "" if publication is None else publication.state_space_source.digest,
-        ),
-        view=view_name,
-        runtime_id="zero-python",
-        runtime_instance=instance,
-        sites=sites,
-        projection_targets=targets,
-        projection_policy=policy,
-        runtime_cell_refs=cell_refs,
-        diagnostics=(),
-    )
-    marimo_config = adapters.runtime_config(studio.notebook)
-    inputs = RuntimeConfigInputs(
-        view=view_name,
-        views=(view_name,),
-        runtime_id="zero-python",
-        runtime_instance=instance,
-        runtime_data={}
-        if publication is None
-        else {"planDigest": publication.plan_digest},
-        runtime_paths={}
-        if publication is None
-        else {"manifest": f"{paths.support}/zero-python/current"},
-        public_root_path="/",
-        document_root_path="/",
-        support_path=paths.support,
-        projection_revision=projection_revision,
-        show_cell_logs=studio.show_cell_logs,
-        projection_targets=targets,
-        sites=sites,
-        projection_policy=policy,
-        runtime_cell_refs=cell_refs,
-        diagnostics=(),
-        app_config=resolved.notebook.app_config,
-        user_config=marimo_config.user,
-        config_overrides=marimo_config.overrides,
-        dev=False,
-        mode="run",
-    )
-    runtime_fields = inputs.to_dict(revision="", base=paths.config)
-    runtime_fields.pop("revision")
-    revision = _digest(
-        view_name,
-        document,
-        artifact.artifact_revision,
-        instance,
-        json.dumps(
-            runtime_fields,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
+def destination(
+    output: Path, studio: StudioWorkspace, *, force: bool
+) -> ExportDestination:
+    """The resolved directory an export of `studio`'s view may replace."""
+    return _destination(
+        output,
+        force,
+        (
+            studio.notebook,
+            studio.view_root,
+            *(project.root for project in studio.views.values()),
         ),
     )
-    config = inputs.to_dict(revision=revision, base=paths.config)
-    closure = _assets.browser_entry_closure("zero-python")
-    runtime_root = _assets.runtime_assets_path()
-    entry = closure.script.relative_to(runtime_root).as_posix()
-    styles = tuple(path.relative_to(runtime_root).as_posix() for path in closure.styles)
-    rendered = runtime_document(
-        document,
-        root_url="./",
-        support_url=relative_url(paths.document, paths.support),
-        assets_url=relative_url(paths.document, f"{SUPPORT_PATH}/assets"),
-        dev=False,
-        revision=revision,
-        runtime="zero-python",
-        runtime_explicit=False,
-        replay=False,
-        renewal_token=None,
-        filename="notebook.py",
-        marimo_version=_assets.runtime_marimo_version(),
-        runtime_entry=entry,
-        runtime_styles=styles,
-    )
-    manifest = (
-        None
-        if publication is None
-        else prepared_manifest_bytes(publication.manifest(f"./{instance}/"))
-    )
-    return rendered, encode_runtime_config(config), manifest, closure
 
 
-def _asset_files(
-    source: Path,
-    destination: Path,
-    owner: str,
-    consume: Callable[[_AssetCopy, bytes], None],
-    *,
-    include: frozenset[PurePosixPath] | None = None,
-) -> list[_AssetCopy]:
-    assets: list[_AssetCopy] = []
-    budget = FileBudgetTracker(ARTIFACT_OUTPUT_BUDGET, owner.capitalize())
-    try:
-        tree = FileTree(source)
-        files = tree.regular_files(source, max_entries=ARTIFACT_OUTPUT_BUDGET.max_files)
-        for path, expected_size in files:
-            relative = path.relative_to(tree.root)
-            if (
-                include is not None
-                and PurePosixPath(relative.as_posix()) not in include
-            ):
-                continue
-            budget.add(relative.as_posix(), expected_size)
-            snapshot = tree.read(path, max_bytes=ARTIFACT_OUTPUT_BUDGET.max_file_bytes)
-            if len(snapshot.content) != expected_size:
-                raise StaticExportError(
-                    f"Static export source changed while it was read: {path}"
-                )
-            asset = _AssetCopy(
-                destination=destination / relative,
-                owner=owner,
-                sha256=hashlib.sha256(snapshot.content).hexdigest(),
-                mode=snapshot.mode,
+def site_destination(output: Path, site: Site, *, force: bool) -> ExportDestination:
+    """The resolved directory an export of `site` may replace."""
+    return _destination(
+        output,
+        force,
+        (
+            site.root,
+            *(project.root for project in site.views.values()),
+        ),
+    )
+
+
+def _destination(
+    output: Path, force: bool, protected: Iterable[Path]
+) -> ExportDestination:
+    """Resolve an export directory that replaces no source.
+
+    Raises `ExportError` for a symlink, a filesystem root, the home
+    directory, a path that contains or sits within an export source, a file,
+    and a non-empty directory unless `force` is set.
+    """
+    expanded = output.expanduser()
+    if expanded.is_symlink():
+        raise ExportError(f"The export destination is a symlink: {expanded}")
+    resolved = expanded.resolve()
+    if resolved == Path(resolved.anchor) or resolved == Path.home().resolve():
+        raise ExportError(f"Choose a dedicated export directory, not {resolved}")
+    for source in (*protected, browser_assets_path()):
+        source = source.resolve()
+        if source == resolved or source.is_relative_to(resolved):
+            raise ExportError(f"The export destination contains {source}")
+        if resolved.is_relative_to(source):
+            raise ExportError(f"The export destination is inside {source}")
+    if resolved.exists() and not resolved.is_dir():
+        raise ExportError(f"The export destination is not a directory: {resolved}")
+    empty = None
+    if resolved.is_dir() and not force:
+        tree = FileTree(resolved.parent)
+        empty = tree.version(resolved)
+        if any(resolved.iterdir()):
+            raise ExportError(
+                f"The export destination is not empty: {resolved}",
+                hint="Pass --force to replace it, or choose an empty directory.",
             )
-            consume(asset, snapshot.content)
-            assets.append(asset)
-    except StaticExportError:
-        raise
-    except MarimoStudioError as error:
-        raise StaticExportError(str(error)) from error
-    except OSError as error:
-        raise StaticExportError(
-            f"Could not read static export source: {source}"
-        ) from error
-    return assets
+    return ExportDestination(resolved, force, empty)
 
 
-def _claim_asset(
-    files: dict[tuple[str, ...], tuple[str, Path]],
-    directories: dict[tuple[str, ...], tuple[str, Path]],
-    destination: Path,
-    owner: str,
-) -> None:
-    key = _destination_key(destination)
-    conflict = files.get(key) or directories.get(key)
-    if conflict is None:
-        conflict = next(
-            (
-                claimed
-                for index in range(1, len(key))
-                if (claimed := files.get(key[:index])) is not None
-            ),
-            None,
-        )
-    if conflict is not None:
-        conflict_owner, conflict_path = conflict
-        raise StaticExportError(
-            f"Static export paths {conflict_path.as_posix()!r} and "
-            f"{destination.as_posix()!r} are owned by both {conflict_owner} and "
-            f"{owner}. Rename the view asset."
-        )
-    files[key] = owner, destination
-    for index in range(1, len(key)):
-        directories.setdefault(key[:index], (owner, Path(*destination.parts[:index])))
+def _page_files(
+    lease: ArtifactLease, document: Callable[[str, str, Mapping[str, str]], str]
+) -> Iterable[tuple[PurePosixPath, bytes]]:
+    """The artifact's public files, its entry document as `document` writes
+    it, and the page assets.
 
-
-def _asset_plan(
-    studio: StudioWorkspace,
-    view_name: str,
-    lease: ArtifactLease,
-    *,
-    closure: _assets.BrowserEntryClosure | None,
-    include_manifest: bool,
-    include_config: bool,
-    bundle: FileTree | None = None,
-) -> tuple[_AssetCopy, ...]:
+    Raises `ExportError` when the artifact has an `index.html` that is not
+    its entry document, since the entry document takes that path.
+    """
     artifact = lease.artifact
-    try:
-        lease.verify_membership()
-    except MarimoStudioError as error:
-        raise StaticExportError(str(error)) from error
-    support = SUPPORT_ROOT / "views" / view_name
-    generated = [
-        (Path(*artifact.document.parts), "the generated view document"),
-        (Path(".nojekyll"), "the generated site marker"),
-    ]
-    if include_config:
-        generated.append((support / "config", "the generated runtime configuration"))
-    if include_manifest:
-        generated.append(
-            (support / "zero-python" / "current", "the prepared runtime manifest")
-        )
-    files: dict[tuple[str, ...], tuple[str, Path]] = {}
-    directories: dict[tuple[str, ...], tuple[str, Path]] = {}
-    for destination, owner in generated:
-        _claim_asset(files, directories, destination, owner)
-
-    copies: list[_AssetCopy] = []
-
-    def accept(asset: _AssetCopy, payload: bytes | None = None) -> None:
-        if asset.owner == f"view {view_name!r}" and (
-            asset.destination.parts
-            and unicodedata.normalize("NFC", asset.destination.parts[0]).casefold()
-            in RESERVED_VIEW_ASSET_NAMES
-        ):
-            raise StaticExportError(
-                f"View asset path {asset.destination.as_posix()!r} uses a reserved "
-                "Marimo or Studio route. Rename the view asset."
-            )
-        _claim_asset(files, directories, asset.destination, asset.owner)
-        if bundle is not None:
-            destination = bundle.root / asset.destination
-            bundle.ensure_directory(destination.parent)
-            if asset.artifact_path is not None:
-                try:
-                    content = lease.read_bytes(asset.artifact_path)
-                except MarimoStudioError as error:
-                    raise StaticExportError(str(error)) from error
-                bundle.write(destination, content, mode=0o644)
-            elif payload is not None and asset.mode is not None:
-                bundle.write(destination, payload, mode=asset.mode)
-            else:
-                raise RuntimeError("Static export asset has no captured payload")
-        copies.append(asset)
-
-    if closure is not None:
-        runtime_root = _assets.runtime_assets_path()
-        closure_paths = (closure.script, *closure.styles, *closure.assets)
-        _asset_files(
-            runtime_root,
-            SUPPORT_ROOT / "assets",
-            "the Studio runtime",
-            accept,
-            include=frozenset(
-                PurePosixPath(path.relative_to(runtime_root).as_posix())
-                for path in closure_paths
-            ),
-        )
     for item in artifact.files:
         if item.path == artifact.document:
             continue
-        accept(
-            _AssetCopy(
-                destination=Path(*item.path.parts),
-                owner=f"view {view_name!r}",
-                sha256=item.sha256,
-                mode=None,
-                artifact_path=item.path,
+        if item.path == ENTRY:
+            raise ExportError(
+                f"The view's entry document is {artifact.document}, and its "
+                f"{ENTRY} would take the entry document's place in the export"
             )
-        )
-    public = studio.notebook.parent / "public"
-    if public.is_dir():
-        _asset_files(
-            public,
-            Path("public"),
-            "the notebook public directory",
-            accept,
-        )
-    return tuple(copies)
-
-
-def _write_bundle(
-    bundle: FileTree,
-    adapters: ExportAdapters,
-    studio: StudioWorkspace,
-    resolved: ResolvedStudio,
-    view_name: str,
-    lease: ArtifactLease,
-    document: str,
-    notebook_source: str,
-    notebook_stamp: tuple[int, int, int, int],
-    config_stamp: tuple[int, int, int, int],
-    runtime: StaticRuntime,
-    publication: StaticPublication | None,
-) -> tuple[int, Callable[[], None]]:
-    output = bundle.root
-    artifact = lease.artifact
-    manifest: bytes | None = None
-    if runtime == "wasm":
-        rendered, config, closure = _wasm_runtime_config(
-            adapters,
-            studio,
-            resolved,
-            view_name,
-            artifact,
-            document,
-            notebook_source,
-        )
-    elif publication is None and artifact.template is None:
-        rendered, config, closure = document, None, None
-    else:
-        rendered, config, manifest, closure = _zero_python_runtime_config(
-            adapters,
-            studio,
-            resolved,
-            view_name,
-            artifact,
-            document,
-            notebook_source,
-            publication,
-        )
-    support = output / SUPPORT_ROOT
-    view_support = support / "views" / view_name
-
-    assets = _asset_plan(
-        studio,
-        view_name,
-        lease,
-        closure=closure,
-        include_manifest=manifest is not None,
-        include_config=config is not None,
-        bundle=bundle,
+        yield item.path, lease.read_bytes(item.path)
+    entry = document(
+        lease.read_text(artifact.document),
+        artifact.artifact_revision,
+        artifact.declared.variables,
     )
+    yield ENTRY, entry.encode()
+    assets = browser_assets_path()
+    for path in page_assets(assets):
+        yield PurePosixPath(EXPORT_ASSETS) / path, (assets / path).read_bytes()
 
-    entrypoint = output.joinpath(*artifact.document.parts)
-    bundle.ensure_directory(entrypoint.parent)
-    bundle.write(entrypoint, rendered.encode(), mode=0o644)
-    if config is not None:
-        config_path = view_support / "config"
-        bundle.ensure_directory(config_path.parent)
-        bundle.write(config_path, config, mode=0o644)
-    if manifest is not None:
-        manifest_path = view_support / "zero-python" / "current"
-        bundle.ensure_directory(manifest_path.parent)
-        bundle.write(manifest_path, manifest, mode=0o644)
-    bundle.write(output / ".nojekyll", b"", mode=0o644)
 
-    def require_current() -> None:
+def browser_files(
+    lease: ArtifactLease, configuration: bytes, marimo: BrowserWheel
+) -> Iterable[tuple[PurePosixPath, bytes]]:
+    """Each file of the export folder of a view whose notebook runs in the
+    browser, with `configuration` encoded and the wheel `marimo` names."""
+    yield from _page_files(lease, browser_document)
+    wheel = PurePosixPath(EXPORT_ASSETS) / marimo.path
+    yield wheel, (browser_assets_path() / marimo.path).read_bytes()
+    yield PurePosixPath(BROWSER_CONFIGURATION), configuration
+
+
+def snapshot_files(lease: ArtifactLease) -> Iterable[tuple[PurePosixPath, bytes]]:
+    """Each file of a `snapshot` export folder beside its recording."""
+    return _page_files(lease, snapshot_document)
+
+
+def recorded_files(recording: Recording) -> Iterator[tuple[PurePosixPath, bytes]]:
+    """Each file the outputs of `recording`'s states reference, at its path
+    relative to the entry document, such as `@file/1024-chart.png`.
+
+    Raises `ExportError` when two states hold different bytes at one path.
+    """
+    held: dict[str, bytes] = {}
+    for entry in recording.states:
+        state = recording.state(entry.names[0])
+        for path in state.file_paths:
+            data = state.file(path).bytes
+            digest = hashlib.sha256(data).digest()
+            seen = held.get(path)
+            if seen is None:
+                held[path] = digest
+                yield PurePosixPath(path), data
+            elif seen != digest:
+                raise ExportError(
+                    f"Two recorded states hold different bytes at {path}, which "
+                    "one export folder cannot serve",
+                    hint="Give the file a name that differs by state.",
+                )
+
+
+def recording_directory(output: Path) -> Path:
+    """A new path beside `output` for the recorder to publish a recording
+    to, which `write_export` then completes and renames into place."""
+    return output.parent / f".{output.name}.{secrets.token_hex(6)}.recording"
+
+
+def stage_files(staging: Path, files: Iterable[tuple[PurePosixPath, bytes]]) -> None:
+    """Add files to an export's staging directory, preserving occupied paths."""
+    for path, data in files:
+        target = staging.joinpath(*path.parts)
         try:
-            lease.verify()
-            project = provider_registry().validate_project(studio.views[view_name])
-            inspection = inspect_view_project_sync(project)
-            stable = (
-                assets
-                == _asset_plan(
-                    studio,
-                    view_name,
-                    lease,
-                    closure=closure,
-                    include_manifest=manifest is not None,
-                    include_config=config is not None,
-                )
-                and artifact.project_revision
-                == project_revision(
-                    project,
-                    inspection,
-                    project_provenance(project),
-                )
-                and document == lease.read_text(artifact.document)
-                and notebook_source == _notebook_text(studio.notebook)
-                and notebook_stamp == _file_stamp(studio.notebook)
-                and config_stamp == _file_stamp(studio.config_path)
-                and (publication is None or _publication_inputs_current(publication))
-            )
-        except (OSError, MarimoStudioError) as error:
-            raise_process_cleanup(error)
-            stable = False
-        if not stable:
-            raise _sources_changed()
-
-    require_current()
-    return (
-        len(assets) + 2 + int(config is not None) + int(manifest is not None),
-        require_current,
-    )
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as stream:
+                stream.write(data)
+        except (FileExistsError, NotADirectoryError) as error:
+            raise ExportError(
+                f"The export path {path} is already occupied",
+                hint="Rename the view's file or give the recorded file another name.",
+            ) from error
 
 
-def _sources_changed() -> StaticExportError:
-    return StaticExportError(
-        "The static export sources changed while the bundle was written. "
-        "Run the export again."
-    )
-
-
-def _publication_inputs_current(publication: StaticPublication) -> bool:
-    try:
-        publication.state_space_source.require_current()
-    except (OSError, RuntimeError, MarimoStudioError):
-        return False
-    return True
-
-
-def _delivery_error(error: MarimoExportError) -> StaticExportError:
-    message = str(error)
-    hint: str | None = None
-    if error.code == "destination_exists":
-        message = f"{message}. Pass --force to replace it."
-        hint = "Pass --force to replace the existing static export."
-    return StaticExportError(
-        message,
-        code=error.code,
-        details={"marimo_export": error.wire()},
-        hint=hint,
-    )
-
-
-def _open_delivery(destination: Path, *, force: bool) -> StagedDelivery:
-    try:
-        return stage(destination, replace=force)
-    except MarimoExportError as error:
-        raise _delivery_error(error) from error
-
-
-def _materialize_publication(
-    delivery: StagedDelivery,
-    view_name: str,
-    publication: StaticPublication | None,
-) -> int:
-    if publication is None:
-        return 0
-    relative = SUPPORT_ROOT / "views" / view_name / "zero-python" / publication.instance
-    try:
-        result = delivery.materialize(publication.prepared, relative.as_posix())
-    except MarimoExportError as error:
-        raise _delivery_error(error) from error
-    return result.assets + 1
-
-
-def _require_export_current(
-    target: str | Path,
-    studio: StudioWorkspace,
-    view_name: str,
+def write_export(
+    destination: ExportDestination,
+    files: Iterable[tuple[PurePosixPath, bytes]],
     *,
-    notebook_stamp: tuple[int, int, int, int],
-    config_stamp: tuple[int, int, int, int],
-    expected_catalog_generation: str | None,
-    expected_generation: str | None,
-    publication: StaticPublication | None,
-) -> None:
-    with (
-        workspace_catalog_lock(studio.view_root),
-        view_mutation_lock(studio.view_root, view_name),
-    ):
-        current = load_studio(target)
-        current_generation = current.view_generations.get(view_name)
-        if (
-            expected_generation is not None
-            and current_generation != expected_generation
-        ):
-            raise ViewGenerationConflictError(view_name, current_generation)
-        if (
-            expected_catalog_generation is not None
-            and current.catalog_generation != expected_catalog_generation
-        ):
-            raise WorkspaceGenerationConflictError()
-        if (
-            notebook_stamp != _file_stamp(current.notebook)
-            or config_stamp != _file_stamp(current.config_path)
-            or (
-                publication is not None and not _publication_inputs_current(publication)
-            )
-        ):
-            raise StaticExportError(
-                "The static export sources changed before publication. "
-                "Run the export again."
-            )
+    staging: Path | None = None,
+) -> tuple[int, int]:
+    """Write `files` to a staging directory beside `destination`, then rename it
+    into place, replacing a directory there. `staging`, when given, is a
+    directory beside `output` that already holds part of the folder, which
+    `files` may not overwrite. Returns the number of files in the folder and
+    their bytes. On failure, `destination` keeps what it held and the staging
+    directory is removed.
 
-
-def _resolve_prepare_timeout(
-    runtime: StaticRuntime,
-    prepare_timeout: float | None,
-) -> float | None:
-    if runtime == "wasm":
-        if prepare_timeout is not None:
-            raise ValueError(
-                "prepare_timeout is only valid when runtime is 'zero-python'"
-            )
-        return None
-    value = DEFAULT_PREPARE_TIMEOUT if prepare_timeout is None else prepare_timeout
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-        or value <= 0
-    ):
-        raise ValueError("prepare_timeout must be a finite positive number")
-    return float(value)
-
-
-def _export_to_delivery(
-    target: str | Path,
-    studio: StudioWorkspace,
-    selected: str,
-    runtime: StaticRuntime,
-    resolved_prepare_timeout: float | None,
-    prepared_source: StaticPublicationSource,
-    delivery: StagedDelivery,
-    *,
-    notebook_stamp: tuple[int, int, int, int],
-    config_stamp: tuple[int, int, int, int],
-    expected_catalog_generation: str | None,
-    expected_generation: str | None,
-    progress: ExportProgressCallback | None,
-    preflight_only: bool,
-) -> StaticExportResult | StaticPreflightReport:
-    adapters = create_export_adapters()
-    build_started = monotonic()
-    _emit_progress(
-        progress,
-        StaticExportProgress.from_step(
-            "build_started",
-            view=selected,
-            runtime=runtime,
-        ),
-    )
+    Raises `ExportError` for a file at a path the recording holds or a
+    destination that conflicts with publication. Force permits replacing a
+    directory.
+    """
+    output = destination.path
+    output.parent.mkdir(parents=True, exist_ok=True)
+    token = secrets.token_hex(6)
+    if staging is None:
+        staging = output.parent / f".{output.name}.{token}.staging"
+        staging.mkdir()
     try:
-        lease = publish_view(
-            studio.views[selected],
-            "production",
-            expected_generation=expected_generation,
-        )
-    except (ViewGenerationConflictError, WorkspaceGenerationConflictError):
+        stage_files(staging, files)
+        count = size = 0
+        for item in staging.rglob("*"):
+            if item.is_file():
+                count += 1
+                size += item.stat().st_size
+        if destination.force:
+            _replace(staging, output, token)
+        else:
+            _publish(staging, destination)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
         raise
-    except MarimoStudioError as error:
-        raise StaticExportError(str(error)) from error
-    publication: StaticPublication | None = None
-    cache_activity: CacheActivity | None = None
-    preflight: StaticPreflightReport
-    with lease:
-        _emit_progress(
-            progress,
-            StaticExportProgress.from_step(
-                "build_finished",
-                view=selected,
-                runtime=runtime,
-                elapsed_seconds=monotonic() - build_started,
-            ),
-        )
-        artifact = lease.artifact
+    return count, size
+
+
+def _publish(staging: Path, destination: ExportDestination) -> None:
+    output = destination.path
+    tree = FileTree(output.parent, anchored=True)
+    removed = False
+    try:
+        if destination.empty is not None:
+            tree.remove(output, expect=destination.empty)
+            removed = True
         try:
-            document = lease.read_text(artifact.document)
-        except MarimoStudioError as error:
-            raise StaticExportError(str(error)) from error
-        try:
-            notebook_source = _notebook_text(studio.notebook)
-            resolved = resolve_studio(
-                studio,
-                notebook_source=notebook_source,
-                view_name=selected,
-                published_sites={selected: artifact.sites},
-            )
-        except MarimoStudioError as error:
-            if _file_stamp(studio.notebook) != notebook_stamp:
-                raise _sources_changed() from error
+            tree.publish(staging, output)
+        except BaseException:
+            if removed:
+                with suppress(OSError):
+                    tree.create_directory(output)
             raise
-        _projection_error(resolved, selected)
-        portability = projection_portability(artifact.sites, runtime)
-        incompatible = next(
-            (item for item in portability if item.status == "incompatible"),
-            None,
-        )
-        if incompatible is not None:
-            raise PublicationError(
-                (
-                    "The Prepared runtime cannot prepare the dynamic "
-                    f"{incompatible.projection} projection at "
-                    f"{incompatible.source.path}:{incompatible.source.line}:"
-                    f"{incompatible.source.column}."
-                ),
-                code="zero-python-projection-dynamic",
-                details={
-                    "runtime": runtime,
-                    "projection": incompatible.to_dict(),
-                },
-                hint=(
-                    "Declare a finite target set in authored view source or select "
-                    "the Browser runtime."
-                ),
-            )
-        if runtime == "zero-python" and artifact.sites:
-            from marimo_studio._server.presentation.service import PresentationSnapshot
+    except (ConditionalWriteError, FileExistsError) as error:
+        hint = "Pass --force to replace it, or choose an empty directory."
+        if isinstance(error, ConditionalWriteError) and error.recovery is not None:
+            hint = f"Recover the previous folder at {error.recovery}."
+        raise ExportError(
+            f"The export destination changed during export: {output}",
+            hint=hint,
+        ) from error
 
-            source_revision = _digest(
-                notebook_source,
-                studio.config_path.read_text(encoding="utf-8"),
-            )
-            snapshot = PresentationSnapshot(
-                resolved=resolved,
-                view_name=selected,
-                artifact=artifact,
-                document=document,
-                notebook_source=notebook_source,
-                source_revision=source_revision,
-                symbols=resolved.symbols,
-                sites=artifact.sites,
-                revision=_digest(
-                    selected,
-                    source_revision,
-                    artifact.artifact_revision,
-                ),
-            )
-            try:
-                assert resolved_prepare_timeout is not None
-                publication = prepared_source.resolve(
-                    snapshot,
-                    timeout=resolved_prepare_timeout,
-                    progress=lambda event: _emit_progress(
-                        progress,
-                        StaticExportProgress.from_export(
-                            event,
-                            view=selected,
-                            runtime=runtime,
-                        ),
-                    ),
-                )
-                cache_activity = publication.prepared.cache_activity
-                portability = verify_projection_portability(portability)
-            except PublicationError:
-                raise
-            except (OSError, RuntimeError, MarimoStudioError) as error:
-                raise StaticExportError(
-                    "Could not prepare notebook states for the Prepared runtime: "
-                    f"{error}"
-                ) from error
+
+def _replace(staging: Path, output: Path, token: str) -> None:
+    tree = FileTree(output.parent, anchored=True)
+    try:
+        original = tree.stat(output)
+    except UnsafePathError as error:
+        raise ExportError(f"The export destination is a symlink: {output}") from error
+    if original is None:
         try:
-            bundle_started = monotonic()
-            _emit_progress(
-                progress,
-                StaticExportProgress.from_step(
-                    "bundle_started",
-                    view=selected,
-                    runtime=runtime,
-                ),
-            )
-            bundle = FileTree(delivery.path)
-            files, require_bundle_current = _write_bundle(
-                bundle,
-                adapters,
-                studio,
-                resolved,
-                selected,
-                lease,
-                document,
-                notebook_source,
-                notebook_stamp,
-                config_stamp,
-                runtime,
-                publication,
-            )
-            if runtime != "wasm":
-                files += write_static_renders(lease, publication, bundle, selected)
-            files += _materialize_publication(delivery, selected, publication)
-            _emit_progress(
-                progress,
-                StaticExportProgress.from_step(
-                    "bundle_finished",
-                    view=selected,
-                    runtime=runtime,
-                    completed=files,
-                    total=files,
-                    elapsed_seconds=monotonic() - bundle_started,
-                ),
-            )
-            preflight_started = monotonic()
-            _emit_progress(
-                progress,
-                StaticExportProgress.from_step(
-                    "preflight_started",
-                    view=selected,
-                    runtime=runtime,
-                ),
-            )
-            preflight = preflight_static_bundle(
-                delivery.path,
-                view=selected,
-                runtime=runtime,
-                document=artifact.document,
-                projections=portability,
-                prepared_issues=(
-                    ()
-                    if publication is None
-                    else uncovered_control_issues(
-                        uncovered_controls(publication.prepared.open())
-                    )
-                ),
-            )
-            _emit_progress(
-                progress,
-                StaticExportProgress.from_step(
-                    "preflight_finished",
-                    view=selected,
-                    runtime=runtime,
-                    completed=preflight.inspected_files,
-                    total=preflight.browser_files,
-                    elapsed_seconds=monotonic() - preflight_started,
-                    message=(
-                        f"{len(preflight.issues)} diagnostic"
-                        f"{'s' if len(preflight.issues) != 1 else ''}"
-                    ),
-                ),
-            )
+            tree.publish(staging, output)
+        except FileExistsError as error:
+            raise ExportError(
+                f"The export destination changed during export: {output}"
+            ) from error
+        return
+    if not stat.S_ISDIR(original.st_mode):
+        raise ExportError(f"The export destination is not a directory: {output}")
 
-            def require_current() -> None:
-                require_bundle_current()
-                _require_export_current(
-                    target,
-                    studio,
-                    selected,
-                    notebook_stamp=notebook_stamp,
-                    config_stamp=config_stamp,
-                    expected_catalog_generation=expected_catalog_generation,
-                    expected_generation=expected_generation,
-                    publication=publication,
-                )
+    previous = output.parent / f".{output.name}.{token}.previous"
+    # The caller always cleans staging. Keep the old tree at a separate
+    # recovery path until we have checked the identity of the swapped entry.
+    incoming = staging.stat()
+    tree.publish(staging, previous)
+    try:
+        exchanged = tree.exchange(previous, output)
+    except OSError as error:
+        tree.remove(previous)
+        raise ExportError(
+            f"Could not replace the export at {output}: {error}"
+        ) from error
+    if exchanged:
+        try:
+            moved = tree.stat(previous)
+        except UnsafePathError:
+            moved = None
+        if moved is not None and os.path.samestat(original, moved):
+            tree.remove(previous)
+            return
+        changed = f"The export destination changed during export: {output}"
+        try:
+            current = tree.stat(output)
+            if (
+                current is not None
+                and os.path.samestat(current, incoming)
+                and tree.exchange(previous, output)
+            ):
+                recovered = tree.stat(previous)
+                if recovered is not None and os.path.samestat(recovered, incoming):
+                    tree.remove(previous)
+                    raise ExportError(changed)
+        except OSError as error:
+            raise ExportError(
+                changed, hint=f"Recover the previous entry at {previous}."
+            ) from error
+        raise ExportError(changed, hint=f"Recover the previous entry at {previous}.")
 
-            if preflight_only:
-                require_current()
-                return preflight
-            if not preflight.ok:
-                first = next(
-                    issue for issue in preflight.issues if issue.severity == "error"
-                )
-                raise StaticExportError(
-                    f"Static delivery preflight failed: {first.message}",
-                    code="static-delivery-preflight-failed",
-                    details={"preflight": preflight.to_dict()},
-                    hint=first.hint,
-                )
-            _emit_progress(
-                progress,
-                StaticExportProgress.from_step(
-                    "commit_started",
-                    view=selected,
-                    runtime=runtime,
-                ),
-            )
-
-            try:
-                delivered = delivery.commit(guard=require_current)
-            except MarimoExportError as error:
-                raise _delivery_error(error) from error
-        finally:
-            if publication is not None:
-                publication.close()
-
-    return StaticExportResult(
-        notebook=studio.notebook,
-        view=selected,
-        runtime=runtime,
-        document=artifact.document,
-        cache_activity=cache_activity,
-        preflight=preflight,
-        delivery=delivered,
-    )
-
-
-def export_view(
-    target: str | Path,
-    output: str | Path,
-    *,
-    view: str | None = None,
-    runtime: StaticRuntime = DEFAULT_STATIC_RUNTIME,
-    force: bool = False,
-    prepare_timeout: float | None = None,
-    expected_catalog_generation: str | None = None,
-    expected_generation: str | None = None,
-    progress: ExportProgressCallback | None = None,
-) -> StaticExportResult:
-    """Export one configured view through a selected static runtime."""
-    return cast(
-        StaticExportResult,
-        _generate_static_view(
-            target,
-            output,
-            view=view,
-            runtime=runtime,
-            force=force,
-            prepare_timeout=prepare_timeout,
-            expected_catalog_generation=expected_catalog_generation,
-            expected_generation=expected_generation,
-            progress=progress,
-        ),
-    )
-
-
-def _generate_static_view(
-    target: str | Path,
-    output: str | Path,
-    *,
-    view: str | None = None,
-    runtime: StaticRuntime = DEFAULT_STATIC_RUNTIME,
-    force: bool = False,
-    prepare_timeout: float | None = None,
-    expected_catalog_generation: str | None = None,
-    expected_generation: str | None = None,
-    progress: ExportProgressCallback | None = None,
-    preflight_only: bool = False,
-) -> StaticExportResult | StaticPreflightReport:
-    """Export one configured view through a selected static runtime."""
-    if runtime not in {"zero-python", "wasm"}:
-        raise ValueError("runtime must be 'zero-python' or 'wasm'")
-    resolved_prepare_timeout = _resolve_prepare_timeout(runtime, prepare_timeout)
-    prepared_source = publication_source()
-    studio = load_studio(target)
-    notebook_stamp = _file_stamp(studio.notebook)
-    config_stamp = _file_stamp(studio.config_path)
-    selected = view or studio.default_view
-    if selected not in studio.views:
-        raise ViewNotFoundError(selected, available=tuple(studio.views))
-    current_generation = studio.view_generations.get(selected)
-    if expected_generation is not None and current_generation != expected_generation:
-        raise ViewGenerationConflictError(selected, current_generation)
-    if (
-        expected_catalog_generation is not None
-        and studio.catalog_generation != expected_catalog_generation
-    ):
-        raise WorkspaceGenerationConflictError()
-    destination = _validate_output(
-        Path(output),
-        studio,
-        protected_sources=(prepared_source.protected_root(studio.notebook),),
-    )
-    _ensure_output_parent(destination)
-    with _open_delivery(destination, force=force) as delivery:
-        return _export_to_delivery(
-            target,
-            studio,
-            selected,
-            runtime,
-            resolved_prepare_timeout,
-            prepared_source,
-            delivery,
-            notebook_stamp=notebook_stamp,
-            config_stamp=config_stamp,
-            expected_catalog_generation=expected_catalog_generation,
-            expected_generation=expected_generation,
-            progress=progress,
-            preflight_only=preflight_only,
-        )
-
-
-def preflight_view(
-    target: str | Path,
-    *,
-    view: str | None = None,
-    runtime: StaticRuntime = DEFAULT_STATIC_RUNTIME,
-    prepare_timeout: float | None = None,
-    expected_catalog_generation: str | None = None,
-    expected_generation: str | None = None,
-    progress: ExportProgressCallback | None = None,
-) -> StaticPreflightReport:
-    """Build, prepare, and inspect one static view without publishing it."""
-    with TemporaryDirectory(prefix="marimo-studio-preflight-") as temporary:
-        result = _generate_static_view(
-            target,
-            Path(temporary) / "bundle",
-            view=view,
-            runtime=runtime,
-            prepare_timeout=prepare_timeout,
-            expected_catalog_generation=expected_catalog_generation,
-            expected_generation=expected_generation,
-            progress=progress,
-            preflight_only=True,
-        )
-        return cast(StaticPreflightReport, result)
+    tree.publish(previous, staging)
+    try:
+        tree.publish(output, previous)
+    except (FileNotFoundError, FileExistsError) as error:
+        raise ExportError(
+            f"The export destination changed during export: {output}"
+        ) from error
+    try:
+        moved = tree.stat(previous)
+        if (
+            moved is None
+            or not stat.S_ISDIR(moved.st_mode)
+            or not os.path.samestat(original, moved)
+        ):
+            raise ExportError(f"The export destination changed during export: {output}")
+        tree.publish(staging, output)
+    except (OSError, ExportError) as error:
+        try:
+            tree.publish(previous, output)
+        except OSError as recovery:
+            raise ExportError(
+                f"The export destination changed during export: {output}",
+                hint=f"Recover the previous entry at {previous}.",
+            ) from recovery
+        if isinstance(error, ExportError):
+            raise
+        raise ExportError(
+            f"Studio could not publish the export to {output}: {error}"
+        ) from error
+    tree.remove(previous)

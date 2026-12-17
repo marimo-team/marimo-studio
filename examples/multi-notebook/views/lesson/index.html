@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lesson | The Coin Lab</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app-shell">
+      <header class="intro">
+        <h1>Why the middle wins</h1>
+        <p>
+          Every sequence of ten fair flips has the same chance. So why is getting five heads so much
+          more likely than getting ten?
+        </p>
+      </header>
+
+      <div class="lesson">
+        <section>
+          <header>
+            <h2>Exactly five heads</h2>
+            <code>theory.py</code>
+          </header>
+          <p>There’s just one way to get ten heads. Here’s one of the 252 ways to get five.</p>
+          <div class="sequence" aria-label="Five heads and five tails">
+            <b>H</b><span>T</span><b>H</b><b>H</b><span>T</span> <span>T</span><b>H</b><span>T</span
+            ><span>T</span><b>H</b>
+          </div>
+          <p>
+            Ten flips give 2<sup>10</sup> possible sequences. Divide 252 by that total to get the
+            height of the middle bar.
+          </p>
+          <p class="equation">
+            252 / 1,024 ≈
+            <strong><span mo-value="probability_of_five" mo-source="theory"></span>%</strong>
+          </p>
+          <marimo-cell source="theory" name="probability_chart"></marimo-cell>
+        </section>
+
+        <section>
+          <header>
+            <h2>Predict the average</h2>
+            <code>lab.py</code>
+          </header>
+          <p>
+            Imagine each flip has a 30% chance of heads. How many heads would you expect in ten
+            flips?
+          </p>
+          <marimo-cell source="lab" name="coin_bias"></marimo-cell>
+          <p class="measure">
+            <strong mo-value="expected_heads" mo-source="lab" aria-live="polite"></strong>
+            expected heads
+          </p>
+          <details>
+            <summary>Why does this work?</summary>
+            <p>
+              At 30%, each flip contributes 0.3 heads on average. Multiply by ten flips to get three
+              expected heads. A single round can still give you any count between zero and ten.
+            </p>
+          </details>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

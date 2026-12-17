@@ -5,15 +5,22 @@ abstract: |
   A body-mass index divides weight by a power of height. This note estimates
   that power for the women and men of a selected sport, or of the whole Rio
   2016 roster, from the log–log regression
-  $\log w = \alpha + \beta \log h + \varepsilon,$ and compares it with the
-  exponent of Quetelet's index, $\beta = 2$, and with the exponent of
-  geometric similarity, $\beta = 3$.
+  [log *w* = *α* + *β* log *h* + *ε*]{.formula}, and compares it with the
+  exponent of Quetelet's index, [*β* = 2]{.formula}, and with the exponent of
+  geometric similarity, [*β* = 3]{.formula}.
 bibliography: references.bib
 number-sections: true
 format:
   html:
     theme: [cosmo, paper.scss]
-    html-math-method: katex
+    html-math-method:
+      method: katex
+      url: https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/
+    include-in-header:
+      text: |
+        <link rel="preload" as="font" type="font/woff2" crossorigin href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/fonts/KaTeX_Main-Regular.woff2">
+        <link rel="preload" as="font" type="font/woff2" crossorigin href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/fonts/KaTeX_Main-Italic.woff2">
+        <link rel="preload" as="font" type="font/woff2" crossorigin href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/fonts/KaTeX_Main-Bold.woff2">
     page-layout: article
     toc: false
     anchor-sections: false
@@ -34,23 +41,67 @@ $$
 # Introduction
 
 Quetelet observed that adult weight grows roughly with the square of height
-[@quetelet1842], and his ratio $w/h^2$ became the body-mass index
+[@quetelet1842], and his ratio [*w*/*h*^2^]{.formula} became the body-mass index
 [@keys1972]. Benn proposed letting the population choose the power instead,
-with the index $w/h^p$ [@benn1971]. Huxley's law of relative growth gives the
-general form $w = a\,h^{\beta}$ [@huxley1932]. A body that keeps its shape as
+with the index [*w*/*h*^*p*^]{.formula} [@benn1971]. Huxley's law of relative growth gives the
+general form [*w* = *a h*^*β*^]{.formula} [@huxley1932]. A body that keeps its shape as
 it grows gains mass with its volume, so geometric similarity predicts
-$\beta = 3$.
+[*β* = 3]{.formula}.
 
 Choose a sport to refit every quantity in this note.
 
 {{< marimo cell="sport_control" >}}
 
-The current selection is **{{< marimo value="scaling.selection" >}}**, with
+::: {.cohort-summary}
+**{{< marimo value="scaling.selection" >}}**
 {{< marimo value="scaling.women.n" >}} women and
-{{< marimo value="scaling.men.n" >}} men who have a recorded height and
-weight.
+{{< marimo value="scaling.men.n" >}} men have a recorded height and weight.
+:::
 
-{{< marimo cell="participation" >}}
+```{=html}
+<div class="roster" data-marimo-lens-inputs="roster-data" role="region" aria-label="Selected athlete roster" tabindex="0">
+  <table aria-label="Selected athletes"></table>
+</div>
+<span id="roster-data" hidden mo-value="selected_roster"></span>
+<script>
+  const rosterSource = document.getElementById("roster-data");
+  const roster = document.querySelector(".roster table");
+  const columns = [
+    ["name", "Athlete", String],
+    ["nationality", "Nation", String],
+    ["sport", "Sport", String],
+    ["sex", "Sex", String],
+    ["height", "Height (m)", value => value.toFixed(2)],
+    ["weight", "Weight (kg)", value => value.toFixed(0)],
+    ["medal_awards", "Medals", String],
+  ];
+  function renderRoster(frame) {
+    const head = document.createElement("thead");
+    const headings = head.insertRow();
+    for (const [, label] of columns) {
+      const heading = document.createElement("th");
+      heading.scope = "col";
+      heading.textContent = label;
+      headings.append(heading);
+    }
+    const body = document.createElement("tbody");
+    for (const athlete of frame.toArray()) {
+      const row = body.insertRow();
+      for (const [column, , format] of columns) {
+        const value = athlete[column];
+        row.insertCell().textContent = value == null ? "" : format(value);
+      }
+    }
+    roster.replaceChildren(head, body);
+  }
+  rosterSource.addEventListener("marimo-value-updated", event => renderRoster(event.detail.value));
+  rosterSource.addEventListener("marimo-value-error", () => {
+    roster.replaceChildren();
+    roster.createCaption().textContent = "The selected roster could not be loaded.";
+  });
+  if (rosterSource.marimoValue) renderRoster(rosterSource.marimoValue);
+</script>
+```
 
 # Model
 

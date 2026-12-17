@@ -12,6 +12,7 @@ from typing import Literal, Protocol
 from marimo_export.values import Representation, Size
 
 from marimo_studio._filesystem.paths import validate_relative_path
+from marimo_studio._host.grant import ViewCapability
 from marimo_studio._notebook.records import CellRef, NotebookSpec
 from marimo_studio._processes.operation import (
     ProviderCancellation,
@@ -125,7 +126,12 @@ class ProviderStarter:
     the mark's shapes in the theme's text color. ``preview`` holds a PNG, JPEG,
     or WebP image of the view the starter creates, ideally 16:10 and 1280
     pixels wide. ``homepage`` links the technology. ``settings`` lists the
-    values a person can change before ``create()`` runs.
+    values a person can change before ``create()`` runs. ``capabilities``
+    lists what the starter's page does with the notebook, and Studio writes
+    it into the new view's ``view.toml``: ``run`` starts the notebook and
+    runs its cells, ``controls`` sets its UI elements, ``values`` reads its
+    values, ``edit`` changes and saves its source, and ``execute`` runs
+    arbitrary code. A starter without capabilities makes a read-only view.
     """
 
     key: str
@@ -138,6 +144,7 @@ class ProviderStarter:
     preview: bytes | None = field(default=None, repr=False)
     homepage: str | None = None
     settings: tuple[StarterSetting, ...] = ()
+    capabilities: tuple[ViewCapability, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -155,6 +162,7 @@ class ProviderStarter:
             ),
             "homepage": self.homepage,
             "settings": [setting.to_dict() for setting in self.settings],
+            "capabilities": list(self.capabilities),
         }
 
 
@@ -263,7 +271,10 @@ class ProjectionSite:
     inserts the runtime site attribute in the build snapshot. An output site
     with ``accept`` shows the value in the first of those media types it
     supports, such as ``("image/svg+xml",)`` for a crisp figure. Without
-    ``accept``, the site shows marimo's native output.
+    ``accept``, the site shows marimo's native output. ``notebook`` names the
+    source the host selects in ``view.toml``. With ``None``, Studio uses the
+    view's implicit notebook or its sole named source. A view with several
+    named sources requires an explicit alias.
     """
 
     kind: ProjectionKind
@@ -271,6 +282,7 @@ class ProjectionSite:
     source: SourceLocation
     offset: int
     accept: tuple[str, ...] = ()
+    notebook: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -279,18 +291,28 @@ class ProjectionSite:
             "source": self.source.to_dict(),
             "offset": self.offset,
             "accept": list(self.accept),
+            "notebook": self.notebook,
         }
 
 
 @dataclass(frozen=True)
 class RenderValue:
-    """Locate one notebook value that a render reads as JSON."""
+    """Locate one notebook value that a render reads as JSON.
+
+    ``notebook`` names the ``view.toml`` source that supplies the value, and is
+    ``None`` for a standalone view's implicit notebook.
+    """
 
     target: str
     source: SourceLocation
+    notebook: str | None = None
 
     def to_dict(self) -> dict[str, object]:
-        return {"target": self.target, "source": self.source.to_dict()}
+        return {
+            "target": self.target,
+            "source": self.source.to_dict(),
+            "notebook": self.notebook,
+        }
 
 
 @dataclass(frozen=True)
@@ -301,17 +323,21 @@ class RenderOutput:
     preference, such as ``("application/pdf", "image/svg+xml", "image/png")``.
     Studio represents the value in the first type it supports, so a matplotlib
     figure arrives as a vector image with the notebook's settings unchanged.
+    ``notebook`` names the ``view.toml`` source that supplies the output, and
+    is ``None`` for a standalone view's implicit notebook.
     """
 
     target: str
     source: SourceLocation
     accept: tuple[str, ...]
+    notebook: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         return {
             "target": self.target,
             "source": self.source.to_dict(),
             "accept": list(self.accept),
+            "notebook": self.notebook,
         }
 
 
@@ -322,18 +348,22 @@ class RenderCell:
     ``target`` is the cell's name. ``accept`` lists the media types the render
     can place, in order of preference. Studio passes the cell's output as marimo
     rendered it, in the first listed type the output carries, so a cell that
-    shows a matplotlib figure arrives as a PNG image.
+    shows a matplotlib figure arrives as a PNG image. ``notebook`` names the
+    ``view.toml`` source that supplies the cell, and is ``None`` for a
+    standalone view's implicit notebook.
     """
 
     target: str
     source: SourceLocation
     accept: tuple[str, ...]
+    notebook: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         return {
             "target": self.target,
             "source": self.source.to_dict(),
             "accept": list(self.accept),
+            "notebook": self.notebook,
         }
 
 
@@ -385,8 +415,8 @@ class ProjectDiagnostic:
 class ProjectInspection:
     """Describe a view project's Source documents, build inputs, sites, and renders.
 
-    Studio adds ``view.toml`` to the inputs, and shows ``AGENTS.md`` and
-    ``DESIGN.md`` in Source when they exist.
+    Studio adds ``view.toml`` and ``states.yaml`` to the inputs, and shows
+    ``AGENTS.md`` and ``DESIGN.md`` in Source when they exist.
     """
 
     documents: tuple[SourceDocument, ...]
@@ -397,7 +427,7 @@ class ProjectInspection:
 
     def to_dict(self) -> dict[str, object]:
         return {
-            "schema": 4,
+            "schema": 5,
             "documents": [item.to_dict() for item in self.documents],
             "inputs": [item.to_dict() for item in self.inputs],
             "sites": [item.to_dict() for item in self.sites],
@@ -455,8 +485,9 @@ class StarterContext:
 
     @property
     def output_cells(self) -> tuple[StarterCellTarget, ...]:
-        """Return targets for runnable cells that may display output.
+        """Return targets for named runnable cells that may display output.
 
+        A page shows a cell by its name, so an unnamed cell has no target.
         Cells that are disabled, or downstream of a disabled cell, never run.
         """
         cells = self.notebook.by_ref()
@@ -470,7 +501,7 @@ class StarterContext:
         return tuple(
             self.cell_targets[cell.ref]
             for cell in self.notebook.cells
-            if cell.kind == "cell"
+            if cell.ref in self.cell_targets
             and cell.ref not in disabled
             and cell.may_display_output
         )
@@ -602,8 +633,8 @@ class RenderRegion:
     ``[index]`` steps, such as ``"joint[2][3]"`` for one cell of the ``joint``
     table. ``source`` is the project line that placed the part. Without it,
     Studio uses the line where the render reads its first result. ``label``
-    names the part for people and agents. Lens shows the first read when it
-    is unset.
+    is a readable name for the part. Without it, the first read names the
+    part.
     """
 
     file: PurePosixPath

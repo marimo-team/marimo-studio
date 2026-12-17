@@ -9,16 +9,17 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._providers.builtin import _deno
+from marimo_studio._providers.builtin._deno import cache as _deno_cache
+from marimo_studio._providers.builtin._deno import runtime as _deno_runtime
+from marimo_studio._providers.builtin.deno_react import build as _react_build
+from marimo_studio._providers.builtin.deno_react import provider as react_provider
+from marimo_studio._providers.host.registry import provider_registry
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio.view_providers._artifact_sites import artifact_sites
-from marimo_studio.view_providers._builtin import _deno
-from marimo_studio.view_providers._builtin._deno import cache as _deno_cache
-from marimo_studio.view_providers._builtin._deno import runtime as _deno_runtime
-from marimo_studio.view_providers._builtin.deno_react import build as _react_build
-from marimo_studio.view_providers._builtin.deno_react import provider as react_provider
-from marimo_studio.view_providers._host import provider_registry
 
 from ..deno_provider_test_support import build_provider as _build
+from ..deno_provider_test_support import import_runtime, runtime_imports
 from ..deno_provider_test_support import inspect_provider as _inspect
 from ..deno_provider_test_support import project as _project
 from ..deno_provider_test_support import projection_targets as _projection_targets
@@ -39,7 +40,7 @@ def test_react_output_hosts_report_their_literal_accept_list(tmp_path: Path) -> 
         """const formats = "image/png";
 export const App = () => (
   <main>
-    <marimo-output value="chart" accept="image/svg+xml, image/png" />
+    <marimo-output source="lab-1" value="chart" accept="image/svg+xml, image/png" />
     <marimo-output value="table" accept={formats} />
     <marimo-output value="report" accept="" />
     <marimo-cell name="summary" accept="image/png" />
@@ -53,6 +54,7 @@ export const App = () => (
 
     (site,) = inspection.sites
     assert (site.targets, site.accept) == (("chart",), ("image/svg+xml", "image/png"))
+    assert site.notebook == "lab-1"
     assert [
         (diagnostic.code, diagnostic.source and diagnostic.source.line)
         for diagnostic in inspection.diagnostics
@@ -61,6 +63,22 @@ export const App = () => (
         ("projection-accept-invalid", 6),
         ("projection-accept-invalid", 7),
     ]
+
+
+def test_react_rejects_a_dynamic_notebook_source(tmp_path: Path) -> None:
+    root, project = _project(tmp_path, react_provider, "marimo-studio/react")
+    (root / "src" / "App.tsx").write_text(
+        "export const App = ({ alias }) =>\n"
+        '  <span mo-value="score" mo-source={alias} />;\n',
+        encoding="utf-8",
+    )
+
+    inspection = _inspect(react_provider, project)
+
+    assert inspection.sites == ()
+    (diagnostic,) = inspection.diagnostics
+    assert diagnostic.code == "projection-source-invalid"
+    assert 'mo-source="lab"' in diagnostic.hint
 
 
 @pytest.mark.skipif(
@@ -184,7 +202,7 @@ def test_react_default_starter_declares_notebook_cell_targets(
     inspection = _inspect(react_provider, project)
 
     assert [(site.kind, site.targets) for site in inspection.sites] == [
-        ("cell", ("cell-2",)),
+        ("cell", ("result",)),
     ]
 
 
@@ -431,7 +449,7 @@ def test_reveal_starter_builds_a_deck_from_notebook_cells(
     )
 
     assert [(site.kind, site.targets) for site in inspection.sites] == [
-        ("cell", ("cell-2",)),
+        ("cell", ("result",)),
     ]
     assert report.document is not None
 
@@ -884,3 +902,28 @@ def test_react_function_body_var_shadows_outer_targets_before_its_declaration(
         "}\n"
     )
     assert _react_targets(tmp_path, source) == "*"
+
+
+@pytest.mark.skipif(
+    not _deno.deno_availability().available,
+    reason="marimo-studio[deno] is unavailable",
+)
+def test_react_build_keeps_the_page_runtime_import(tmp_path: Path) -> None:
+    tmp_path.joinpath("analysis.py").write_text(
+        no_display_notebook_source(),
+        encoding="utf-8",
+    )
+    root, project = _project(tmp_path, react_provider, "marimo-studio/react")
+    import_runtime(root / "src" / "main.tsx", root / "src" / "runtime.d.ts")
+    inspection = _inspect(react_provider, project)
+    files = root / ".artifacts" / ".staging" / "runtime" / "files"
+    files.mkdir(parents=True)
+
+    report = _build(
+        react_provider,
+        provider_build_request(project, inspection, files, profile="production"),
+    )
+
+    assert report.diagnostics == ()
+    assert report.document is not None
+    assert len(runtime_imports(files)) == 1

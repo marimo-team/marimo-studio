@@ -20,8 +20,10 @@ from pathlib import Path
 from marimo_studio._artifacts.retention import artifact_exclusion_guard
 from marimo_studio._artifacts.store import remove_artifact_state
 from marimo_studio._filesystem.files import FileTree, Version
-from marimo_studio._notebook.locking import notebook_write_lock
-from marimo_studio._notebook.ports import NotebookInspector
+from marimo_studio._notebook.inspection import inspect_notebook
+from marimo_studio._providers.host.requirements import (
+    resolve_launch_requirements,
+)
 from marimo_studio._views.creation_plan import (
     PreparedExistingView,
     PreparedStarter,
@@ -41,8 +43,6 @@ from marimo_studio._views.records import (
     ViewChoices,
     ViewSetupResult,
 )
-from marimo_studio._views.starter_context import starter_bindings
-from marimo_studio._workspace.bindings import cell_bindings_source
 from marimo_studio._workspace.config import (
     discover_studio_definition,
     discover_views,
@@ -60,8 +60,10 @@ from marimo_studio._workspace.models import (
     DEFAULT_VIEW_NAME,
     StudioDefinition,
     StudioWorkspace,
+    WorkspaceInitializationError,
 )
 from marimo_studio._workspace.mutation_lock import (
+    notebook_write_lock,
     view_build_lock,
     view_mutation_lock,
     workspace_catalog_lock,
@@ -73,11 +75,6 @@ from marimo_studio.errors import (
     ViewExistsError,
     ViewInUseError,
     WorkspaceGenerationConflictError,
-)
-from marimo_studio.errors._internal import WorkspaceInitializationError
-from marimo_studio.view_providers import StarterPlan
-from marimo_studio.view_providers._host.requirements import (
-    resolve_launch_requirements,
 )
 
 
@@ -128,10 +125,7 @@ def _require_notebook_config_identity(
         )
 
 
-def _saved_notebook(
-    path: Path,
-    inspect_notebook: NotebookInspector,
-) -> SavedNotebook:
+def _saved_notebook(path: Path) -> SavedNotebook:
     source, identity = _text_snapshot(path)
     notebook = inspect_notebook(path, include_code=True, source=source)
     return SavedNotebook(notebook, source, identity)
@@ -155,7 +149,6 @@ def _validate_view_creation(
     notebook: str | Path,
     name: str | None = None,
     *,
-    inspect_notebook: NotebookInspector,
     fail_if_exists: bool = False,
     make_default: bool = False,
 ) -> ValidatedViewCreation:
@@ -164,7 +157,7 @@ def _validate_view_creation(
         raise ConfigurationError(f"Notebook does not exist: {notebook_path}")
     if notebook_path.suffix != ".py":
         raise ConfigurationError(f"Expected a Python marimo notebook: {notebook_path}")
-    saved_notebook = _saved_notebook(notebook_path, inspect_notebook)
+    saved_notebook = _saved_notebook(notebook_path)
     config_snapshot = _studio_snapshot(notebook_path)
     studio = config_snapshot.studio if config_snapshot is not None else None
     config_identity = (
@@ -265,7 +258,6 @@ def prepare_view(
     starter: str | Starter | None = None,
     choices: ViewChoices = DEFAULT_VIEW_CHOICES,
     make_default: bool = False,
-    inspect_notebook: NotebookInspector,
     dry_run: bool = False,
     fail_if_exists: bool = False,
     expected_catalog_generation: str | None = None,
@@ -277,7 +269,6 @@ def prepare_view(
     validated = _validate_view_creation(
         notebook,
         name,
-        inspect_notebook=inspect_notebook,
         fail_if_exists=fail_if_exists,
         make_default=make_default,
     )
@@ -286,15 +277,12 @@ def prepare_view(
             validated,
             starter=starter,
             choices=choices,
-            inspect_notebook=inspect_notebook,
             dry_run=True,
         )
         return _view_setup_result(plan, workspace=None, dry_run=True)
     notebook_path = validated.notebook_path
     saved_notebook = validated.saved_notebook
-    config_snapshot = validated.config_snapshot
     studio = validated.studio
-    config_source = config_snapshot.source if config_snapshot is not None else None
     config_identity = validated.config_identity
     selected = validated.selected
     default_view = validated.default_view
@@ -304,7 +292,6 @@ def prepare_view(
     preplanned: PreparedStarter | None = None
     prepared_existing: PreparedExistingView | None = None
     pending_starter: Starter | None = None
-    plans: dict[str, StarterPlan] = {}
     if missing:
         pending_starter, provider, provider_starter = select_starter(
             starter, notebook_path
@@ -322,31 +309,16 @@ def prepare_view(
             pending_starter,
             provider,
             provider_starter,
-            inspect_notebook,
         )
-        plans = preplanned.plans
     current_views = discover_views(locations)
     if selected in current_views and selected not in missing:
         prepared_existing = prepare_existing_view(current_views[selected])
     if studio is None or studio.uses_notebook_config:
-        bindings = (
-            starter_bindings(saved_notebook.notebook, studio, plans.values())
-            if missing
-            else {}
-        )
         configured_notebook_source(
             notebook_path,
             default_view,
             workspace_provider_requirements(locations, pending_starter),
-            bindings,
             source=saved_notebook.source,
-        )
-    elif missing:
-        assert config_source is not None
-        cell_bindings_source(
-            studio,
-            starter_bindings(saved_notebook.notebook, studio, plans.values()),
-            source=config_source,
         )
     prevalidated_launch_requirements = resolve_launch_requirements(
         workspace_provider_ids(locations, pending_starter)
@@ -388,7 +360,6 @@ def prepare_view(
             locked = _validate_view_creation(
                 notebook_path,
                 name,
-                inspect_notebook=inspect_notebook,
                 fail_if_exists=fail_if_exists,
                 make_default=make_default,
             )
@@ -398,7 +369,6 @@ def prepare_view(
                 locked,
                 starter=starter,
                 choices=choices,
-                inspect_notebook=inspect_notebook,
                 preplanned=preplanned,
                 prepared_existing=prepared_existing,
                 prevalidated_launch_requirements=prevalidated_launch_requirements,
@@ -413,3 +383,30 @@ def prepare_view(
                     if idle:
                         _discard_leftover_state(workspace.view(view_name))
             return _view_setup_result(plan, workspace=workspace, dry_run=False)
+
+
+def create_view(
+    notebook: str | Path,
+    name: str | None = None,
+    *,
+    starter: str | Starter | None = None,
+    choices: ViewChoices = DEFAULT_VIEW_CHOICES,
+    make_default: bool = False,
+    dry_run: bool = False,
+    expected_catalog_generation: str | None = None,
+) -> ViewSetupResult:
+    """Create one new view and reject an existing name.
+
+    ``make_default`` also serves the new view at the notebook's main route,
+    in the same commit. The first view of a notebook always becomes its default.
+    """
+    return prepare_view(
+        notebook,
+        name,
+        starter=starter,
+        choices=choices,
+        make_default=make_default,
+        dry_run=dry_run,
+        fail_if_exists=True,
+        expected_catalog_generation=expected_catalog_generation,
+    )

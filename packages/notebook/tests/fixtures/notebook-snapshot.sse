@@ -1,0 +1,210 @@
+event: notebook
+data: {"notebook":{"id":"nb-kfrtye57qg9e97h3","modified_at":"2026-11-23T12:55:17.946927Z","name":"values","operations":["notebook.update","notebook.delete","notebook.open","notebook.edit","notebook.save","runtime.start","runtime.stop","runtime.restart","runtime.run","input.reply","runtime.execute","runtime.interrupt","runtime.cancel"],"path":"values.py","project_id":"proj-x4grfwanq4cr2zzr"}}
+
+event: cell
+data: {"cell":{"code":"import anywidget\nimport marimo as mo\nimport matplotlib\n\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\nimport numpy as np\nimport pandas as pd\nimport traitlets","code_fingerprint":"py-ast-v1:3.12:fcc77edc19c1e5f0657e7255fd726911d8b25c339f2deade49cbd13a948dbbc9","config":{"column":null,"disabled":false,"expand_output":false,"hide_code":false},"etag":"ebe1d856bb50c9ed","id":"Hbol","name":"setup","notebook_id":"nb-kfrtye57qg9e97h3","version":1}}
+
+event: cell
+data: {"cell":{"code":"metrics = {\"total\": 42, \"rows\": [1, 2, 3]}","code_fingerprint":"py-ast-v1:3.12:3b39a3c483570d77f9c2636023e613d4406513244f00471e53b78f24a0c9839c","config":{"column":null,"disabled":false,"expand_output":false,"hide_code":false},"etag":"9ac3c7eb9de0dfa8","id":"MJUe","name":"metrics_cell","notebook_id":"nb-kfrtye57qg9e97h3","version":1}}
+
+event: cell
+data: {"cell":{"code":"_fig, _ax = plt.subplots(figsize=(4, 3))\n_ax.plot([1, 2, 3], [3, 1, 2])\nrevenue_chart = _fig\nplt.close(_fig)","code_fingerprint":"py-ast-v1:3.12:65a81e24646434d4d23379b21856d23b3171f7f6b3222ac8164eda4d09f5864b","config":{"column":null,"disabled":false,"expand_output":false,"hide_code":false},"etag":"b4f79129e7a73e22","id":"vblA","name":"chart_cell","notebook_id":"nb-kfrtye57qg9e97h3","version":1}}
+
+event: cell
+data: {"cell":{"code":"big = pd.DataFrame(\n    {\n        \"a\": np.arange(1_000_000, dtype=\"int64\"),\n        \"b\": np.linspace(0.0, 1.0, 1_000_000),\n        \"c\": np.arange(1_000_000) % 7,\n    }\n)","code_fingerprint":"py-ast-v1:3.12:f6de672358d158c81b0aa354fb4a53b3f7301860edfe156194b5f2fc2253ae7f","config":{"column":null,"disabled":false,"expand_output":false,"hide_code":false},"etag":"e188585fadd2b97b","id":"bkHC","name":"frame_cell","notebook_id":"nb-kfrtye57qg9e97h3","version":1}}
+
+event: cell
+data: {"cell":{"code":"small = pd.DataFrame({\"x\": [1, 2, 3], \"y\": [\"a\", \"b\", \"c\"]})\nsmall","code_fingerprint":"py-ast-v1:3.12:0a36a9d190a51bddba11010306951c65f2a94b7d9920d5cd0ffd860092912905","config":{"column":null,"disabled":false,"expand_output":false,"hide_code":false},"etag":"4000596e3454e030","id":"lEQa","name":"small_frame","notebook_id":"nb-kfrtye57qg9e97h3","version":1}}
+
+event: cell
+data: {"cell":{"code":"mo.md(\"# Lab notebook\\n\\nEdited by host B.\")","code_fingerprint":"py-ast-v1:3.12:644f5e1205897555d6fd60f707b11ff453be696994fa5383c59683cd42e55e37","config":{"column":null,"disabled":false,"expand_output":false,"hide_code":false},"etag":"1db57ce7bf27cc82","id":"PKri","name":"notes","notebook_id":"nb-kfrtye57qg9e97h3","version":2}}
+
+event: cell
+data: {"cell":{"code":"threshold = mo.ui.slider(0, 100, value=10, label=\"threshold\")\nthreshold","code_fingerprint":"py-ast-v1:3.12:752c80eb124b38e024c31972e3139e0b66ab1f5eb6d257936ed150ffe1bf283b","config":{"column":null,"disabled":false,"expand_output":false,"hide_code":false},"etag":"0d3cbb2835943ae1","id":"Xref","name":"filters","notebook_id":"nb-kfrtye57qg9e97h3","version":1}}
+
+event: cell
+data: {"cell":{"code":"doubled = threshold.value * 2\nprint(\"doubled\", doubled)\ndoubled","code_fingerprint":"py-ast-v1:3.12:a0323354becd77b7f5e28cbf307e7f8307b482a35ec4ba400512a49850cf4bb8","config":{"column":null,"disabled":false,"expand_output":false,"hide_code":false},"etag":"5bc061efeed3825b","id":"SFPL","name":"threshold_out","notebook_id":"nb-kfrtye57qg9e97h3","version":1}}
+
+event: cell
+data: {"cell":{"code":"class Counter(anywidget.AnyWidget):\n    _esm = \"\"\"\n    function render({ model, el }) {\n      const b = document.createElement(\"button\");\n      b.textContent = `count ${model.get(\"count\")}`;\n      b.onclick = () => { model.set(\"count\", model.get(\"count\") + 1); model.save_changes(); };\n      model.on(\"change:count\", () => { b.textContent = `count ${model.get(\"count\")}`; });\n      el.appendChild(b);\n    }\n    export default { render };\n    \"\"\"\n    count = traitlets.Int(0).tag(sync=True)\n\ncounter = mo.ui.anywidget(Counter())\ncounter","code_fingerprint":"py-ast-v1:3.12:89d188b4f02d0cdefbc527ac8a46cc63a65cfee8ded09b662051ed8f9118ea36","config":{"column":null,"disabled":false,"expand_output":false,"hide_code":false},"etag":"19767351d0d6e755","id":"BYtC","name":"counter_def","notebook_id":"nb-kfrtye57qg9e97h3","version":1}}
+
+event: cell
+data: {"cell":{"code":"clicks = counter.value[\"count\"]\nprint(\"clicks\", clicks)\nclicks","code_fingerprint":"py-ast-v1:3.12:91f9683e807e608286c45b0af1c64dccc83ab376ff1f1588de2cfd7748411369","config":{"column":null,"disabled":false,"expand_output":false,"hide_code":false},"etag":"621b4eeba0e10f94","id":"RGSE","name":"counter_out","notebook_id":"nb-kfrtye57qg9e97h3","version":1}}
+
+event: cell
+data: {"cell":{"code":"get_level, set_level = mo.state(1)","code_fingerprint":"py-ast-v1:3.12:ecbaffb00ad00d58171f4bd54070eb30d7ad772fedb6f199cd0bbe11f7934b65","config":{"column":null,"disabled":false,"expand_output":false,"hide_code":false},"etag":"43c586ee48795c99","id":"Kclp","name":"state_cell","notebook_id":"nb-kfrtye57qg9e97h3","version":1}}
+
+event: cell
+data: {"cell":{"code":"level = get_level()\nprint(\"level\", level)\nlevel","code_fingerprint":"py-ast-v1:3.12:b0f280fba3ba2096fe90fc6063521552970ded6f86113f5faac6fd1643e20bff","config":{"column":null,"disabled":false,"expand_output":false,"hide_code":false},"etag":"6693ebbfea0b5332","id":"emfo","name":"level_out","notebook_id":"nb-kfrtye57qg9e97h3","version":1}}
+
+event: cell
+data: {"cell":{"code":"table = mo.ui.table(small)\ntable","code_fingerprint":"py-ast-v1:3.12:824897855b7228048d6ef1846347e463946cc85cc4f29b8e939d1c2f6ccd6a67","config":{"column":null,"disabled":false,"expand_output":false,"hide_code":false},"etag":"a107d321367a63be","id":"Hstk","name":"table_cell","notebook_id":"nb-kfrtye57qg9e97h3","version":1}}
+
+event: document
+data: {"document":{"app_config":{},"app_config_etag":"44136fa355b3678a","etag":"0263e0448620c194","notebook_id":"nb-kfrtye57qg9e97h3","order":["Hbol","MJUe","vblA","bkHC","lEQa","PKri","Xref","SFPL","BYtC","RGSE","Kclp","emfo","Hstk"],"order_etag":"7eb6fd16b7c9701e","saved_etag":"0263e0448620c194","version":2}}
+
+event: analysis
+data: {"analysis":{"cells":{"Hbol":{"defs":["anywidget","matplotlib","mo","np","pd","plt","traitlets"],"diagnostics":[],"refs":[],"parents":[]},"MJUe":{"defs":["metrics"],"diagnostics":[],"refs":[],"parents":[]},"vblA":{"defs":["revenue_chart"],"diagnostics":[],"refs":["plt"],"parents":["Hbol"]},"bkHC":{"defs":["big"],"diagnostics":[],"refs":["np","pd"],"parents":["Hbol"]},"lEQa":{"defs":["small"],"diagnostics":[],"refs":["pd"],"parents":["Hbol"]},"PKri":{"defs":[],"diagnostics":[],"refs":["mo"],"parents":["Hbol"]},"Xref":{"defs":["threshold"],"diagnostics":[],"refs":["mo"],"parents":["Hbol"]},"SFPL":{"defs":["doubled"],"diagnostics":[],"refs":["threshold"],"parents":["Xref"]},"BYtC":{"defs":["Counter","counter"],"diagnostics":[],"refs":["anywidget","mo","traitlets"],"parents":["Hbol"]},"RGSE":{"defs":["clicks"],"diagnostics":[],"refs":["counter"],"parents":["BYtC"]},"Kclp":{"defs":["get_level","set_level"],"diagnostics":[],"refs":["mo"],"parents":["Hbol"]},"emfo":{"defs":["level"],"diagnostics":[],"refs":["get_level"],"parents":["Kclp"]},"Hstk":{"defs":["table"],"diagnostics":[],"refs":["mo","small"],"parents":["Hbol","lEQa"]}},"document_etag":"0263e0448620c194","notebook_id":"nb-kfrtye57qg9e97h3"}}
+
+event: runtime
+data: {"runtime":{"created_at":"2026-11-23T12:55:14.844401Z","id":"rt-qtcr14a57vbgfbmy","marimo_version":"0.25.2","notebook_id":"nb-kfrtye57qg9e97h3","state":{"status":"ready"}}}
+
+event: attachment
+data: {"attachment":{"created_at":"2026-11-23T12:58:53.751516Z","id":"att-5rm0wcdcajpf43c4","identity":null,"kind":"client","name":null,"notebook_id":"nb-kfrtye57qg9e97h3"}}
+
+event: attachment
+data: {"attachment":{"created_at":"2026-11-23T12:59:01.644511Z","id":"att-1tghxsdzjr2epp0k","identity":null,"kind":"client","name":null,"notebook_id":"nb-kfrtye57qg9e97h3"}}
+
+event: run
+data: {"run":{"created_at":"2026-11-23T12:59:01.076736Z","id":"run-kj9t58t1k0ctz1ea","notebook_id":"nb-kfrtye57qg9e97h3","origin":{"kind":"cells","cell_ids":["Hbol","MJUe","vblA","bkHC","lEQa","PKri","Xref","SFPL","BYtC","RGSE","Kclp","emfo","Hstk"]},"runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","completed_at":"2026-11-23T12:59:01.629806Z","outcome":{"kind":"succeeded"},"started_at":"2026-11-23T12:59:01.089961Z"}}}
+
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"Hbol","code_fingerprint":"py-ast-v1:3.12:fcc77edc19c1e5f0657e7255fd726911d8b25c339f2deade49cbd13a948dbbc9","created_at":"2026-11-23T12:59:01.083996Z","id":"777d4afd-0d71-455c-b494-8388c7431e19","run_id":"run-kj9t58t1k0ctz1ea","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","completed_at":"2026-11-23T12:59:01.595663Z","depends_on":{},"outcome":{"kind":"succeeded"},"started_at":"2026-11-23T12:59:01.089961Z"}}}
+
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"MJUe","code_fingerprint":"py-ast-v1:3.12:3b39a3c483570d77f9c2636023e613d4406513244f00471e53b78f24a0c9839c","created_at":"2026-11-23T12:59:01.084879Z","id":"7f4416bb-8901-4f8c-84de-a098ead71b5c","run_id":"run-kj9t58t1k0ctz1ea","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","completed_at":"2026-11-23T12:59:01.596847Z","depends_on":{},"outcome":{"kind":"succeeded"},"started_at":"2026-11-23T12:59:01.595861Z"}}}
+
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"vblA","code_fingerprint":"py-ast-v1:3.12:65a81e24646434d4d23379b21856d23b3171f7f6b3222ac8164eda4d09f5864b","created_at":"2026-11-23T12:59:01.085275Z","id":"a5654275-b243-4e75-88d2-ef1a0ceab16b","run_id":"run-kj9t58t1k0ctz1ea","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","completed_at":"2026-11-23T12:59:01.601818Z","depends_on":{"plt":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0}},"outcome":{"kind":"succeeded"},"started_at":"2026-11-23T12:59:01.597032Z"}}}
+
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"bkHC","code_fingerprint":"py-ast-v1:3.12:f6de672358d158c81b0aa354fb4a53b3f7301860edfe156194b5f2fc2253ae7f","created_at":"2026-11-23T12:59:01.085636Z","id":"ab300f95-c6da-4f02-a6c8-d12eb3b7266e","run_id":"run-kj9t58t1k0ctz1ea","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","completed_at":"2026-11-23T12:59:01.616432Z","depends_on":{"np":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0},"pd":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0}},"outcome":{"kind":"succeeded"},"started_at":"2026-11-23T12:59:01.602067Z"}}}
+
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"lEQa","code_fingerprint":"py-ast-v1:3.12:0a36a9d190a51bddba11010306951c65f2a94b7d9920d5cd0ffd860092912905","created_at":"2026-11-23T12:59:01.085994Z","id":"e595c8cc-0a8f-44b5-b258-490e2e326ee5","run_id":"run-kj9t58t1k0ctz1ea","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","completed_at":"2026-11-23T12:59:01.619149Z","depends_on":{"pd":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0}},"outcome":{"kind":"succeeded"},"started_at":"2026-11-23T12:59:01.616647Z"}}}
+
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"PKri","code_fingerprint":"py-ast-v1:3.12:644f5e1205897555d6fd60f707b11ff453be696994fa5383c59683cd42e55e37","created_at":"2026-11-23T12:59:01.086363Z","id":"d998c608-fa97-4bc3-a592-380ca462fb4d","run_id":"run-kj9t58t1k0ctz1ea","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","completed_at":"2026-11-23T12:59:01.619954Z","depends_on":{"mo":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0}},"outcome":{"kind":"succeeded"},"started_at":"2026-11-23T12:59:01.619359Z"}}}
+
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"Xref","code_fingerprint":"py-ast-v1:3.12:752c80eb124b38e024c31972e3139e0b66ab1f5eb6d257936ed150ffe1bf283b","created_at":"2026-11-23T12:59:01.086758Z","id":"cb0e3463-020f-4cf4-8e18-42f208cd0ed3","run_id":"run-kj9t58t1k0ctz1ea","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","completed_at":"2026-11-23T12:59:01.621190Z","depends_on":{"mo":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0}},"outcome":{"kind":"succeeded"},"started_at":"2026-11-23T12:59:01.620147Z"}}}
+
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"SFPL","code_fingerprint":"py-ast-v1:3.12:a0323354becd77b7f5e28cbf307e7f8307b482a35ec4ba400512a49850cf4bb8","created_at":"2026-11-23T12:59:01.087117Z","id":"fee4dae2-e2ec-4ead-8b92-4a283ccb4511","run_id":"run-kj9t58t1k0ctz1ea","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","completed_at":"2026-11-23T12:59:01.622617Z","depends_on":{"print":null,"threshold":{"execution_id":"cb0e3463-020f-4cf4-8e18-42f208cd0ed3","update":0}},"outcome":{"kind":"succeeded"},"started_at":"2026-11-23T12:59:01.621384Z"}}}
+
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"BYtC","code_fingerprint":"py-ast-v1:3.12:89d188b4f02d0cdefbc527ac8a46cc63a65cfee8ded09b662051ed8f9118ea36","created_at":"2026-11-23T12:59:01.087582Z","id":"f5214f17-b661-4d9b-b52c-db5b6d4cd581","run_id":"run-kj9t58t1k0ctz1ea","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","completed_at":"2026-11-23T12:59:01.624479Z","depends_on":{"anywidget":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0},"mo":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0},"traitlets":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0}},"outcome":{"kind":"succeeded"},"started_at":"2026-11-23T12:59:01.622811Z"}}}
+
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"RGSE","code_fingerprint":"py-ast-v1:3.12:91f9683e807e608286c45b0af1c64dccc83ab376ff1f1588de2cfd7748411369","created_at":"2026-11-23T12:59:01.087990Z","id":"b4972893-8ef6-4d78-8380-5f6e41bfded0","run_id":"run-kj9t58t1k0ctz1ea","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","completed_at":"2026-11-23T12:59:01.625960Z","depends_on":{"counter":{"execution_id":"f5214f17-b661-4d9b-b52c-db5b6d4cd581","update":0},"print":null},"outcome":{"kind":"succeeded"},"started_at":"2026-11-23T12:59:01.624690Z"}}}
+
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"Kclp","code_fingerprint":"py-ast-v1:3.12:ecbaffb00ad00d58171f4bd54070eb30d7ad772fedb6f199cd0bbe11f7934b65","created_at":"2026-11-23T12:59:01.088480Z","id":"69b2b95b-6dc3-4910-babd-4bd95378414d","run_id":"run-kj9t58t1k0ctz1ea","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","completed_at":"2026-11-23T12:59:01.627177Z","depends_on":{"mo":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0}},"outcome":{"kind":"succeeded"},"started_at":"2026-11-23T12:59:01.626148Z"}}}
+
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"emfo","code_fingerprint":"py-ast-v1:3.12:b0f280fba3ba2096fe90fc6063521552970ded6f86113f5faac6fd1643e20bff","created_at":"2026-11-23T12:59:01.088890Z","id":"4ea28159-e5e0-4fb5-b3dc-b639b6a28e33","run_id":"run-kj9t58t1k0ctz1ea","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","completed_at":"2026-11-23T12:59:01.628370Z","depends_on":{"get_level":{"execution_id":"69b2b95b-6dc3-4910-babd-4bd95378414d","update":0},"print":null},"outcome":{"kind":"succeeded"},"started_at":"2026-11-23T12:59:01.627365Z"}}}
+
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"Hstk","code_fingerprint":"py-ast-v1:3.12:824897855b7228048d6ef1846347e463946cc85cc4f29b8e939d1c2f6ccd6a67","created_at":"2026-11-23T12:59:01.089531Z","id":"ebdcf305-efe3-4b8e-b0f1-081d309552c4","run_id":"run-kj9t58t1k0ctz1ea","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","completed_at":"2026-11-23T12:59:01.629577Z","depends_on":{"mo":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0},"small":{"execution_id":"e595c8cc-0a8f-44b5-b258-490e2e326ee5","update":0}},"outcome":{"kind":"succeeded"},"started_at":"2026-11-23T12:59:01.628639Z"}}}
+
+event: output
+data: {"output":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","id":"777d4afd-0d71-455c-b494-8388c7431e19:output","media":null}}
+
+event: variable
+data: {"variable":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","id":"777d4afd-0d71-455c-b494-8388c7431e19-variable-anywidget","name":"anywidget","preview":"anywidget","revision":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0},"type":"module"}}
+
+event: variable
+data: {"variable":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","id":"777d4afd-0d71-455c-b494-8388c7431e19-variable-matplotlib","name":"matplotlib","preview":"matplotlib","revision":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0},"type":"module"}}
+
+event: variable
+data: {"variable":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","id":"777d4afd-0d71-455c-b494-8388c7431e19-variable-mo","name":"mo","preview":"marimo","revision":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0},"type":"module"}}
+
+event: variable
+data: {"variable":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","id":"777d4afd-0d71-455c-b494-8388c7431e19-variable-np","name":"np","preview":"numpy","revision":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0},"type":"module"}}
+
+event: variable
+data: {"variable":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","id":"777d4afd-0d71-455c-b494-8388c7431e19-variable-pd","name":"pd","preview":"pandas","revision":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0},"type":"module"}}
+
+event: variable
+data: {"variable":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","id":"777d4afd-0d71-455c-b494-8388c7431e19-variable-plt","name":"plt","preview":"matplotlib.pyplot","revision":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0},"type":"module"}}
+
+event: variable
+data: {"variable":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","id":"777d4afd-0d71-455c-b494-8388c7431e19-variable-traitlets","name":"traitlets","preview":"traitlets","revision":{"execution_id":"777d4afd-0d71-455c-b494-8388c7431e19","update":0},"type":"module"}}
+
+event: output
+data: {"output":{"execution_id":"7f4416bb-8901-4f8c-84de-a098ead71b5c","id":"7f4416bb-8901-4f8c-84de-a098ead71b5c:output","media":null}}
+
+event: variable
+data: {"variable":{"execution_id":"7f4416bb-8901-4f8c-84de-a098ead71b5c","id":"7f4416bb-8901-4f8c-84de-a098ead71b5c-variable-metrics","name":"metrics","preview":"{'total': 42, 'rows': [1, ..., 3]}","revision":{"execution_id":"7f4416bb-8901-4f8c-84de-a098ead71b5c","update":0},"type":"dict"}}
+
+event: output
+data: {"output":{"execution_id":"a5654275-b243-4e75-88d2-ef1a0ceab16b","id":"a5654275-b243-4e75-88d2-ef1a0ceab16b:output","media":null}}
+
+event: variable
+data: {"variable":{"execution_id":"a5654275-b243-4e75-88d2-ef1a0ceab16b","id":"a5654275-b243-4e75-88d2-ef1a0ceab16b-variable-revenue_chart","name":"revenue_chart","preview":"<Figure object at 0x10f2d8380>","revision":{"execution_id":"a5654275-b243-4e75-88d2-ef1a0ceab16b","update":0},"type":"Figure"}}
+
+event: output
+data: {"output":{"execution_id":"ab300f95-c6da-4f02-a6c8-d12eb3b7266e","id":"ab300f95-c6da-4f02-a6c8-d12eb3b7266e:output","media":null}}
+
+event: variable
+data: {"variable":{"execution_id":"ab300f95-c6da-4f02-a6c8-d12eb3b7266e","id":"ab300f95-c6da-4f02-a6c8-d12eb3b7266e-variable-big","name":"big","preview":"pandas: 1,000,000 rows x 3 columns","revision":{"execution_id":"ab300f95-c6da-4f02-a6c8-d12eb3b7266e","update":0},"type":"DataFrame"}}
+
+event: output
+data: {"output":{"execution_id":"e595c8cc-0a8f-44b5-b258-490e2e326ee5","id":"e595c8cc-0a8f-44b5-b258-490e2e326ee5:output","media":{"data":"<marimo-ui-element object-id='lEQa-0' random-id='b6411e7f-4afa-f845-670e-b7bf0691fcbc'><marimo-table data-initial-value='&#91;&#93;' data-label='null' data-data='&quot;&#91;{&#92;&quot;x&#92;&quot;:1,&#92;&quot;y&#92;&quot;:&#92;&quot;a&#92;&quot;},{&#92;&quot;x&#92;&quot;:2,&#92;&quot;y&#92;&quot;:&#92;&quot;b&#92;&quot;},{&#92;&quot;x&#92;&quot;:3,&#92;&quot;y&#92;&quot;:&#92;&quot;c&#92;&quot;}&#93;&quot;' data-total-rows='3' data-total-columns='2' data-max-columns='50' data-banner-text='&quot;&quot;' data-pagination='false' data-page-size='10' data-field-types='&#91;&#91;&quot;x&quot;,&#91;&quot;integer&quot;,&quot;int64&quot;&#93;&#93;,&#91;&quot;y&quot;,&#91;&quot;string&quot;,&quot;str&quot;&#93;&#93;&#93;' data-show-filters='true' data-show-download='true' data-show-search='true' data-show-column-summaries='false' data-show-data-types='true' data-show-page-size-selector='false' data-show-column-explorer='true' data-show-chart-builder='true' data-row-headers='&#91;&#93;' data-hidden-columns='&#91;&#93;' data-has-stable-row-id='false' data-lazy='false' data-preload='false'></marimo-table></marimo-ui-element>","mimetype":"text/html"}}}
+
+event: variable
+data: {"variable":{"execution_id":"e595c8cc-0a8f-44b5-b258-490e2e326ee5","id":"e595c8cc-0a8f-44b5-b258-490e2e326ee5-variable-small","name":"small","preview":"pandas: 3 rows x 2 columns","revision":{"execution_id":"e595c8cc-0a8f-44b5-b258-490e2e326ee5","update":0},"type":"DataFrame"}}
+
+event: output
+data: {"output":{"execution_id":"d998c608-fa97-4bc3-a592-380ca462fb4d","id":"d998c608-fa97-4bc3-a592-380ca462fb4d:output","media":{"data":"<span class=\"markdown prose dark:prose-invert contents\"><h1 id=\"lab-notebook\">Lab notebook</h1>\n<span class=\"paragraph\">Edited by host B.</span></span>","mimetype":"text/markdown"}}}
+
+event: output
+data: {"output":{"execution_id":"cb0e3463-020f-4cf4-8e18-42f208cd0ed3","id":"cb0e3463-020f-4cf4-8e18-42f208cd0ed3:output","media":{"data":"<marimo-ui-element object-id='Xref-0' random-id='489a221f-9122-13fe-0aff-63944c4e11c9'><marimo-slider data-initial-value='10' data-label='&quot;&#92;u003cspan class=&#92;&quot;markdown prose dark:prose-invert contents&#92;&quot;&#92;u003e&#92;u003cspan class=&#92;&quot;paragraph&#92;&quot;&#92;u003ethreshold&#92;u003c/span&#92;u003e&#92;u003c/span&#92;u003e&quot;' data-start='0' data-stop='100' data-steps='&#91;&#93;' data-debounce='false' data-disabled='false' data-orientation='&quot;horizontal&quot;' data-show-value='false' data-include-input='false' data-full-width='false'></marimo-slider></marimo-ui-element>","mimetype":"text/html"}}}
+
+event: variable
+data: {"variable":{"execution_id":"cb0e3463-020f-4cf4-8e18-42f208cd0ed3","id":"cb0e3463-020f-4cf4-8e18-42f208cd0ed3-variable-threshold","name":"threshold","preview":null,"revision":{"execution_id":"cb0e3463-020f-4cf4-8e18-42f208cd0ed3","update":0},"type":"slider"}}
+
+event: output
+data: {"output":{"execution_id":"fee4dae2-e2ec-4ead-8b92-4a283ccb4511","id":"fee4dae2-e2ec-4ead-8b92-4a283ccb4511:output","media":{"data":"<pre class='text-xs'>20</pre>","mimetype":"text/html"}}}
+
+event: console
+data: {"console":{"content":{"kind":"text","stream":"stdout","text":"doubled 20\n"},"execution_id":"fee4dae2-e2ec-4ead-8b92-4a283ccb4511","id":"fee4dae2-e2ec-4ead-8b92-4a283ccb4511-0","seq":0}}
+
+event: variable
+data: {"variable":{"execution_id":"fee4dae2-e2ec-4ead-8b92-4a283ccb4511","id":"fee4dae2-e2ec-4ead-8b92-4a283ccb4511-variable-doubled","name":"doubled","preview":"20","revision":{"execution_id":"fee4dae2-e2ec-4ead-8b92-4a283ccb4511","update":0},"type":"int"}}
+
+event: output
+data: {"output":{"execution_id":"f5214f17-b661-4d9b-b52c-db5b6d4cd581","id":"f5214f17-b661-4d9b-b52c-db5b6d4cd581:output","media":{"data":"<marimo-ui-element object-id='BYtC-0' random-id='8c754c70-0779-ba5d-4799-453a3e7f195e'><marimo-anywidget data-initial-value='{&quot;model_id&quot;:&quot;48cfad4e8aec4ca78b0ee9697f74d224&quot;}' data-label='null' data-model-id='&quot;48cfad4e8aec4ca78b0ee9697f74d224&quot;'></marimo-anywidget></marimo-ui-element>","mimetype":"text/html"}}}
+
+event: variable
+data: {"variable":{"execution_id":"f5214f17-b661-4d9b-b52c-db5b6d4cd581","id":"f5214f17-b661-4d9b-b52c-db5b6d4cd581-variable-Counter","name":"Counter","preview":"<MetaHasTraits object at 0x78cf5fc010>","revision":{"execution_id":"f5214f17-b661-4d9b-b52c-db5b6d4cd581","update":0},"type":"MetaHasTraits"}}
+
+event: variable
+data: {"variable":{"execution_id":"f5214f17-b661-4d9b-b52c-db5b6d4cd581","id":"f5214f17-b661-4d9b-b52c-db5b6d4cd581-variable-counter","name":"counter","preview":"{'count': 0}","revision":{"execution_id":"f5214f17-b661-4d9b-b52c-db5b6d4cd581","update":0},"type":"anywidget"}}
+
+event: output
+data: {"output":{"execution_id":"b4972893-8ef6-4d78-8380-5f6e41bfded0","id":"b4972893-8ef6-4d78-8380-5f6e41bfded0:output","media":{"data":"<pre class='text-xs'>0</pre>","mimetype":"text/html"}}}
+
+event: console
+data: {"console":{"content":{"kind":"text","stream":"stdout","text":"clicks 0\n"},"execution_id":"b4972893-8ef6-4d78-8380-5f6e41bfded0","id":"b4972893-8ef6-4d78-8380-5f6e41bfded0-0","seq":0}}
+
+event: variable
+data: {"variable":{"execution_id":"b4972893-8ef6-4d78-8380-5f6e41bfded0","id":"b4972893-8ef6-4d78-8380-5f6e41bfded0-variable-clicks","name":"clicks","preview":"0","revision":{"execution_id":"b4972893-8ef6-4d78-8380-5f6e41bfded0","update":0},"type":"int"}}
+
+event: output
+data: {"output":{"execution_id":"69b2b95b-6dc3-4910-babd-4bd95378414d","id":"69b2b95b-6dc3-4910-babd-4bd95378414d:output","media":null}}
+
+event: variable
+data: {"variable":{"execution_id":"69b2b95b-6dc3-4910-babd-4bd95378414d","id":"69b2b95b-6dc3-4910-babd-4bd95378414d-variable-get_level","name":"get_level","preview":"<State object at 0x1083db020>","revision":{"execution_id":"69b2b95b-6dc3-4910-babd-4bd95378414d","update":0},"type":"State"}}
+
+event: variable
+data: {"variable":{"execution_id":"69b2b95b-6dc3-4910-babd-4bd95378414d","id":"69b2b95b-6dc3-4910-babd-4bd95378414d-variable-set_level","name":"set_level","preview":"<SetFunctor object at 0x10a89bbc0>","revision":{"execution_id":"69b2b95b-6dc3-4910-babd-4bd95378414d","update":0},"type":"SetFunctor"}}
+
+event: output
+data: {"output":{"execution_id":"4ea28159-e5e0-4fb5-b3dc-b639b6a28e33","id":"4ea28159-e5e0-4fb5-b3dc-b639b6a28e33:output","media":{"data":"<pre class='text-xs'>1</pre>","mimetype":"text/html"}}}
+
+event: console
+data: {"console":{"content":{"kind":"text","stream":"stdout","text":"level 1\n"},"execution_id":"4ea28159-e5e0-4fb5-b3dc-b639b6a28e33","id":"4ea28159-e5e0-4fb5-b3dc-b639b6a28e33-0","seq":0}}
+
+event: variable
+data: {"variable":{"execution_id":"4ea28159-e5e0-4fb5-b3dc-b639b6a28e33","id":"4ea28159-e5e0-4fb5-b3dc-b639b6a28e33-variable-level","name":"level","preview":"1","revision":{"execution_id":"4ea28159-e5e0-4fb5-b3dc-b639b6a28e33","update":0},"type":"int"}}
+
+event: output
+data: {"output":{"execution_id":"ebdcf305-efe3-4b8e-b0f1-081d309552c4","id":"ebdcf305-efe3-4b8e-b0f1-081d309552c4:output","media":{"data":"<marimo-ui-element object-id='Hstk-0' random-id='83dcec1e-1d5a-99ba-70be-8c4e20d37746'><marimo-table data-initial-value='&#91;&#93;' data-label='null' data-data='&quot;&#91;{&#92;&quot;_marimo_row_id&#92;&quot;:0,&#92;&quot;x&#92;&quot;:1,&#92;&quot;y&#92;&quot;:&#92;&quot;a&#92;&quot;},{&#92;&quot;_marimo_row_id&#92;&quot;:1,&#92;&quot;x&#92;&quot;:2,&#92;&quot;y&#92;&quot;:&#92;&quot;b&#92;&quot;},{&#92;&quot;_marimo_row_id&#92;&quot;:2,&#92;&quot;x&#92;&quot;:3,&#92;&quot;y&#92;&quot;:&#92;&quot;c&#92;&quot;}&#93;&quot;' data-total-rows='3' data-total-columns='2' data-max-columns='50' data-banner-text='&quot;&quot;' data-pagination='false' data-page-size='10' data-field-types='&#91;&#91;&quot;x&quot;,&#91;&quot;integer&quot;,&quot;int64&quot;&#93;&#93;,&#91;&quot;y&quot;,&#91;&quot;string&quot;,&quot;str&quot;&#93;&#93;&#93;' data-selection='&quot;multi&quot;' data-show-filters='true' data-show-download='true' data-show-search='true' data-show-column-summaries='false' data-show-data-types='true' data-show-page-size-selector='false' data-show-column-explorer='true' data-show-chart-builder='true' data-row-headers='&#91;&#93;' data-hidden-columns='&#91;&#93;' data-has-stable-row-id='true' data-lazy='false' data-preload='false'></marimo-table></marimo-ui-element>","mimetype":"text/html"}}}
+
+event: variable
+data: {"variable":{"execution_id":"ebdcf305-efe3-4b8e-b0f1-081d309552c4","id":"ebdcf305-efe3-4b8e-b0f1-081d309552c4-variable-table","name":"table","preview":null,"revision":{"execution_id":"ebdcf305-efe3-4b8e-b0f1-081d309552c4","update":0},"type":"table"}}
+
+id: 5c18a115-572
+event: ready
+data: {}

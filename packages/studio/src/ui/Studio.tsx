@@ -1,0 +1,266 @@
+import { useAtom, useAtomSet } from "@effect/atom-react";
+import { DatabaseIcon, PlusIcon } from "lucide-react";
+import { useCallback, useMemo, useRef, useState } from "react";
+
+import * as Layout from "../Layout.ts";
+import * as State from "../State.ts";
+import { buildLabel } from "./BuildDetails.tsx";
+import { useShell } from "./context.ts";
+import { LayoutControls } from "./LayoutControls.tsx";
+import { NewView } from "./NewView.tsx";
+import { NotebookPane } from "./NotebookPane.tsx";
+import { Panes, useGeometry } from "./Panes.tsx";
+import { PreviewPane } from "./PreviewPane.tsx";
+import { SourcePane } from "./SourcePane.tsx";
+import { Sources } from "./Sources.tsx";
+import { ViewMenu } from "./ViewMenu.tsx";
+import { WorkspaceMenu } from "./WorkspaceMenu.tsx";
+
+/** The notebook's file name, from the path the workspace names. */
+const notebookName = (path: string): string => path.split(/[\\/]/).at(-1) ?? path;
+
+/**
+ * The layout the shell shows for `workspace` with `view` shown, the surfaces
+ * that workspace can show, and the setter that saves the author's next layout.
+ */
+const useLayout = (workspace: State.Workspace, view: State.View | null) => {
+  const shell = useShell();
+  const [saved, setLayout] = useAtom(shell.layout);
+  const viewShown = view !== null;
+  const available = useMemo(() => Layout.available(workspace, viewShown), [workspace, viewShown]);
+  return { layout: Layout.restore(saved, available), available, setLayout };
+};
+
+/**
+ * The Preview of `view`. A link to one of the view's files opens it in Source
+ * through `onSource`, and a link to another view shows that view.
+ */
+const ViewPreview = ({
+  records,
+  view,
+  onSource,
+}: {
+  records: State.State;
+  view: State.View;
+  onSource: () => void;
+}) => {
+  const shell = useShell();
+  const choose = useAtomSet(shell.chosen);
+  const chooseTab = useAtomSet(shell.tab(view.name));
+  const showView = useCallback(
+    (name: string) => {
+      if (name !== view.name && State.views(records).some((item) => item.name === name)) {
+        choose(name);
+      }
+    },
+    [choose, records, view.name],
+  );
+  return (
+    <PreviewPane
+      records={records}
+      view={view}
+      onOpen={(path) => {
+        chooseTab(path);
+        onSource();
+      }}
+      onShow={showView}
+    />
+  );
+};
+
+/**
+ * The Studio shell of a notebook: the toolbar over its Notebook, Source, and
+ * Preview. A notebook without views offers to add its first one, over
+ * marimo's editor alone when the workspace links it. The panes stay mounted
+ * from the first view to the last, so the editor's frame keeps its page when
+ * the first view appears or the last one goes.
+ */
+export const Studio = ({
+  records,
+  workspace,
+  view,
+}: {
+  records: State.State;
+  workspace: State.Workspace;
+  view: State.View | null;
+}) => {
+  const shell = useShell();
+  const { layout, available, setLayout } = useLayout(workspace, view);
+  const choose = useAtomSet(shell.chosen);
+  const [dragging, setDragging] = useState<Layout.Node | null>(null);
+  const [creating, setCreating] = useAtom(shell.creating);
+  const addView = useRef<HTMLButtonElement>(null);
+  const tree = dragging ?? Layout.tree(layout, available);
+  const { element, ref, geometry } = useGeometry(tree, layout.compact);
+  const revealSource = () => {
+    const panes = Layout.available(workspace, true);
+    setLayout(
+      geometry.compact
+        ? Layout.selectCompact(layout, panes, "source")
+        : Layout.reveal(layout, panes, "source"),
+    );
+  };
+
+  const site = notebookName(workspace.notebook) === "studio.toml";
+  const [inspecting, setInspecting] = useState(() => site && window.innerWidth >= 1200);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const toggle = (
+    <button
+      type="button"
+      ref={trigger}
+      className="studio-control studio-source-toggle"
+      aria-label="Sources"
+      title="Sources"
+      aria-expanded={inspecting}
+      aria-controls={inspecting ? "studio-sources" : undefined}
+      onClick={() => setInspecting(!inspecting)}
+    >
+      <DatabaseIcon className="studio-mode-icon" aria-hidden />
+      <span>Sources</span>
+    </button>
+  );
+  let toolbar;
+  if (view === null) {
+    toolbar = (
+      <header className="studio-toolbar" aria-label="Studio">
+        <button
+          ref={addView}
+          type="button"
+          className="studio-control studio-menu-trigger studio-first-view"
+          aria-haspopup="dialog"
+          onClick={() => setCreating(true)}
+        >
+          <PlusIcon className="studio-mode-icon" aria-hidden />
+          <span>Add view</span>
+        </button>
+        {toggle}
+      </header>
+    );
+  } else {
+    const build = State.buildStatus(State.build(records, view.name));
+    toolbar = (
+      <header className="studio-toolbar" aria-label="Studio">
+        <div className="studio-title">
+          <span className="studio-notebook" title={workspace.notebook}>
+            {site ? workspace.notebook.split(/[\\/]/).at(-2) : notebookName(workspace.notebook)}
+          </span>
+          <span className="studio-title-separator">/</span>
+          {site ? (
+            <select
+              aria-label="Page"
+              className="studio-control studio-page-select"
+              value={view.name}
+              onChange={(event) => choose(event.target.value)}
+            >
+              {State.views(records).map((page) => (
+                <option key={page.name} value={page.name}>
+                  {page.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <>
+              <ViewMenu
+                records={records}
+                shown={view}
+                onChoose={choose}
+                onNewView={() => setCreating(true)}
+              />
+              <button
+                ref={addView}
+                type="button"
+                className="studio-control studio-icon-button"
+                aria-label="Add view"
+                aria-haspopup="dialog"
+                title="Add view"
+                onClick={() => setCreating(true)}
+              >
+                <PlusIcon className="studio-mode-icon" aria-hidden />
+              </button>
+            </>
+          )}
+        </div>
+        <LayoutControls
+          layout={layout}
+          available={available}
+          geometry={geometry}
+          onLayout={(next) => {
+            setLayout(next);
+            if (window.innerWidth <= 680) {
+              setInspecting(false);
+            }
+          }}
+        />
+        {toggle}
+        <WorkspaceMenu
+          layout={layout}
+          available={available}
+          view={view}
+          geometry={geometry}
+          onLayout={setLayout}
+        />
+        <span
+          className="studio-visually-hidden"
+          data-state={build.kind}
+          role="status"
+          aria-label="View status"
+        >
+          {buildLabel(build)}
+        </span>
+      </header>
+    );
+  }
+
+  return (
+    <>
+      {toolbar}
+      {available.size === 0 ? null : (
+        <Panes
+          layout={layout}
+          available={available}
+          dragging={dragging}
+          workspace={{ element, ref }}
+          geometry={geometry}
+          onLayout={setLayout}
+          onDrag={setDragging}
+          contents={{
+            notebook: workspace.editor === null ? null : <NotebookPane editor={workspace.editor} />,
+            source:
+              view === null ? null : (
+                <SourcePane records={records} view={view} visible={geometry.panes.has("source")} />
+              ),
+            preview:
+              view === null ? null : (
+                <ViewPreview records={records} view={view} onSource={revealSource} />
+              ),
+          }}
+        />
+      )}
+      {inspecting ? (
+        <Sources
+          workspace={workspace}
+          view={view?.name}
+          site={site}
+          onClose={() => {
+            setInspecting(false);
+            trigger.current?.focus();
+          }}
+        />
+      ) : null}
+      <NewView
+        open={creating}
+        firstView={view === null}
+        workspace={workspace}
+        onCancel={() => {
+          setCreating(false);
+          addView.current?.focus();
+        }}
+        onCreated={(created) => {
+          setCreating(false);
+          choose(created.name);
+          revealSource();
+        }}
+      />
+    </>
+  );
+};

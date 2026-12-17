@@ -9,10 +9,13 @@ from marimo_studio._artifacts.repository import (
     read_artifact_revision,
     read_profile_state,
 )
+from marimo_studio._providers.host.registry import ProviderRegistry
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._workspace.project_manifest import (
     CatalogProject,
+    ViewSource,
     encode_view_manifest,
+    load_view_project,
 )
 from marimo_studio.errors import ConfigurationError, ViewProjectError
 from marimo_studio.view_providers import (
@@ -33,7 +36,6 @@ from marimo_studio.view_providers import (
     copy_inputs,
     render_page,
 )
-from marimo_studio.view_providers._host.registry import ProviderRegistry
 
 from ..artifact_test_support import manifest_path, read_json, write_json
 from ..helpers import catalog_project
@@ -115,7 +117,9 @@ def _project(
     root = tmp_path / "card"
     root.mkdir()
     key = registry.ids[0]
-    root.joinpath("view.toml").write_text(encode_view_manifest(key), encoding="utf-8")
+    root.joinpath("view.toml").write_text(
+        encode_view_manifest(key, ()), encoding="utf-8"
+    )
     root.joinpath(TEMPLATE).write_text(template, encoding="utf-8")
     root.joinpath(SUMMARY).write_text("Summary", encoding="utf-8")
     return catalog_project(ViewProject("card", root, root / "view.toml", key, {}))
@@ -127,6 +131,19 @@ def _failure_codes(project: CatalogProject) -> list[str]:
     state = read_profile_state(project, "development")
     assert state is not None
     return [item.code for item in state.build.diagnostics]
+
+
+def test_a_named_source_view_requires_page_hosts_for_notebook_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(tmp_path, monkeypatch, CardProvider())
+    project.manifest.write_text(
+        encode_view_manifest(project.provider, (), sources={"lab": ViewSource(())}),
+        encoding="utf-8",
+    )
+    project = load_view_project(project.root, locations=project.locations)
+
+    assert _failure_codes(project) == ["render-source-unavailable"]
 
 
 def test_a_build_publishes_the_page_and_keeps_the_template_private(

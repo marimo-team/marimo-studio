@@ -1,0 +1,72 @@
+:where(marimo-cell) {
+  display: block;
+}
+
+:where(marimo-cell [data-marimo-cell-console] pre),
+:where(marimo-cell [data-marimo-cell-output] > pre) {
+  margin: 0;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.875em;
+}
+
+:where(marimo-cell [data-marimo-cell-console]) {
+  margin-top: 0.5em;
+  opacity: 0.8;
+}
+
+:where(marimo-cell [data-marimo-cell-console] [data-stream="stderr"]) {
+  color: #b42318;
+}
+
+:where(marimo-cell [data-marimo-cell-error]) {
+  margin-top: 0.5em;
+  padding: 0.5em 0.75em;
+  border-left: 3px solid #b42318;
+  color: #7a271a;
+  background: #fef3f2;
+}
+
+:where(marimo-cell [data-marimo-cell-error] p) {
+  margin: 0;
+  font-weight: 600;
+}
+
+:where(marimo-cell img) {
+  max-width: 100%;
+}
+
+:where(marimo-output) {
+  display: block;
+}
+
+:where(marimo-output [data-marimo-output-content] > pre) {
+  margin: 0;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.875em;
+}
+
+:where(marimo-output [data-marimo-output-error]) {
+  margin: 0;
+  padding: 0.5em 0.75em;
+  border-left: 3px solid #b42318;
+  color: #7a271a;
+  background: #fef3f2;
+}
+
+:where(marimo-output img) {
+  max-width: 100%;
+  height: auto;
+}
+
+:where([data-marimo-studio-preview] marimo-cell[data-state="missing"])::before {
+  display: block;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid #be791b;
+  color: #703e07;
+  background: #fff8ed;
+  content: "No output for “" attr(name) "”. Check the cell name and run it in marimo.";
+}

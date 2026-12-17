@@ -7,8 +7,8 @@ import pytest
 from click import unstyle
 from click.testing import CliRunner
 
-from marimo_studio._cli import cli
 from marimo_studio._cli.commands import view_delivery
+from marimo_studio._cli.main import cli
 from marimo_studio._views.records import ViewBuild
 from marimo_studio.view_providers import ProjectDiagnostic
 
@@ -18,10 +18,10 @@ from .commands_test_support import _run_cli
 @pytest.mark.native_process
 def test_new_command_errors_emit_the_complete_diagnostic_command(
     tmp_path: Path,
-    runtime_assets: Path,
+    browser_assets: Path,
 ) -> None:
     result = _run_cli(
-        runtime_assets,
+        browser_assets,
         "view",
         "build",
         "dashboard",

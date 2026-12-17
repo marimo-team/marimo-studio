@@ -42,7 +42,7 @@ after layout transitions, resizes, pointer changes, and motion preference
 changes. Keep continuous field rotation for the default motion preference.
 
 Run Studio inspection and production build after source changes. Export the view
-through the WASM runtime and check both a desktop viewport and a narrow mobile
+through the browser host and check both a desktop viewport and a narrow mobile
 viewport in a browser. Exercise arrow-key navigation, the visible controls,
 sport selection, slide overview, fullscreen, hover details, and reduced motion.
 

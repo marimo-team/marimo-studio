@@ -26,10 +26,6 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import BinaryIO, cast
 
-from marimo_studio._artifacts.limits import (
-    BUILD_INPUT_BUDGET,
-    FileBudgetTracker,
-)
 from marimo_studio._artifacts.paths import (
     artifact_base,
     assert_secure_path,
@@ -37,9 +33,14 @@ from marimo_studio._artifacts.paths import (
     project_artifacts,
     verified_secure_file,
 )
+from marimo_studio._filesystem.budgets import (
+    BUILD_INPUT_BUDGET,
+    FileBudgetTracker,
+)
 from marimo_studio._filesystem.files import FileTree
 from marimo_studio._filesystem.tree import bounded_tree_entries
 from marimo_studio._processes.cancellation import current_provider_cancellation
+from marimo_studio._providers.host.identity import ProviderProvenance
 from marimo_studio._workspace.locations import ARTIFACT_DIRECTORY
 from marimo_studio._workspace.project_manifest import CatalogProject
 from marimo_studio.errors import ConfigurationError
@@ -49,7 +50,6 @@ from marimo_studio.view_providers import (
     ProjectInspection,
     ViewProject,
 )
-from marimo_studio.view_providers._host.records import ProviderProvenance
 
 _InputEntry = tuple[PurePosixPath, Path, str]
 _CHUNK_BYTES = 1024 * 1024

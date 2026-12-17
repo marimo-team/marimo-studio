@@ -1,0 +1,170 @@
+import type { Page } from "@playwright/test";
+
+import { expect, test } from "./studio.ts";
+
+declare global {
+  interface Window {
+    // marimo's registry of control instances, a page global it keeps on `window`.
+    readonly _marimo_private_UIElementRegistry?: {
+      readonly entries: Map<string, { readonly elements: Set<Element> }>;
+    };
+  }
+}
+
+const host = (name: string) => `marimo-cell[name="${name}"]`;
+const NATIVE = ["summary", "medals", "medal_chart", "identity", "level", "plain", "attachment"];
+const RENDERER = "/_studio/assets/renderer/";
+
+/** Wait until every host of the `native` view shows its result. */
+const ready = async (page: Page) => {
+  for (const name of NATIVE) {
+    await expect(page.locator(host(name))).toHaveAttribute("data-state", "ready");
+  }
+};
+
+/** The control instances marimo's registry holds, summed over its entries. */
+const registered = (page: Page) =>
+  page.evaluate(() => {
+    const registry = window._marimo_private_UIElementRegistry;
+    const entries = [...(registry?.entries.values() ?? [])];
+    return {
+      entries: entries.length,
+      elements: entries.reduce((sum, entry) => sum + entry.elements.size, 0),
+    };
+  });
+
+test("native output renders with marimo's renderer", async ({ studio }) => {
+  const page = await studio.open("native");
+  await ready(page);
+
+  await expect(page.locator("[data-marimo-inert]")).toHaveCount(0);
+  await expect(page.locator(host("medals")).getByRole("row")).toHaveCount(4);
+  await expect(page.locator(host("medals")).getByText("Grace")).toBeVisible();
+  await expect(
+    page.locator(`${host("medal_chart")} .js-plotly-plot .main-svg`).first(),
+  ).toBeVisible();
+  await expect(page.locator(`${host("identity")} .katex`).first()).toBeVisible();
+  await expect(page.locator(host("plain"))).toHaveText("plain text");
+  await page.close();
+});
+
+test("marimo's theme follows the page's color scheme", async ({ studio }) => {
+  const page = await studio.open("native");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await ready(page);
+  const output = page.locator(`${host("medals")} .marimo`).first();
+  const scheme = (value: string) =>
+    page.evaluate((value) => {
+      document.documentElement.style.colorScheme = value;
+    }, value);
+
+  await scheme("light");
+  await expect(output).toHaveClass(/\blight\b/);
+  await scheme("light dark");
+  await expect(output).toHaveClass(/\bdark\b/);
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(output).toHaveClass(/\blight\b/);
+  await scheme("dark");
+  await expect(output).toHaveClass(/\bdark\b/);
+  await page.close();
+});
+
+test("a read-only slider keeps its displayed value after keyboard and pointer input", async ({
+  studio,
+}) => {
+  const page = await studio.open("native");
+  const errors: Array<Error> = [];
+  page.on("pageerror", (error) => errors.push(error));
+  await ready(page);
+  const control = page.locator(`${host("level")} marimo-ui-element`);
+  const slider = page.locator(host("level")).getByRole("slider");
+
+  await expect(control).toHaveAttribute("aria-disabled", "true");
+  await expect(slider).toHaveAttribute("aria-valuenow", "3");
+  await slider.focus();
+  await page.keyboard.press("ArrowRight");
+
+  await expect(slider).toHaveAttribute("aria-valuenow", "3");
+  await slider.scrollIntoViewIfNeeded();
+  const bounds = await slider.boundingBox();
+  if (bounds === null) {
+    throw new Error("The slider has no bounds");
+  }
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 40, bounds.y + bounds.height / 2);
+  await page.mouse.up();
+  await expect(slider).toHaveAttribute("aria-valuenow", "3");
+  expect(errors).toStrictEqual([]);
+  await page.close();
+});
+
+test("an output update leaves an unrelated control focused", async ({ studio }) => {
+  const page = await studio.open("controls");
+  const summary = page.locator(`${host("summary")} #summary`);
+  await expect(summary).toHaveText(/^Run [0-9]+$/);
+  const before = await summary.textContent();
+  const slider = page.locator(host("threshold")).getByRole("slider");
+  await expect(page.locator(`${host("threshold")} marimo-ui-element`)).toHaveCount(1);
+  await expect(page.locator(`${host("threshold")} marimo-ui-element`)).not.toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await slider.focus();
+  await expect(slider).toBeFocused();
+
+  await studio.run("summary");
+
+  await expect(summary).not.toHaveText(before ?? "");
+  await expect(slider).toBeFocused();
+  await page.close();
+});
+
+test("removing a host releases its controls", async ({ studio }) => {
+  const page = await studio.open("native");
+  await ready(page);
+  const initial = await registered(page);
+  const slider = page.locator(host("level")).getByRole("slider");
+  await expect(slider).toBeVisible();
+
+  for (let cycle = 0; cycle < 3; cycle++) {
+    await page.evaluate((selector) => document.querySelector(selector)?.remove(), host("level"));
+    await expect
+      .poll(() => registered(page))
+      .toStrictEqual({ entries: initial.entries - 1, elements: initial.elements - 1 });
+    await page.evaluate(() => {
+      const element = document.createElement("marimo-cell");
+      element.setAttribute("name", "level");
+      document.querySelector("#app-shell")?.append(element);
+    });
+    await expect(slider).toBeVisible();
+    await expect.poll(() => registered(page)).toStrictEqual(initial);
+  }
+  await page.close();
+});
+
+test("relative file URLs in output resolve under the view root", async ({ studio }) => {
+  const page = await studio.open("native");
+  await ready(page);
+
+  const attachment = page.locator(`${host("attachment")} img`);
+  await expect(attachment).toHaveAttribute("src", /^\.\/@file\/\d+-[^/]+\.png$/);
+  expect(await attachment.evaluate((image: HTMLImageElement) => image.src)).toMatch(
+    new RegExp(`^${studio.origin("native")}/native/@file/`),
+  );
+  await page.close();
+});
+
+test("a page that shows only plain text loads no renderer chunk", async ({ studio }) => {
+  const page = await studio.context.newPage();
+  const requests: Array<string> = [];
+  page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+  await page.goto(studio.url("plain"));
+
+  await expect(page.locator(host("plain"))).toHaveAttribute("data-state", "ready");
+  await expect(page.locator(host("plain"))).toHaveText("plain text");
+  await expect(page.locator('html[data-marimo-studio-state="ready"]')).toBeAttached();
+  expect(requests.filter((path) => path.startsWith(RENDERER))).toStrictEqual([]);
+  expect(requests).toContain("/_studio/assets/runtime.js");
+  await page.close();
+});

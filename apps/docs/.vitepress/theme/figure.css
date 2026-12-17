@@ -1,7 +1,6 @@
 /* One visual language for every figure in the docs: the rendered images in
    public/figures and public/showcase, the interactive figures, the example
-   galleries, and screenshots. The values match scripts/example-figure, so a
-   live figure and a rendered one sit side by side without a seam. */
+   galleries, and screenshots. */
 
 :root {
   --studio-radius-card: 12px;
@@ -36,9 +35,6 @@
   /* The link color marks what a figure connects: a host, its cell, its line. */
   --studio-link: #1d7363;
   --studio-link-soft: rgb(29 115 99 / 10%);
-  /* Lens marks selections in its own blue. */
-  --studio-lens: #0880ea;
-  --studio-lens-soft: rgb(8 128 234 / 10%);
 }
 
 .dark {
@@ -68,8 +64,6 @@
 
   --studio-link: #cad996;
   --studio-link-soft: rgb(202 217 150 / 12%);
-  --studio-lens: #4aa8ff;
-  --studio-lens-soft: rgb(74 168 255 / 14%);
 }
 
 /* A figure: optional choice row, its cards, then a note or caption. */
@@ -146,7 +140,7 @@
 }
 
 .studio-choice button {
-  padding: 0.25rem 0;
+  padding: 0.375rem 0;
   border: 0;
   background: transparent;
   color: var(--vp-c-text-2);
@@ -155,7 +149,8 @@
   font-size: 13px;
   font-weight: 500;
   line-height: 20px;
-  text-decoration: underline 1px transparent;
+  touch-action: manipulation;
+  text-decoration: underline 2px transparent;
   text-underline-offset: 7px;
   white-space: nowrap;
 }
@@ -166,9 +161,16 @@
 }
 
 .studio-choice button[aria-pressed="true"] {
-  text-decoration-color: currentColor;
+  text-decoration-color: var(--studio-link);
 }
 
+@media (pointer: coarse), (max-width: 639px) {
+  .studio-choice button {
+    min-height: 44px;
+  }
+}
+
+.studio-choice button:focus-visible,
 .studio-figure-block :is(button, select, input, [tabindex]):focus-visible {
   outline: 2px solid var(--studio-link);
   outline-offset: 2px;
@@ -226,7 +228,84 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .studio-figure-block * {
+  .studio-figure-block *,
+  .docs-figure * {
     transition: none !important;
+  }
+}
+
+/* Interactive protocol and concept figures: one bordered stage of controls
+   and their live result beside the prose. */
+
+.vp-doc .docs-figure {
+  margin: 24px 0;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: var(--docs-radius);
+  background: var(--studio-card-bg);
+  font-size: 14px;
+  line-height: 1.55;
+  scroll-margin-top: calc(var(--vp-nav-height) + 1rem);
+}
+
+.vp-doc .docs-figure code {
+  transition: none;
+}
+
+.docs-figure__section {
+  min-width: 0;
+  padding: 14px 16px;
+}
+
+.docs-figure__section + .docs-figure__section {
+  border-top: 1px solid var(--vp-c-divider);
+}
+
+.vp-doc .docs-figure__label {
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.docs-figure__code {
+  margin: 0;
+  color: var(--vp-c-text-1);
+  font-family: var(--vp-font-family-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.vp-doc .docs-figure figcaption {
+  border-top: 1px solid var(--vp-c-divider);
+  padding: 10px 16px;
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.docs-figure :is(button, input, label):focus-visible,
+.docs-figure label:has(input:focus-visible) {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+}
+
+@media (max-width: 639px) {
+  /* A figure runs edge to edge on a phone, as a code block does. */
+  .vp-doc .docs-figure {
+    margin-right: -24px;
+    margin-left: -24px;
+    border-right: 0;
+    border-left: 0;
+    border-radius: 0;
+  }
+
+  .docs-figure__section,
+  .vp-doc .docs-figure figcaption {
+    padding-right: 24px;
+    padding-left: 24px;
   }
 }

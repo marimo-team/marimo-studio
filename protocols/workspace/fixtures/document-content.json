@@ -1,0 +1,10 @@
+{
+  "id": "report/index.html",
+  "view": "report",
+  "path": "index.html",
+  "language": "html",
+  "access": "edit",
+  "label": null,
+  "revision": "sha256:e3b0c442",
+  "content": "<!doctype html>\n<h1>Sales</h1>\n"
+}

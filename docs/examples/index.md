@@ -1,6 +1,6 @@
 ---
 title: Examples
-description: Compare the views that share one marimo notebook per example.
+description: Example marimo notebooks paired with interactive web pages, slide decks, Quarto articles, and typeset PDFs exported with recorded states.
 sidebar: false
 aside: false
 outline: false
@@ -9,43 +9,47 @@ pageClass: studio-example-page
 
 # Examples
 
-Each example notebook backs four views, from lecture decks and linked
-explorers to Quarto articles and Typst and LaTeX PDFs. Open an example to
-compare how each view presents one analysis. The published views are Prepared
-exports, so they run without a Python kernel.
+Pick a tab to preview a view, then open the image to try it. The examples
+use [recorded data](../guide/recorded-states.md), so you can try the
+controls in your browser. [Run an example locally](#run-an-example-locally)
+to edit the Python cells and explore the variables in your own kernel.
 
 <div class="studio-example-gallery">
-  <StudioExampleCard family="quadratic-programs">A lecture deck, a reading explainer, an interactive geometry lab, and a typeset Typst report.</StudioExampleCard>
-  <StudioExampleCard family="athletes">An overview report, a linked Mosaic explorer, a Three.js field presentation, and a Quarto paper.</StudioExampleCard>
-  <StudioExampleCard family="earthquakes">A scroll-driven story, an operations map, a Reveal.js briefing, and a Quarto bulletin.</StudioExampleCard>
-  <StudioExampleCard family="occupancy">A room monitor, a pdfcn PDF report, a LaTeX journal paper, and an interactive model review.</StudioExampleCard>
+  <StudioExampleCard family="quadratic-programs" />
+  <StudioExampleCard family="athletes" />
+  <StudioExampleCard family="earthquakes" />
+  <StudioExampleCard family="occupancy" />
 </div>
 
 ## Run an example locally
 
-The examples run with the Studio in a clone of the
+To try editing a view with just [uv](https://docs.astral.sh/uv/),
+[open the sample dashboard](../guide/getting-started.md).
+
+To work on the examples in this gallery, clone the
 [repository](https://github.com/marimo-team/marimo-studio). Install the tools
-that [Contributing](https://github.com/marimo-team/marimo-studio/blob/main/CONTRIBUTING.md#set-up)
-lists, then run `make setup` once from the repository root. It installs the
-locked dependencies and builds Studio's browser assets. Open one example
-notebook:
+listed in
+[Contributing](https://github.com/marimo-team/marimo-studio/blob/main/CONTRIBUTING.md#set-up)
+and run `pnpm bootstrap` once in the repository root. Then open an example
+notebook.
 
-```console
-uv run marimo edit examples/quadratic_program.py --sandbox
+```sh
+# notebook  Notebook to open
+# pixi      Use the project’s tools
+# --marimo  Use the notebook’s packages
+
+notebook=examples/quadratic_program.py
+pixi run uv run \
+  marimo-studio open "$notebook" \
+  --marimo \
+    "uv run --no-project --with-requirements '$PWD/$notebook' marimo"
 ```
 
-Replace `quadratic_program.py` with `athletes.py` or `earthquakes.py` to open
-another example. Studio discovers the view projects stored beside each
-notebook. Each example page lists the tools its views need.
-[Building occupancy](occupancy.md#run-locally) declares Tectonic for its LaTeX
-paper and opens with `--sandbox=pixi`. The examples fetch pinned datasets and
-can load fonts, maps, or remote modules declared by their view source.
+`pixi run` puts the repository's Quarto and Tectonic on `PATH`, and
+`--with-requirements` reads the dependencies at the top of the notebook,
+including `marimo>=0.26.0`. To run another example, set `notebook` to
+`examples/athletes.py`, `examples/earthquakes.py`, or `examples/occupancy.py`.
 
-Serve every example's views as an app, with Quarto and Tectonic from the
-repository's pixi environment:
-
-```console
-pixi run --locked uv run marimo run examples --sandbox
-```
-
-The start page lists the four notebooks, and each opens at its default view.
+Follow the link after `Open Studio at` to work in the Studio shell, or choose
+a `view` link to open that view on its own. The examples fetch datasets and
+load remote fonts, maps, and JavaScript modules.

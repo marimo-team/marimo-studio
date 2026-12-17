@@ -9,7 +9,7 @@ import { glossaryLinks, glossaryPage, glossaryTerm, readGlossary } from "../.vit
 const packageRoot = dirname(fileURLToPath(new URL("../package.json", import.meta.url)));
 const docsRoot = resolve(packageRoot, "../../docs");
 
-const markdownFiles = (directory: string): string[] =>
+const markdownFiles = (directory: string): Array<string> =>
   readdirSync(directory)
     .sort()
     .flatMap((entry) => {

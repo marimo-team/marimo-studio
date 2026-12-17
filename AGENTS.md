@@ -1,121 +1,175 @@
 # AGENTS.md
 
-Marimo Studio turns one reactive notebook into named views. The notebook
-owns data, computation, controls, and domain decisions. Studio owns view
-projects, provider discovery, build publication, projections, delivery, and
-agent workflows.
+Marimo Studio is a standalone host for custom notebook views. It stands in
+front of a marimo host, serves marimo's
+[host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host)
+to each view under that view's grant, adds the overlay operations marimo
+lacks, and keeps each view's source in a view project folder beside the
+notebook. Studio imports nothing from marimo. It reaches marimo over HTTP
+and server-sent events at `/api/marimo/v1`.
 
-Marimo owns process lifecycle, authentication, notebook execution, sessions,
-reactivity, virtual files, controls, widgets, and native output rendering.
-Keep private Marimo integration inside `_compat`.
+marimo owns the notebook, its document, the runtime, sessions, reactivity,
+results, native output rendering, and the host protocol. Studio owns view
+projects, builds, artifacts, the gateway with its grants, capabilities, and
+overlays, renders, the page runtime, the Studio shell, export, and reader
+serving.
 
-## How Studio runs inside marimo
+## How Studio runs
 
-Studio is a marimo extension. Users start `marimo edit` or `marimo run`, and
-marimo loads Studio through the
-[entry points](https://packaging.python.org/en/latest/specifications/entry-points/)
-that `packages/marimo-studio/pyproject.toml` registers:
+- `marimo-studio open notebook.py` attaches to a running marimo host through
+  its discovery record or starts `marimo edit --headless` with `--marimo`. It
+  serves loopback origins picked by the operating system: the Studio origin
+  (shell and workspace API), one origin per view (pages and narrowed host
+  API, opened and closed as views come and go), and the host surface.
+- Installed beside marimo, Studio also loads into `marimo edit` through
+  marimo's ASGI server entry points (`_marimo_server`) and adds a dock beside
+  the editor.
+- `marimo-studio serve` starts one marimo host per reader on a private folder
+  copy and serves every view on one public origin.
+- `marimo-studio view export` records a view through the same gateway into
+  static files, or emits a Pyodide browser-host bundle when the notebook sets
+  `host = "browser"`.
 
-| Entry point group               | Studio object                      | Loaded by                              |
-| ------------------------------- | ---------------------------------- | -------------------------------------- |
-| `marimo.server.asgi.middleware` | `_entrypoints:server_middleware`   | The marimo server, for Studio's routes |
-| `marimo.kernel.lifespan`        | `_composition:kernel_lifespan`     | Each notebook kernel process           |
-| `marimo.agent.capability`       | `marimo_studio.agent`              | Code mode, as the `studio` capability  |
-| `marimo_studio.view_provider`   | Built-in and third-party providers | Studio's provider registry             |
-
-The `marimo-studio` console script (`_cli`) is a companion CLI for views,
-builds, validation, status, and exports. The editor and server always start
-through `marimo`.
-
-marimo discovers entry points from the environment of the process that loads
-them. The server needs Studio installed beside marimo. A sandboxed kernel runs
-in its own environment, so `_compat/server/sandbox_runtime.py` adds the
-server's Studio to marimo's runtime overlay, which both the uv and pixi
-sandbox backends apply.
-
-View builds run in the process that requests them: the server, a CLI command,
-or a code-mode kernel. Provider system tools such as `tectonic` resolve from
-a notebook's pixi script environment when its PEP 723 metadata has a
-`[tool.pixi]` table, then from that process's `PATH`. marimo's
-`--sandbox=pixi` runs every sandboxed kernel in the script environment, even
-inside a Python project, so the server takes provider tools from it for every
-notebook. A Studio command uses it for a
-standalone notebook and runs a notebook in a pixi workspace or uv project in
-that project's environment. See
-[provider environments](development_docs/architecture/provider-environments.md#pixi-script-environments).
-
-## What the complexity buys
-
-| Mechanism                                      | User capability                                                                                                               |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Explicit view projects and provider inspection | Each view can use its own source and build workflow while Source shows the documents relevant to that project.                |
-| Immutable artifacts and distinct revisions     | A failed build keeps the current preview available, and editors, browsers, exports, and agents consume one coherent revision. |
-| Symbolic projections                           | Custom layouts retain native notebook cells, values, rich outputs, controls, and dependency behavior.                         |
-| Explicit owners, generations, and evidence     | View switches, reconnects, concurrent edits, and automated operations stay tied to current state.                             |
-| One artifact across execution environments     | The same view can run with a Python kernel, in a browser worker, or as a static export.                                       |
+Studio reaches marimo through
+[marimo-export](https://github.com/marimo-team/marimo-export)'s host client
+(`marimo_export.host`). `StudioAdapter` in `_host/adapter.py` binds Studio's
+overlay operations ahead of marimo-export's `MarimoAdapter`, and the browser
+host runs marimo-export's read program. `package.json` pins `marimo`
+(0.26.0), and `node scripts/setup.ts upstream` prepares `.cache/marimo` and
+`vendor/`. `packages/marimo-studio/pyproject.toml` and the catalog in
+`pnpm-workspace.yaml` pin marimo-export 0.3. Product code never reads the
+pins. See
+[Architecture](development_docs/architecture.md) and
+[Upstream relationship](development_docs/upstream.md).
 
 ## Durable boundaries
 
-- Treat authored documents, build inputs, and public artifact files as separate
-  allowlists. Persist view choices in `view.toml`. Starter identity is
-  creation-time input.
-- Keep document, project, artifact, and presentation identities distinct. Bind
-  mutations to the owner, generation, revision, and session they observed,
-  then revalidate those identities immediately before commit.
-- Give connections, subscriptions, claims, processes, leases, and background
-  operations explicit owners. Every claim reaches a terminal state. Release
-  uncommitted work on every exit path and reject acquisitions after close
+- **Forward, rewrite one for one, or drop.** The gateway never inserts or
+  reorders events on a relayed stream, so upstream cursors stay valid and the
+  gateway keeps no event log. State a client recovers after `reset` comes
+  from a read operation.
+- **Grants.** A view reaches only the operations its `view.toml`
+  `capabilities` grant. The gateway rewrites every `operations` list to the
+  grant, answers `501` for an operation it does not serve, then `403` for one
+  the grant leaves out.
+- **Emulation does not leak.** Runs the gateway starts for its own emulation
+  carry request keys with a private per-process prefix, and the relay drops
+  their events.
+- **Opaque identities.** Compare ids, etags, cursors, revisions, and media
+  ids for equality. Never parse them. Widget notification bodies pass through
+  unread.
+- **One owner per piece of state.** Upstream state belongs to the marimo
+  host. View projects, builds, artifacts, manifests, and grants belong to
+  Studio. Every connection, stream, process, lease, and task has an owner
+  that releases it on every exit path and refuses acquisitions after close
   begins.
-- Provider inspection returns bounded plans. Core owns validation, persistence,
-  publication, and projection authorization. Inspection is read-only.
-- Treat native Marimo output subtrees as opaque. Register projections from
-  artifact-authored hosts and release them when ownership changes.
-- Stage source, artifact, and presentation replacements, then commit them
-  atomically. A failed replacement retains the last valid state.
-- Keep user-visible transitions separate. Run filesystem discovery, provider
-  calls, process waits, and native observer shutdown off the event loop and
-  outside mutation locks.
+- **Explicit lifecycles.** Give an owner whose phase crosses an await, a
+  timer, or a retry one state field with its transitions in one place, as
+  `_Runtime.state` in `_upstream/process_per_reader.py` and the tagged
+  lifecycles in `packages/presentation/src/cells/Lifecycle.ts` do. Do not
+  encode a phase in extra flags. Verify such an owner with a state-machine
+  test that drives several callers, as
+  [Tests](development_docs/testing.md#property-and-state-machine-tests)
+  describes.
+- **Dependencies point inward.** Contracts and the host domain import
+  nothing outward. Ports sit beside their consumer. Adapters implement
+  ports. One composition root per runtime names adapters.
+- **Probe, forward, emulate, omit.** Each capability forwards when the
+  upstream host offers the operation, emulates when it can, and otherwise
+  stays out of `operations`.
+- **Zero legacy.** Replace a contract directly. Keep no aliases, shims,
+  fallbacks, old config shapes, or old routes.
 
-Dependencies point from applications and adapters toward Studio contracts.
-Private Marimo APIs stay in `_compat`, provider and framework knowledge stays
-in `view_providers._builtin`, and serializable browser records stay in
-`packages/protocol`. Product policy must not import those details back.
+## Package map
 
-Trace every cross-boundary change through:
+| Package                                 | Owns                                                                           |
+| --------------------------------------- | ------------------------------------------------------------------------------ |
+| `packages/protocol`                     | The Studio contract in Effect: stable host API, overlays, workspace            |
+| `protocols/`                            | Overlay specs, fixtures, and conformance tests                                 |
+| `packages/marimo-studio`                | The Python package: gateway, upstream, capabilities, builds, CLI               |
+| `packages/notebook`                     | Page ports (`Notebook`, `Widgets`, `OutputRenderer`), state, the stream client |
+| `packages/hosts`                        | Transport layers: `Session`, `Browser` (Pyodide), `Snapshot`, `testing/Fake`   |
+| `packages/outputs`                      | Output renderers: marimo's renderer, built unpatched, and a static one         |
+| `packages/presentation`                 | The page runtime: result hosts, page API, the page's composition root          |
+| `packages/studio`                       | The Studio shell on React and `@effect/atom-react`, plus the editor dock       |
+| `apps/browser`, `apps/e2e`, `apps/docs` | Browser build, Playwright suite, documentation site                            |
+| `scripts`                               | Repository commands in Effect: setup, Python test profiles, packaging, release |
 
-```text
-user behavior
-  -> durable state and owner
-  -> Studio record or port
-  -> selected adapter
-  -> lifecycle boundary
-  -> contract test
-  -> live acceptance case
+Inside `marimo_studio`, `_protocol` holds generated bindings and `_host`
+depends on those bindings. Host consumers use ports, and `_composition.py`
+(with `_marimo_server` for the editor extension) selects adapters and
+assembles the gateway. Capabilities operate independently. `authoring.py`
+holds the public Python workspace and view handles, sharing view operations
+with the CLI and workspace API through `_views`. `_views.projections` works
+over notebook and project records, and `_artifacts` owns publication and
+retention. `view_providers` exposes the provider SDK, `_providers.host` runs
+providers, and `_providers.builtin` contains the built-in implementations.
+`packages/marimo-studio/scripts/check_architecture.py` enforces these boundaries in
+`pnpm lint`, and Ruff bans imports from `marimo`. For TypeScript,
+`eslint/no-restricted-imports` overrides in `vite.config.ts` confine adapters
+to `packages/presentation/src/composition.ts` and
+`packages/studio/src/main.tsx`.
+
+## The marimo pin
+
+Studio is built and tested against marimo 0.26.0. `marimo.version` in the
+root `package.json` names the release, and `marimo.revision` names its
+commit. Live tests, `pnpm e2e`, the documentation's example exports, and the
+browser host's `marimo-base` wheel run the release from PyPI.
+`pnpm bootstrap` checks the commit out into `.cache/marimo` for what marimo
+does not publish yet: it builds marimo's protocol packages into `vendor/`,
+and the same checkout supplies the Python generator, the conformance suite,
+and the output renderer source. When marimo publishes its protocol packages,
+follow [Upstream relationship](development_docs/upstream.md) to delete the
+checkout and forward what Studio emulates today.
+
+## Commands
+
+- Root `package.json` scripts are the entry points, and `pnpm run` lists
+  them. `pnpm bootstrap` prepares pixi, the marimo checkout, uv, pnpm, the
+  browser build, and Chromium. Run it again after `marimo` changes in
+  `package.json`.
+- Run focused tests while working: `node scripts/test-python.ts -- <path>` or
+  `pnpm --filter @marimo-studio/<package> test`. Run `pnpm check` after
+  source changes.
+- Run `node scripts/test-python.ts --profile live` for gateway, upstream,
+  capability, render, `open`, `serve`, or export changes. CI runs it on Linux
+  when a change touches Python contracts.
+- Run `pnpm e2e` for browser, runtime, page, or shell changes,
+  `pnpm package` for distribution changes, and `pnpm docs:build` with desktop
+  and narrow inspection for public docs. Each builds the browser assets
+  first.
+- Run `pnpm protocol:generate` after changing `packages/protocol`.
+  `pnpm lint` fails when `_protocol` is stale.
+- `scripts/` holds one Effect command per file, with tests beside them:
+  `setup.ts`, `check.ts`, `protocol.ts`, `test-python.ts`, `tex-packages.ts`,
+  and `package.ts`. `node scripts/<command>.ts --help` lists each command's
+  flags and subcommands. Scripts that belong to one package live in that
+  package's `scripts/` folder.
+
+## Live acceptance
+
+Run `marimo-studio open` against marimo 0.26.0 with `--marimo`, adding the
+packages the notebook imports:
+
+```console
+uv run marimo-studio open examples/quadratic_program.py --marimo \
+  "uv run --no-project --with marimo==0.26.0 --with clarabel --with cvxpy-base --with matplotlib --with numpy marimo"
 ```
 
-## Evidence and validation
-
-- Run focused owner tests while working and `make check` after source changes.
-- Add `make build` and `make e2e` for browser, artifact, document, runtime, or
-  session changes. Add `make package` for distribution changes. Add
-  `make docs-build` plus desktop and narrow inspection for public docs.
-- Test through the API, command, file, protocol, browser state, or package
-  boundary that consumers use. Add cases for a distinct runtime, platform,
-  input, lifecycle phase, failure, security boundary, or compatibility promise.
-- Serve a live notebook with `make serve NOTEBOOK=path [ARGS=--sandbox]`, which
-  runs `marimo edit` through Portless at a named `.localhost` URL. Never pass a
-  fixed `--port`: concurrent agents, worktrees, and the end-to-end suite share
-  this machine. See
-  [Serve a notebook for live acceptance](development_docs/README.md#serve-a-notebook-for-live-acceptance).
-- Use observable readiness and owned barriers for lifecycle tests. Keep test
-  resources explicit, make browser diagnostics fail closed, and avoid shipped
-  routes or public records that exist to coordinate tests. Preserve the
-  worktree during read-only audits.
+It prints a Studio link and one link per view on ports the operating system
+picks. Never pass a fixed port, because agents, worktrees, and the end-to-end
+suite share this machine. Stop it with Ctrl+C. Test through the API, command,
+file, stream, browser state, or package boundary that consumers use, and wait
+on observable readiness instead of elapsed time.
 
 ## Canonical guidance
 
-- [Architecture and ownership](development_docs/architecture.md)
 - [Contributor workflow](development_docs/README.md)
+- [Architecture](development_docs/architecture.md)
+- [Upstream relationship](development_docs/upstream.md)
+- [Tests](development_docs/testing.md)
 - [Frontend workflow](development_docs/frontend.md)
+- [Documentation workflow](development_docs/documentation.md)
 - [Release workflow](development_docs/releasing.md)
 - [Agent view workflow](skills/marimo-studio/SKILL.md)

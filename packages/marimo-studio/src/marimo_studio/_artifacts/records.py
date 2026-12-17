@@ -2,17 +2,34 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from types import MappingProxyType
 from typing import Any, Literal
 
+from marimo_export import Rules, Transform
+
 from marimo_studio._filesystem.files import TreeVersion
+from marimo_studio._host.grant import ViewCapability
+from marimo_studio._host.values import (
+    NO_VALUES,
+    Declared,
+    Values,
+    host_name,
+    in_types,
+    selector_read,
+)
+from marimo_studio._providers.host.identity import ProviderProvenance
 from marimo_studio.view_providers import (
     BuildProfile,
     ProjectDiagnostic,
 )
-from marimo_studio.view_providers._artifact_sites import ArtifactSite
-from marimo_studio.view_providers._host.records import ProviderProvenance
+from marimo_studio.view_providers._artifact_sites import (
+    ArtifactSite,
+    page_sites,
+    read_accept,
+)
 
 ViewBuildPhase = Literal["unbuilt", "building", "failed", "published", "stale"]
 
@@ -65,22 +82,113 @@ class ArtifactTemplate:
 
 
 @dataclass(frozen=True)
+class ArtifactSource:
+    """Capabilities, values, and rules captured for one notebook source."""
+
+    capabilities: tuple[ViewCapability, ...]
+    values: Values = NO_VALUES
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "capabilities": list(self.capabilities),
+            "values": {
+                name: {
+                    "variable": entry.read.variable,
+                    "pointer": entry.read.pointer,
+                    "transform": (
+                        None
+                        if entry.read.transform is None
+                        else _source_record(entry.read.transform)
+                    ),
+                    "accept": (list(entry.read.accept) if entry.fixed_accept else None),
+                }
+                for name, entry in sorted(self.values.declared.items())
+            },
+            "rules": [_source_record(rules) for rules in self.values.rules],
+        }
+
+
+def _source_record(source: Transform | Rules) -> dict[str, object]:
+    record: dict[str, object] = {
+        "language": source.language,
+        "source": source.source,
+        "filename": source.filename,
+    }
+    if isinstance(source, Transform):
+        record["call"] = source.call
+    return record
+
+
+def view_values(
+    declared: Values, sites: Iterable[ArtifactSite], *, notebook: str | None = None
+) -> Values:
+    """The declared values and page hosts for one notebook source.
+
+    A host reads in the types `read_accept` gives it. A host that shows a
+    declared value reads that value in its types, unless the declaration
+    lists `accept`. A host whose selector the page picks at runtime lets the
+    page read any selector. A host that names an undeclared value that is not
+    a selector adds nothing, and reading it is forbidden.
+    """
+    hosts: dict[str, tuple[str, tuple[str, ...]]] = {}
+    any_selector = False
+    for site in page_sites(sites):
+        if site.notebook != notebook or site.kind == "cell":
+            continue
+        if site.targets is None:
+            any_selector = True
+            continue
+        accept = read_accept(site)
+        for target in site.targets:
+            hosts[host_name(target, accept)] = (target, accept)
+    values = dict(declared.declared)
+    for name, (target, accept) in hosts.items():
+        explicit = declared.declared.get(target)
+        if explicit is not None:
+            values[name] = in_types(explicit, accept)
+            continue
+        try:
+            values[name] = Declared(selector_read(target, accept))
+        except ValueError:
+            continue
+    return Values(values, declared.rules, any_selector=any_selector)
+
+
+@dataclass(frozen=True)
 class ViewArtifact:
-    """One immutable browser artifact published beneath a view project."""
+    """One immutable browser artifact published beneath a view project.
+
+    The artifact manifest captures the page's grant at build time. For an
+    implicit notebook, ``capabilities`` and ``values`` describe its grant.
+    Named notebooks carry their own declarations in ``sources``.
+    """
 
     root: Path
     profile: BuildProfile
     document: PurePosixPath
     files: tuple[ArtifactFile, ...]
     sites: tuple[ArtifactSite, ...]
+    capabilities: tuple[ViewCapability, ...]
     project_revision: str
     artifact_revision: str
     provider: ProviderProvenance
     template: ArtifactTemplate | None = None
+    declared: Values = NO_VALUES
+    sources: Mapping[str, ArtifactSource] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+
+    @property
+    def values(self) -> Values:
+        return view_values(self.declared, self.sites)
+
+    def source_values(self, alias: str) -> Values:
+        """The values a named source's page reads, in that source alone."""
+        return view_values(self.sources[alias].values, self.sites, notebook=alias)
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "schema": 4,
+            "schema": 6,
             "root": str(self.root),
             "profile": self.profile,
             "document": self.document.as_posix(),
@@ -89,6 +197,10 @@ class ViewArtifact:
                 for item in self.files
             ],
             "sites": [item.to_dict() for item in self.sites],
+            "capabilities": list(self.capabilities),
+            "sources": {
+                alias: source.to_dict() for alias, source in self.sources.items()
+            },
             "project_revision": self.project_revision,
             "artifact_revision": self.artifact_revision,
             "provider": self.provider.to_dict(),
@@ -97,13 +209,27 @@ class ViewArtifact:
 
 @dataclass(frozen=True)
 class ArtifactManifest:
-    """Content identity stored once for every immutable artifact revision."""
+    """Content identity stored once for every immutable artifact revision.
+
+    ``capabilities`` and ``declared`` capture the implicit notebook's grant.
+    Its ``values`` also include reads derived from its page hosts in ``sites``.
+    Each named notebook has its own capabilities and declarations in ``sources``.
+    """
 
     artifact_revision: str
     document: PurePosixPath
     files: tuple[ArtifactFile, ...]
     sites: tuple[ArtifactSite, ...]
+    capabilities: tuple[ViewCapability, ...]
     template: ArtifactTemplate | None = None
+    declared: Values = NO_VALUES
+    sources: Mapping[str, ArtifactSource] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+
+    @property
+    def values(self) -> Values:
+        return view_values(self.declared, self.sites)
 
 
 @dataclass(frozen=True)

@@ -3,8 +3,9 @@ members = ["apps/e2e/fixtures-provider/provider", "packages/marimo-studio"]
 
 [dependency-groups]
 test = [
-  "httpx2>=2.9",
-  "marimo-lens>=0.2.3",
+  "httpx>=0.28",
+  "hypothesis>=6.140",
+  "jsonschema>=4.26",
   "matplotlib>=3.10",
   "pandas>=2.2.2",
   "pandas>=2.2.3; python_version >= '3.13'",
@@ -13,7 +14,7 @@ test = [
   "pyarrow>=15",
   "pyarrow>=18.1; python_version >= '3.13'",
   "pyarrow>=22; python_version >= '3.14'",
-  "pytest>=9.1",
+  "pytest>=9.2",
   "pytest-xdist>=3.8",
   "typst==0.15.0",
 ]
@@ -21,24 +22,23 @@ test-deno = [{ include-group = "test" }, "deno==2.9.5"]
 dev = [
   { include-group = "test" },
   "agent-plugins>=0.2.4",
-  "basedpyright>=1.39.10",
+  "basedpyright>=1.40",
   "deno==2.9.5",
-  "marimo[recommended]==0.25.2",
-  "marimo-lens>=0.2.3",
-  "pyrefly>=1.1",
-  "ruff>=0.16",
+  "pyrefly>=1.5",
+  "ruff>=0.17",
   "tomli>=2.0.1",
-  "ty>=0.0.64",
+  "ty>=1.0",
 ]
-e2e = ["anywidget", "marimo-studio[lens]", "marimo-studio-e2e-provider"]
 marimo-studio-build = ["agent-plugins>=0.2.4", "uv-build>=0.12,<0.14"]
-release = ["twine>=6.2"]
+release = ["twine>=7.0"]
 
 [tool.pytest.ini_options]
 addopts = "--strict-markers"
 testpaths = ["packages/marimo-studio/tests"]
 markers = [
   "deno: executes or validates the pinned Deno provider runtime",
+  "marimo_checkout: reads the marimo checkout and protocol packages that pnpm bootstrap prepares",
+  "marimo_host: starts marimo hosts from the marimo checkout that pnpm bootstrap prepares",
   "native_process: spawns native processes or validates operating-system process ownership",
   "pixi: executes Quarto or Tectonic through pixi, from the repository's environment or a notebook's",
   "requires_node: executes JavaScript through the pinned Node.js runtime",
@@ -50,17 +50,34 @@ include = ["packages/marimo-studio/src", "packages/marimo-studio/tests"]
 
 [tool.pyrefly]
 project-includes = ["packages/marimo-studio/src/**/*.py", "packages/marimo-studio/tests/**/*.py"]
-search-path = ["packages/marimo-studio/src", "packages/marimo-studio/tests"]
+search-path = [
+  "packages/marimo-studio/src",
+  "packages/marimo-studio/tests",
+  "packages/marimo-studio/tests/distribution",
+]
 
 [tool.basedpyright]
-include = ["packages/marimo-studio/src", "packages/marimo-studio/tests", "scripts"]
-extraPaths = ["packages/marimo-studio/src", "packages/marimo-studio/tests"]
+include = [
+  "packages/marimo-studio/src",
+  "packages/marimo-studio/tests",
+  "packages/marimo-studio/scripts",
+]
+extraPaths = [
+  "packages/marimo-studio/src",
+  "packages/marimo-studio/tests",
+  "packages/marimo-studio/tests/distribution",
+]
 pythonVersion = "3.10"
 pythonPlatform = "All"
 typeCheckingMode = "recommended"
 failOnWarnings = false
 reportImplicitStringConcatenation = false
 reportConstantRedefinition = false
+
+# The distribution tests run in installed environments of every supported
+# Python, so they keep the project's checks.
+[[tool.basedpyright.executionEnvironments]]
+root = "packages/marimo-studio/tests/distribution"
 
 [[tool.basedpyright.executionEnvironments]]
 root = "packages/marimo-studio/tests"
@@ -83,24 +100,7 @@ reportUnknownVariableType = false
 reportUnusedCallResult = false
 
 [[tool.basedpyright.executionEnvironments]]
-root = "packages/marimo-studio/src/marimo_studio/_compat"
-reportAny = false
-reportExplicitAny = false
-reportInvalidCast = false
-reportMissingParameterType = false
-reportMissingTypeArgument = false
-reportMissingTypeStubs = false
-reportPrivateUsage = false
-reportPrivateImportUsage = false
-reportUnannotatedClassAttribute = false
-reportUnknownArgumentType = false
-reportUnknownLambdaType = false
-reportUnknownMemberType = false
-reportUnknownParameterType = false
-reportUnknownVariableType = false
-
-[[tool.basedpyright.executionEnvironments]]
-root = "scripts"
+root = "packages/marimo-studio/scripts"
 pythonVersion = "3.11"
 reportPrivateUsage = false
 reportPrivateLocalImportUsage = false
@@ -111,7 +111,7 @@ root = "packages/marimo-studio/src"
 [tool.uv]
 required-version = ">=0.12,<0.14"
 exclude-newer = "7 days"
-exclude-newer-package = { agent-plugins = false, marimo = false, marimo-export = false, marimo-lens = false, marimo-studio = false }
+exclude-newer-package = { agent-plugins = false, marimo = "2026-11-25T00:00:00Z", marimo-export = false, marimo-studio = false, ty = "2026-12-02T00:00:00Z" }
 
 [tool.uv.sources]
 marimo-studio = { workspace = true }

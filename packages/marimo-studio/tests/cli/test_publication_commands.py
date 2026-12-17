@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from marimo_studio._cli import cli
-from marimo_studio._views.api import prepare_view
+from marimo_studio._cli.main import cli
+from marimo_studio._views.create import prepare_view
 from marimo_studio.authoring import open_workspace
 from marimo_studio.errors import (
     ConfigurationError,

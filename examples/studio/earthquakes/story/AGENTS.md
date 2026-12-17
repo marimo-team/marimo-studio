@@ -6,40 +6,33 @@ supplied by this starter.
 
 ## Project intent
 
-Build a geospatial scrollytelling report for public readers. Import Observable
-Plot as one pinned ESM dependency and use native `IntersectionObserver` for four
-story steps. Follow the Seismic Broadsheet Atlas in `DESIGN.md`: concrete paper,
-serif narrative, orange chapter signals, and a moss atlas plate. Use the
-complete weekly event data and preserve source links to USGS records.
+Tell the story of the pinned US Geological Survey (USGS) feed for
+22–29 January 2024. Keep the map in view as the reader scrolls through
+all earthquakes, magnitude 5 and above, felt reports, and tsunami flags.
+Check the event IDs, places, dates, magnitudes, and report counts in the
+prose whenever the notebook changes its source week.
 
-The entry document loads the pinned UnoCSS runtime and Iconify web component.
-Use UnoCSS for ordinary page layout, spacing, and navigation icons. Keep inline
-CSS for the atlas plate, scrollytelling states, chart transitions, tokens, and
-responsive story behavior.
+[Observable Plot](https://observablehq.com/plot/) draws the map.
+[World Atlas](https://github.com/topojson/world-atlas) supplies the coastlines,
+which [TopoJSON Client](https://github.com/topojson/topojson-client) decodes
+for Plot. The page loads these packages and the Hedvig Letters fonts from
+jsDelivr. Keep their versions pinned in `index.html`.
 
 ## Use the supplied Studio integration
 
 `index.html` observes the complete `events` table and mounts the notebook's
 `weekly_conclusion` cell. The four story filters remain local to the page.
-
-`index.html` defines `observeMarimoValue` inside its module script. Use it when
-page JavaScript consumes a notebook value or eager dataframe. Keep the
-corresponding `mo-value` host in authored HTML so Studio can inspect and
-authorize its selector.
+Keep the `mo-value` host in authored HTML so Studio can inspect and authorize
+the selector. Read its current value and subscribe to updates.
 
 ```html
-<span id="rows-data" hidden mo-value="rows"></span>
+<span id="events-data" hidden mo-value="events"></span>
 ```
 
 ```js
-const source = document.querySelector("#rows-data");
-if (source) {
-  const stop = observeMarimoValue(source, {
-    onValue: (rows) => renderRows(rows),
-    onError: (error) => renderError(error.message),
-  });
-  window.addEventListener("pagehide", stop, { once: true });
-}
+const source = document.querySelector("#events-data");
+source.addEventListener("marimo-value-updated", (event) => readEvents(event.detail.value));
+if (source.marimoValue) readEvents(source.marimoValue);
 ```
 
 Eager dataframes arrive as a shared Flechette `Table`. Use

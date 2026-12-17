@@ -1,8 +1,9 @@
 // @deno-types="npm:@types/react@19.2.10"
-import { type CSSProperties, useMemo, useState } from "react";
+import { type CSSProperties, useMemo, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import MapView, {
   AttributionControl,
+  type MapRef,
   Marker,
   NavigationControl,
   Popup,
@@ -26,6 +27,8 @@ export const EventMap = ({
   selectedEvent,
   onSelect,
 }: EventMapProps) => {
+  const mapRef = useRef<MapRef>(null);
+  const [basemapReady, setBasemapReady] = useState(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const eventIndex = useMemo(
     () => new Map(events.map((event) => [event.id, event])),
@@ -80,16 +83,24 @@ export const EventMap = ({
         aria-label="Interactive earthquake map"
       >
         <MapView
+          ref={mapRef}
           mapLib={maplibregl}
           canvasContextAttributes={{ preserveDrawingBuffer: true }}
-          initialViewState={{ longitude: 0, latitude: 18, zoom: 1.15 }}
+          initialViewState={globalThis.matchMedia("(max-width: 48rem)").matches
+            ? {
+              bounds: [[-180, -65], [180, 75]],
+              fitBoundsOptions: { padding: 12 },
+            }
+            : { longitude: 0, latitude: 18, zoom: 1.15 }}
           mapStyle={BASEMAP_STYLE}
           attributionControl={false}
+          minZoom={-1}
           cooperativeGestures
           cursor={hoveredEvent ? "pointer" : "grab"}
           onLoad={(event) => {
             requestAnimationFrame(() => event.target.resize());
           }}
+          onIdle={() => setBasemapReady(true)}
           onClick={() => onSelect(null)}
         >
           <NavigationControl position="top-right" showCompass={false} />
@@ -141,10 +152,22 @@ export const EventMap = ({
           {selectedEvent
             ? (
               <Popup
+                key={selectedEvent.id}
                 longitude={selectedEvent.longitude}
                 latitude={selectedEvent.latitude}
                 offset={18}
+                focusAfterOpen={false}
                 closeOnClick={false}
+                onOpen={() => {
+                  const map = mapRef.current;
+                  const center: [number, number] = [
+                    selectedEvent.longitude,
+                    selectedEvent.latitude,
+                  ];
+                  if (map && !map.getBounds().contains(center)) {
+                    map.jumpTo({ center });
+                  }
+                }}
                 onClose={() => onSelect(null)}
               >
                 <strong>M{formatMagnitude(selectedEvent.magnitude)}</strong>
@@ -154,7 +177,7 @@ export const EventMap = ({
             : null}
         </MapView>
 
-        {loading
+        {loading || !basemapReady
           ? (
             <div className="map-loader" role="status">
               <span className="map-loader-signal" aria-hidden="true">

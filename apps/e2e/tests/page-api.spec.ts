@@ -1,0 +1,63 @@
+import { expect, test } from "./studio.ts";
+
+const pageReady = 'html[data-marimo-studio-state="ready"]';
+
+test("connect() resolves and run() reruns a cell in a view that may run cells", async ({
+  studio,
+}) => {
+  const page = await studio.open("runner");
+  await expect(page.locator(pageReady)).toBeAttached();
+
+  const result = await page.evaluate(async () => {
+    const { connect } = await import("marimo-studio");
+    const notebook = await connect();
+    const summary = document.querySelector('marimo-cell[name="summary"]');
+    const updated = new Promise((resolve) => {
+      summary?.addEventListener("marimo-cell-updated", () => resolve(true), { once: true });
+    });
+    await notebook.run(["summary"]);
+    const rerun = await updated;
+    // run() resolves once the host accepts the run, and the cell can still be
+    // queued or running when its host first updates.
+    let unsubscribe = () => {};
+    const status = await new Promise((resolve) => {
+      const settle = () => {
+        const current = notebook.cell("summary")?.status;
+        if (current !== undefined && current !== "queued" && current !== "running") {
+          resolve(current);
+        }
+      };
+      unsubscribe = notebook.subscribe(settle);
+      settle();
+    });
+    unsubscribe();
+    notebook.close();
+    return { operations: notebook.operations, rerun, status };
+  });
+
+  expect(result.operations).toContain("runtime.run");
+  expect(result.rerun).toBe(true);
+  expect(result.status).toBe("succeeded");
+  await page.close();
+});
+
+test("run() rejects with forbidden in a view that may not run cells", async ({ studio }) => {
+  const page = await studio.open("viewer");
+  await expect(page.locator(pageReady)).toBeAttached();
+
+  const failure = await page.evaluate(async () => {
+    const { connect, StudioError } = await import("marimo-studio");
+    const notebook = await connect();
+    try {
+      await notebook.run(["summary"]);
+      return null;
+    } catch (cause) {
+      return cause instanceof StudioError ? { code: cause.code } : { message: String(cause) };
+    } finally {
+      notebook.close();
+    }
+  });
+
+  expect(failure).toEqual({ code: "forbidden" });
+  await page.close();
+});

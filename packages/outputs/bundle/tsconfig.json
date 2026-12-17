@@ -1,0 +1,25 @@
+{
+  "extends": "../../../.cache/marimo/frontend/tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": false,
+    "skipLibCheck": true,
+    "paths": {
+      "@/*": ["../../../.cache/marimo/frontend/src/*"],
+      "jotai": ["../../../.cache/marimo/frontend/node_modules/jotai"],
+      "jotai/*": ["../../../.cache/marimo/frontend/node_modules/jotai/*"],
+      "react": ["../../../.cache/marimo/frontend/node_modules/@types/react"],
+      "react/*": ["../../../.cache/marimo/frontend/node_modules/@types/react/*"],
+      "react-dom": ["../../../.cache/marimo/frontend/node_modules/@types/react-dom"],
+      "react-dom/*": ["../../../.cache/marimo/frontend/node_modules/@types/react-dom/*"],
+      "zod": ["../../../.cache/marimo/frontend/node_modules/zod"]
+    },
+    "types": [
+      "../../../.cache/marimo/frontend/node_modules/@testing-library/jest-dom",
+      "../../../.cache/marimo/frontend/node_modules/@types/node",
+      "../../../.cache/marimo/frontend/node_modules/vite/client"
+    ]
+  },
+  "include": [],
+  "files": ["../../../.cache/marimo/frontend/src/custom.d.ts", "renderer.tsx"]
+}

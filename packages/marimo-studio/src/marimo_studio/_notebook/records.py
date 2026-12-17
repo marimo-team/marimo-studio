@@ -1,4 +1,4 @@
-"""Saved notebook and live-cell identity records."""
+"""Saved notebook cell records and their stable references."""
 
 from __future__ import annotations
 
@@ -7,7 +7,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from marimo_studio._projections.runtime_records import RuntimeProbe
+from marimo_export import ReadSpec, Rules
+
 from marimo_studio.errors import CapabilityInputError
 
 
@@ -65,23 +66,6 @@ CellKind = Literal["cell", "setup", "function", "class", "unparsable"]
 
 
 @dataclass(frozen=True)
-class LiveCellIdentity:
-    ref: CellRef
-    runtime_id: str
-
-
-@dataclass(frozen=True)
-class LiveCellSnapshot:
-    owner: str
-    generation: str
-    ids: Mapping[CellRef, str]
-    names: Mapping[str, tuple[LiveCellIdentity, ...]]
-    current_refs: Mapping[str, CellRef]
-    execution_pending: bool = False
-    execution_generation: int = 0
-
-
-@dataclass(frozen=True)
 class SourceSpan:
     start_line: int
     end_line: int
@@ -99,7 +83,6 @@ class CellConfigSpec:
 @dataclass(frozen=True)
 class CellSpec:
     ref: CellRef
-    runtime_id: str
     index: int
     kind: CellKind
     name: str | None
@@ -119,7 +102,6 @@ class CellSpec:
     def to_dict(self) -> dict[str, Any]:
         value: dict[str, Any] = {
             "ref": str(self.ref),
-            "runtime_id": self.runtime_id,
             "index": self.index,
             "kind": self.kind,
             "name": self.name,
@@ -249,24 +231,115 @@ def select_cells(
 
 
 @dataclass(frozen=True)
+class RuntimeVariable:
+    """One name a cell's latest execution bound, as the host reports it.
+
+    ``type`` and ``preview`` are the runtime's label for the value's type and
+    a short rendering of the value. A host may leave either None.
+    """
+
+    name: str
+    type: str | None
+    preview: str | None
+
+    def to_dict(self) -> dict[str, object]:
+        return {"name": self.name, "type": self.type, "preview": self.preview}
+
+
+@dataclass(frozen=True)
+class CellRun:
+    """One cell's latest execution on a marimo host.
+
+    ``status`` is ``queued``, ``running``, or ``completed``, and None when the
+    cell has no execution. ``outcome`` is how a completed execution ended:
+    ``succeeded``, ``failed``, ``cancelled``, ``skipped``, or a kind a later
+    protocol defines. ``errors`` describes a failed or skipped execution.
+    ``output`` is the media type of what the cell displays, and None when it
+    displays nothing.
+    """
+
+    status: str | None
+    outcome: str | None
+    errors: tuple[str, ...]
+    output: str | None
+    variables: tuple[RuntimeVariable, ...]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "status": self.status,
+            "outcome": self.outcome,
+            "output": self.output,
+            "errors": list(self.errors),
+            "variables": [variable.to_dict() for variable in self.variables],
+        }
+
+
+@dataclass(frozen=True)
+class ValueRequest:
+    """Read ``read``, a marimo-export ``ReadSpec``, representing it with
+    ``rules`` ahead of the default rules."""
+
+    read: ReadSpec
+    rules: tuple[Rules, ...] = ()
+
+
+@dataclass(frozen=True)
+class ValueAnswer:
+    """A value read in ``mimetype``."""
+
+    mimetype: str
+
+
+ValueFailureReason = Literal["missing", "not-found", "too-large", "unavailable"]
+
+
+@dataclass(frozen=True)
+class ValueFailure:
+    """Why a value read produced no value.
+
+    ``missing``: the running notebook binds no variable of that name.
+    ``not-found``: the pointer selects nothing. ``too-large``: the value
+    exceeds the byte limit of its media type. ``unavailable``: the value has
+    none of the accepted media types, or rendering it raised.
+    """
+
+    reason: ValueFailureReason
+    message: str
+
+
+@dataclass(frozen=True)
+class NotebookRun:
+    """What one notebook run on a marimo host produced.
+
+    ``cells`` holds every cell the host holds, by the ref its source has.
+    ``values`` answers each requested read.
+    """
+
+    cells: Mapping[CellRef, CellRun]
+    values: Mapping[ValueRequest, ValueAnswer | ValueFailure]
+
+
+@dataclass(frozen=True)
 class InspectionResult:
-    """Selected notebook cells with optional runtime evidence."""
+    """Selected notebook cells with the notebook they belong to.
+
+    With ``runtime``, each cell record gains ``runtime``: its latest execution
+    on a marimo host, or None when the host holds no cell with its saved
+    source.
+    """
 
     notebook: NotebookSpec
     cells: tuple[CellSpec, ...]
-    runtime: RuntimeProbe | None = None
+    runtime: NotebookRun | None = None
 
     def to_dict(self) -> dict[str, object]:
         payload = self.notebook.to_dict()
-        if self.runtime is None:
-            payload["cells"] = [cell.to_dict() for cell in self.cells]
-            return payload
-        payload["cells"] = [
-            {
-                **cell.to_dict(),
-                "runtime": self.runtime.cells[cell.runtime_id].to_dict(),
-            }
-            for cell in self.cells
-        ]
-        payload["runtime"] = self.runtime.values.to_dict()
+        payload["cells"] = [self._cell(cell) for cell in self.cells]
         return payload
+
+    def _cell(self, cell: CellSpec) -> dict[str, Any]:
+        value = cell.to_dict()
+        if self.runtime is not None:
+            run = self.runtime.cells.get(cell.ref)
+            value["runtime"] = None if run is None else run.to_dict()
+        return value

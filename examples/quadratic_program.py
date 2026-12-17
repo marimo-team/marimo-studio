@@ -3,15 +3,14 @@
 # dependencies = [
 #     "clarabel>=0.11.1",
 #     "cvxpy-base>=1.8.2",
-#     "marimo>=0.25.0",
+#     "marimo>=0.26.0",
 #     "matplotlib>=3.10.8",
 #     "numpy>=2.4.3",
 # ]
 #
 # [tool.marimo-studio]
 # default = "explainer"
-# runtimes = ["server", "zero-python"]
-# show_cell_logs = false
+# hosts = ["server", "snapshot"]
 # ///
 
 import marimo
@@ -245,7 +244,7 @@ def solver(G, P, cp, h, level_radii, np):
         bottom = (1 / 2) * q @ center
         duals = walls.dual_value
         return {
-            "value": float(problem.value),
+            "value": round(float(problem.value), 4),
             "optimum": x.value.tolist(),
             "center": center.tolist(),
             "contact": level_radii(problem.value - bottom),

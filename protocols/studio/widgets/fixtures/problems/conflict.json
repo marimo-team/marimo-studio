@@ -1,0 +1,6 @@
+{
+  "type": "urn:marimo:problem:conflict",
+  "title": "Conflict",
+  "status": 409,
+  "detail": "Idempotency-Key 6f1c2b was used for a different request."
+}

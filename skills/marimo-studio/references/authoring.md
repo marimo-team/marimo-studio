@@ -1,13 +1,13 @@
 # Authoring and source recovery
 
-Examples assume `workspace` and `view` were acquired for the intended notebook
-and view in the current call. Reacquire both in each code-mode execution.
+Examples assume `workspace` and `view` belong to the intended notebook and
+view, as in [Work from the saved notebook](../SKILL.md#work-from-the-saved-notebook).
 
 Edit source with Studio's guarded writes or the environment's filesystem
 tools. Use `inspection.root` as the project root. Studio writes require a
 catalog document with `access="edit"`. Provider inspection owns source discovery
 and build inputs for either editing path. Studio owns the build state under
-`state_root`, which `workspace.status()` reports. Use view files for structure,
+`state_root`, which `marimo-studio status` reports. Use view files for structure,
 wording, styles, and browser interaction.
 
 The view project owns page layout, styles, icons, and browser dependencies.
@@ -48,10 +48,12 @@ each discovered file as a Source document, and it becomes a build input.
 Create UTF-8 text with a provider-supported extension and keep the path inside
 the view project.
 
-`view.toml` stores the provider and provider options. Provider inspection owns
-source discovery. A new component or utility needs an import from the
-application, while the manifest remains unchanged. Unknown manifest fields are
-rejected.
+`view.toml` stores `schema = 2`, `provider`, `capabilities`, optional
+`options`, declared `[values.NAME]` entries, and optional `rules`. See
+[Grant capabilities and declare values](../SKILL.md#grant-capabilities-and-declare-values)
+for the capability words and value fields. Provider inspection owns source
+discovery: a new component or utility needs an import from the application,
+while the manifest stays unchanged. Unknown manifest fields are rejected.
 
 `view.write()` and `marimo-studio view write` conditionally replace documents
 already returned by `view.inspect()`. For CLI edits, read with `--json` and pass
@@ -110,20 +112,16 @@ await view.write(
 ## Rename or replace a view
 
 Rename a view to change its name and URL. It keeps its source and artifacts,
-reads as stale until the next build, and stays the default if it was. Show it
-under the new name in a later execution:
+reads as stale until the next build, and stays the default if it was:
 
 ```python
-import marimo_studio
-
-workspace = marimo_studio.agent.current_workspace()
 summary = await workspace.view("report").rename("summary")
 await summary.build()
 ```
 
 `make_default()` serves a view at `/`. To move a view to another starter under
-the same name, create the new view under a temporary name and show it. In a
-later execution, remove the old view and rename the new one to the old name.
+the same name, create the new view under a temporary name, build and verify it,
+then remove the old view and rename the new one to the old name.
 Removing the default view promotes the first remaining view, so call
 `make_default()` on the renamed view when the old view was the default.
 
@@ -166,9 +164,9 @@ hold = await view.hold_publication(owner="source-refactor", ttl=300)
 print(hold.token, hold.expires_at)
 ```
 
-Retain the token across calls. Edit files normally, inspect, then release the
-hold and build. A later execution can read the hold back from inspection, which
-reports `None` when this view has no hold record:
+Retain the token across commands. Edit files normally, inspect, then release
+the hold and build. A later process can read the hold back from inspection,
+which reports `None` when this view has no hold record:
 
 ```python
 hold = (await view.inspect()).publication_hold
@@ -178,7 +176,7 @@ await view.build()
 ```
 
 The hold applies across processes and expires after the requested seconds, up
-to 3600. Release or expiry lets the live editor resume publication. A hold
+to 3600. Release or expiry lets builds publish again. A hold
 delays replacement artifacts while source editing remains available. It does
 not make multi-file writes atomic.
 
@@ -186,5 +184,5 @@ Retain the `ViewDocument` from `view.read()` when an edit needs a source
 checkpoint. To restore, read and review current content, then write checkpoint
 content with `expected_revision=current.revision`. Preserve both versions when
 a save conflicts. Keep durable checkpoint copies outside project build inputs.
-A retained artifact keeps Preview available while failed source is repaired.
+A retained artifact stays published while failed source is repaired.
 Recover an external overwrite from a retained source copy or version control.

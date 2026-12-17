@@ -1,96 +1,50 @@
-import { jsonValueSchema, type JsonValue } from "@marimo-studio/protocol/runtime-config";
-import { parseStudioBootstrap } from "@marimo-studio/protocol/studio-bootstrap";
-import { parseStudioHostBootstrap } from "@marimo-studio/protocol/studio-host";
+/**
+ * The Studio shell, which the gateway serves at `/` on its Studio origin to
+ * the session the Studio link of `marimo-studio open` establishes.
+ *
+ * `startStudio` is the shell's composition root: it follows the workspace
+ * API at `/api` on the same origin, with the session cookie the browser
+ * holds, and renders the screens into the document's `#marimo-studio-root`.
+ *
+ * @module
+ */
+import { RegistryProvider } from "@effect/atom-react";
+import * as Session from "@marimo-studio/hosts/Session";
+import * as Api from "@marimo-studio/protocol/Workspace";
+import { Layer } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { createRoot } from "react-dom/client";
 
-import type { StudioOptions } from "./app/StudioApp.tsx";
+import type { StudioBrand } from "./ui/theme.tsx";
 
-import { StudioHost } from "./app/StudioHost.tsx";
+import * as Shell from "./Shell.ts";
+import { App } from "./ui/App.tsx";
+import { ShellContext } from "./ui/context.ts";
+import * as Workspace from "./Workspace.ts";
 import "./style.css";
 
-const required = <T extends Element>(selector: string): T => {
-  const element = document.querySelector<T>(selector);
-  if (!element) {
-    throw new Error(`Studio document is missing ${selector}`);
-  }
-  return element;
-};
-
-const readJson = (selector: string): JsonValue => {
-  const source = required<HTMLScriptElement>(selector).textContent;
-  if (!source) {
-    throw new Error(`${selector} is empty`);
-  }
-  return jsonValueSchema.parse(JSON.parse(source));
-};
-
-// Studio records and the document's own URL attributes are references from
-// this document. Resolve them before the workspace rewrites history.
-const documentUrl = document.baseURI;
-for (const icon of document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')) {
-  icon.setAttribute("href", icon.href);
+export interface StudioOptions {
+  /** URLs of the Studio mark for dark and light color schemes. */
+  readonly brand: StudioBrand;
 }
 
-const readBootstrap = () => parseStudioBootstrap(readJson("#marimo-studio-bootstrap"), documentUrl);
-
-// Browser automation reads the open workspace here, with absolute URLs. The
-// server-authored #marimo-studio-bootstrap record stays as served.
-const publishBootstrap = (bootstrap: ReturnType<typeof parseStudioBootstrap>): void => {
-  document.documentElement.dataset.marimoStudioState = "ready";
-  let element = document.querySelector<HTMLScriptElement>("#marimo-studio-workspace");
-  if (!element) {
-    element = document.createElement("script");
-    element.id = "marimo-studio-workspace";
-    element.type = "application/json";
-    document.body.append(element);
-  }
-  element.textContent = JSON.stringify(bootstrap);
-};
-
-const showStartupError = (root: HTMLElement, cause: unknown): void => {
-  const error = cause instanceof Error ? cause : new Error(String(cause));
-  const editorUrl = document.querySelector<HTMLIFrameElement>("#marimo-studio-editor")?.src;
-  const message = document.createElement("p");
-  message.textContent = error.message;
-  const title = document.createElement("strong");
-  title.textContent = "Studio could not open";
-  const alert = document.createElement("main");
-  alert.className = "studio-startup-error";
-  alert.setAttribute("role", "alert");
-  alert.append(title, message);
-  if (editorUrl) {
-    const editorLink = document.createElement("a");
-    editorLink.className = "studio-native-editor-link";
-    editorLink.href = editorUrl;
-    editorLink.textContent = "Open notebook editor";
-    alert.append(editorLink);
-  }
-  root.replaceChildren(alert);
-  console.error("Studio could not start", error);
-};
-
+/** Render the shell into the document's `#marimo-studio-root`. */
 export const startStudio = (options: StudioOptions): void => {
-  const root = required<HTMLElement>("#marimo-studio-root");
-  try {
-    const host = parseStudioHostBootstrap(readJson("#marimo-studio-host"), documentUrl);
-    const editorFrame = required<HTMLIFrameElement>("#marimo-studio-editor");
-    const initialBootstrap = host.state === "ready" ? readBootstrap() : undefined;
-    if (initialBootstrap) {
-      publishBootstrap(initialBootstrap);
-    }
-    createRoot(root).render(
-      <StudioHost
-        host={host}
-        editorFrame={editorFrame}
-        editorSource={editorFrame.src}
-        initialBootstrap={initialBootstrap}
-        publishBootstrap={publishBootstrap}
-        {...options}
-      />,
-    );
-  } catch (error) {
-    showStartupError(root, error);
+  const root = document.querySelector<HTMLElement>("#marimo-studio-root");
+  if (root === null) {
+    throw new Error("The Studio document has no #marimo-studio-root");
   }
+  const shell = Shell.make(
+    Workspace.layer.pipe(
+      Layer.provide(Session.layer({ baseUrl: new URL(`${Api.BASE_PATH}/`, location.origin) })),
+      Layer.provide(SecureRandom.layerWebCrypto),
+    ),
+  );
+  createRoot(root).render(
+    <RegistryProvider>
+      <ShellContext.Provider value={shell}>
+        <App brand={options.brand} />
+      </ShellContext.Provider>
+    </RegistryProvider>,
+  );
 };
-
-export type { StudioOptions } from "./app/StudioApp.tsx";

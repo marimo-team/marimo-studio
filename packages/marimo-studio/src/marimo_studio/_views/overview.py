@@ -5,12 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from marimo_studio._artifacts.repository import read_artifact_state
-from marimo_studio._views.inspection import inspect_view_project_sync
-from marimo_studio._views.records import (
-    HostPersistence,
-    StudioOverview,
-    ViewOverview,
+from marimo_studio._providers.host.requirements import (
+    resolve_launch_requirements,
 )
+from marimo_studio._views.project_inspection import inspect_view_project_sync
+from marimo_studio._views.records import StudioOverview, ViewOverview
 from marimo_studio._workspace.config import (
     discover_studio_definition,
     discover_views,
@@ -23,20 +22,10 @@ from marimo_studio._workspace.generation import (
 from marimo_studio._workspace.locations import CatalogLocations
 from marimo_studio._workspace.view_owners import reconcile_view_owners
 from marimo_studio.errors import ConfigurationError
-from marimo_studio.view_providers._host.requirements import (
-    resolve_launch_requirements,
-)
 
 
-def overview(
-    notebook: str | Path,
-    *,
-    persistence: HostPersistence | None,
-) -> StudioOverview:
-    """Return Studio configuration and view state for a saved notebook.
-
-    ``persistence`` is what the notebook's host saves when the session ends.
-    """
+def overview(notebook: str | Path) -> StudioOverview:
+    """Return Studio configuration and view state for a saved notebook."""
     notebook_path = Path(notebook).expanduser().resolve()
     if not notebook_path.is_file():
         raise ConfigurationError(f"Notebook does not exist: {notebook_path}")
@@ -55,12 +44,10 @@ def overview(
             view_root=catalog.view_root,
             state_root=catalog.state_root,
             default_view=None,
-            default_runtime=None,
-            runtimes=(),
-            bindings={},
+            default_host=None,
+            hosts=(),
             views=(),
             launch_requirements=resolve_launch_requirements(()),
-            persistence=persistence,
         )
 
     discovered = discover_views(definition.locations)
@@ -120,12 +107,10 @@ def overview(
         view_root=definition.view_root,
         state_root=definition.state_root,
         default_view=definition.default_view,
-        default_runtime=definition.default_runtime,
-        runtimes=definition.runtimes,
-        bindings={name: str(ref) for name, ref in definition.cells.items()},
+        default_host=definition.default_host,
+        hosts=definition.hosts,
         views=views,
         launch_requirements=resolve_launch_requirements(
             project.provider for project in discovered.values()
         ),
-        persistence=persistence,
     )

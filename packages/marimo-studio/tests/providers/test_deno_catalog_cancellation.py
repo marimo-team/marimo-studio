@@ -9,13 +9,13 @@ from typing import Any, cast
 
 import pytest
 
+import marimo_studio._providers.host.registry as providers_module
 import marimo_studio._views.catalog as catalog_module
-import marimo_studio.view_providers._host as providers_module
-from marimo_studio._processes.provider_operation import run_provider_operation
+from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._processes.supervisor import ProcessResult
+from marimo_studio._providers.builtin._deno import runtime as deno_runtime
+from marimo_studio._providers.host.registry import ProviderRegistry
 from marimo_studio.view_providers import _toolkit as toolkit
-from marimo_studio.view_providers._builtin._deno import runtime as deno_runtime
-from marimo_studio.view_providers._host.registry import ProviderRegistry
 
 from ..provider_test_support import ProviderStub, candidate
 

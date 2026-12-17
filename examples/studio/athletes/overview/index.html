@@ -55,7 +55,15 @@
       outline-offset: 4px;
     }
 
+    #app-shell {
+      width: min(100%, 90rem);
+      margin-inline: auto;
+      overflow: hidden;
+    }
+
     nav {
+      display: flex;
+      justify-content: space-between;
       padding: 1rem clamp(1rem, 4vw, 4rem);
       border-bottom: 1px solid #363636;
       background: var(--ink);
@@ -66,8 +74,21 @@
       text-transform: uppercase;
     }
 
+    nav div {
+      display: flex;
+      gap: 1.5rem;
+    }
+
     nav a {
+      display: inline-flex;
+      min-height: 2.75rem;
+      align-items: center;
+      gap: 0.5rem;
       text-decoration: none;
+    }
+
+    nav iconify-icon {
+      width: 1em;
     }
 
     nav a[aria-current="page"] {
@@ -75,7 +96,11 @@
     }
 
     .hero {
-      min-height: min(46rem, 76vh);
+      position: relative;
+      display: grid;
+      align-items: end;
+      overflow: hidden;
+      min-height: min(46rem, 76dvh);
       grid-template-columns: minmax(0, 1fr) minmax(17rem, 0.38fr);
       gap: 3rem;
       padding: clamp(3rem, 8vw, 7rem) clamp(1rem, 4vw, 4rem) 3rem;
@@ -130,6 +155,7 @@
     .hero-note strong {
       display: block;
       max-width: 11ch;
+      min-height: 3lh;
       font-family: var(--display-font);
       font-size: clamp(2rem, 4vw, 4rem);
       font-style: italic;
@@ -139,8 +165,13 @@
       text-transform: uppercase;
     }
 
+    .hero-note [data-count] {
+      letter-spacing: normal;
+    }
+
     .hero-note p {
       max-width: 28rem;
+      min-height: 2lh;
       margin: 1.5rem 0 0;
       color: #b9b9b3;
       font-size: 0.92rem;
@@ -148,6 +179,8 @@
     }
 
     .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       background: var(--volt);
     }
 
@@ -175,16 +208,19 @@
     }
 
     .metric strong {
+      min-height: 1lh;
       margin-top: 0.55rem;
       font-family: var(--display-font);
-      font-size: clamp(3rem, 6vw, 6rem);
+      /* Stop growing with the 90rem shell so wide screens keep the gutter. */
+      font-size: clamp(3rem, 6vw, 5.4rem);
       font-style: italic;
       font-weight: 950;
-      letter-spacing: -0.07em;
+      letter-spacing: normal;
       line-height: 0.9;
     }
 
     .content {
+      display: grid;
       grid-template-columns: minmax(18rem, 0.34fr) minmax(0, 0.66fr);
       gap: clamp(2rem, 6vw, 6rem);
       padding: clamp(4rem, 8vw, 7rem) clamp(1rem, 4vw, 4rem);
@@ -530,8 +566,15 @@
     footer {
       padding: 1.5rem clamp(1rem, 4vw, 4rem);
       background: var(--ink);
+      align-items: baseline;
       color: #aaa9a2;
       font-size: 0.72rem;
+    }
+
+    footer a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
     }
 
     footer strong {
@@ -541,6 +584,10 @@
     }
 
     @media (max-width: 56rem) {
+      .metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
       .hero,
       .content {
         grid-template-columns: 1fr;
@@ -608,17 +655,33 @@
       }
 
       nav div {
+        gap: 0.5rem;
         width: 100%;
         justify-content: space-between;
       }
 
       .hero {
-        min-height: 24rem;
+        min-height: 0;
         gap: 1.5rem;
         padding: 2rem 1rem;
       }
 
+      h1 {
+        max-width: 12ch;
+        font-size: clamp(2.75rem, 12vw, 3.5rem);
+        line-height: 0.9;
+      }
+
+      .hero-note strong {
+        max-width: 24ch;
+        min-height: 2lh;
+        text-wrap: balance;
+        font-size: 1.6rem;
+        line-height: 1.05;
+      }
+
       .hero-note p {
+        min-height: 3.3em;
         margin-top: 0.9rem;
       }
 
@@ -628,6 +691,7 @@
       }
 
       .control-frame {
+        min-height: 5.9rem;
         margin-top: 1rem;
       }
 
@@ -636,7 +700,23 @@
       }
 
       .roster-table table {
-        font-size: 0.78rem;
+        font-size: 0.85rem;
+      }
+
+      .roster-table :is(th, td):nth-child(1) {
+        width: 52%;
+      }
+
+      .roster-table :is(th, td):nth-child(2) {
+        display: none;
+      }
+
+      .roster-table :is(th, td):nth-child(3) {
+        width: 28%;
+      }
+
+      .roster-table :is(th, td):nth-child(4) {
+        width: 20%;
       }
 
       .roster-table th,
@@ -649,7 +729,6 @@
       .ranking-panel h2 {
         max-width: none;
         font-size: 2.25rem;
-        white-space: nowrap;
       }
 
       .metric {
@@ -677,50 +756,50 @@
     </style>
   </head>
   <body>
-    <main id="app-shell" class="mx-auto w-full max-w-[90rem] overflow-hidden">
-      <nav class="flex justify-between" aria-label="Athlete views">
+    <main id="app-shell">
+      <nav aria-label="Athlete views">
         <span>Rio 2016 / Athlete report</span>
-        <div class="flex gap-6 max-[460px]:gap-2">
-          <a class="inline-flex min-h-11 items-center gap-2" href="../overview/index.html" aria-current="page"><iconify-icon inline icon="lucide:layout-dashboard" aria-hidden="true"></iconify-icon>01 Overview</a>
-          <a class="inline-flex min-h-11 items-center gap-2" href="../explorer/index.html"><iconify-icon inline icon="lucide:search" aria-hidden="true"></iconify-icon>02 Explorer</a>
-          <a class="inline-flex min-h-11 items-center gap-2" href="../field/index.html"><iconify-icon inline icon="lucide:orbit" aria-hidden="true"></iconify-icon>03 Field</a>
+        <div>
+          <a href="../overview/index.html" aria-current="page"><iconify-icon inline icon="lucide:layout-dashboard" aria-hidden="true"></iconify-icon>01 Overview</a>
+          <a href="../explorer/index.html"><iconify-icon inline icon="lucide:search" aria-hidden="true"></iconify-icon>02 Explorer</a>
+          <a href="../field/index.html"><iconify-icon inline icon="lucide:orbit" aria-hidden="true"></iconify-icon>03 Field</a>
         </div>
       </nav>
 
-      <header class="hero relative grid items-end overflow-hidden">
+      <header class="hero">
         <div class="hero-copy">
           <p class="eyebrow">Rio de Janeiro // 2016</p>
           <h1>Rio 2016 athletes</h1>
         </div>
         <div class="hero-note">
           <strong
-            ><span mo-value="games_summary.athletes"></span> athletes.
-            <span mo-value="games_summary.sports"></span> sports.</strong
+            ><span data-count mo-value="games_summary.athletes"></span> athletes.
+            <span data-count mo-value="games_summary.sports"></span> sports.</strong
           >
           <p id="leading-sports-copy" data-marimo-lens-inputs="leading-sports-data">Loading participation leaders.</p>
         </div>
       </header>
 
-      <section class="metrics grid grid-cols-4 max-[56rem]:grid-cols-2" aria-label="Selected athlete measures">
+      <section class="metrics" aria-label="Selected athlete measures">
         <article class="metric" data-marimo-lens-context>
           <span>Athletes</span>
-          <strong mo-value="athlete_summary.athletes"></strong>
+          <strong data-count mo-value="athlete_summary.athletes"></strong>
         </article>
         <article class="metric" data-marimo-lens-context>
           <span>Nationalities</span>
-          <strong mo-value="athlete_summary.nationalities"></strong>
+          <strong data-count mo-value="athlete_summary.nationalities"></strong>
         </article>
         <article class="metric" data-marimo-lens-context>
           <span>Sports</span>
-          <strong mo-value="athlete_summary.sports"></strong>
+          <strong data-count mo-value="athlete_summary.sports"></strong>
         </article>
         <article class="metric" data-marimo-lens-context>
           <span>Medalists</span>
-          <strong mo-value="athlete_summary.medalists"></strong>
+          <strong data-count mo-value="athlete_summary.medalists"></strong>
         </article>
       </section>
 
-      <section class="content grid">
+      <section class="content">
         <div class="controls">
           <span class="section-mark inline-block">Sport filter</span>
           <h2>Filter by sport</h2>
@@ -788,7 +867,7 @@
 
       <footer class="flex justify-between gap-4 max-[460px]:flex-col" data-marimo-lens-context>
         <strong
-          ><span mo-value="games_summary.athletes"></span> athletes</strong
+          ><span data-count mo-value="games_summary.athletes"></span> athletes</strong
         >
         <span>
           Source:
@@ -824,6 +903,13 @@
     const rosterSource = document.querySelector("#roster-data");
     const rosterTable = document.querySelector("#roster-table");
     const countFormat = new Intl.NumberFormat("en-US");
+    for (const host of document.querySelectorAll("[data-count]")) {
+      const format = (value) => {
+        if (typeof value === "number") host.textContent = countFormat.format(value);
+      };
+      host.addEventListener("marimo-value-updated", (event) => format(event.detail.value));
+      format(host.marimoValue);
+    }
     const listFormat = new Intl.ListFormat("en-US", {
       style: "long",
       type: "conjunction",

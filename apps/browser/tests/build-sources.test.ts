@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { sourceDigest, workspaceSources } from "../build-metadata.ts";
+import { sourceDigest, workspaceSources } from "../build-sources.ts";
 
 let root: string;
 
@@ -29,8 +29,7 @@ beforeEach(async () => {
     "packages/unused/src/index.ts",
     "apps/docs/package.json",
     "apps/docs/examples.ts",
-    "packages/marimo-frontend/package.json",
-    "packages/marimo-frontend/.cache/marimo/frontend/src/app.tsx",
+    "packages/studio/.cache/generated/app.tsx",
     "node_modules/zod/package.json",
     "node_modules/zod/index.js",
   ]) {
@@ -68,14 +67,14 @@ describe("workspaceSources", () => {
     ]);
   });
 
-  it("leaves dependencies, prepared checkouts, and virtual modules to their own identities", async () => {
+  it("leaves dependencies, dot directories, and virtual modules to their own identities", async () => {
     const sources = await workspaceSources(
       root,
       [
         join(root, "node_modules", "zod", "index.js"),
-        join(root, "packages", "marimo-frontend", ".cache", "marimo", "frontend", "src", "app.tsx"),
+        join(root, "packages", "studio", ".cache", "generated", "app.tsx"),
         join(tmpdir(), "elsewhere", "module.ts"),
-        "\0virtual:marimo",
+        "\0virtual:module",
         "virtual:relative",
       ],
       [],

@@ -1,0 +1,56 @@
+/**
+ * The attributes on a view's entry document, on `<html>`, that select the
+ * host its page runs on. A document with neither runs on the server host.
+ *
+ * The page reads them before it loads a host, so this module holds no
+ * schema: importing one would put it in every page's first load.
+ *
+ * @module
+ */
+
+/**
+ * Selects the `snapshot` host. Its value is the URL of the directory that
+ * holds the view's marimo-export recording, relative to the document.
+ */
+export const SNAPSHOT = "data-marimo-studio-snapshot";
+
+/**
+ * Selects the `browser` host. Its value is the URL of the `Browser` module's
+ * `Configuration`, relative to the document.
+ */
+export const BROWSER = "data-marimo-studio-browser";
+
+/**
+ * On a served view's entry document, the view's root, `/<view>/`, relative
+ * to the document. The view's Studio API and its event stream answer below it.
+ */
+export const ROOT = "data-marimo-studio-root";
+
+/**
+ * The variable each value the view's `view.toml` declares reads, as a JSON
+ * object by value name, such as `{"order-counts":"orders"}`. Absent when the
+ * view declares no values. A page host that shows a declared value follows
+ * that variable's record.
+ */
+export const VALUES = "data-marimo-studio-values";
+
+/**
+ * A site's notebook sources, as a JSON object keyed by source name. Each
+ * source can declare `values` and a `snapshot` URL relative to the document.
+ * Live sources reach their APIs below `sources/<name>/` at the view root.
+ */
+export const SOURCES = "data-marimo-studio-sources";
+
+/**
+ * The `type` of the message a served view's page in a frame posts to the
+ * window that frames it once it loads. `view` names the view whose page it
+ * is, the last segment of its root. The Studio shell follows it, so a link
+ * inside Preview from one view's page to another switches the shell to that
+ * view.
+ */
+export const VIEW_SHOWN = "marimo.studio.view-shown";
+
+export interface ViewShown {
+  readonly type: typeof VIEW_SHOWN;
+  readonly view: string;
+}

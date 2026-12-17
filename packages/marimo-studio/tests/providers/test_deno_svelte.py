@@ -8,16 +8,17 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from marimo_studio.view_providers import ProviderError
-from marimo_studio.view_providers._artifact_sites import artifact_sites
-from marimo_studio.view_providers._builtin import _deno
-from marimo_studio.view_providers._builtin._deno import vite_project as _vite_build
-from marimo_studio.view_providers._builtin.deno_svelte import (
+from marimo_studio._providers.builtin import _deno
+from marimo_studio._providers.builtin._deno import vite_project as _vite_build
+from marimo_studio._providers.builtin.deno_svelte import (
     provider as svelte_provider,
 )
-from marimo_studio.view_providers._host import provider_registry
+from marimo_studio._providers.host.registry import provider_registry
+from marimo_studio.view_providers import ProviderError
+from marimo_studio.view_providers._artifact_sites import artifact_sites
 
 from ..deno_provider_test_support import build_provider as _build
+from ..deno_provider_test_support import import_runtime, runtime_imports
 from ..deno_provider_test_support import inspect_provider as _inspect
 from ..deno_provider_test_support import project as _project
 from ..deno_provider_test_support import projection_targets as _projection_targets
@@ -36,8 +37,8 @@ def test_svelte_output_hosts_read_string_literal_accept_expressions(
 ) -> None:
     root, project = _project(tmp_path, svelte_provider, "marimo-studio/svelte")
     (root / "src" / "App.svelte").write_text(
-        """<marimo-output value="chart" accept={"image/png"}></marimo-output>
-<marimo-output value="table" accept={`image/svg+xml`}></marimo-output>
+        """<marimo-output source="lab" value="chart" accept={"image/png"} />
+<marimo-output source={"theory"} value="table" accept={`image/svg+xml`} />
 """,
         encoding="utf-8",
     )
@@ -45,6 +46,7 @@ def test_svelte_output_hosts_read_string_literal_accept_expressions(
     inspection = _inspect(svelte_provider, project)
 
     assert inspection.diagnostics == ()
+    assert [site.notebook for site in inspection.sites] == ["lab", "theory"]
     assert [site.accept for site in inspection.sites] == [
         ("image/png",),
         ("image/svg+xml",),
@@ -167,7 +169,7 @@ def test_svelte_default_starter_declares_notebook_cell_targets(
     inspection = _inspect(svelte_provider, project)
 
     assert [(site.kind, site.targets) for site in inspection.sites] == [
-        ("cell", ("cell-2",)),
+        ("cell", ("result",)),
     ]
 
 
@@ -662,3 +664,28 @@ def test_svelte_object_keys_resolve_projection_targets(
     tmp_path: Path, script: str, expression: str, expected: object
 ) -> None:
     assert _svelte_targets(tmp_path, script, expression) == expected
+
+
+@pytest.mark.skipif(
+    not _deno.deno_availability().available,
+    reason="marimo-studio[deno] is unavailable",
+)
+def test_svelte_build_keeps_the_page_runtime_import(tmp_path: Path) -> None:
+    tmp_path.joinpath("analysis.py").write_text(
+        no_display_notebook_source(),
+        encoding="utf-8",
+    )
+    root, project = _project(tmp_path, svelte_provider, "marimo-studio/svelte")
+    import_runtime(root / "src" / "main.ts", root / "src" / "runtime.d.ts")
+    inspection = _inspect(svelte_provider, project)
+    files = root / ".artifacts" / ".staging" / "runtime" / "files"
+    files.mkdir(parents=True)
+
+    report = _build(
+        svelte_provider,
+        provider_build_request(project, inspection, files, profile="production"),
+    )
+
+    assert report.diagnostics == ()
+    assert report.document is not None
+    assert len(runtime_imports(files)) == 1

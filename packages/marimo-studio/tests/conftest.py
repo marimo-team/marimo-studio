@@ -2,24 +2,28 @@ from __future__ import annotations
 
 import ctypes
 import errno
-import json
 import os
 import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-import marimo
 import pytest
 
-import marimo_studio._delivery.assets as assets_module
-import marimo_studio._filesystem._publish as publish
-from marimo_studio._compat.layout import (
-    MARIMO_FRONTEND_PATCH_SHA256,
-    MARIMO_RELEASE_COMMIT,
+# Rewrite assertions in the contract kits so failures display compared values.
+pytest.register_assert_rewrite(
+    f"{__package__}.upstream.support",
+    f"{__package__}.capabilities.values_support",
+    f"{__package__}.capabilities.widgets_support",
 )
 
-from .helpers import notebook_source
+import marimo_studio._delivery.pages.assets as assets_module  # noqa: E402
+import marimo_studio._filesystem._publish as publish  # noqa: E402
+
+from .helpers import notebook_source  # noqa: E402
+
+# `node scripts/package.ts` runs the distribution tests against built archives.
+collect_ignore = ["distribution"]
 
 _PROVIDER_CACHE = pytest.StashKey[tuple[tempfile.TemporaryDirectory[str], str | None]]()
 
@@ -56,6 +60,25 @@ def pytest_unconfigure(config: pytest.Config) -> None:
     else:
         os.environ["MARIMO_STUDIO_CACHE_DIR"] = previous
     directory.cleanup()
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Run every Deno test on one xdist worker, in place of any other group.
+
+    The run starts with an empty provider cache, and Deno processes that
+    download the same npm packages at once fail on the registry's answers.
+    One worker downloads each package once, and later tests reuse the cache.
+    xdist names an item's group from all of its `xdist_group` marks, so this
+    one replaces the item's own.
+    """
+    for item in items:
+        if item.get_closest_marker("deno") is None:
+            continue
+        item.own_markers[:] = [
+            mark for mark in item.own_markers if mark.name != "xdist_group"
+        ]
+        item.add_marker(pytest.mark.xdist_group("deno"))
 
 
 def _reject_exclusive_flag(*_args: object) -> int:
@@ -107,19 +130,6 @@ def filesystem_shape(
 
 
 @pytest.fixture(autouse=True)
-def outside_marimohub() -> Iterator[None]:
-    """Run each test outside a marimohub session unless the test publishes one.
-
-    A private MonkeyPatch keeps the test's own ``monkeypatch`` teardown order,
-    which module fixtures that restore process globals depend on.
-    """
-    with pytest.MonkeyPatch.context() as environment:
-        environment.delenv("MARIMOHUB_CONTEXT_FILE", raising=False)
-        environment.delenv("MARIMOHUB_KERNEL_URL", raising=False)
-        yield
-
-
-@pytest.fixture(autouse=True)
 def without_cache_prefix() -> Iterator[None]:
     """Keep generated view state beside each test notebook.
 
@@ -134,112 +144,15 @@ def without_cache_prefix() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True, scope="session")
-def export_repository(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
-    repository = tmp_path_factory.mktemp("marimo-export-repository")
-    monkeypatch = pytest.MonkeyPatch()
-    monkeypatch.setenv("MARIMO_EXPORT_REPOSITORY", str(repository))
-    yield repository
-    monkeypatch.undo()
-
-
-@pytest.fixture(autouse=True, scope="session")
-def runtime_assets(
+def browser_assets(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[Path]:
     assets = tmp_path_factory.mktemp("runtime-assets")
-    for name in (
-        "runtime.js",
-        "runtime.css",
-        "zero-python.js",
-        "zero-python.css",
-        "dev-reload.js",
-        "studio.js",
-        "studio.css",
-    ):
+    for name in assets_module.BROWSER_ASSETS:
+        (assets / name).parent.mkdir(parents=True, exist_ok=True)
         (assets / name).write_text("", encoding="utf-8")
-    assets.joinpath("zero-python.css").write_text(
-        '.zero-root { background-image: url("./assets/zero-icon.svg"); }\n',
-        encoding="utf-8",
-    )
-    assets.joinpath("zero-python.js").write_text(
-        "globalThis.__ZERO_PYTHON_EVALUATIONS__ = "
-        "(globalThis.__ZERO_PYTHON_EVALUATIONS__ ?? 0) + 1;\n"
-        'import "./zero-python.css";\n'
-        'import "./chunks/zero-theme.css";\n',
-        encoding="utf-8",
-    )
-    assets.joinpath("chunks").mkdir()
-    assets.joinpath("chunks/zero-runtime.js").write_text(
-        'export const runtime = "zero";\n', encoding="utf-8"
-    )
-    assets.joinpath("chunks/zero-theme.css").write_text(
-        '.zero-theme { mask-image: url("../assets/zero-icon.svg"); }\n',
-        encoding="utf-8",
-    )
-    assets.joinpath("chunks/server-runtime.js").write_text(
-        'export const runtime = "server";\n', encoding="utf-8"
-    )
-    assets.joinpath("chunks/pyodide-worker.js").write_text(
-        'export const runtime = "worker";\n', encoding="utf-8"
-    )
-    assets.joinpath("chunks/wasm-runtime.js").write_text(
-        'export const runtime = "wasm";\n', encoding="utf-8"
-    )
-    assets.joinpath("chunks/websocket-client.js").write_text(
-        'export const runtime = "websocket";\n', encoding="utf-8"
-    )
-    assets.joinpath("chunks/notebook-source.js").write_text(
-        'export const notebook = "source";\n', encoding="utf-8"
-    )
-    assets.joinpath("chunks/notebook-code.js").write_text(
-        'export const notebook = "code";\n', encoding="utf-8"
-    )
-    assets.joinpath("assets").mkdir()
-    assets.joinpath("assets/zero-icon.svg").write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg"></svg>\n', encoding="utf-8"
-    )
-    assets.joinpath("entry-closures.json").write_text(
-        json.dumps(
-            {
-                "schema": 1,
-                "entries": {
-                    "runtime": {
-                        "script": "runtime.js",
-                        "styles": ["runtime.css"],
-                        "assets": [],
-                    },
-                    "zero-python": {
-                        "script": "zero-python.js",
-                        "styles": [
-                            "zero-python.css",
-                            "chunks/zero-theme.css",
-                        ],
-                        "assets": [
-                            "chunks/zero-runtime.js",
-                            "assets/zero-icon.svg",
-                        ],
-                    },
-                },
-            }
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    (assets / "build-meta.json").write_text(
-        json.dumps(
-            {
-                "marimo": {
-                    "version": marimo.__version__,
-                    "commit": MARIMO_RELEASE_COMMIT,
-                    "patchSha256": MARIMO_FRONTEND_PATCH_SHA256,
-                }
-            }
-        )
-        + "\n",
-        encoding="utf-8",
-    )
     monkeypatch = pytest.MonkeyPatch()
-    monkeypatch.setattr(assets_module, "runtime_assets_path", lambda: assets)
+    monkeypatch.setattr(assets_module, "browser_assets_path", lambda: assets)
     yield assets
     monkeypatch.undo()
 

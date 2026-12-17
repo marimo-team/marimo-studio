@@ -9,7 +9,7 @@ from typing import Literal
 import pytest
 
 from marimo_studio._notebook.inspection import inspect_notebook
-from marimo_studio._projections.resolution import (
+from marimo_studio._views.projections.resolution import (
     ProjectionRequest,
     ProjectionResolutionError,
     projection_policy,
@@ -17,7 +17,7 @@ from marimo_studio._projections.resolution import (
     resolve_projection,
     validate_artifact_site,
 )
-from marimo_studio._projections.symbol_graph import build_notebook_symbol_graph
+from marimo_studio._views.projections.symbol_graph import build_notebook_symbol_graph
 from marimo_studio.view_providers import (
     ProjectionKind,
     Size,
@@ -52,14 +52,11 @@ def test_bounded_and_wildcard_mounts_share_one_resolver(
 ) -> None:
     notebook = inspect_notebook(notebook_path)
     first, second = notebook.cells
-    graph = build_notebook_symbol_graph(
-        notebook,
-        {"inputs": first, "summary": second},
-    )
+    graph = build_notebook_symbol_graph(notebook)
     literal = _site(
         "site-cell",
         "cell",
-        ("summary",),
+        ("result",),
     )
     bounded = _site(
         "site-values",
@@ -73,7 +70,7 @@ def test_bounded_and_wildcard_mounts_share_one_resolver(
     )
     sites = (literal, bounded, dynamic)
 
-    cell = resolve_projection(graph, sites, _request(literal, "summary"))
+    cell = resolve_projection(graph, sites, _request(literal, "result"))
     value = resolve_projection(graph, sites, _request(bounded, "doubled.real"))
     output = resolve_projection(graph, sites, _request(dynamic, "x"))
 
@@ -90,7 +87,7 @@ def test_an_output_target_resolves_in_the_media_types_its_literal_hosts_accept(
     notebook_path: Path,
 ) -> None:
     notebook = inspect_notebook(notebook_path)
-    graph = build_notebook_symbol_graph(notebook, {})
+    graph = build_notebook_symbol_graph(notebook)
     literal = replace(
         _site("site-literal", "output", ("x",)), accept=("image/svg+xml",)
     )
@@ -100,14 +97,16 @@ def test_an_output_target_resolves_in_the_media_types_its_literal_hosts_accept(
     assert resolve_projection(graph, sites, _request(dynamic, "x")).accept == (
         "image/svg+xml",
     )
-    assert resolve_projection(graph, sites, _request(dynamic, "doubled")).accept == ()
+    assert resolve_projection(graph, sites, _request(dynamic, "doubled")).accept == (
+        "*/*",
+    )
 
 
 def test_a_render_read_resolves_in_its_own_media_types_and_size(
     notebook_path: Path,
 ) -> None:
     notebook = inspect_notebook(notebook_path)
-    graph = build_notebook_symbol_graph(notebook, {})
+    graph = build_notebook_symbol_graph(notebook)
     host = replace(_site("site-host", "output", ("x",)), accept=("image/svg+xml",))
     read = replace(
         _site("site-read", "output", ("x",)),
@@ -128,23 +127,23 @@ def test_repeated_literal_sites_resolve_without_static_owner_rejection(
     notebook_path: Path,
 ) -> None:
     notebook = inspect_notebook(notebook_path)
-    graph = build_notebook_symbol_graph(notebook, {"summary": notebook.cells[1]})
+    graph = build_notebook_symbol_graph(notebook)
     first = _site(
         "site-first",
         "cell",
-        ("summary",),
+        ("result",),
     )
     second = _site(
         "site-second",
         "cell",
-        ("summary",),
+        ("result",),
     )
 
-    assert resolve_projection(graph, (first, second), _request(first, "summary"))
+    assert resolve_projection(graph, (first, second), _request(first, "result"))
     assert resolve_projection(
         graph,
         (first, second),
-        _request(second, "summary", "instance-2"),
+        _request(second, "result", "instance-2"),
     )
 
 
@@ -152,7 +151,7 @@ def test_repeated_literal_sites_resolve_without_static_owner_rejection(
     ("targets", "target", "code"),
     [
         (
-            ("summary",),
+            ("result",),
             "inputs",
             "projection-target-not-allowed",
         ),
@@ -170,10 +169,7 @@ def test_resolution_rejects_targets_outside_the_site_or_graph(
     code: str,
 ) -> None:
     notebook = inspect_notebook(notebook_path)
-    graph = build_notebook_symbol_graph(
-        notebook,
-        {"inputs": notebook.cells[0], "summary": notebook.cells[1]},
-    )
+    graph = build_notebook_symbol_graph(notebook)
     site = _site("site-cell", "cell", targets)
 
     with pytest.raises(ProjectionResolutionError) as captured:
@@ -186,7 +182,7 @@ def test_selector_bounds_are_published_as_projection_policy(
     notebook_path: Path,
 ) -> None:
     notebook = inspect_notebook(notebook_path)
-    graph = build_notebook_symbol_graph(notebook, {})
+    graph = build_notebook_symbol_graph(notebook)
     site = _site(
         "site-value",
         "value",
@@ -224,7 +220,7 @@ def test_empty_projection_targets_resolve_as_source_site_failures(
     notebook_path: Path,
 ) -> None:
     notebook = inspect_notebook(notebook_path)
-    graph = build_notebook_symbol_graph(notebook, {})
+    graph = build_notebook_symbol_graph(notebook)
     site = _site(
         "site-dynamic-value",
         "value",
@@ -252,7 +248,7 @@ def test_wildcard_projection_targets_require_canonical_text(
     kind: ProjectionKind,
 ) -> None:
     notebook = inspect_notebook(notebook_path)
-    graph = build_notebook_symbol_graph(notebook, {"summary": notebook.cells[1]})
+    graph = build_notebook_symbol_graph(notebook)
     site = _site(f"site-{kind}", kind, None)
 
     with pytest.raises(ProjectionResolutionError) as captured:
@@ -273,7 +269,7 @@ def test_projection_identifiers_reject_unpaired_utf16_surrogates(
         ProjectionRequest(
             site_id="site:value:dynamic",
             instance_id=value if field == "instance_id" else "projection-1",
-            target=value if field == "target" else "summary",
+            target=value if field == "target" else "result",
         )
 
     assert captured.value.code == "projection-unpaired-surrogate"
@@ -299,7 +295,7 @@ def test_projection_selectors_reject_escaped_unpaired_surrogates(
     target: str,
 ) -> None:
     notebook = inspect_notebook(notebook_path)
-    graph = build_notebook_symbol_graph(notebook, {})
+    graph = build_notebook_symbol_graph(notebook)
     site = _site(
         "site-value",
         "value",
@@ -317,21 +313,21 @@ def test_value_targets_identify_the_producer_without_mounting_its_cell(
 ) -> None:
     notebook = inspect_notebook(notebook_path)
     producer = notebook.cells[1]
-    graph = build_notebook_symbol_graph(notebook, {"summary": producer})
+    graph = build_notebook_symbol_graph(notebook)
     targets = projection_targets(graph, (_site("value", "value", ("doubled",)),))
     assert targets["cells"] == {}
     assert targets["variables"] == {
         "doubled": {
             "status": "ready",
             "producer": str(producer.ref),
-            "producerLabel": producer.name or "summary",
+            "producerLabel": producer.name or "result",
             "dependencyClosure": [str(cell.ref) for cell in notebook.cells],
         }
     }
 
 
 def test_stale_projection_host_gives_a_page_reload_step(notebook_path: Path) -> None:
-    graph = build_notebook_symbol_graph(inspect_notebook(notebook_path), {})
+    graph = build_notebook_symbol_graph(inspect_notebook(notebook_path))
     site = _site("site-" + "a" * 64, "value", ("doubled",))
     with pytest.raises(ProjectionResolutionError) as raised:
         resolve_projection(graph, (), _request(site, "doubled"))

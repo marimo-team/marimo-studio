@@ -1,9 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
-import shlex
-import subprocess
 from importlib.metadata import version
 from pathlib import Path
 
@@ -12,35 +9,17 @@ from click import unstyle
 from click.testing import CliRunner
 
 import marimo_studio._cli.environment as environment_module
-import marimo_studio._workspace.tools as workspace_tools
-from marimo_studio._cli import cli
 from marimo_studio._cli.environment import SANDBOX_ENV
-from marimo_studio._processes.tools import NO_TOOLS
-from marimo_studio._views.api import prepare_view
-from marimo_studio._workspace import load_studio
-from marimo_studio.errors import ViewExistsError
-from marimo_studio.view_providers._host.package_policy import (
+from marimo_studio._cli.main import cli
+from marimo_studio._providers.host.identity import (
     BUILTIN_PROVIDER_REQUIREMENTS,
 )
-from marimo_studio.view_providers._host.registry import ProviderRegistry
+from marimo_studio._providers.host.registry import ProviderRegistry
+from marimo_studio._views.create import prepare_view
+from marimo_studio._workspace.config import load_studio
+from marimo_studio.errors import ViewExistsError
 
 from ..provider_test_support import ProviderStub, candidate, install_registry
-
-
-def _editor_command(notebook: Path, sandbox: str = "--sandbox") -> str:
-    arguments = [
-        "uvx",
-        "--with",
-        f"marimo-studio=={version('marimo-studio')}",
-        "marimo",
-        "edit",
-        str(notebook),
-        sandbox,
-        "--watch",
-    ]
-    return (
-        subprocess.list2cmdline(arguments) if os.name == "nt" else shlex.join(arguments)
-    )
 
 
 def test_view_create_bootstraps_lists_and_checks_named_views(
@@ -222,63 +201,6 @@ def test_human_output_uses_color_and_json_remains_machine_readable(
     assert json.loads(machine.stdout)["view"] == "dashboard"
 
 
-def test_view_create_reports_the_editor_command_in_human_and_json_output(
-    notebook_path: Path,
-) -> None:
-    runner = CliRunner()
-    human = runner.invoke(
-        cli,
-        ["view", "create", "dashboard", "--target", str(notebook_path)],
-    )
-    machine = runner.invoke(
-        cli,
-        [
-            "view",
-            "create",
-            "executive",
-            "--target",
-            str(notebook_path),
-            "--json",
-        ],
-    )
-
-    assert human.exit_code == 0, human.output
-    assert _editor_command(notebook_path) in unstyle(human.stderr)
-    assert machine.exit_code == 0, machine.output
-    event = json.loads(machine.stderr)
-    assert event["code"] == "next-command"
-    assert event["message"] == _editor_command(notebook_path)
-    assert event["details"] == {"action": "edit"}
-
-
-def test_view_create_opens_a_notebook_with_pixi_metadata_in_a_pixi_sandbox(
-    notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The editor command follows the metadata, so pixi itself stays unused.
-    monkeypatch.setattr(
-        workspace_tools, "notebook_provider_tools", lambda _notebook: NO_TOOLS
-    )
-    notebook_path.write_text(
-        "# /// script\n"
-        "# dependencies = []\n"
-        "#\n"
-        "# [tool.pixi.dependencies]\n"
-        '# tectonic = ">=0.15"\n'
-        "# ///\n" + notebook_path.read_text(encoding="utf-8"),
-        encoding="utf-8",
-    )
-
-    result = CliRunner().invoke(
-        cli,
-        ["view", "create", "dashboard", "--target", str(notebook_path), "--json"],
-    )
-
-    assert result.exit_code == 0, result.output
-    event = json.loads(result.stderr)
-    assert event["message"] == _editor_command(notebook_path, "--sandbox=pixi")
-
-
 def test_view_create_reports_exact_requirements_for_every_provider_distribution(
     notebook_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -326,16 +248,6 @@ def test_view_create_reports_exact_requirements_for_every_provider_distribution(
         "example-suite==1.0.0",
     ]
     assert payload["launch_requirements"] == requirements
-    arguments = ["uvx"]
-    for requirement in requirements:
-        arguments.extend(["--with", requirement])
-    arguments.extend(["marimo", "edit", str(notebook_path), "--sandbox", "--watch"])
-    expected = (
-        subprocess.list2cmdline(arguments) if os.name == "nt" else shlex.join(arguments)
-    )
-    event = json.loads(result.stderr)
-    assert event["code"] == "next-command"
-    assert event["message"] == expected
 
 
 def test_view_create_resolves_an_uninitialized_project_from_the_current_directory(
@@ -392,24 +304,17 @@ def test_create_preserves_project_execution(notebook_path: Path, inline: bool) -
         env={SANDBOX_ENV: "1"},
     )
     assert result.exit_code == 0, result.output
-    assert "uv run --project" in result.stderr
-    assert "--no-sandbox --watch" in result.stderr
     assert project.read_text() == original
     metadata = read_notebook_metadata(notebook_path)
     assert metadata is not None
     if inline:
         assert "pandas" in metadata["dependencies"]
-        assert str(notebook_path.parent / "local analytics") in result.stderr
-        assert "https://packages.example/simple" in result.stderr
-        assert "--python" in result.stderr
-        assert ">=3.11" in result.stderr
     else:
         assert "dependencies" not in metadata
-    assert "--with-requirements" not in result.stderr
     assert metadata["tool"]["marimo-studio"]["default"] == "dashboard"
 
 
-def test_create_reports_the_project_editor_command_without_uv_installed(
+def test_create_in_a_project_succeeds_without_uv_installed(
     notebook_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -423,7 +328,6 @@ def test_create_reports_the_project_editor_command_without_uv_installed(
         env={SANDBOX_ENV: "1"},
     )
     assert result.exit_code == 0, result.output
-    assert "uv run --project" in result.stderr
     assert load_studio(notebook_path).default_view == "dashboard"
 
 

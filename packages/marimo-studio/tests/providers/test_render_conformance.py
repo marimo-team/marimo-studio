@@ -10,7 +10,8 @@ from typing import Any, cast
 import pytest
 
 from marimo_studio._processes.provider_runner import create_provider_runner
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._providers.host.registry import ProviderRegistry
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio.errors import ConfigurationError
 from marimo_studio.view_providers import (
     BuildInput,
@@ -28,7 +29,6 @@ from marimo_studio.view_providers import (
     SourceLocation,
     ViewProject,
 )
-from marimo_studio.view_providers._host.registry import ProviderRegistry
 
 from ..provider_test_support import ProviderStub, candidate, inspection
 

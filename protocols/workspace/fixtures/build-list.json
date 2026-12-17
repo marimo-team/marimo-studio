@@ -1,0 +1,18 @@
+{
+  "builds": [
+    {
+      "id": "b-7",
+      "view": "report",
+      "started_at": "2026-11-23T12:00:00Z",
+      "state": {
+        "status": "completed",
+        "completed_at": "2026-11-23T12:00:02Z",
+        "outcome": {
+          "kind": "succeeded",
+          "revision": "sha256:5d2e0c11"
+        },
+        "diagnostics": []
+      }
+    }
+  ]
+}

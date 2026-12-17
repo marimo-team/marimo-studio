@@ -1,32 +1,21 @@
 ---
 title: Reference
-description: Terms and exact commands, configuration, projection, Python, provider, compatibility, limit, identity, and error contracts.
+description: Contracts for the marimo-studio CLI, configuration files, page hosts, Page API, Python API, view providers, errors, limits, Studio API, compatibility, and glossary.
 ---
 
 # Reference
 
-Use these pages to look up an exact Studio contract. The [guide](../guide/index.md)
-owns task workflows and developed examples.
-
-## Product contracts
-
-| Contract                                                        | Reference                                        |
-| --------------------------------------------------------------- | ------------------------------------------------ |
-| Terms used across the documentation                             | [Glossary](glossary.md)                          |
-| Commands, output, and exit status                               | [CLI](cli.md)                                    |
-| Server entry, notebook settings, view projects, and saved files | [Configuration](configuration.md)                |
-| Cells, outputs, values, DOM events, and rendered files          | [Notebook result projections](projections.md)    |
-| Provider keys, starters, and built-in options                   | [Built-in view providers](built-in-providers.md) |
-| Revisions, generations, runtime instances, and state names      | [Identities and state](identities.md)            |
-| File, projection, payload, and timeout boundaries               | [Limits](limits.md)                              |
-| Machine output and expected failures                            | [Errors and JSON](errors-and-json.md)            |
-| Supported releases and execution environments                   | [Compatibility and support](compatibility.md)    |
-
-## Extension contracts
-
-| Contract                                                          | Reference                            |
-| ----------------------------------------------------------------- | ------------------------------------ |
-| Saved-workspace, code-mode, inspection, and ASGI APIs             | [Python API](python-api.md)          |
-| Third-party provider registration, inspection, and build protocol | [View provider API](provider-api.md) |
-
-The [glossary](glossary.md) defines the terms used across these pages.
+| Reference                                        | What you can look up                                                                                         |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| [CLI](cli.md)                                    | Every `marimo-studio` command, argument, option, default, output, and exit status                            |
+| [Configuration](configuration.md)                | `[tool.marimo-studio]`, `view.toml` schema 2, `states.yaml`, file locations, and environment variables       |
+| [Hosts, states, and events](projections.md)      | How to display cell outputs, variables, and files in HTML and listen for updates                             |
+| [Page API](page-api.md)                          | How to read variables, follow cell updates, and rerun cells in JavaScript                                    |
+| [Python API](python-api.md)                      | How to inspect notebook source and manage views from Python                                                  |
+| [View provider API](provider-api.md)             | `marimo_studio.view_providers` and `check_provider()` for third-party provider packages                      |
+| [Built-in view providers](built-in-providers.md) | Built-in provider keys, starter IDs, default capabilities, options, and format helpers                       |
+| [Errors and JSON](errors-and-json.md)            | CLI `--json` output, JSON Lines events, exit statuses, error codes, diagnostics, and HTTP problem types      |
+| [Limits](limits.md)                              | Size, count, and timeout limits across names, files, hosts, values, renders, exports, servers, and providers |
+| [Studio API](studio-api.md)                      | Which operations your view can call, how the workspace API works, and what a recording contains              |
+| [Compatibility and support](compatibility.md)    | Supported marimo, Python, tool, browser, and storage versions, plus provider compatibility and support       |
+| [Glossary](glossary.md)                          | Definitions of Studio terms                                                                                  |

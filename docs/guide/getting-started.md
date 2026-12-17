@@ -1,124 +1,99 @@
 ---
-title: Getting started
-description: Open a marimo notebook with Studio, create an HTML view, find its files, and place a notebook result in it.
+title: Get started
+pageClass: studio-start-page
+description: Run Studio locally, edit a Python notebook, and arrange its results in an HTML view.
 ---
 
-# Getting started
+<script setup>
+import { withBase } from "vitepress"
+</script>
 
-You need Python 3.10 through 3.14 and [uv](https://docs.astral.sh/uv/). This
-page works with a [marimo](https://marimo.io/) notebook named `analysis.py`,
-which the first command creates when it does not exist yet. It creates
-a [view](../reference/glossary.md#view) named `dashboard`, an HTML page, and
-places one notebook result in it.
+# Get started
 
-## Open the notebook with Studio
+This dashboard is a **view** of a Python notebook. Move **Target** to
+**125**, then back to **120**. Watch how the message changes.
 
-```console
-uvx --with marimo-studio marimo edit analysis.py --sandbox --watch
-```
+<llm-exclude>
 
-`--sandbox` installs the notebook's declared dependencies with uv. It manages
-packages and does not restrict what notebook code can access. `--watch`
-reloads the notebook when another editor or a coding agent changes the file.
+<iframe
+  class="studio-demo"
+  title="Try the monthly revenue dashboard"
+  :src="withBase('/examples/demo/dashboard/index.html')"
+></iframe>
 
-Without a notebook yet, the command creates an empty `analysis.py`. Type
-`import marimo as mo` in the first cell, add a cell with
-`mo.md("Hello from marimo")`, run both, and save. A view needs at least one
-saved cell.
+</llm-exclude>
 
-## Create a view
+## Run Studio locally {#run-it-locally}
 
-Click **Add view** in the Studio toolbar. Name the view `dashboard`, choose
-**HTML document**, review the files it will create, and confirm. Save the
-notebook first if Studio asks, so the view has a folder beside it. Once a
-notebook has a view, the view menu offers **New view** for the next one.
-
-Notebook and Preview open side by side. The new page already shows every
-notebook cell that displays output.
-
-The same view can be created from a terminal instead:
+Run this command in a terminal to open the notebook and its view side
+by side. Studio creates both in a new `studio-demo/` folder.
 
 ```console
-uvx marimo-studio view create dashboard --target analysis.py
+uvx marimo-studio demo
 ```
 
-## Look at the files
+`uvx` comes with [uv](https://docs.astral.sh/uv/getting-started/installation/).
+It downloads Studio and [marimo](https://marimo.io/), the Python notebook
+editor, on the first run.
 
-Studio saved the view as a
-[view project](../reference/glossary.md#view-project), a folder named after
-the notebook and the view:
+Follow **Open Studio at** in your terminal. **Notebook** is where you
+edit Python. **Preview** shows the view as you work.
 
-```text
-analysis.py
-studio/analysis/
-  dashboard/
-    view.toml     the provider that builds this view
-    index.html    the page
-    AGENTS.md     conventions for coding agents
-```
+## Edit the notebook {#change-the-calculation}
 
-The folder is an ordinary HTML project. Edit `index.html` in Studio's Source
-pane, which **Edit view source** opens beneath Preview, or in your own editor.
-Studio watches the folder and rebuilds Preview whenever a build input, such as
-`index.html`, is saved.
+The notebook defines the slider and calculates the message. Try changing
+the revenue while keeping the target fixed.
 
-Commit `studio/` with the notebook. Build output goes to
-`__marimo__/studio/analysis/`, which Git ignores.
+1. In **Preview**, set **Target** to **125**. You’ll see **$5k below target**.
+2. In **Notebook**, change `revenue = 120` to `revenue = 130`.
+3. Press <kbd>Shift</kbd>+<kbd>Enter</kbd> to run the cell.
 
-## Place a notebook result
+Preview now shows **$5k above target**. Move the slider to **130**.
+marimo reruns the calculation with your new revenue and the view shows
+**On target**.
 
-Add a cell with this code and run it:
+## Edit the view {#make-the-view-yours}
 
-```python
-summary = mo.md("## Revenue is on target")
-summary
-```
+The view controls where each result appears. To put the slider above
+the message, choose **Code** in the toolbar and open `index.html`.
+In a narrow window, choose **Code**, then **Preview** to see your edit.
 
-Open the cell's actions menu, enter `sales_summary` in its **Name** field, and
-save. In the saved notebook file the cell reads:
-
-```python
-@app.cell
-def sales_summary(mo):
-    summary = mo.md("## Revenue is on target")
-    summary
-    return (summary,)
-```
-
-A page names each notebook result it shows with a
-[host](../reference/glossary.md#host), an element that Studio fills with that
-result. Place the cell in `index.html` with a `<marimo-cell>` host, inside the
-`<main id="app-shell">` element that holds the page's content:
+The HTML refers to Python variables by name. Move the `target` line
+above the `result` line at the end of `<main>`.
 
 ```html
-<marimo-cell name="sales_summary"></marimo-cell>
+<marimo-output value="target"></marimo-output>
+<p mo-value="result" aria-live="polite"></p>
 ```
 
-Save. Preview rebuilds and shows **Revenue is on target**. Change the message
-in the notebook and run the cell again. The view updates without a rebuild,
-because the page reads the cell's current output from the running notebook.
+Studio saves the HTML as you type. Preview shows the new layout with
+the slider still at **130**.
 
-If a later edit breaks the build, Preview keeps the last page that built and
-Source shows the error.
+::: details Stop and reopen the demo
 
-## Run the view
+Save the notebook, then press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal
+to stop Studio. To reopen the project, run this command in the folder
+that contains `studio-demo/`.
 
-Stop the editor with <kbd>Ctrl</kbd>+<kbd>C</kbd>, then serve the notebook as an
-app:
+```sh
+# uvx                      Run Studio with marimo
+# studio-demo/analysis.py  Notebook saved by the demo
 
-```console
-uvx --with marimo-studio marimo run analysis.py --sandbox
+uvx --with "marimo>=0.26.0" \
+  marimo-studio open \
+  studio-demo/analysis.py
 ```
 
-The default view opens at `/`. A second view named `report` would open at
-`/report/`.
+:::
 
-## Next steps
+## Add a view to your notebook {#use-your-own-notebook}
 
-- [How Studio works](../how-studio-works.md) explains what happened between
-  saving `index.html` and seeing the result.
-- [Place notebook results in a view](notebook-results.md) covers cells,
-  outputs, and values in pages and PDFs.
-- [Choose a format](formats.md) creates React, Svelte, Reveal.js, Quarto,
-  Typst, and LaTeX views.
-- [Run or export a view](run-and-share.md) publishes the view.
+[Open your notebook in Studio](work-in-studio.md#open-a-notebook) and
+give a cell with an output a name. Save the notebook, then choose
+**Add view** → **HTML document** → **Create view**.
+
+Preview shows the outputs of your named cells. Open **Code**
+to arrange them on the page.
+
+To put results from different notebooks on the same page,
+[try the multi-notebook demo](sites.md#try-the-coin-lab).

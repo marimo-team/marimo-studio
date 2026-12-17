@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from marimo_studio._notebook.locking import notebook_write_lock
 from marimo_studio._workspace.config import (
     default_view_writes,
     discover_views,
@@ -12,9 +11,12 @@ from marimo_studio._workspace.config import (
 )
 from marimo_studio._workspace.config_snapshot import snapshot_workspace_config
 from marimo_studio._workspace.models import StudioDefinition, StudioWorkspace
-from marimo_studio._workspace.mutation_lock import workspace_catalog_lock
-from marimo_studio._workspace.ownership import PresentViewOwner, require_owned_view
+from marimo_studio._workspace.mutation_lock import (
+    notebook_write_lock,
+    workspace_catalog_lock,
+)
 from marimo_studio._workspace.transactions import workspace_transaction
+from marimo_studio._workspace.view_owners import PresentViewOwner, require_owned_view
 from marimo_studio.errors import ViewNotFoundError
 
 

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio._workspace.project_manifest import (
     CatalogProject,
     encode_view_manifest,
@@ -33,7 +34,7 @@ def write_plan(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
     (root / "view.toml").write_text(
-        encode_view_manifest(provider_key),
+        encode_view_manifest(provider_key, ()),
         encoding="utf-8",
     )
 
@@ -86,6 +87,33 @@ def projection_targets(
     assert inspection.diagnostics == ()
     (site,) = inspection.sites
     return site.targets
+
+
+RUNTIME_DECLARATION = (
+    'declare module "marimo-studio" {\n  export function connect(): void;\n}\n'
+)
+"""Ambient types for the page runtime, which a page project declares itself."""
+
+
+def import_runtime(entry: Path, declaration: Path) -> None:
+    """Make the page module `entry` import and call the page runtime."""
+    declaration.write_text(RUNTIME_DECLARATION, encoding="utf-8")
+    entry.write_text(
+        f'/// <reference types="./{declaration.name}" />\n'
+        'import { connect } from "marimo-studio";\n\n'
+        "connect();\n" + entry.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+
+
+def runtime_imports(files: Path) -> list[str]:
+    """The built JavaScript files that import the page runtime by its bare
+    specifier, for the browser's import map to resolve."""
+    return sorted(
+        path.relative_to(files).as_posix()
+        for path in files.rglob("*.js")
+        if re.search(r'from\s*"marimo-studio"', path.read_text(encoding="utf-8"))
+    )
 
 
 def build_provider(

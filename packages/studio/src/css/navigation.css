@@ -1,0 +1,129 @@
+.studio-toolbar {
+  align-items: center;
+  background: var(--studio-background);
+  border-bottom: 1px solid var(--studio-border);
+  display: flex;
+  gap: 0.5rem;
+  min-width: 0;
+  padding-inline: 0.65rem;
+  position: relative;
+  z-index: 40;
+}
+
+.studio-title,
+.studio-controls {
+  align-items: center;
+  display: flex;
+  min-width: 0;
+  gap: 0.25rem;
+}
+
+.studio-notebook {
+  color: var(--studio-muted);
+  font-size: 0.75rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 14rem;
+}
+
+.studio-title-separator {
+  color: var(--studio-strong-border);
+  padding-inline: 0.25rem;
+}
+.studio-title {
+  flex: 1;
+}
+
+.studio-title .studio-view-menu {
+  min-width: 0;
+}
+
+.studio-controls {
+  flex: none;
+  gap: 0.125rem;
+}
+
+.studio-toolbar .studio-control {
+  font-size: 0.8125rem;
+  height: 1.85rem;
+}
+
+.studio-mode-icon {
+  flex: none;
+  height: 0.9375rem;
+  width: 0.9375rem;
+}
+
+.studio-layout-group {
+  align-items: center;
+  display: flex;
+  gap: 0.125rem;
+}
+
+.studio-layout-button {
+  color: var(--studio-muted);
+  gap: 0.375rem;
+  padding-inline: 0.55rem;
+}
+
+.studio-layout-button:hover {
+  color: var(--studio-foreground);
+}
+
+.studio-layout-button[aria-pressed="true"] {
+  background: var(--studio-primary-soft);
+  color: var(--studio-accent-foreground);
+}
+
+.studio-layout-button:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.studio-overflow-preview:not([hidden]) {
+  display: grid;
+  gap: 0.15rem;
+}
+.studio-workspace-popover {
+  min-width: min(15rem, calc(100vw - 1rem));
+  left: auto;
+  right: 0;
+}
+
+.studio-overflow-preview {
+  display: none;
+}
+
+.studio-overflow-popout {
+  align-items: center;
+  color: var(--studio-foreground);
+  display: flex;
+  gap: 0.55rem;
+  text-decoration: none;
+}
+
+.studio-empty .studio-toolbar {
+  justify-content: flex-end;
+}
+.studio-first-view > .studio-menu-popover {
+  left: auto;
+  right: 0;
+  width: min(28rem, calc(100vw - 1rem));
+}
+
+.studio-first-view > .studio-menu-popover {
+  max-height: calc(100dvh - var(--studio-toolbar-height) - 1rem);
+  overflow: auto;
+}
+@media (max-width: 680px) {
+  .studio-toolbar .studio-layout-button {
+    font-size: 0.75rem;
+    padding-inline: 0.3rem;
+  }
+}
+@media (max-width: 540px) {
+  .studio-controls:has(> :nth-child(3)) .studio-layout-button > span {
+    display: none;
+  }
+}

@@ -1,0 +1,255 @@
+/**
+ * The `marimo-studio` module a view page imports.
+ *
+ * ```js
+ * import { connect } from "marimo-studio";
+ *
+ * const notebook = await connect();
+ * notebook.subscribe((snapshot) => console.log(snapshot.cells));
+ * await notebook.run(["summary"]);
+ * const { value } = await notebook.value("metrics.total");
+ * ```
+ *
+ * `connect()` shares the selected notebook's connection with its hosts and
+ * resolves once the notebook's state arrives. Pass a source name when the
+ * page declares several notebooks.
+ * Every value it hands out is plain data. Failures reject with a
+ * `StudioError`, and an aborted call rejects with its signal's reason.
+ *
+ * @module
+ */
+import { selectSource } from "./composition.ts";
+import { open } from "./page.ts";
+
+/** Output as the notebook rendered it. */
+export interface Media {
+  readonly mimetype: string;
+  /** Text, or base64 for binary media types. */
+  readonly data: string;
+}
+
+/** Where a cell's latest execution is, or `idle` when it has none. */
+export type CellStatus =
+  | "idle"
+  | "queued"
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "cancelled"
+  | "skipped";
+
+/** Whether a result still reflects its cell's code and the values it read. */
+export type CellFreshness =
+  | { readonly kind: "current" }
+  | { readonly kind: "outdated"; readonly reason: "replaced" | "updated" | "edited" };
+
+/** One named cell's latest result. */
+export interface CellResult {
+  readonly name: string;
+  readonly id: string;
+  readonly status: CellStatus;
+  /** The output the latest execution set, or null when it set none. */
+  readonly output: Media | null;
+  /** Null while the cell runs or when it has no result. */
+  readonly freshness: CellFreshness | null;
+  /** The error the cell raised. */
+  readonly error: { readonly name: string | null; readonly message: string } | null;
+}
+
+/** The notebook's named cells and its runtime at one moment. */
+export interface NotebookSnapshot {
+  /** A reconnecting or failed stream keeps its last cells. A failed stream has stopped. */
+  readonly connection: "live" | "reconnecting" | "failed";
+  /** The runtime's status, or null when the notebook has none. */
+  readonly runtime: "starting" | "ready" | "stopping" | "ended" | null;
+  readonly cells: ReadonlyArray<CellResult>;
+}
+
+export interface RequestOptions {
+  readonly signal?: AbortSignal | undefined;
+}
+
+/** A value read as `json-v1`. */
+export type JsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | ReadonlyArray<JsonValue>
+  | { readonly [key: string]: JsonValue };
+
+/** One cell of a `MarimoTable`. */
+export type MarimoCell = string | number | bigint | boolean | object | null;
+
+/** One column of a `MarimoTable`. */
+export interface MarimoColumn {
+  readonly length: number;
+  readonly nullCount: number;
+  at(index: number): MarimoCell;
+  toArray(): ArrayLike<MarimoCell>;
+}
+
+/**
+ * A value read as `arrow-ipc-v1`: a Flechette `Table`. Its codec,
+ * fingerprint, and Arrow IPC bytes are under
+ * `Symbol.for("marimo-studio.data-source")`.
+ */
+export interface MarimoTable {
+  readonly numRows: number;
+  readonly numCols: number;
+  getChild(name: string): MarimoColumn | undefined;
+}
+
+/** A decoded value, as a `mo-value` host's `marimoValue` holds it. */
+export type MarimoValue = JsonValue | MarimoTable;
+
+/** A value and the revision of the variable it was read at. */
+export interface NotebookValue<Value> {
+  readonly value: Value;
+  readonly revision: { readonly executionId: string; readonly update: number };
+}
+
+export interface ValueOptions extends RequestOptions {
+  /** `json-v1`, the default, or `arrow-ipc-v1` for a table. */
+  readonly codec?: "json-v1" | "arrow-ipc-v1" | undefined;
+}
+
+/** The page's notebook. */
+export interface Notebook {
+  readonly id: string;
+  readonly name: string;
+  /** The operations this view may call, such as `runtime.run`. */
+  readonly operations: ReadonlyArray<string>;
+  snapshot(): NotebookSnapshot;
+  /** Call `listener` with each new snapshot. Returns the unsubscribe function. */
+  subscribe(listener: (snapshot: NotebookSnapshot) => void): () => void;
+  /** The latest result of the cell named `name`. */
+  cell(name: string): CellResult | undefined;
+  /**
+   * Run the named cells. Resolves once the host accepted the run. Requires the
+   * view's `run` capability, and rejects with code `forbidden` otherwise.
+   */
+  run(names: ReadonlyArray<string>, options?: RequestOptions): Promise<void>;
+  /**
+   * Read the current value `name` names, once its cell has bound it: a value
+   * the view's `view.toml` declares, such as `order-counts`, or a selector
+   * such as `metrics.total`. Requires the view's `values` capability and a
+   * name the view declares. Rejects with the code a `mo-value` host
+   * reports, such as `projection-target-not-allowed` or `value-missing`.
+   */
+  value(name: string, options?: ValueOptions): Promise<NotebookValue<MarimoValue>>;
+  /** Stop following the notebook. The page's hosts keep their connection. */
+  close(): void;
+}
+
+/** A failure of the page API. `code` is stable, such as `forbidden` or `unknown-cell`. */
+// Page code catches this from promises, outside any Effect failure channel.
+// @effect-diagnostics-next-line extendsNativeError:off
+export class StudioError extends Error {
+  override readonly name = "StudioError";
+  readonly code: string;
+  readonly hint: string | undefined;
+
+  constructor(code: string, message: string, hint?: string) {
+    super(message);
+    this.code = code;
+    this.hint = hint;
+  }
+}
+
+/** Connect to the page's sole notebook. Resolves once its state arrives. */
+export function connect(options?: RequestOptions): Promise<Notebook>;
+/** Connect to a named notebook source. Resolves once its state arrives. */
+export function connect(source: string, options?: RequestOptions): Promise<Notebook>;
+export async function connect(
+  sourceOrOptions: string | RequestOptions = {},
+  requestOptions: RequestOptions = {},
+): Promise<Notebook> {
+  const source = typeof sourceOrOptions === "string" ? sourceOrOptions : null;
+  const options = typeof sourceOrOptions === "string" ? requestOptions : sourceOrOptions;
+  options.signal?.throwIfAborted();
+  const selected = selectSource(source);
+  if ("failure" in selected) {
+    const { code, message, hint } = selected.failure;
+    throw new StudioError(code, message, hint);
+  }
+  return open(
+    selected.source.connection,
+    selected.source.declared,
+    options,
+    (problem) => new StudioError(problem.code, problem.message, problem.hint),
+  );
+}
+
+/** A place in a view's source, such as `main.typ:12:3`. */
+export interface SourceLocation {
+  readonly path: string;
+  readonly line: number;
+  readonly column: number;
+}
+
+/** A problem a render reported. `hint` is empty when there is no advice. */
+export interface RenderDiagnostic {
+  readonly code: string;
+  readonly severity: "warning" | "error";
+  readonly message: string;
+  readonly hint: string;
+  readonly source: SourceLocation | null;
+}
+
+/**
+ * A part of a rendered file and the notebook results it shows: a rectangle in
+ * fractions of the surface from its top left, on `page` of a PDF, an image,
+ * or a video's frames from `start` until `end` seconds.
+ */
+export interface RenderRegion {
+  readonly file: string;
+  readonly rect: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
+  readonly reads: ReadonlyArray<string>;
+  readonly page: number | null;
+  readonly start: number | null;
+  readonly end: number | null;
+  readonly source: SourceLocation | null;
+  readonly label: string | null;
+}
+
+/** One rendered file, with the URL the page fetches it from. */
+export interface RenderFileRecord {
+  readonly path: string;
+  readonly mediaType: string;
+  readonly size: number;
+  readonly url: string;
+}
+
+/**
+ * The files a `<marimo-output render>` host shows, as `host.marimoRender`
+ * and its `marimo-output-ready` and `marimo-output-updated` events carry
+ * them. `bundle` is the files' content identity, `main` and `preview` name
+ * files in `files`, `absent` lists the targets the render read without a
+ * current result, and `regions` locates the parts that notebook results
+ * produced.
+ */
+export interface RenderRecord {
+  readonly render: string;
+  readonly bundle: string;
+  readonly main: string;
+  readonly preview: string | null;
+  readonly files: ReadonlyArray<RenderFileRecord>;
+  readonly warnings: ReadonlyArray<RenderDiagnostic>;
+  readonly absent: ReadonlyArray<string>;
+  readonly regions: ReadonlyArray<RenderRegion>;
+}
+
+/** The detail of a render host's `marimo-output-error` event. */
+export interface RenderErrorDetail {
+  readonly render: string;
+  readonly code: string;
+  readonly message: string;
+  readonly hint: string;
+  readonly diagnostics: ReadonlyArray<RenderDiagnostic>;
+}

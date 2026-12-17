@@ -1,0 +1,8 @@
+{
+  "runtime_id": "rt-123",
+  "media": {
+    "mimetype": "text/html",
+    "data": "<marimo-ui-element object-id='Hbol-0' random-id='0a57c8e1-b9f2-231f-5d35-f27360c79156'><marimo-anywidget data-initial-value='{&quot;model_id&quot;:&quot;672fcbe1c4224631aefd14084284d04d&quot;}' data-label='null' data-model-id='&quot;672fcbe1c4224631aefd14084284d04d&quot;'></marimo-anywidget></marimo-ui-element>"
+  },
+  "installed": true
+}

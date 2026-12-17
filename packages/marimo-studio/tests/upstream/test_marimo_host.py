@@ -1,0 +1,528 @@
+"""Check what `MarimoHost` sends to a host and how it reads each answer."""
+
+from __future__ import annotations
+
+import gzip
+from collections.abc import AsyncIterator, Callable
+
+import anyio
+import httpx
+import msgspec
+import pytest
+
+from marimo_studio._capabilities.media.client import ClientFiles
+from marimo_studio._host.errors import (
+    FileTooLarge,
+    Rejected,
+    TimedOut,
+    Unreachable,
+    Unsupported,
+)
+from marimo_studio._host.keys import is_own, new_key
+from marimo_studio._protocol import protocol
+from marimo_studio._upstream.marimo import MarimoHost
+from marimo_studio._upstream.port import Forward
+
+API = "http://127.0.0.1:2718/api/marimo/v1"
+NOTEBOOK = protocol.NotebookId("nb-1")
+
+pytestmark = pytest.mark.anyio
+
+Handler = Callable[[httpx.Request], httpx.Response]
+
+
+class Body(httpx.AsyncByteStream):
+    """A response body that arrives over the network, unread."""
+
+    def __init__(self, data: bytes) -> None:
+        self._data = data
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield self._data
+
+
+def respond(status: int, data: bytes = b"", **headers: str) -> httpx.Response:
+    return httpx.Response(
+        status,
+        stream=Body(data),
+        headers={k.replace("_", "-"): v for k, v in headers.items()},
+    )
+
+
+def host(handler: Handler, *, access_token: str | None = None) -> MarimoHost:
+    return MarimoHost.connect(
+        API,
+        "host-token",
+        access_token=access_token,
+        transport=httpx.MockTransport(handler),
+    )
+
+
+def problem(status: int, body: dict[str, object]) -> Handler:
+    return lambda _request: respond(
+        status, msgspec.json.encode(body), content_type="application/problem+json"
+    )
+
+
+async def execute(upstream: MarimoHost) -> protocol.Run:
+    return await upstream.execute(
+        NOTEBOOK, protocol.ExecuteRequest(code="1"), new_key()
+    )
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://127.0.0.1:2718/api/marimo/v1",
+        "http://192.168.1.2:2718/api/marimo/v1",
+        "http://localhost:2718/api/marimo/v1",
+        "http://127.1:2718/api/marimo/v1",
+        "http://user@127.0.0.1:2718/api/marimo/v1",
+        "http://127.0.0.1:2718/api/marimo/v1?x=1",
+        "http://127.0.0.1:2718/api/marimo/v1#x",
+        "http://127.0.0.1:2718\\@example.com/api/marimo/v1",
+        "http://127.0.0.1:0/api/marimo/v1",
+    ],
+)
+def test_a_host_url_must_be_plain_http_to_loopback(url: str) -> None:
+    with pytest.raises(ValueError, match="loopback"):
+        MarimoHost.connect(url, "host-token")
+
+
+@pytest.mark.parametrize(
+    "url", ["http://127.0.0.1:2718/api/marimo/v1", "http://[::1]:2718/api/marimo/v1"]
+)
+def test_a_loopback_host_url_is_accepted(url: str) -> None:
+    assert not MarimoHost.connect(url, "host-token").client.editor_access
+
+
+async def test_a_call_sends_its_key_body_and_bearer_token() -> None:
+    seen: list[httpx.Request] = []
+    run = {
+        "created_at": "2026-11-23T16:00:56Z",
+        "id": "run-1",
+        "notebook_id": NOTEBOOK,
+        "origin": {"kind": "code", "code": "1"},
+        "runtime_id": "rt-1",
+        "state": {"status": "queued"},
+    }
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return respond(202, msgspec.json.encode(run), content_type="application/json")
+
+    key = new_key()
+    accepted = await host(answer).execute(
+        NOTEBOOK, protocol.ExecuteRequest(code="1"), key
+    )
+
+    (request,) = seen
+    assert (request.method, str(request.url)) == (
+        "POST",
+        f"{API}/notebooks/nb-1/runtime/execute",
+    )
+    assert request.headers["idempotency-key"] == key
+    assert request.headers["authorization"] == "Bearer host-token"
+    assert msgspec.json.decode(request.content) == {"code": "1"}
+    assert accepted.id == "run-1"
+
+
+async def test_a_problem_below_500_is_a_rejection() -> None:
+    upstream = host(
+        problem(
+            409,
+            {
+                "type": "urn:marimo:problem:no-runtime",
+                "status": 409,
+                "title": "No runtime",
+            },
+        )
+    )
+
+    with pytest.raises(Rejected) as rejected:
+        await execute(upstream)
+
+    assert isinstance(rejected.value.problem, protocol.NoRuntimeProblem)
+
+
+async def test_a_problem_of_an_unknown_type_is_a_rejection() -> None:
+    upstream = host(
+        problem(
+            429, {"type": "urn:example:slow-down", "status": 429, "title": "Slow down"}
+        )
+    )
+
+    with pytest.raises(Rejected) as rejected:
+        await execute(upstream)
+
+    assert rejected.value.problem == protocol.UnknownProblem(
+        status=429, title="Slow down", type="urn:example:slow-down"
+    )
+
+
+async def test_a_server_error_leaves_the_outcome_unknown() -> None:
+    upstream = host(
+        problem(
+            500,
+            {
+                "type": "urn:marimo:problem:internal",
+                "status": 500,
+                "title": "Internal error",
+            },
+        )
+    )
+
+    with pytest.raises(Unreachable) as unreachable:
+        await execute(upstream)
+
+    assert isinstance(unreachable.value.problem, protocol.InternalProblem)
+
+
+async def test_a_problem_whose_status_disagrees_leaves_the_outcome_unknown() -> None:
+    upstream = host(
+        problem(
+            409,
+            {
+                "type": "urn:marimo:problem:not-found",
+                "status": 404,
+                "title": "Not found",
+            },
+        )
+    )
+
+    with pytest.raises(Unreachable):
+        await execute(upstream)
+
+
+async def test_an_error_without_a_problem_leaves_the_outcome_unknown() -> None:
+    upstream = host(
+        lambda _request: respond(404, b"<h1>Not here</h1>", content_type="text/html")
+    )
+
+    with pytest.raises(Unreachable) as unreachable:
+        await execute(upstream)
+
+    assert unreachable.value.problem is None
+
+
+async def test_an_answer_outside_the_protocol_leaves_the_outcome_unknown() -> None:
+    upstream = host(
+        lambda _request: respond(202, b'{"id": 1}', content_type="application/json")
+    )
+
+    with pytest.raises(Unreachable):
+        await execute(upstream)
+
+
+async def test_a_refused_connection_leaves_the_outcome_unknown() -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    with pytest.raises(Unreachable):
+        await execute(host(refuse))
+
+
+async def test_a_host_that_stops_answering_times_out() -> None:
+    def stall(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("silent", request=request)
+
+    with pytest.raises(TimedOut):
+        await execute(host(stall))
+
+
+async def test_forward_authenticates_as_the_connection_and_keeps_the_request() -> None:
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200)
+
+    request = Forward(
+        "POST",
+        "/notebooks/nb-1/runtime/runs",
+        query="a=1&b=%2F&b=2",
+        headers=(
+            ("Authorization", "Bearer client-token"),
+            ("Cookie", "session=client"),
+            ("Connection", "keep-alive"),
+            ("Idempotency-Key", "client-key"),
+        ),
+        body=b'{"cells": []}',
+    )
+    async with host(answer).forward(request):
+        pass
+
+    (sent,) = seen
+    assert str(sent.url) == f"{API}/notebooks/nb-1/runtime/runs?a=1&b=%2F&b=2"
+    assert sent.headers.get_list("authorization") == ["Bearer host-token"]
+    assert sent.headers["idempotency-key"] == "client-key"
+    assert "cookie" not in sent.headers
+    assert sent.content == b'{"cells": []}'
+
+
+async def test_forward_leaves_the_reader_s_proxy_headers_behind() -> None:
+    # marimo's server trusts forwarding headers from loopback, so a reader's
+    # address in them would make marimo refuse Studio's own request.
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200)
+
+    request = Forward(
+        "GET",
+        "/events",
+        query="",
+        headers=(
+            ("Forwarded", "for=100.64.0.9;proto=https"),
+            ("X-Forwarded-For", "100.64.0.9"),
+            ("X-Forwarded-Host", "notebooks.example.com"),
+            ("X-Forwarded-Proto", "https"),
+            ("X-Forwarded-Port", "8443"),
+            ("X-Real-IP", "100.64.0.9"),
+            ("Accept", "text/event-stream"),
+        ),
+        body=b"",
+    )
+    async with host(answer).forward(request):
+        pass
+
+    (sent,) = seen
+    assert sent.headers["accept"] == "text/event-stream"
+    for name in ("forwarded", "x-forwarded-for", "x-forwarded-host"):
+        assert name not in sent.headers
+    for name in ("x-forwarded-proto", "x-forwarded-port", "x-real-ip"):
+        assert name not in sent.headers
+
+
+async def test_forward_returns_the_body_bytes_and_end_to_end_headers() -> None:
+    compressed = gzip.compress(b'{"ok": true}')
+    upstream = host(
+        lambda _request: respond(
+            201,
+            compressed,
+            content_encoding="gzip",
+            content_type="application/json",
+            connection="close",
+        )
+    )
+
+    async with upstream.forward(Forward("GET", "/events")) as reply:
+        body = b"".join([chunk async for chunk in reply.body])
+
+    headers = dict(reply.headers)
+    assert (reply.status, body) == (201, compressed)
+    assert headers["content-encoding"] == "gzip"
+    assert "connection" not in headers
+
+
+@pytest.mark.parametrize("path", ["events", "/../sse", "/notebooks/./events"])
+async def test_forward_refuses_a_path_outside_its_base(path: str) -> None:
+    with pytest.raises(ValueError, match="below the base"):
+        async with host(lambda _request: httpx.Response(200)).forward(
+            Forward("GET", path)
+        ):
+            pass
+
+
+async def test_output_file_reads_use_the_access_token_below_the_server_root() -> None:
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return respond(200, b"chart", content_type="text/plain; charset=utf-8")
+
+    async with host(answer, access_token="access-token") as upstream:
+        output = await ClientFiles(upstream.client).read_output_file(
+            "5-chart.txt", max_bytes=5
+        )
+        assert upstream.client.editor_access
+
+    (sent,) = seen
+    assert str(sent.url) == "http://127.0.0.1:2718/@file/5-chart.txt"
+    assert sent.headers["authorization"] == "Bearer access-token"
+    assert output == ("text/plain; charset=utf-8", b"chart")
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [(200, b""), (200, b"char"), (200, b"charts"), (404, b"")],
+)
+async def test_a_host_that_cannot_supply_an_output_file_returns_none(
+    status: int, body: bytes
+) -> None:
+    async with host(
+        lambda _request: respond(status, body), access_token="access-token"
+    ) as upstream:
+        files = ClientFiles(upstream.client)
+        assert await files.read_output_file("5-chart.txt", max_bytes=10) is None
+
+
+@pytest.mark.parametrize("status", [302, 401, 403, 503])
+async def test_an_unexpected_upstream_file_status_is_an_upstream_failure(
+    status: int,
+) -> None:
+    async with host(
+        lambda _request: respond(status), access_token="access-token"
+    ) as upstream:
+        files = ClientFiles(upstream.client)
+        with pytest.raises(Unreachable, match=f"HTTP {status}"):
+            await files.read_output_file("5-chart.txt", max_bytes=10)
+
+
+async def test_file_reads_require_the_host_access_token() -> None:
+    async with host(lambda _request: respond(200, b"chart")) as upstream:
+        files = ClientFiles(upstream.client)
+        with pytest.raises(Unsupported, match="access token"):
+            await files.read_output_file("5-chart.txt", max_bytes=10)
+        with pytest.raises(Unsupported, match="access token"):
+            await files.read_public_file(NOTEBOOK, "public/style.css", max_bytes=10)
+
+
+async def test_an_oversized_output_file_is_rejected_before_contacting_the_host() -> (
+    None
+):
+    def answer(_request: httpx.Request) -> httpx.Response:
+        pytest.fail("The host received an oversized file request")
+
+    async with host(answer, access_token="access-token") as upstream:
+        files = ClientFiles(upstream.client)
+        with pytest.raises(FileTooLarge, match="4 bytes"):
+            await files.read_output_file("5-chart.txt", max_bytes=4)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "@file/5-other.txt",
+        "public/../report.py",
+        "public/%2e%2e/report.py",
+        "public/..\\report.py",
+    ],
+)
+async def test_public_file_reads_refuse_paths_outside_the_public_directory(
+    path: str,
+) -> None:
+    def answer(_request: httpx.Request) -> httpx.Response:
+        pytest.fail("The host received a request for a path outside public/")
+
+    async with host(answer, access_token="access-token") as upstream:
+        files = ClientFiles(upstream.client)
+        assert await files.read_public_file(NOTEBOOK, path, max_bytes=64) is None
+
+
+async def test_a_notebook_id_stays_in_one_path_segment() -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        assert request.url.raw_path == (
+            b"/api/marimo/v1/notebooks/report%3Fdraft%23a%2Fb%2520/events"
+        )
+        return respond(
+            200,
+            b"id: e-2\nevent: ready\ndata: {}\n\n",
+            content_type="text/event-stream",
+        )
+
+    async with host(answer) as upstream:
+        snapshot = await upstream.notebook(protocol.NotebookId("report?draft#a/b%20"))
+    assert snapshot.cursor == "e-2"
+
+
+async def test_a_stream_sends_its_cursor_kinds_and_run() -> None:
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return respond(
+            200,
+            b"id: e-2\nevent: ready\ndata: {}\n\n",
+            content_type="text/event-stream; charset=utf-8",
+        )
+
+    async with host(answer).events(
+        NOTEBOOK,
+        cursor="e-1",
+        kinds=("run", "execution"),
+        run_id=protocol.RunId("run-1"),
+    ) as frames:
+        events = [frame.event async for frame in frames]
+
+    (sent,) = seen
+    assert sent.url.params == httpx.QueryParams(
+        {"kinds": "run,execution", "run_id": "run-1"}
+    )
+    assert sent.headers["last-event-id"] == "e-1"
+    assert events == ["ready"]
+
+
+async def test_a_stream_attaches_with_studio_s_own_identity() -> None:
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return respond(
+            200,
+            b"id: e-2\nevent: ready\ndata: {}\n\n",
+            content_type="text/event-stream",
+        )
+
+    async with host(answer).events(NOTEBOOK) as frames:
+        [frame async for frame in frames]
+
+    (sent,) = seen
+    assert is_own(sent.headers["marimo-attachment-identity"])
+
+
+class Stalled(httpx.AsyncByteStream):
+    """A stream that sends its snapshot, then nothing, not even a ping."""
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield b"id: e-1\nevent: ready\ndata: {}\n\n"
+        await anyio.Event().wait()
+
+
+async def test_a_stream_that_stays_silent_times_out() -> None:
+    upstream = MarimoHost.connect(
+        API,
+        "host-token",
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(
+                200, stream=Stalled(), headers={"content-type": "text/event-stream"}
+            )
+        ),
+        silence=0.1,
+    )
+
+    events: list[str] = []
+    with pytest.raises(TimedOut):
+        async with upstream.events(NOTEBOOK) as frames:
+            async for frame in frames:
+                events.append(frame.event)
+
+    assert events == ["ready"]
+
+
+async def test_a_refused_stream_raises_its_problem() -> None:
+    upstream = host(
+        problem(
+            400,
+            {
+                "type": "urn:marimo:problem:invalid-request",
+                "status": 400,
+                "title": "Invalid request",
+            },
+        )
+    )
+
+    with pytest.raises(Rejected) as rejected:
+        async with upstream.events(kinds=("nope",)):
+            pass
+
+    assert isinstance(rejected.value.problem, protocol.InvalidRequestProblem)
+
+
+async def test_a_stream_answered_with_another_media_type_is_refused() -> None:
+    upstream = host(lambda _request: httpx.Response(200, json={}))
+
+    with pytest.raises(Unreachable):
+        async with upstream.events():
+            pass

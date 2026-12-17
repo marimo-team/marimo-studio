@@ -1,6 +1,6 @@
 # System tools for developing marimo-studio, installed from conda-forge.
 # uv owns the Python environment (uv.lock) and pnpm owns JavaScript
-# (pnpm-lock.yaml). Make and scripts/python-test.sh run the commands that need
+# (pnpm-lock.yaml). Make and scripts/test-python.ts run the commands that need
 # these tools through `pixi run`, which activates the environment.
 [workspace]
 name = "marimo-studio"
@@ -15,3 +15,5 @@ quarto = ">=1.9.38"
 # The LaTeX view provider compiles documents with Tectonic, which fetches the
 # TeX packages a document uses from its pinned bundle.
 tectonic = ">=0.15"
+# tear runs the TypeScript model tests (`pnpm test:tear`) in Bun.
+bun = ">=1.4"

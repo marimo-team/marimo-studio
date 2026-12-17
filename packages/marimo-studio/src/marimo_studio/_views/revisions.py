@@ -1,14 +1,13 @@
-"""Capture notebook source and published artifacts for presentation.
+"""Capture notebook source and published artifacts for validation.
 
 Capture hashes the saved notebook, Studio configuration, and cell bindings,
 then pairs each selected view with a leased immutable artifact and an explicit
-presentation revision. Consumers compare those revisions when later evidence
+revision. Consumers compare those revisions when later evidence
 must still belong to the source they observed.
 
-Artifact leases transfer explicitly to the presentation owner and remain open
-for as long as that revision may be requested. Capture can build current source
-or retain an existing publication, which gives presentation and validation
-services a precise last-working fallback when a new build fails.
+The snapshot holds its artifact leases until it closes. When a build fails,
+capture retains the existing publication, which gives validation a precise
+last-working fallback.
 """
 
 from __future__ import annotations
@@ -24,9 +23,9 @@ from marimo_studio._artifacts.records import ViewArtifact
 from marimo_studio._artifacts.retention import ArtifactLease, lease_published_artifact
 from marimo_studio._filesystem.files import FileTree
 from marimo_studio._filesystem.settle import while_unchanged
-from marimo_studio._processes.provider_operation import raise_process_cleanup
+from marimo_studio._processes.supervisor import raise_process_cleanup
 from marimo_studio._views.build import publish_view
-from marimo_studio._views.inspection import (
+from marimo_studio._views.project_inspection import (
     inspect_view_project_sync,
     project_provenance,
 )
@@ -61,10 +60,8 @@ def _configuration_identity(studio: StudioWorkspace) -> tuple[object, ...]:
         str(studio.notebook),
         str(studio.view_root),
         studio.default_view,
-        studio.default_runtime,
-        studio.runtimes,
-        studio.preserve_session,
-        studio.show_cell_logs,
+        studio.default_host,
+        studio.hosts,
         tuple(
             (
                 name,
@@ -72,9 +69,6 @@ def _configuration_identity(studio: StudioWorkspace) -> tuple[object, ...]:
                 project.provider,
             )
             for name, project in studio.views.items()
-        ),
-        tuple(
-            (alias, str(reference)) for alias, reference in sorted(studio.cells.items())
         ),
     )
 
@@ -109,14 +103,6 @@ def _presentation_source(studio: StudioWorkspace) -> tuple[str, tuple[object, ..
         return notebook_source, (_configuration_identity(studio), source_identity)
 
     return while_unchanged(studio.notebook, read)
-
-
-def capture_source_revisions(
-    studio: StudioWorkspace,
-    view_names: tuple[str, ...] | None = None,
-) -> dict[str, str]:
-    """Hash current notebook, configuration, and declared provider inputs."""
-    return capture_source_snapshot(studio, view_names).revisions
 
 
 @dataclass(frozen=True)
@@ -212,10 +198,6 @@ class PresentationSourceSnapshot:
     def artifacts(self) -> dict[str, ViewArtifact]:
         return {name: lease.artifact for name, lease in self.leases.items()}
 
-    def take_lease(self, view_name: str) -> ArtifactLease:
-        """Transfer one view artifact to a longer-lived presentation owner."""
-        return self.leases.pop(view_name)
-
     def close(self) -> None:
         leases = tuple(self.leases.values())
         self.leases.clear()
@@ -300,37 +282,6 @@ def capture_presentations(
             notebook_source=notebook_source,
             base_identity=base_identity,
             build_failures=build_failures,
-        )
-    except BaseException as error:
-        retained = tuple(leases.values())
-        leases.clear()
-        _close_leases(retained, error)
-        raise error
-
-
-def capture_published_presentations(
-    studio: StudioWorkspace,
-    view_names: tuple[str, ...] | None = None,
-    *,
-    profile: BuildProfile = "development",
-) -> PresentationSourceSnapshot | None:
-    """Capture existing publications without running providers."""
-    selected = _selected_views(studio, view_names)
-    notebook_source, base_identity = _presentation_source(studio)
-    leases: dict[str, ArtifactLease] = {}
-    try:
-        for name in selected:
-            lease = lease_published_artifact(studio.views[name], profile)
-            if lease is None:
-                retained = tuple(leases.values())
-                leases.clear()
-                _close_leases(retained)
-                return None
-            leases[name] = lease
-        return PresentationSourceSnapshot(
-            leases=leases,
-            notebook_source=notebook_source,
-            base_identity=base_identity,
         )
     except BaseException as error:
         retained = tuple(leases.values())

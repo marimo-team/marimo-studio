@@ -18,10 +18,6 @@ Either directory holds one folder per notebook, named by a hash of the
 resolved notebook path, so notebooks and checkouts never share state. Without
 either setting, the state root is ``studio/<notebook-stem>/`` in marimo's
 output directory for the notebook.
-
-Catalogs created by Studio 0.3.0 and earlier live at
-``__marimo__/studio/<notebook-stem>/``. That is also their default state root,
-so each view keeps its state inside its project.
 """
 
 from __future__ import annotations
@@ -32,7 +28,6 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from marimo_studio._filesystem.names import is_temporary_name
 from marimo_studio._filesystem.paths import (
     PORTABLE_PATH_COMPONENT_MAX_BYTES,
     validate_portable_path_component,
@@ -62,46 +57,11 @@ def _stem(notebook: Path) -> str:
     return notebook.stem
 
 
-def _is_view_project(directory: Path) -> bool:
-    # Discovery refuses links, so a linked folder or manifest names no view.
-    manifest = directory / VIEW_MANIFEST
-    return (
-        not is_temporary_name(directory.name)
-        and not directory.is_symlink()
-        and not manifest.is_symlink()
-        and manifest.is_file()
-    )
-
-
-def holds_views(directory: Path) -> bool:
-    """Return whether ``directory`` contains at least one view project."""
-    try:
-        return any(_is_view_project(child) for child in directory.iterdir())
-    except (FileNotFoundError, NotADirectoryError):
-        return False
-    except OSError as error:
-        raise ConfigurationError(f"View folder is unavailable: {directory}") from error
-
-
 def default_view_root(notebook: Path) -> Path:
-    """Return the catalog Studio uses when configuration sets no ``view_root``.
-
-    New catalogs go to ``studio/<stem>/``. A catalog that already holds views
-    at the Studio 0.3.0 location, ``__marimo__/studio/<stem>/``, stays there.
-    Views in both folders are ambiguous, so Studio asks the person to choose.
-    """
+    """Return the catalog Studio uses when configuration sets no ``view_root``:
+    ``studio/<stem>/`` beside the notebook."""
     path = notebook.expanduser().resolve()
-    stem = _stem(path)
-    current = path.parent / STUDIO_DIRECTORY / stem
-    legacy = path.parent / MARIMO_DIRECTORY / STUDIO_DIRECTORY / stem
-    if not holds_views(legacy):
-        return current
-    if holds_views(current):
-        raise ConfigurationError(
-            f"Views for {path.name} exist in both {current} and {legacy}. "
-            f"Move the views you keep into {current}, then remove {legacy}."
-        )
-    return legacy
+    return path.parent / STUDIO_DIRECTORY / _stem(path)
 
 
 def notebook_output_directory(notebook: Path) -> Path:
@@ -173,10 +133,7 @@ class CatalogLocations:
             digest = hashlib.sha256(os.fsencode(notebook)).hexdigest()[:32]
             return cls(notebook, view_root, base / digest, base)
         base = notebook_output_directory(notebook)
-        root = base / STUDIO_DIRECTORY / _stem(notebook)
-        if os.path.realpath(root) == os.path.realpath(view_root):
-            return cls.inside_views(notebook, view_root)
-        return cls(notebook, view_root, root, base)
+        return cls(notebook, view_root, base / STUDIO_DIRECTORY / _stem(notebook), base)
 
     @classmethod
     def inside_views(cls, notebook: Path, view_root: Path) -> CatalogLocations:

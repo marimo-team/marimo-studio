@@ -1,13 +1,15 @@
 # Contributing
 
-Marimo Studio accepts focused changes that preserve the notebook, view,
-artifact, projection, and runtime ownership boundaries.
+Marimo Studio accepts focused changes that keep its ownership split with
+marimo: marimo owns the notebook, its runtime, and its results, and Studio
+owns view projects, builds, the gateway, the page runtime, and the shell.
 
 ## Before you start
 
 - Read [README.md](README.md) for the product model.
-- Read the [contributor guide](development_docs/README.md) and [architecture
-  map](development_docs/architecture.md) before changing lifecycle or ownership.
+- Read the [contributor guide](development_docs/README.md) and
+  [architecture](development_docs/architecture.md) before changing lifecycle
+  or ownership.
 - Report suspected vulnerabilities through [SECURITY.md](SECURITY.md).
 
 ## Set up
@@ -15,40 +17,42 @@ artifact, projection, and runtime ownership boundaries.
 The repository uses Python, `uv`, Node.js, pnpm, Deno, Chromium, and
 [pixi](https://pixi.prefix.dev/). Their supported versions are declared in
 `pyproject.toml`, `package.json`, `pixi.toml`, and the lockfiles. Install uv,
-Node.js, and pixi first, then run `corepack enable pnpm` so Node.js provides the
-pnpm version that `package.json` pins. Node.js 25 and newer ship without
-Corepack, so install it there with `npm install --global corepack`.
+Node.js 26, and pixi first. Node.js 26 ships without Corepack, so install it,
+then enable the pnpm version that `package.json` pins:
 
-```console
-make setup
+```sh
+npm install --global corepack  # Install the package manager launcher
+corepack enable pnpm           # Use the pnpm version pinned by this repo
+pnpm bootstrap                 # Prepare the workspace and browser assets
 ```
 
 Use focused package tests while working. Run the repository gates before asking
-for review. `make check` also runs [ShellCheck](https://www.shellcheck.net/),
-which you install separately, for example with `pixi global install shellcheck`:
+for review:
 
-```console
-make check
-make build
-make e2e
-make package
+```sh
+pnpm check    # Run lint, type checks, and tests
+pnpm package  # Build and verify the Python distributions
 ```
 
-For public documentation changes, also run:
+For gateway, upstream, capability, or render changes, also run the live
+profile against the pinned marimo host. For public documentation changes,
+build the site:
 
-```console
-make docs-build
+```sh
+node scripts/test-python.ts --profile live  # Test against a running marimo host
+pnpm docs:build                             # Export examples and check the site
 ```
 
 ## Keep changes inside the owning boundary
 
-- Marimo integration belongs in `marimo_studio._compat` and
-  `packages/marimo-frontend`.
-- View providers describe source and build browser files. Core owns validation,
-  publication, projection authorization, and workspace state.
-- Browser records belong in `packages/protocol`.
-- Public behavior needs a contract test through the Python API, CLI, file,
-  protocol, package, or browser boundary that users depend on.
+- Studio reaches marimo only over the host protocol. Imports from `marimo`
+  fail the lint.
+- View providers describe source and build browser files. Studio owns
+  validation, publication, grants, and workspace state.
+- Wire shapes belong in `packages/protocol`. Regenerate the Python models
+  with `pnpm protocol:generate`.
+- Public behavior needs a contract test through the Python API, CLI, HTTP
+  route, stream, file, package, or browser boundary that users depend on.
 
 Read [Frontend development](development_docs/frontend.md) for browser changes and
 [Release workflow](development_docs/releasing.md) for distribution changes.

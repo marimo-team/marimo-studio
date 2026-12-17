@@ -3,20 +3,19 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
-from marimo_studio._browser_client.records import ShowResult
 from marimo_studio._cli.diagnostics import diagnostics
 from marimo_studio._cli.environment import (
-    environment_command,
     pixi_run_command,
     shell_command,
 )
 from marimo_studio._cli.print import echo, green, light_blue, red, yellow
-from marimo_studio._delivery.export import StaticExportResult
-from marimo_studio._delivery.preflight import StaticPreflightReport
-from marimo_studio._notebook.inspection import InspectionResult
-from marimo_studio._validation.records import ValidationReport
+from marimo_studio._delivery.export import ExportResult
+from marimo_studio._notebook.records import CellRun, InspectionResult
+from marimo_studio._upstream.port import Target
 from marimo_studio._views.overview import StudioOverview
 from marimo_studio._views.records import (
     ViewCatalog,
@@ -24,9 +23,8 @@ from marimo_studio._views.records import (
     ViewInspection,
     ViewSetupResult,
 )
-from marimo_studio._workspace.models import BindingResult
+from marimo_studio._views.validation.records import ValidationReport
 from marimo_studio._workspace.python_project import project_environment
-from marimo_studio._workspace.tools import declares_pixi_environment
 
 
 def _location(path: object, line: int | None, column: int | None) -> str:
@@ -66,6 +64,97 @@ def echo_json(value: Any) -> None:
     diagnostics().write_result(json.dumps(value, indent=2, sort_keys=True))
 
 
+def render_served(
+    api: str,
+    record: Path,
+    studio: str | None,
+    views: Sequence[tuple[str, str]],
+    *,
+    notebook: str | None = None,
+) -> None:
+    """Write the link that opens the Studio shell, the link that opens each
+    view alone, the marimo editor of a host Studio started, and where the
+    Studio API answers."""
+    if studio is not None:
+        echo(f"{green('Open')} Studio at {studio}")
+    for name, url in views:
+        echo(f"  {light_blue('view')} {name} {url}")
+    if notebook is not None:
+        echo(f"  {light_blue('notebook')} {notebook}")
+    echo(f"{green('Serving')} the Studio API at {api}")
+    echo(f"  {light_blue('record')} {record}")
+    echo("Press Ctrl+C to stop.", err=True)
+
+
+def render_site(url: str, views: Sequence[tuple[str, str]]) -> None:
+    """Write the default site page and each page's launch link."""
+    echo(f"{green('Open')} {url}")
+    for name, address in views:
+        echo(f"  {light_blue('page')} {name} {address}")
+    echo("Press Ctrl+C to stop.", err=True)
+
+
+def render_site_export(site: Path, output: Path) -> None:
+    """Write where the site's exported pages were published."""
+    echo(f"{green('Exported')} {site} to {output}")
+    echo(
+        "Serve the folder over HTTP to open it, for example with "
+        f"`python -m http.server --directory {output}`."
+    )
+
+
+def render_site_targets(targets: Sequence[Target]) -> None:
+    """Write attachable notebooks without host credentials."""
+    if not targets:
+        echo("No running notebooks found. Start a local marimo host and try again.")
+        return
+    for target in targets:
+        location = f" {target.path}" if target.path is not None else ""
+        echo(
+            f"{light_blue(target.name)} {target.host_id} {target.notebook_id}{location}"
+        )
+
+
+def render_readers(
+    url: str,
+    views: Sequence[tuple[str, str]],
+    *,
+    listening: str,
+    password: Path | None,
+    max_readers: int,
+    idle_timeout: float,
+) -> None:
+    """Write where readers open the views, how they sign in, and how many
+    reader hosts may run."""
+    echo(f"{green('Serving')} the views to readers at {url}")
+    for name, address in views:
+        echo(f"  {light_blue('view')} {name} {address}")
+    echo(f"  {light_blue('listening')} {listening}")
+    if password is None:
+        echo(f"  {light_blue('sign in')} none: anyone who reaches {url} reads")
+    else:
+        echo(f"  {light_blue('sign in')} the password in {password}")
+    echo(
+        f"  {light_blue('readers')} at most {max_readers}, each reclaimed after "
+        f"{idle_timeout:g} s without a page open"
+    )
+    echo("Press Ctrl+C to stop.", err=True)
+
+
+def render_export(result: ExportResult) -> None:
+    """Write where an export is, what it holds, and how to open it."""
+    echo(
+        f"{green('Exported')} {result.view} to {result.output} "
+        f"({result.files} files, {result.size:,} bytes)"
+    )
+    for warning in result.warnings:
+        echo(f"  {yellow('warning')} {warning.code}: {warning.message}")
+    echo(
+        "Serve the folder over HTTP to open it, for example with "
+        f"`python -m http.server --directory {result.output}`."
+    )
+
+
 def _echo_next_command(action: str, command: str) -> None:
     if diagnostics().emit(
         code="next-command",
@@ -85,39 +174,6 @@ def render_view_setup(result: ViewSetupResult) -> None:
         echo(f"  {light_blue('create')} {path}")
     for path in result.updated:
         echo(f"  {light_blue('update')} {path}")
-    render_view_next_command(result)
-
-
-def render_view_next_command(result: ViewSetupResult) -> None:
-    """Show the next command after a completed view creation."""
-    if result.dry_run:
-        return
-    project = project_environment(result.notebook)
-    if project is None:
-        sandbox = (
-            "--sandbox=pixi"
-            if declares_pixi_environment(result.notebook)
-            else "--sandbox"
-        )
-        command = _uvx_command(
-            result.launch_requirements,
-            ["marimo", "edit", str(result.notebook), sandbox, "--watch"],
-        )
-    elif project.manager == "pixi":
-        command = shell_command(
-            pixi_run_command(
-                project,
-                ["marimo", "edit", str(result.notebook), "--no-sandbox", "--watch"],
-            )
-        )
-    else:
-        command = shell_command(
-            environment_command(
-                result,
-                ["marimo", "edit", str(result.notebook), "--no-sandbox", "--watch"],
-            )
-        )
-    _echo_next_command("edit", command)
 
 
 def render_view_inspection(result: ViewInspection) -> None:
@@ -171,16 +227,10 @@ def render_status(result: StudioOverview) -> None:
         echo(f"  {light_blue('config')}{source} {result.config_path}")
     echo(f"  {light_blue('views')} {result.view_root}")
     echo(f"  {light_blue('build state')} {result.state_root}")
-    if result.default_runtime is not None:
-        echo(f"  {light_blue('runtime')} {result.default_runtime}")
-    if result.runtimes:
-        echo(f"  {light_blue('runtimes')} {', '.join(result.runtimes)}")
-    if result.persistence is not None:
-        echo(f"  {light_blue('persistence')} {result.persistence}")
-    if result.bindings:
-        echo(f"  {light_blue('aliases')}")
-        for alias, ref in sorted(result.bindings.items()):
-            echo(f"    {alias} {ref}")
+    if result.default_host is not None:
+        echo(f"  {light_blue('host')} {result.default_host}")
+    if result.hosts:
+        echo(f"  {light_blue('hosts')} {', '.join(result.hosts)}")
     for view in result.views:
         suffix = " (default)" if view.default else ""
         echo(f"  {light_blue(view.name)}{suffix}\n    {view.path}")
@@ -236,137 +286,36 @@ def emit_view_catalog(
     echo(f"  {light_blue('views')} {', '.join(catalog.views)}")
 
 
-def render_view_show(result: ShowResult) -> None:
-    """Write a completed browser view selection in human text."""
-    echo(f"{green('Showing')} view {result.view} in {result.client_id}")
-    echo(f"  {light_blue('session')} {result.session_id}")
-    echo(f"  {light_blue('preview')} {result.preview_url}")
-    echo(f"  {light_blue('frame')} {result.frame_selector}")
-
-
-def render_static_export(result: StaticExportResult) -> None:
-    """Write a static export result in human text."""
-    echo(f"{green('Exported')} {result.view} with {result.runtime} to {result.output}")
-    if result.cache_activity is not None:
-        activity = result.cache_activity
-        echo(
-            f"  {light_blue('marimo cache')} "
-            f"{activity.authored_hits} authored hits, "
-            f"{activity.authored_misses} authored misses"
-        )
-    preflight = result.preflight
-    echo(
-        f"  {light_blue('preflight')} "
-        f"{preflight.inspected_files}/{preflight.browser_files} browser sources, "
-        f"{preflight.references} references, "
-        f"{len(preflight.projections)} projections"
-    )
-    for issue in preflight.issues:
-        echo(f"    {issue.severity} {issue.code}: {issue.message}")
-        if issue.hint:
-            echo(f"      {light_blue('repair')} {issue.hint}")
-    for warning in result.warnings:
-        echo(f"  {yellow('warning')} {warning.code}: {warning.message}")
-    echo(f"  {light_blue('open')} {result.entrypoint}")
-    command = shell_command(
-        [
-            "python",
-            "-m",
-            "http.server",
-            "--bind",
-            "127.0.0.1",
-            "--directory",
-            str(result.output),
-        ]
-    )
-    echo(f"  {light_blue('serve')} {command}")
-
-
-def render_static_preflight(result: StaticPreflightReport) -> None:
-    """Write one completed static delivery preflight."""
-    echo(f"{green('Verified')} {result.view} with {result.runtime}")
-    echo(f"  {light_blue('files')} {result.files}")
-    echo(
-        f"  {light_blue('browser sources')} "
-        f"{result.inspected_files}/{result.browser_files}"
-    )
-    echo(f"  {light_blue('references')} {result.references}")
-    if result.projections:
-        echo(f"  {light_blue('projections')}")
-        for projection in result.projections:
-            target = projection.target or "dynamic target"
-            echo(f"    {projection.status:<21} {projection.projection} {target}")
-    if result.issues:
-        echo(f"  {light_blue('diagnostics')}")
-        for issue in result.issues:
-            source = issue.source
-            echo(
-                f"    {issue.severity} {issue.code}: {issue.message} "
-                f"({_location(source.path, source.line, source.column)})"
-            )
-            if issue.hint:
-                echo(f"      {light_blue('repair')} {issue.hint}")
-
-
-def render_binding(result: BindingResult) -> None:
-    """Write a cell binding result in human text."""
-    if result.previous_ref == result.cell.ref:
-        echo(f"{result.alias} already points to cell {result.cell.index}")
-        return
-    verb = "Would bind" if result.dry_run else "Bound"
-    echo(
-        f"{green(verb)} {result.alias} to cell {result.cell.index} "
-        f"({result.cell.source.start_line}-{result.cell.source.end_line})"
-    )
-
-
-def _json_preview(value: object, *, limit: int = 160) -> str:
-    rendered = json.dumps(value, ensure_ascii=False, sort_keys=True)
-    return rendered if len(rendered) <= limit else rendered[: limit - 1] + "…"
-
-
 def render_inspection(result: InspectionResult) -> None:
-    """Write selected notebook cells and runtime values in human text."""
+    """Write selected notebook cells in human text."""
     notebook = result.notebook
-    cells = result.cells
-    runtime = result.runtime
     echo(f"{notebook.path} · {len(notebook.cells)} cells")
-    for position, cell in enumerate(cells):
+    for position, cell in enumerate(result.cells):
         if position:
             echo()
         name = cell.name or f"cell {cell.index}"
         kind = "output" if cell.has_output_expression else "compute"
-        echo(
-            f"{cell.index:>3}  {light_blue(f'{cell.runtime_id:<6}')} {kind:<7} "
-            f"line {cell.source.start_line:<4} {name}"
-        )
+        echo(f"{cell.index:>3}  {kind:<7} line {cell.source.start_line:<4} {name}")
         echo(f"     {cell.ref}")
         if cell.definitions:
             echo(f"     defines: {', '.join(cell.definitions)}")
-        if runtime is not None:
-            runtime_cell = runtime.cells[cell.runtime_id]
-            echo(f"     runtime: {runtime_cell.status or 'missing'}")
-            outputs = ", ".join(
-                (
-                    f"{output.channel}:{output.mimetype}"
-                    + (" (empty)" if output.empty else "")
-                )
-                for output in runtime_cell.outputs
-            )
-            echo(f"     outputs: {outputs or 'none'}")
-            if runtime_cell.errors:
-                echo(f"     error: {runtime_cell.errors[0]}")
-    if runtime is not None:
-        values = runtime.values
-        echo(f"\n{light_blue('Values')}")
-        for name, value in values.values.items():
-            echo(f"  {name} = {_json_preview(value)}")
-        if not values.values:
-            echo("  none")
-        if values.errors:
-            echo(f"\n{red('Value errors')}")
-            for name, error in values.errors.items():
-                echo(f"  {name}: {error.code}: {error.message}")
+        if result.runtime is not None:
+            _render_cell_run(result.runtime.cells.get(cell.ref))
+
+
+def _render_cell_run(run: CellRun | None) -> None:
+    if run is None:
+        absent = yellow("the running notebook holds no cell with this source")
+        echo(f"     runtime: {absent}")
+        return
+    state = run.outcome or run.status or "not run"
+    shown = f" · {run.output}" if run.output else ""
+    echo(f"     runtime: {state}{shown}")
+    for error in run.errors:
+        echo(f"     {red('error')}: {error}")
+    for variable in run.variables:
+        preview = "" if variable.preview is None else f" = {variable.preview}"
+        echo(f"     {variable.name}: {variable.type or 'unknown type'}{preview}")
 
 
 def _render_check(record: object) -> None:
@@ -399,7 +348,7 @@ def _render_check(record: object) -> None:
 
 
 def render_validation(report: ValidationReport) -> None:
-    """Write progressive validation evidence in human text."""
+    """Write validation evidence in human text."""
     state = green("READY") if report.ok else red("NEEDS REPAIR")
     echo(f"{state} {report.notebook}")
     echo(f"  {light_blue('level')} {report.level}")
@@ -407,9 +356,7 @@ def render_validation(report: ValidationReport) -> None:
         echo(f"  {light_blue('view')} {report.view}")
     for stage in ("static", "runtime"):
         evidence = report.evidence.get(stage)
-        if not isinstance(evidence, dict):
-            continue
-        checks = evidence.get("checks")
+        checks = evidence.get("checks") if isinstance(evidence, dict) else None
         if isinstance(checks, list):
             for check in checks:
                 _render_check(check)

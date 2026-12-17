@@ -1,4 +1,6 @@
-import { nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
+import type { Ref } from "vue";
+
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { useSidebarCollapsed } from "../sidebar-collapse.ts";
 

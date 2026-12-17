@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import sys
-from importlib.metadata import version
 
 import click
 
 from marimo_studio._cli.commands.doctor import doctor
 from marimo_studio._cli.commands.notebook import notebook
+from marimo_studio._cli.commands.open import demo, open_
+from marimo_studio._cli.commands.serve import serve
+from marimo_studio._cli.commands.site import site
 from marimo_studio._cli.commands.starters import starters
 from marimo_studio._cli.commands.status import status
 from marimo_studio._cli.commands.validate import validate
@@ -22,20 +24,16 @@ from marimo_studio._cli.output import echo_error
 from marimo_studio._workspace.tools import command_installs
 from marimo_studio.errors import MarimoStudioError
 
-_STUDIO_REQUIREMENT = f"marimo-studio=={version('marimo-studio')}"
-
 
 @click.group(
     cls=ColoredGroup,
     context_settings={"help_option_names": ["-h", "--help"]},
-    epilog=f"""\b
+    epilog="""\b
 Examples:
+  marimo-studio open analysis.py
   marimo-studio status --target analysis.py
   marimo-studio view create dashboard --target analysis.py
-
-\b
-Open a notebook with Studio:
-  uvx --with {_STUDIO_REQUIREMENT} marimo edit analysis.py --sandbox --watch
+  marimo-studio view build dashboard --target analysis.py
 """,
     no_args_is_help=True,
 )
@@ -48,8 +46,12 @@ def cli(context: click.Context) -> None:
     context.with_resource(command_installs())
 
 
+cli.add_command(demo)
 cli.add_command(doctor)
 cli.add_command(notebook)
+cli.add_command(open_)
+cli.add_command(serve)
+cli.add_command(site)
 cli.add_command(starters)
 cli.add_command(status)
 cli.add_command(validate)
@@ -93,12 +95,6 @@ def _hint(error: MarimoStudioError, command: str | None) -> str:
         )
     if error.code in _GENERATION_CONFLICTS:
         return "Run the command again."
-    if error.code == "authentication-required" and not error.public_hint:
-        return (
-            "Set MARIMO_STUDIO_ACCESS_TOKEN to the server's access token, the "
-            "access_token value in the URL that marimo printed, then run the "
-            "command again."
-        )
     return error.public_hint
 
 

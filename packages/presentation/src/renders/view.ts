@@ -1,51 +1,35 @@
-import type { RenderRegion } from "@marimo-studio/protocol/render";
-import type { ProjectDiagnostic } from "@marimo-studio/protocol/view-project";
-
+import type { RenderDiagnostic, RenderFileRecord, RenderRecord } from "../api.ts";
 import type { RenderSurface } from "./regions.ts";
 
 import { openPdf } from "./pdf.ts";
 import { REGION_SLOT } from "./regions.ts";
 
-/** One file of a render's bundle, with the URL the page fetches it from. */
-export interface RenderFileRecord {
-  readonly path: string;
-  readonly mediaType: string;
-  readonly size: number;
-  readonly url: string;
-}
-
-/**
- * The bundle a render host shows. `main` and `preview` name files in
- * `files`, `absent` lists the targets read without a current result, and
- * `regions` locates the parts of the files that notebook results produced.
- */
-export interface RenderRecord {
-  readonly render: string;
-  readonly bundle: string;
-  readonly main: string;
-  readonly preview: string | null;
-  readonly files: readonly RenderFileRecord[];
-  readonly warnings: readonly ProjectDiagnostic[];
-  readonly absent: readonly string[];
-  readonly regions: readonly RenderRegion[];
-}
-
 interface Presented {
   readonly element: HTMLElement;
-  readonly surfaces: readonly RenderSurface[];
+  readonly surfaces: ReadonlyArray<RenderSurface>;
   resize(width: number): void;
   destroy(): void;
 }
 
 const PAGE_WIDTH = 920;
 const PAGE_GUTTER = 24;
+// At or below this content width pages run edge to edge and the toolbar
+// actions grow to thumb size.
+const NARROW = 640;
 const DESK = "color-mix(in srgb, CanvasText 7%, Canvas)";
 
+// Toolbar links take a thumb in a narrow container and on any touch screen,
+// such as a phone held sideways.
+const THUMB_LINKS = `.toolbar a:not([hidden]) { display: inline-flex; align-items: center; min-height: 44px;
+    padding: 0 16px; border: 1px solid color-mix(in srgb, CanvasText 18%, transparent);
+    border-radius: 8px; background: Canvas; color: CanvasText; font-size: 15px; font-weight: 500;
+    text-decoration: none; touch-action: manipulation; }`;
+
 const STYLE = `
-:host { display: block; }
+:host { display: block; container-type: inline-size; }
 :host([hidden]) { display: none; }
 .regions { position: relative; z-index: 1; height: 0; }
-.toolbar { display: flex; gap: 12px; align-items: center; justify-content: flex-end;
+.toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: flex-end;
   min-height: 1.4em; padding: 10px ${PAGE_GUTTER}px; font: 12px/1.4 system-ui, sans-serif;
   color: color-mix(in srgb, CanvasText 68%, transparent); }
 .toolbar [role="status"] { margin-right: auto; }
@@ -69,9 +53,19 @@ const STYLE = `
    up with the page column. */
 :is(.toolbar, .problems):has(~ .content .pages) { background: ${DESK};
   padding-inline: max(${PAGE_GUTTER}px, calc((100% - ${PAGE_WIDTH}px) / 2)); }
-.page { position: relative; width: 100%; background: white;
+.page { position: relative; width: 100%; justify-self: center; background: white;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.16), 0 0 0 1px rgb(0 0 0 / 0.05); }
 .page canvas { display: block; width: 100%; height: 100%; }
+@container (max-width: ${NARROW}px) {
+  .toolbar { gap: 8px; padding: 8px 12px; font-size: 13px; }
+  :is(.toolbar, .problems):has(~ .content .pages) { padding-inline: 12px; }
+  ${THUMB_LINKS}
+  .problems { padding-inline: 12px; }
+  .pages { gap: 12px; padding: 12px 0; }
+}
+@media (pointer: coarse) {
+  ${THUMB_LINKS}
+}
 .textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial;
   transform-origin: 0 0; --min-font-size: 1; --scale-round-x: 1px; --scale-round-y: 1px;
   --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
@@ -231,7 +225,9 @@ const present = async (
  * regions slot.
  */
 export class RenderView {
+  private readonly root: ShadowRoot;
   private readonly status = document.createElement("span");
+  private readonly open = document.createElement("a");
   private readonly download = document.createElement("a");
   private readonly problems = document.createElement("div");
   private readonly slot = document.createElement("slot");
@@ -245,16 +241,23 @@ export class RenderView {
 
   /** `presented` runs after markup added to or removed from the host swaps the presentation. */
   constructor(root: ShadowRoot, presented: () => void) {
+    this.root = root;
     const style = document.createElement("style");
     style.textContent = STYLE;
     const toolbar = document.createElement("div");
     toolbar.className = "toolbar";
     toolbar.setAttribute("part", "toolbar");
     this.status.setAttribute("role", "status");
+    // A phone opens a PDF in its own viewer, which zooms and searches it.
+    this.open.textContent = "Open";
+    this.open.target = "_blank";
+    this.open.rel = "noopener";
+    this.open.hidden = true;
+    this.open.setAttribute("part", "open");
     this.download.textContent = "Download";
     this.download.hidden = true;
     this.download.setAttribute("part", "download");
-    toolbar.append(this.status, this.download);
+    toolbar.append(this.status, this.open, this.download);
     this.problems.className = "problems";
     this.problems.setAttribute("part", "problems");
     this.problems.setAttribute("role", "alert");
@@ -315,13 +318,15 @@ export class RenderView {
   private link(record: RenderRecord): void {
     const main = record.files.find((item) => item.path === record.main);
     this.download.hidden = main === undefined;
+    this.open.hidden = main?.mediaType !== "application/pdf";
     if (main) {
+      this.open.href = main.url;
       this.download.href = main.url;
       this.download.download = fileName(main.path);
     }
   }
 
-  showProblems(diagnostics: readonly ProjectDiagnostic[]): void {
+  showProblems(diagnostics: ReadonlyArray<RenderDiagnostic>): void {
     this.problems.replaceChildren(
       ...diagnostics.map((diagnostic) => {
         const article = document.createElement("article");
@@ -360,15 +365,20 @@ export class RenderView {
   }
 
   /** The surfaces of the stock presentation, or none while the page presents. */
-  surfaces(): readonly RenderSurface[] {
+  surfaces(): ReadonlyArray<RenderSurface> {
     return this.shown?.surfaces ?? [];
   }
 
-  /** Remove the presentation and forget the record, so markup changes show nothing. */
+  /**
+   * Remove the presentation and its controls and forget the record. The
+   * shadow root keeps a bare slot, so a host that shows a value next shows
+   * its own content alone.
+   */
   destroy(): void {
     this.requested = undefined;
     this.showing += 1;
     this.clear();
+    this.root.replaceChildren(document.createElement("slot"));
   }
 
   private clear(): void {
@@ -379,9 +389,10 @@ export class RenderView {
   }
 
   private width(): number {
-    // Pages draw at most PAGE_WIDTH wide, inside the gutters.
-    return this.content.clientWidth > 0
-      ? Math.min(PAGE_WIDTH, this.content.clientWidth - 2 * PAGE_GUTTER)
-      : PAGE_WIDTH;
+    const available = this.content.clientWidth;
+    if (available <= 0) {
+      return PAGE_WIDTH;
+    }
+    return Math.min(PAGE_WIDTH, available - (available <= NARROW ? 0 : 2 * PAGE_GUTTER));
   }
 }

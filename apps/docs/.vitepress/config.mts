@@ -1,15 +1,16 @@
+import type { HeadConfig, Plugin, UserConfig } from "vitepress";
+
 import { fileURLToPath } from "node:url";
-import { defineConfig, type HeadConfig, type Plugin, type UserConfig } from "vitepress";
+import { defineConfig } from "vitepress";
 import llmstxt from "vitepress-plugin-llms";
 
 import { glossaryLinks } from "./glossary.ts";
 import {
   authoringItems,
+  conceptItems,
   deliveryItems,
   exampleItems,
   headIcons,
-  integrationItems,
-  introductionItems,
   normalizeBasePath,
   projectItems,
   referenceItems,
@@ -17,13 +18,14 @@ import {
   startItems,
   withBasePath,
 } from "./routes.ts";
+import { shellNotes } from "./shell-notes.ts";
 import { sidebarCollapsedClass, sidebarStorageKey } from "./sidebar-state.ts";
 
 const repository = "https://github.com/marimo-team/marimo-studio";
 const siteUrl = new URL("https://marimo-team.github.io/marimo-studio/");
 const socialImage = new URL("og.png", siteUrl).href;
 const socialDescription =
-  "Compose the cells, outputs, and values of a marimo notebook into any document, from web pages and slide decks to typeset papers.";
+  "Build custom views from cell outputs and Python variables in your marimo kernel. Serve live views or export static files.";
 const basePath = normalizeBasePath(process.env.BASE_PATH);
 const publicDir = fileURLToPath(new URL("../public", import.meta.url));
 const publicPath = (path: string): string => withBasePath(basePath, path);
@@ -36,6 +38,7 @@ const canonicalUrl = (page: string): string => {
 };
 // SAFETY: vitepress-plugin-llms returns two Vite plugins whose standard hooks
 // are loaded and executed by this VitePress version during every docs build.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion
 const llmsPlugins = llmstxt({
   // The plugin appends the VitePress base, so the domain is the site origin.
   domain: siteUrl.origin,
@@ -79,6 +82,7 @@ export default defineConfig({
   lang: "en-US",
   lastUpdated: true,
   markdown: {
+    codeTransformers: [shellNotes],
     config: (md) => {
       md.use(glossaryLinks);
     },
@@ -86,11 +90,18 @@ export default defineConfig({
   sitemap: { hostname: siteUrl.href },
   srcDir: "../../docs",
   title: "marimo-studio",
-  transformHead({ description, page, title }): HeadConfig[] {
+  transformHead({ assets, description, page, title }): Array<HeadConfig> {
     const canonical = canonicalUrl(page);
     const pageDescription = description || socialDescription;
+    const fonts = assets.filter((asset) =>
+      /\/(?:rubik-latin-500|fira-mono-latin-400)-normal\.[\w-]+\.woff2$/.test(asset),
+    );
 
     return [
+      ...fonts.map((href): HeadConfig => [
+        "link",
+        { as: "font", crossorigin: "", href, rel: "preload", type: "font/woff2" },
+      ]),
       ["link", { href: canonical, rel: "canonical" }],
       ["meta", { property: "og:type", content: "website" }],
       ["meta", { property: "og:site_name", content: "marimo-studio" }],
@@ -105,7 +116,7 @@ export default defineConfig({
         "meta",
         {
           property: "og:image:alt",
-          content: "Notebook, view source, and Preview in Studio",
+          content: "A view beside its source in the Studio shell",
         },
       ],
       ["meta", { name: "twitter:title", content: title }],
@@ -128,10 +139,19 @@ export default defineConfig({
       light: "/brand/marimo-studio-lockup-horizontal-light.svg",
     },
     nav: [
-      { text: "Overview", link: routes.whatIsStudio },
-      { text: "Guide", link: routes.guide.index },
-      { text: "Examples", link: routes.examples.index },
-      { text: "Reference", link: routes.reference.index },
+      {
+        text: "Overview",
+        link: routes.whatIsStudio,
+        activeMatch: "^/(?:what-is-studio|how-studio-works)$",
+      },
+      { text: "Guides", link: routes.guide.index, activeMatch: "^/guide/" },
+      {
+        text: "Concepts",
+        link: routes.concepts.hostProtocol,
+        activeMatch: "^/concepts/",
+      },
+      { text: "Examples", link: routes.examples.index, activeMatch: "^/examples/" },
+      { text: "Reference", link: routes.reference.index, activeMatch: "^/reference/" },
       { text: "Project", items: projectItems },
     ],
     outline: [2, 3],
@@ -139,14 +159,14 @@ export default defineConfig({
     sidebar: {
       [routes.home]: [
         {
-          text: "Introduction",
-          collapsed: false,
-          items: introductionItems,
-        },
-        {
           text: "Start",
           collapsed: false,
           items: startItems,
+        },
+        {
+          text: "Concepts",
+          collapsed: false,
+          items: conceptItems,
         },
         {
           text: "Build views",
@@ -154,14 +174,9 @@ export default defineConfig({
           items: authoringItems,
         },
         {
-          text: "Share",
+          text: "Ship views",
           collapsed: false,
           items: deliveryItems,
-        },
-        {
-          text: "Integrations",
-          collapsed: false,
-          items: integrationItems,
         },
         { text: "Examples", link: routes.examples.index },
         { text: "Reference", link: routes.reference.index },

@@ -5,6 +5,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   documentationExampleFamilies as families,
   documentationExamplePages,
+  documentationExampleSource as source,
   documentationExampleWall as wall,
 } from "../../../examples.ts";
 
@@ -21,7 +22,10 @@ const columns = Array.from({ length: columnCount }, (_, index) => {
   return {
     pages: documentationExamplePages(family).map((page) => ({
       ...page,
-      href: withBase(`/examples/${family.slug}?view=${page.key}`),
+      // A notebook card opens the notebook's source, and a view card its embed.
+      href: page.notebook
+        ? `${source.repository}/blob/${source.revision}/${family.notebook}`
+        : withBase(`/examples/${family.slug}?view=${page.key}`),
       src: withBase(`/thumbnails/${page.path}.webp`),
     })),
     // 0 for the middle pair, 1 for the pair around it, and so on.
@@ -144,6 +148,7 @@ onBeforeUnmount(() => {
       class="studio-example-wall__pause"
       :aria-pressed="paused"
       aria-label="Pause the example wall"
+      :title="paused ? 'Resume scrolling' : 'Pause scrolling'"
       @click="paused = !paused"
     >
       <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -172,7 +177,7 @@ onBeforeUnmount(() => {
 
 .studio-example-wall__frame {
   position: relative;
-  height: clamp(320px, 46vw, 620px);
+  height: clamp(240px, 32vw, 440px);
   overflow: hidden;
   perspective: calc(var(--card) * var(--wall-perspective));
   perspective-origin: 50% 30%;
@@ -182,6 +187,18 @@ onBeforeUnmount(() => {
     linear-gradient(to bottom, transparent, #000 10%, #000 76%, transparent),
     linear-gradient(to right, transparent, #000 10%, #000 90%, transparent);
   mask-composite: intersect;
+}
+
+@media (min-width: 60rem) {
+  .studio-example-wall {
+    /* Keep the tilted columns wide and tall enough to cover the viewport. */
+    --card: max(14vw, 18svh, min(21vw, 320px));
+  }
+
+  .studio-example-wall__frame {
+    height: 100%;
+    min-height: 144px;
+  }
 }
 
 .studio-example-wall__plane {
@@ -240,8 +257,8 @@ onBeforeUnmount(() => {
   bottom: 8px;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   border-radius: 6px;
   color: var(--vp-c-text-3);
   transition:
@@ -290,15 +307,12 @@ onBeforeUnmount(() => {
   background: var(--studio-card-bg);
   color: inherit;
   text-decoration: none;
-  transition:
-    transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1),
-    border-color 0.3s ease;
+  transition: border-color 0.2s ease;
   -webkit-user-drag: none;
 }
 
 .studio-example-wall__card:hover {
   border-color: var(--studio-link);
-  transform: scale(1.03);
 }
 
 .studio-example-wall__header {
