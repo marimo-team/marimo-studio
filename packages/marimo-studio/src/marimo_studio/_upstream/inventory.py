@@ -58,20 +58,60 @@ def _output(media: protocol.Media | None) -> str:
     return media.mimetype
 
 
+def _recency(execution: protocol.Execution) -> tuple[bool, float]:
+    """Order a cell's executions: pending ones first, then by creation."""
+    created = execution.created_at
+    return (
+        not isinstance(execution.state, protocol.ExecutionCompleted),
+        float("-inf") if created is None else created.timestamp(),
+    )
+
+
 async def inventory(
     host: UpstreamHost, notebook_id: protocol.NotebookId
 ) -> list[dict[str, str]]:
     snapshot = await host.notebook(notebook_id)
     cells = {m.cell.id: m.cell for m in snapshot.messages("cell", protocol.CellMessage)}
-    variables = {
-        m.variable.name: m.variable
-        for m in snapshot.messages("variable", protocol.VariableMessage)
-    }
-    executions = {
-        m.execution.cell_id: m.execution
+    documents = snapshot.messages("document", protocol.DocumentMessage)
+    analyses = snapshot.messages("analysis", _AnalysisMessage)
+    definitions: dict[protocol.CellId, _CellAnalysis] = {}
+    if (
+        documents
+        and analyses
+        and analyses[-1].analysis.notebook_id == notebook_id
+        and analyses[-1].analysis.document_etag == documents[-1].document.etag
+    ):
+        definitions = analyses[-1].analysis.cells
+    every_execution = {
+        m.execution.id: m.execution
         for m in snapshot.messages("execution", protocol.ExecutionMessage)
-        if m.execution.cell_id in cells
     }
+    executions: dict[protocol.CellId, protocol.Execution] = {}
+    for execution in every_execution.values():
+        cell_id = execution.cell_id
+        if cell_id is None or cell_id not in cells:
+            continue
+        latest = executions.get(cell_id)
+        if latest is None or _recency(execution) > _recency(latest):
+            executions[cell_id] = execution
+
+    def defines(variable: protocol.Variable) -> bool:
+        execution = every_execution.get(variable.execution_id)
+        cell = (
+            definitions.get(execution.cell_id)
+            if execution and execution.cell_id
+            else None
+        )
+        return cell is not None and variable.name in cell.defs
+
+    # A retained scratch execution or another cell can bind a name too. The
+    # cell that currently defines it owns the name.
+    variables: dict[str, protocol.Variable] = {}
+    for message in snapshot.messages("variable", protocol.VariableMessage):
+        variable = message.variable
+        bound = variables.get(variable.name)
+        if bound is None or (defines(variable) and not defines(bound)):
+            variables[variable.name] = variable
     statuses: dict[protocol.ExecutionId, str] = {}
     consumers: dict[protocol.ExecutionId, list[protocol.ExecutionId]] = defaultdict(
         list
@@ -108,17 +148,6 @@ async def inventory(
         m.output.execution_id: m.output.media
         for m in snapshot.messages("output", protocol.OutputMessage)
     }
-    documents = snapshot.messages("document", protocol.DocumentMessage)
-    analyses = snapshot.messages("analysis", _AnalysisMessage)
-    definitions = {}
-    if (
-        documents
-        and analyses
-        and analyses[-1].analysis.notebook_id == notebook_id
-        and analyses[-1].analysis.document_etag == documents[-1].document.etag
-    ):
-        definitions = analyses[-1].analysis.cells
-
     rows: list[dict[str, str]] = []
     names = {
         name: {

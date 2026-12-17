@@ -133,3 +133,159 @@ async def test_variable_preview_is_bounded_printable_text(tmp_path: Path) -> Non
     assert row["preview"].isprintable()
     assert len(row["preview"]) <= 160
     assert row["status"] == "unknown"
+
+
+def _execution(
+    execution_id: str,
+    cell_id: str | None,
+    fingerprint: str,
+    *,
+    created_at: str | None,
+    completed: bool = True,
+) -> Frame:
+    state: dict[str, object] = (
+        {
+            "status": "completed",
+            "outcome": {"kind": "succeeded"},
+            "depends_on": {},
+            "started_at": None,
+            "completed_at": None,
+        }
+        if completed
+        else {"status": "queued"}
+    )
+    return _frame(
+        "execution",
+        id=execution_id,
+        cell_id=cell_id,
+        code_fingerprint=fingerprint,
+        caused_by_id=None,
+        created_at=created_at,
+        run_id=None,
+        runtime_id=None,
+        state=state,
+    )
+
+
+def _variable(execution_id: str, name: str, preview: str) -> Frame:
+    return _frame(
+        "variable",
+        id=f"{execution_id}:{name}",
+        execution_id=execution_id,
+        name=name,
+        preview=preview,
+        type=None,
+        revision={"execution_id": execution_id, "update": 0},
+    )
+
+
+@pytest.mark.anyio
+async def test_a_name_previews_the_binding_of_the_cell_that_defines_it(
+    tmp_path: Path,
+) -> None:
+    async with FakeHost(tmp_path) as fake:
+        notebook = fake.add_notebook("lab.py", ("_", "other"))
+        snapshot = await fake.notebook(notebook)
+    document = snapshot.messages("document", protocol.DocumentMessage)[0].document
+    source, other = snapshot.messages("cell", protocol.CellMessage)
+    frames = [
+        *snapshot.frames,
+        _frame(
+            "analysis",
+            notebook_id=notebook,
+            document_etag=document.etag,
+            cells={source.cell.id: {"defs": ["heads"]}, other.cell.id: {"defs": []}},
+        ),
+        _execution(
+            "source", source.cell.id, source.cell.code_fingerprint, created_at=None
+        ),
+        _execution("scratch", None, "scratch", created_at=None),
+        _execution(
+            "other", other.cell.id, other.cell.code_fingerprint, created_at=None
+        ),
+        _variable("source", "heads", "5"),
+        _variable("scratch", "heads", "99"),
+        _variable("other", "heads", "42"),
+    ]
+    host = AsyncMock(spec=UpstreamHost)
+    host.notebook.return_value = Snapshot(tuple(frames), snapshot.cursor)
+
+    rows = await inventory(host, notebook)
+
+    assert {
+        "kind": "variable",
+        "name": "heads",
+        "status": "ready",
+        "preview": "5",
+    } in rows
+
+
+@pytest.mark.anyio
+async def test_a_cell_queued_after_its_completed_execution_is_running(
+    tmp_path: Path,
+) -> None:
+    async with FakeHost(tmp_path) as fake:
+        notebook = fake.add_notebook("lab.py", ("chart",))
+        snapshot = await fake.notebook(notebook)
+    (chart,) = snapshot.messages("cell", protocol.CellMessage)
+    fingerprint = chart.cell.code_fingerprint
+    frames = [
+        *snapshot.frames,
+        _execution(
+            "rerun",
+            chart.cell.id,
+            fingerprint,
+            created_at="2026-12-17T10:00:02Z",
+            completed=False,
+        ),
+        _execution("first", chart.cell.id, fingerprint, created_at=None),
+        _frame(
+            "output",
+            id="o",
+            execution_id="first",
+            media={"mimetype": "text/plain", "data": "old"},
+        ),
+    ]
+    host = AsyncMock(spec=UpstreamHost)
+    host.notebook.return_value = Snapshot(tuple(frames), snapshot.cursor)
+
+    rows = await inventory(host, notebook)
+
+    assert rows == [
+        {"kind": "cell", "name": "chart", "status": "running", "preview": ""}
+    ]
+
+
+@pytest.mark.anyio
+async def test_a_cell_shows_its_latest_completed_execution(tmp_path: Path) -> None:
+    async with FakeHost(tmp_path) as fake:
+        notebook = fake.add_notebook("lab.py", ("chart",))
+        snapshot = await fake.notebook(notebook)
+    (chart,) = snapshot.messages("cell", protocol.CellMessage)
+    fingerprint = chart.cell.code_fingerprint
+    frames = [
+        *snapshot.frames,
+        _execution(
+            "new", chart.cell.id, fingerprint, created_at="2026-12-17T10:00:02Z"
+        ),
+        _execution(
+            "old", chart.cell.id, fingerprint, created_at="2026-12-17T10:00:01Z"
+        ),
+        *(
+            _frame(
+                "output",
+                id=f"{execution}:output",
+                execution_id=execution,
+                media={"mimetype": "text/plain", "data": execution},
+            )
+            for execution in ("new", "old")
+        ),
+    ]
+    host = AsyncMock(spec=UpstreamHost)
+    host.notebook.return_value = Snapshot(tuple(frames), snapshot.cursor)
+
+    rows = await inventory(host, notebook)
+
+    assert rows == [
+        {"kind": "cell", "name": "chart", "status": "ready", "preview": "new"}
+    ]
