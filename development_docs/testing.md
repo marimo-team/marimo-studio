@@ -195,18 +195,19 @@ pnpm --filter @marimo-studio/model-check test
 
 A save can reach disk before the browser receives its response. If the
 author keeps typing and the response gets lost, the next read may contain
-the earlier draft. Studio must recognize that write and save the newer
-draft against the revision it just read.
+the earlier draft, even after a save of a newer draft lost its response as
+well. Studio must recognize that write and save the newer draft against the
+revision it just read.
 
 [`LiveEdit.tla`](../tests/model-check/LiveEdit.tla) separates the steps
 that can overlap. Keep each action aligned with its owner.
 
-| Actions                                       | Owner                                                                                                                                                   |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Edit`, `Save`, `LoseResponse`, `Acknowledge` | [Document](../packages/studio/src/Document.ts) keeps the draft while a write or a later read confirms the saved text.                                   |
-| `Commit`                                      | [Authoring](../packages/marimo-studio/src/marimo_studio/_workspace_api/authoring.py) writes the file and requests a refresh before answering.           |
-| `Build`, `Finish`                             | [Development](../packages/marimo-studio/src/marimo_studio/_workspace_api/development.py) coalesces changes and retains the last publication on failure. |
-| `Launch`, `Ready`, `Late`                     | [Preview](../packages/studio/src/Preview.ts) keeps the visible frame until its current replacement announces itself.                                    |
+| Actions                                                           | Owner                                                                                                                                                   |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Edit`, `Save`, `LoseResponse`, `Acknowledge`, `Refuse`, `Reread` | [Document](../packages/studio/src/Document.ts) keeps the draft while a write or a later read confirms the saved text.                                   |
+| `Commit`                                                          | [Authoring](../packages/marimo-studio/src/marimo_studio/_workspace_api/authoring.py) writes the file and requests a refresh before answering.           |
+| `Build`, `Finish`                                                 | [Development](../packages/marimo-studio/src/marimo_studio/_workspace_api/development.py) coalesces changes and retains the last publication on failure. |
+| `Launch`, `Ready`, `Late`                                         | [Preview](../packages/studio/src/Preview.ts) keeps the visible frame until its current replacement announces itself.                                    |
 
 Run the three-edit model directly to see the state count or a failing trace.
 
