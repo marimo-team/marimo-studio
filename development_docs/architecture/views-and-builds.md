@@ -76,6 +76,17 @@ unless `view_root` names another folder, and build state in
 `state_dir`, select a state directory with one folder per notebook path
 hash.
 
+`ensure_artifact_root` in `_artifacts/store.py` writes a
+[`CACHEDIR.TAG`](https://bford.info/cachedir/) into the folder Studio owns,
+`__marimo__/studio/` or the notebook's folder in a state directory, beside a
+`.gitignore`, so Git and backup tools that honor the tag skip build state.
+Saved build state keys on content digests and the generation in `.owners/`,
+never on inodes or timestamps, so a restored notebook folder reuses the
+builds restored with it. A view restored without its build state reads as
+unbuilt until its next build. In a state directory the notebook's folder
+follows the notebook path, so a notebook restored to another path builds its
+views again.
+
 The configuration (`_workspace/config.py`) accepts `default`, `title`,
 `views`, `host`, `hosts`, `state_dir`, `view_root`, `attach`, `delivery`, and
 `sources`, with `provider_dependencies` in script metadata and `notebook` in

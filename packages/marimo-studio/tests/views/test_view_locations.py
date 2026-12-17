@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import stat
 import subprocess
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -845,3 +847,170 @@ def test_a_new_view_keeps_state_that_a_reader_still_holds(
         assert read_artifact_state(report, "development").state is None
     finally:
         lease.close()
+
+
+_CACHE_TAG_SIGNATURE = b"Signature: 8a477f597d28d172789f06886806bc55"
+
+
+def _restore(source: Path, target: Path, *, honor_cache_tags: bool = False) -> None:
+    """Copy a notebook folder the way a backup restore does.
+
+    Every file and folder gets a new inode and later timestamps.
+    ``honor_cache_tags`` keeps each ``CACHEDIR.TAG`` and skips the rest of its
+    folder, as backup tools that follow the specification do.
+    """
+
+    def skip(_directory: str, names: list[str]) -> list[str]:
+        if honor_cache_tags and "CACHEDIR.TAG" in names:
+            return [name for name in names if name != "CACHEDIR.TAG"]
+        return []
+
+    target.mkdir(exist_ok=True)
+    shutil.copy(source / "analysis.py", target / "analysis.py")
+    for folder in ("studio", "__marimo__"):
+        shutil.copytree(
+            source / folder, target / folder, copy_function=shutil.copy, ignore=skip
+        )
+    later = time.time() + 3600
+    for path in (target, *target.rglob("*")):
+        os.utime(path, (later, later))
+
+
+def _restore_in_place(folder: Path, *, honor_cache_tags: bool = False) -> None:
+    backup = folder / "backup"
+    backup.mkdir()
+    for name in ("analysis.py", "studio", "__marimo__"):
+        shutil.move(folder / name, backup / name)
+    _restore(backup, folder, honor_cache_tags=honor_cache_tags)
+
+
+def _published_document(project: CatalogProject) -> str | None:
+    lease = lease_published_artifact(project, "development")
+    if lease is None:
+        return None
+    with lease:
+        return lease.read_text(lease.artifact.document)
+
+
+def test_building_a_view_tags_its_build_state_folder_as_a_cache(
+    notebook_path: Path,
+) -> None:
+    _build(created_one_view(notebook_path).view("dashboard"))
+
+    output = notebook_path.parent / "__marimo__"
+    tag = output / "studio" / "CACHEDIR.TAG"
+    assert tag.read_bytes().startswith(_CACHE_TAG_SIGNATURE)
+    assert not (output / "CACHEDIR.TAG").exists()
+
+
+def test_a_host_state_directory_tags_each_notebook_folder(
+    notebook_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = tmp_path / "host-state"
+    monkeypatch.setenv("MARIMO_STUDIO_STATE_DIR", str(host))
+    project = created_one_view(notebook_path).view("dashboard")
+
+    _build(project)
+
+    tag = project.locations.state_root / "CACHEDIR.TAG"
+    assert tag.read_bytes().startswith(_CACHE_TAG_SIGNATURE)
+    assert not (host / "CACHEDIR.TAG").exists()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="symlink creation needs elevated Windows access"
+)
+def test_a_build_state_folder_that_cannot_be_tagged_still_builds(
+    notebook_path: Path,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.WARNING, logger="marimo.studio")
+    project = created_one_view(notebook_path).view("dashboard")
+    folder = notebook_path.parent / "__marimo__" / "studio"
+    folder.mkdir(parents=True)
+    folder.joinpath("CACHEDIR.TAG").symlink_to(tmp_path / "elsewhere")
+
+    _build(project)
+
+    assert _published_document(project) is not None
+    assert not (tmp_path / "elsewhere").exists()
+    assert any(
+        "Could not tag" in record.getMessage() and str(folder) in record.getMessage()
+        for record in caplog.records
+    )
+
+
+@pytest.mark.parametrize("place", ("new path", "same path"))
+def test_a_restored_notebook_folder_reuses_builds_and_rebuilds_edits(
+    notebook_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    place: str,
+) -> None:
+    revision = _build(created_one_view(notebook_path).view("dashboard"))
+    if place == "new path":
+        _restore(tmp_path, tmp_path / "restored")
+        notebook = tmp_path / "restored" / "analysis.py"
+    else:
+        _restore_in_place(tmp_path)
+        notebook = notebook_path
+    project = load_studio(notebook).view("dashboard")
+    builds = _count_provider_builds(monkeypatch, project)
+
+    assert _status(notebook)["views"]
+    assert _build(project) == revision
+    assert builds == []
+
+    document = project.root / "index.html"
+    document.write_text(
+        document.read_text(encoding="utf-8").replace(
+            "<body>", "<body><p>after restore</p>", 1
+        ),
+        encoding="utf-8",
+    )
+    assert _build(project) != revision
+    assert builds == ["dashboard"]
+    published = _published_document(project)
+    assert published is not None
+    assert "after restore" in published
+
+
+def test_views_can_be_created_renamed_and_removed_after_a_restore(
+    notebook_path: Path,
+    tmp_path: Path,
+) -> None:
+    created_one_view(notebook_path)
+    prepare_view(notebook_path, "report")
+    _build(load_studio(notebook_path).view("report"))
+    _restore(tmp_path, tmp_path / "restored")
+    notebook = tmp_path / "restored" / "analysis.py"
+
+    prepare_view(notebook, "extra")
+    renamed = rename_view(load_studio(notebook), "report", "summary")
+    _build(renamed.view("summary"))
+    remaining = delete_view(load_studio(notebook), "extra")
+
+    assert set(remaining.views) == {"dashboard", "summary"}
+    assert _published_document(remaining.view("summary")) is not None
+
+
+def test_a_backup_that_honors_cache_tags_keeps_views_and_drops_build_state(
+    notebook_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = created_one_view(notebook_path).view("dashboard")
+    _build(project)
+
+    _restore_in_place(notebook_path.parent, honor_cache_tags=True)
+
+    project = load_studio(notebook_path).view("dashboard")
+    assert project.manifest.is_file()
+    assert not project.artifacts.exists()
+    assert _published_document(project) is None
+    builds = _count_provider_builds(monkeypatch, project)
+    _build(project)
+    assert builds == ["dashboard"]
+    assert _published_document(project) is not None
