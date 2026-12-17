@@ -74,16 +74,31 @@ tests explore.
 inside marimo's server, built as `dock.js` by `apps/browser/src/dock.ts`. It
 exchanges the page's dock key for where Studio stands, resolves the shell's
 link against the exchange's URL, which keeps a link on the editor's origin
-below any prefix, and shows a handle in
+below any prefix, and shows a rail in
 a shadow root on the page's right edge. Its panel frames the shell's launch
 link, and one rule in marimo's document, `PANEL_RULE`, narrows marimo's page
-beside the open panel. `localStorage` keeps the panel's width and whether it
-is open under `marimo-studio:dock`. The dock and the shell exchange the
-messages of `src/DockMessages.ts`: the shell says it is ready, the dock sends
-marimo's color scheme, and **Add view** sets the shell's `creating` atom,
-which opens the New view dialog. The shell confirms that the dialog opened,
-and until it does the dock asks again each time the shell says it is ready,
-so a shell that reloads still opens it.
+beside the rail or panel. marimo positions its editor and floating controls
+relative to the document body, so the rule gives that body a right margin.
+
+The rail is 36 pixels wide and holds the **Studio** button at its top. It shows
+**Studio starting…** while the dock waits for the next long poll and
+**Studio unavailable** if startup fails. Opening the panel then shows the
+server's explanation. Closing the panel keeps a loaded shell mounted.
+The initial width is 40% of the window, clamped to 360–520 pixels.
+`localStorage` keeps the panel's width and open state under
+`marimo-studio:dock`.
+
+`src/DockMessages.ts` defines the exchange between the dock and the shell.
+The shell sends `SHELL_READY`. The dock answers with `THEME` and sends it
+again when marimo's color scheme changes. The shell then shows **Close
+Studio** in its toolbar. That button and Escape send `CLOSE` to the dock,
+which checks the frame's window and origin before returning focus to the
+rail. Until the shell loads, the dock supplies its own close button.
+
+When neither a view nor a Notebook pane is available, `Studio` explains
+what a view is and offers **Add view** in the panel. When a pane is
+available, **Add view** sits in the toolbar. Both open the shell's
+**New view** dialog.
 
 ## Layout
 

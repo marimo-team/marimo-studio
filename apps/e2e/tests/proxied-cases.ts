@@ -13,6 +13,7 @@ import { expect, test } from "./proxied.ts";
 
 // The panel opens wide enough for the shell to show Code and Preview side by side.
 const DOCK = JSON.stringify({ open: true, width: 1100 });
+const SHELL = 'marimo-studio-dock iframe[title="Marimo Studio"]';
 
 const editorPage = async (page: Page, url: string) => {
   await page.setViewportSize({ width: 1800, height: 1000 });
@@ -38,12 +39,8 @@ const replaceSource = async (shell: FrameLocator, page: Page, text: string) => {
 };
 
 const authorAView = async (page: Page, editor: FrameLocator | Page) => {
-  const dock = editor.locator("marimo-studio-dock");
-  await expect(dock.getByRole("button", { name: "Close Studio" })).toBeVisible({
-    timeout: 60_000,
-  });
-  await dock.getByRole("button", { name: "Add view" }).click();
-  const shell = editor.frameLocator('marimo-studio-dock iframe[title="Marimo Studio"]');
+  const shell = editor.frameLocator(SHELL);
+  await shell.getByRole("button", { name: "Add view" }).click({ timeout: 60_000 });
   const dialog = shell.getByRole("dialog", { name: "New view" });
   await expect(dialog.getByRole("button", { name: "Create view" })).toBeEnabled({
     timeout: 60_000,
@@ -80,7 +77,7 @@ const authorAView = async (page: Page, editor: FrameLocator | Page) => {
 
 /** Edit a cell in marimo's editor and save, as an author does beside Studio. */
 const saveInEditor = async (page: Page, editor: FrameLocator | Page, notebook: string) => {
-  await editor.locator("marimo-studio-dock").getByRole("button", { name: "Close Studio" }).click();
+  await editor.frameLocator(SHELL).getByRole("button", { name: "Close Studio" }).click();
   await editor.locator(".cm-content").filter({ hasText: "Area" }).first().click();
   await page.keyboard.press("ControlOrMeta+End");
   await page.keyboard.insertText("  # edited in marimo");
