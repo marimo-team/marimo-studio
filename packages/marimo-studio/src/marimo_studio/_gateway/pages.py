@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
-from collections.abc import Sequence
+import json
+from collections.abc import Mapping, Sequence
 
 from htpy import (
     Node,
@@ -27,6 +28,7 @@ from htpy import (
 )
 from markupsafe import Markup
 
+from marimo_studio._delivery.pages.html import HEADERS_ATTRIBUTE, NO_HEADERS
 from marimo_studio._delivery.pages.policy import script_hashes, view_policy
 from marimo_studio._host.capability import Send
 
@@ -67,7 +69,12 @@ _STYLE_SOURCE = (
 )
 
 
-def _studio_policy(document: str, ancestors: str) -> str:
+def _ancestors(ancestors: str | None) -> tuple[str, ...]:
+    """The `frame-ancestors` directive for `ancestors`, or none for None."""
+    return () if ancestors is None else (f"frame-ancestors {ancestors}",)
+
+
+def _studio_policy(document: str, ancestors: str | None) -> str:
     scripts = " ".join(script_hashes(document)) or "'none'"
     return "; ".join(
         (
@@ -77,19 +84,24 @@ def _studio_policy(document: str, ancestors: str) -> str:
             "connect-src 'self'",
             "base-uri 'none'",
             "form-action 'none'",
-            f"frame-ancestors {ancestors}",
+            *_ancestors(ancestors),
         )
     )
 
 
+LOOPBACK = "http://127.0.0.1:* http://localhost:*"
+"""The frames of a shell whose views each have a loopback origin."""
+
+
 # The Studio shell admits its own scripts and styles, images it embeds,
-# connections to its own origin, and frames from any loopback port at either
-# loopback name. Views get an origin each, and the shell frames a view
-# created after it loaded, while a document's policy is fixed once it loads.
-# The shell runs only its own scripts and frames only the links `view.launch`
-# answers. Each view's page names the frames around it as its only other
-# frame ancestors.
-def _shell_policy(ancestors: str) -> str:
+# connections to its own origin, and the frames of `frames`: any loopback
+# port at either loopback name when views get an origin each, since the
+# shell frames a view created after it loaded while a document's policy is
+# fixed once it loads, or its own origin when the views share it. The shell
+# runs only its own scripts and frames only the links `view.launch` answers.
+# Each view's page names the frames around it as its only other frame
+# ancestors.
+def _shell_policy(ancestors: str | None, frames: str) -> str:
     return "; ".join(
         (
             "default-src 'none'",
@@ -98,20 +110,28 @@ def _shell_policy(ancestors: str) -> str:
             "img-src 'self' data: blob:",
             "font-src 'self' data:",
             "connect-src 'self'",
-            "frame-src http://127.0.0.1:* http://localhost:*",
+            f"frame-src {frames}",
             "worker-src 'self' blob:",
             "base-uri 'none'",
             "form-action 'none'",
-            f"frame-ancestors {ancestors}",
+            *_ancestors(ancestors),
         )
     )
 
 
-def shell_document(entry: str, stylesheet: str) -> str:
+def shell_document(
+    entry: str, stylesheet: str, headers: Mapping[str, str] = NO_HEADERS
+) -> str:
     """The Studio shell's document, which loads the module `entry` and
-    `stylesheet`."""
+    `stylesheet`, and names the `headers` every request of the shell
+    carries."""
+    named = (
+        {HEADERS_ATTRIBUTE: json.dumps(dict(headers), separators=(",", ":"))}
+        if headers
+        else {}
+    )
     return str(
-        html(lang="en", data_marimo_studio_state="loading")[
+        html(lang="en", data_marimo_studio_state="loading", **named)[
             head[
                 meta(charset="utf-8"),
                 meta(name="viewport", content="width=device-width, initial-scale=1"),
@@ -125,21 +145,24 @@ def shell_document(entry: str, stylesheet: str) -> str:
     )
 
 
-def shell_headers(ancestors: str) -> Headers:
+def shell_headers(ancestors: str | None, frames: str) -> Headers:
     """The headers of the Studio shell's document, which the pages that
-    `ancestors`, a `frame-ancestors` source list, admit may frame."""
+    `ancestors`, a `frame-ancestors` source list, admit may frame, or with
+    None any page that may frame its embedder, and which frames the pages
+    that `frames`, a `frame-src` source list, admits."""
     return [
         *_COMMON,
-        (b"content-security-policy", _shell_policy(ancestors).encode()),
+        (b"content-security-policy", _shell_policy(ancestors, frames).encode()),
         (b"referrer-policy", b"same-origin"),
     ]
 
 
 def view_headers(
-    document: str, framing: Sequence[str], *, browser: bool = False
+    document: str, framing: Sequence[str] | None, *, browser: bool = False
 ) -> Headers:
     """The headers of a view's HTML document, which pages of the origins in
-    `framing` may frame. `browser` says the notebook runs in the page."""
+    `framing` may frame, or with None any page that may frame its embedder.
+    `browser` says the notebook runs in the page."""
     return [
         *_COMMON,
         (
@@ -156,10 +179,11 @@ async def send_page(
     document: str,
     extra: Sequence[tuple[bytes, bytes]] = (),
     *,
-    ancestors: str,
+    ancestors: str | None,
 ) -> None:
     """Answer with one HTML page Studio wrote, under its strict policy.
-    `ancestors` is the policy's `frame-ancestors` source list."""
+    `ancestors` is the policy's `frame-ancestors` source list, or None for
+    no framing rule of its own."""
     encoded = document.encode()
     await send(
         {

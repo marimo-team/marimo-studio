@@ -23,7 +23,10 @@ serving.
   API, opened and closed as views come and go), and the host surface.
 - Installed beside marimo, Studio also loads into `marimo edit` through
   marimo's ASGI server entry points (`_marimo_server`) and adds a dock beside
-  the editor.
+  the editor. When browsers reach marimo elsewhere than at a loopback root,
+  such as through a proxy or below `--base-url`, Studio serves the shell and
+  every view below `_studio/` on the editor's origin, under path tokens,
+  behind marimo's own authentication (`_gateway/mounted.py`).
 - A site's `studio.toml` can name a host by API URL and bearer token under
   `[hosts.NAME]`, and a source can read a notebook there by its ID. Such a
   host has no discovery record, and marimo-export's host client decides

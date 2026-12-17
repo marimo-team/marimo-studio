@@ -27,6 +27,38 @@ export const BROWSER = "data-marimo-studio-browser";
 export const ROOT = "data-marimo-studio-root";
 
 /**
+ * Headers every request a page sends to Studio carries, as a JSON object by
+ * header name, such as `{"Marimo-Server-Token":"…"}`. Present when Studio
+ * serves on the origin of a server that refuses a request without them.
+ * The Studio shell's document carries it too.
+ */
+export const HEADERS = "data-marimo-studio-headers";
+
+/**
+ * Parse the `HEADERS` attribute of `element`: an empty object when it is
+ * absent or holds no JSON object of strings.
+ */
+export const headersOf = (element: Element): Readonly<Record<string, string>> => {
+  const text = element.getAttribute(HEADERS);
+  if (text === null) {
+    return {};
+  }
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return {};
+    }
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
+  } catch {
+    return {};
+  }
+};
+
+/**
  * The variable each value the view's `view.toml` declares reads, as a JSON
  * object by value name, such as `{"order-counts":"orders"}`. Absent when the
  * view declares no values. A page host that shows a declared value follows

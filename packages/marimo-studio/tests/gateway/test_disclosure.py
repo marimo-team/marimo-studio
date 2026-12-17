@@ -14,11 +14,13 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
+from urllib.parse import urljoin
 
 import anyio
 import httpx
 import pytest
 
+from marimo_studio._composition import EditorOrigin, compose_attached
 from marimo_studio._delivery.asgi_client import App, StreamingASGI, client_for
 from marimo_studio._delivery.published import PublishedViews
 from marimo_studio._gateway.app import Gateway, ViewSite
@@ -27,12 +29,15 @@ from marimo_studio._gateway.protocol.api import Upstream
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._gateway.serving import ServingGateway, SiteReaders
 from marimo_studio._gateway.viewing import Claim
+from marimo_studio._host.capability import Receive, Scope, Send
 from marimo_studio._host.grant import Grant, ViewCapability
+from marimo_studio._serving import serving
 from marimo_studio._upstream.process_per_reader import RuntimePool
 from marimo_studio._views.build import publish_view
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 from marimo_studio._workspace.site import load_site
 
+from ..app_helpers import created_one_view, set_shell
 from ..helpers import load_standalone_project
 from ..upstream.support import FakeHost
 from ..workspace_api.fakes import StaticViews
@@ -46,6 +51,7 @@ from .disclosure_support import (
     capture,
     run_secrets,
 )
+from .test_workspace import mutation, stream
 
 pytestmark = pytest.mark.anyio
 
@@ -271,5 +277,45 @@ async def test_a_site_page_receives_what_its_source_s_grant_shows(
                 pass
             notebook, cursor = hosts[0]
             captured = await capture(http, api, notebook, cursor, READER_PAGE)
+
+    withholds(captured, tmp_path, code=False)
+
+
+async def test_a_view_inside_marimo_s_editor_receives_what_its_grant_shows(
+    tmp_path: Path, notebook_path: Path
+) -> None:
+    studio = created_one_view(notebook_path)
+    set_shell(studio, "dashboard", SHOWS)
+    prefix = "/proxy/abc/_studio/"
+    async with (
+        secrets(tmp_path, notebook_path.name) as (fake, notebook, cursor),
+        compose_attached(
+            notebook_path,
+            fake,
+            serve=serving,
+            framed_by=EditorOrigin(),
+            report=lambda message: pytest.fail(message),
+        ) as attached,
+    ):
+        mounted = attached.mounted
+        assert mounted is not None
+
+        async def app(scope: Scope, receive: Receive, send: Send) -> None:
+            await mounted.answer(
+                scope, receive, send, scope["path"].removeprefix(prefix)
+            )
+
+        async with client_for(app, port=2718) as (http, _):
+            shell = urljoin(f"http://127.0.0.1:2718{prefix}dock", attached.launch(""))
+            api = urljoin(shell, "api/")
+            async with stream(http, f"{api}events") as events:
+                await events.until("build", "dashboard")
+            etag = (await http.get(f"{api}views/dashboard")).json()["etag"]
+            launched = await http.post(
+                f"{api}views/dashboard/launches", headers=mutation(etag)
+            )
+            view = urljoin(shell, launched.json()["url"])
+            assert (await http.get(view)).status_code == 200
+            captured = await capture(http, f"{view}api/marimo/v1", notebook, cursor, {})
 
     withholds(captured, tmp_path, code=False)

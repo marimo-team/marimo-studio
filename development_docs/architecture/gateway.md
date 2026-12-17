@@ -66,6 +66,42 @@ page's name. A browser checks every frame around a page against its
 `frame-ancestors`, so inside marimo's editor the shell names the editor's
 origin, and each view page names both the shell's and the editor's.
 
+## The editor's origin
+
+Inside `marimo edit`, `open_dock` in `_marimo_server/compose.py` picks one of
+two layouts for every notebook of the server. Loopback origins, as above,
+when `Editor.at_loopback` holds: marimo listens on a loopback host with no
+base URL. Otherwise, or under `MARIMO_STUDIO_ORIGINS=editor`, the browser can
+reach only marimo's address, and `compose_attached` takes an `EditorOrigin`.
+It binds no socket. `Gateway.mounted` returns a `Mounted` in `mounted.py`,
+which serves the shell through `Studio.answer_below` and every view through
+`ViewOrigin`:
+
+| Path below marimo's `<base>/_studio/` | Serves                                          |
+| ------------------------------------- | ----------------------------------------------- |
+| `s/<shell token>/...`                 | The shell and the workspace API                 |
+| `v/<views token>/<view>/...`          | Each view's pages, files, API, and event stream |
+
+`Dock` routes each request below `_studio/` to the composition whose token
+the path names, after `admitted` in `_marimo_server/server.py` reads marimo's
+authentication verdict from the request's `auth` scope. The tokens are the
+session, so the layout needs no cookie, `Origin`, or `Host` check, and a page
+on another site cannot learn one. marimo's skew protection refuses every
+request that changes state without `Marimo-Server-Token`, so `Editor.headers`
+carries it, and the shell's and the views' documents name it in
+`data-marimo-studio-headers` for `Session` to send. Every URL Studio writes
+there is relative: the dock's script tag, the exchange's shell link, the
+shell's assets and API, and `view.launch` links, so a prefix the proxy strips
+works.
+
+The views share one token and one origin with the shell and marimo's editor.
+A view page's script can reach anything the editor page can, and grants keep
+narrowing what Studio's page runtime calls. The shell's `frame-src` is
+`'self'`, and the shell's and the views' pages carry no `frame-ancestors`
+rule. They hold no authority the editor page lacks and are reachable only
+through a token that page hands out, so they follow whatever framing rule
+the server or its proxy applies to the editor's origin.
+
 ## Surfaces and sessions
 
 A surface, in `protocol/surface.py`, is one entry point into the Studio API with its
@@ -258,15 +294,16 @@ execution in that runtime, the cells marimo's editor shows as not run.
 
 ## Tests
 
-| Invariant                                        | Test in `packages/marimo-studio/tests/gateway/`                      |
-| ------------------------------------------------ | -------------------------------------------------------------------- |
-| Admission, origins, and session cookies          | `test_auth.py`, `test_origin.py`, `test_origins.py`, `test_views.py` |
-| View origins follow views and close on shutdown  | `test_workspace.py`, `../cli/test_open.py` (live profile)            |
-| `501` before `403`, words to operations          | `test_grants.py`, `../host/test_host_domain.py`                      |
-| Relay decisions and kept cursors                 | `test_frames.py`, `test_gateway.py`                                  |
-| A page receives only the content its grant names | `test_disclosure.py`, `test_disclosure_properties.py`                |
-| Problem mapping                                  | `test_problems.py`                                                   |
-| Record privacy                                   | `test_record.py`                                                     |
-| Open run                                         | `test_startup.py`, `../marimo_server/test_open_machine.py`           |
-| Conformance parity with marimo's reference host  | `test_live.py`, live profile                                         |
-| Shutdown releases everything                     | `../cli/test_open.py`                                                |
+| Invariant                                                   | Test in `packages/marimo-studio/tests/gateway/`                      |
+| ----------------------------------------------------------- | -------------------------------------------------------------------- |
+| Admission, origins, and session cookies                     | `test_auth.py`, `test_origin.py`, `test_origins.py`, `test_views.py` |
+| The editor's origin: tokens, relative links, held notebooks | `test_mounted.py`, `../marimo_server/test_dock.py`                   |
+| View origins follow views and close on shutdown             | `test_workspace.py`, `../cli/test_open.py` (live profile)            |
+| `501` before `403`, words to operations                     | `test_grants.py`, `../host/test_host_domain.py`                      |
+| Relay decisions and kept cursors                            | `test_frames.py`, `test_gateway.py`                                  |
+| A page receives only the content its grant names            | `test_disclosure.py`, `test_disclosure_properties.py`                |
+| Problem mapping                                             | `test_problems.py`                                                   |
+| Record privacy                                              | `test_record.py`                                                     |
+| Open run                                                    | `test_startup.py`, `../marimo_server/test_open_machine.py`           |
+| Conformance parity with marimo's reference host             | `test_live.py`, live profile                                         |
+| Shutdown releases everything                                | `../cli/test_open.py`                                                |

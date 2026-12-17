@@ -22,6 +22,8 @@ export const routes = {
     index: "/guide/",
     gettingStarted: "/guide/getting-started",
     workInStudio: "/guide/work-in-studio",
+    hostedEditors: "/guide/hosted-editors",
+    marimohub: "/guide/marimohub",
     viewPages: "/guide/view-pages",
     values: "/guide/values",
     sites: "/guide/sites",
@@ -78,6 +80,8 @@ export const conceptItems = [
 export const authoringItems = [
   { text: "Guide overview", link: routes.guide.index },
   { text: "Work in the Studio shell", link: routes.guide.workInStudio },
+  { text: "Use Studio behind a proxy", link: routes.guide.hostedEditors },
+  { text: "Use Studio in marimohub", link: routes.guide.marimohub },
   { text: "Choose a format", link: routes.guide.formats },
   { text: "Display outputs and variables", link: routes.guide.viewPages },
   { text: "Combine notebooks in a site", link: routes.guide.sites },

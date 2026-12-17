@@ -13,7 +13,7 @@ with the shell.
 
 | Module             | Owns                                                                                                                                    |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.tsx`     | The composition root: `Workspace.layer` over `Session.layer` on `<origin>/api/`, rendered into `#marimo-studio-root`                    |
+| `src/main.tsx`     | The composition root: `Workspace.layer` over `Session.layer` on `api/` beside the document, rendered into `#marimo-studio-root`         |
 | `src/Workspace.ts` | Follows `/api/events` and sends commands with `Idempotency-Key` and `If-Match`. A `412` is a stale record                               |
 | `src/State.ts`     | A pure reducer from the workspace stream to the records the shell shows                                                                 |
 | `src/Shell.ts`     | Atoms: workspace state, the chosen view in the `view` query parameter, the layout, open documents, preview frames, and commands         |
@@ -72,7 +72,9 @@ tests explore.
 
 `src/Dock.ts` is the dock that marimo's editor page loads when Studio runs
 inside marimo's server, built as `dock.js` by `apps/browser/src/dock.ts`. It
-exchanges the page's dock key for where Studio stands and shows a handle in
+exchanges the page's dock key for where Studio stands, resolves the shell's
+link against the exchange's URL, which keeps a link on the editor's origin
+below any prefix, and shows a handle in
 a shadow root on the page's right edge. Its panel frames the shell's launch
 link, and one rule in marimo's document, `PANEL_RULE`, narrows marimo's page
 beside the open panel. `localStorage` keeps the panel's width and whether it

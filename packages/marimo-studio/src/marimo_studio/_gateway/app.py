@@ -34,7 +34,7 @@ when the page loads.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Collection, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,12 +44,14 @@ from marimo_studio._gateway import pages
 from marimo_studio._gateway.auth import admit
 from marimo_studio._gateway.files import Assets
 from marimo_studio._gateway.intake import Intake
+from marimo_studio._gateway.mounted import Mounted
 from marimo_studio._gateway.origin import LOOPBACK, Origin, loopback_name
 from marimo_studio._gateway.problems import send_problem
 from marimo_studio._gateway.protocol.api import Upstream, answer
 from marimo_studio._gateway.protocol.relay import PING_INTERVAL
 from marimo_studio._gateway.protocol.surface import HOST, Surface
 from marimo_studio._gateway.session import Sessions, send_launch
+from marimo_studio._gateway.studio import Studio
 from marimo_studio._gateway.viewing import Claim, InBrowser, Target, ViewOrigin
 from marimo_studio._host.capability import Capability, Receive, Scope, Send, header
 from marimo_studio._host.grant import Grant
@@ -147,7 +149,7 @@ class Gateway:
         self._ping = ping
         self._intake = Intake()
         self._closing = False
-        self._views: set[LoopbackView] = set()
+        self._views: set[LoopbackView | Mounted] = set()
         self.origin = Origin(port)
         self._pages: ViewOrigin | None = None
         if site is not None:
@@ -183,6 +185,33 @@ class Gateway:
             claim=lambda _: nullcontext(self._upstream),
             closed=self._views.discard,
             elsewhere=elsewhere,
+        )
+        self._views.add(app)
+        return app
+
+    def mounted(
+        self,
+        shell: Studio,
+        *,
+        headers: Mapping[str, str],
+    ) -> Mounted:
+        """The shell `shell` and every view, served below `/_studio/` on the
+        origin of the server Studio runs in, whose requests carry `headers`.
+        The gateway closes the views in `aclose`.
+
+        Raises `RuntimeError` for a gateway without a site, or once `aclose`
+        has begun.
+        """
+        if self._site is None or self._pages is None:
+            raise RuntimeError("This gateway serves no views")
+        if self._closing:
+            raise RuntimeError("Studio is shutting down")
+        app = Mounted(
+            shell,
+            self._pages,
+            lambda _: nullcontext(self._upstream),
+            headers=headers,
+            closed=self._views.discard,
         )
         self._views.add(app)
         return app

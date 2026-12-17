@@ -8,17 +8,23 @@
 | `/assets/...` | Studio's packaged browser assets |
 | `/api/...` | The workspace API |
 
-Every request passes the origin's checks in `_gateway.origin`, and every
-path but `/open` takes the Studio session. The shell shows each view in a
-frame from the view's own origin, which it opens with the workspace API's
-`view.launch`. Inside marimo's editor, the editor's page frames the shell,
-so the shell's pages name that page's origin as their frame ancestor and
-`/open` admits the `same-site` navigation of its frame.
+On its own loopback origin, every request passes the origin's checks in
+`_gateway.origin`, and every path but `/open` takes the Studio session. The
+shell shows each view in a frame from the view's own origin, which it opens
+with the workspace API's `view.launch`. Inside marimo's editor, the editor's
+page frames the shell, so the shell's pages name that page's origin as their
+frame ancestor and `/open` admits the `same-site` navigation of its frame.
+
+On the origin of the server it runs in, `Mounted` admits each request and
+hands it to `answer_below` with the path below the shell's root, which
+serves the same paths but `/open`. Every URL the shell's document names is
+relative to it, so both layouts serve one document.
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
+from functools import partial
 from urllib.parse import unquote
 
 from marimo_studio._delivery.pages.assets import SHELL_ENTRY, SHELL_STYLES
@@ -41,13 +47,18 @@ _READS = frozenset({"GET", "HEAD"})
 
 
 class Studio:
-    """The ASGI app of the Studio origin on loopback `port`.
+    """The ASGI app of the Studio origin on loopback `port`, or, without a
+    port, the shell below a root on another app's origin.
 
     `workspace` is what the workspace API calls, and `launch` issues the
-    link that opens a view on its own origin at a loopback name, which
-    `view.launch` answers. `assets` holds the shell's files. `framed_by`,
-    when given, is the loopback port of marimo's editor, whose page frames
-    the shell. Otherwise nothing frames the origin's pages.
+    link that opens a view, which `view.launch` answers: on the view's own
+    origin at a loopback name, or relative to the shell's document. `assets`
+    holds the shell's files. `framed_by`, when given, is the loopback port of
+    marimo's editor, whose page frames the shell. Otherwise nothing frames
+    the origin's pages.
+
+    `sessions.established` is set once a launch link is redeemed, or, below
+    another app's origin, once the shell's document is served.
 
     Owner: the composition. `aclose` stops intake, cancels every request in
     progress, and returns once they have ended.
@@ -57,20 +68,29 @@ class Studio:
         self,
         workspace: Workspace,
         *,
-        port: int,
+        port: int | None,
         assets: Assets,
         launch: Callable[[str, str], Awaitable[str | None]],
         ping: float,
         sources: Sources | None = None,
         framed_by: int | None = None,
     ) -> None:
-        self.origin = Origin(port)
+        self._origin = None if port is None else Origin(port)
         self._framed_by = None if framed_by is None else Origin(framed_by)
         self.sessions = Sessions()
         self._assets = assets
         self._intake = Intake()
         self._sources = sources
         self._api = WorkspaceApi(workspace, ping=ping, launch=launch, sources=sources)
+
+    @property
+    def origin(self) -> Origin:
+        """The loopback origin the shell serves on.
+
+        Raises `RuntimeError` for a shell below another app's origin."""
+        if self._origin is None:
+            raise RuntimeError("This shell serves below another app's origin")
+        return self._origin
 
     def launch_link(self, name: str = LOOPBACK) -> str:
         """A link that opens the shell at loopback name `name` and
@@ -79,6 +99,32 @@ class Studio:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         await self._intake.run(self._answer, scope, receive, send)
+
+    async def answer_below(
+        self,
+        scope: Scope,
+        receive: Receive,
+        send: Send,
+        raw: str,
+        *,
+        headers: Mapping[str, str],
+    ) -> None:
+        """Answer a request another app admitted, whose raw path below the
+        shell's root is `raw`. The shell's pages carry no framing rule of
+        their own, so they show wherever the page embedding them shows, and
+        the shell's document names `headers`, which its requests carry."""
+        await self._intake.run(
+            partial(
+                self._serve,
+                raw=raw,
+                ancestors=None,
+                frames="'self'",
+                headers=headers,
+            ),
+            scope,
+            receive,
+            send,
+        )
 
     async def aclose(self) -> None:
         """Stop intake, cancel requests in progress, and wait for them to end."""
@@ -124,6 +170,32 @@ class Studio:
                     send, 401, pages.SESSION_REQUIRED, ancestors=ancestors
                 )
             return
+        await self._serve(
+            scope,
+            receive,
+            send,
+            raw=raw,
+            ancestors=ancestors,
+            frames=pages.LOOPBACK,
+            headers={},
+        )
+
+    async def _serve(
+        self,
+        scope: Scope,
+        receive: Receive,
+        send: Send,
+        *,
+        raw: str,
+        ancestors: str | None,
+        frames: str,
+        headers: Mapping[str, str],
+    ) -> None:
+        """Answer an admitted request whose raw path below the shell's root
+        is `raw`. `frames` is the shell document's `frame-src` source list,
+        and the document names `headers`."""
+        api = raw == API_PATH or raw.startswith(f"{API_PATH}/")
+        editor = raw.startswith("/editor/")
         if api:
             await self._api(scope, receive, send, raw.removeprefix(API_PATH) or "/")
             return
@@ -158,14 +230,20 @@ class Studio:
             await _read_only(send, "Studio")
             return
         document = pages.shell_document(
-            f"{ASSETS_PATH}/{SHELL_ENTRY}", f"{ASSETS_PATH}/{SHELL_STYLES}"
+            f"{ASSETS_PATH.removeprefix('/')}/{SHELL_ENTRY}",
+            f"{ASSETS_PATH.removeprefix('/')}/{SHELL_STYLES}",
+            headers,
         ).encode()
+        if self._origin is None:
+            # Below another app's origin no launch link is redeemed, so the
+            # shell's first document marks the moment the author opened it.
+            self.sessions.established.set()
         await send(
             {
                 "type": "http.response.start",
                 "status": 200,
                 "headers": [
-                    *pages.shell_headers(ancestors),
+                    *pages.shell_headers(ancestors, frames),
                     (b"content-length", str(len(document)).encode()),
                 ],
             }

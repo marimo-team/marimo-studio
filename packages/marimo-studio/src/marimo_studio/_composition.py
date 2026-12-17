@@ -17,7 +17,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import TypeAlias, TypeVar
@@ -66,6 +66,7 @@ from marimo_studio._gateway.app import Gateway, InBrowser, LoopbackView, ViewSit
 from marimo_studio._gateway.auth import new_token
 from marimo_studio._gateway.files import Assets
 from marimo_studio._gateway.listeners import Serve, ViewListeners, loopback_socket
+from marimo_studio._gateway.mounted import Mounted
 from marimo_studio._gateway.origin import Origin, Public
 from marimo_studio._gateway.protocol.api import Upstream
 from marimo_studio._gateway.protocol.grants import Access, serves
@@ -288,11 +289,24 @@ async def compose_host(
 
 @dataclass(frozen=True)
 class Attached:
-    """Studio for one notebook of the marimo host it runs in, served on
-    loopback origins. `launch` issues a link that opens the Studio shell at
-    a loopback name and establishes the Studio session once."""
+    """Studio for one notebook of the marimo host it runs in.
+
+    `launch` issues a link that opens the Studio shell: at a loopback name,
+    establishing the Studio session once, or, when `mounted` serves the
+    shell and the views on the origin of marimo's editor, relative to a URL
+    directly below that server's `/_studio/` path."""
 
     launch: Callable[[str], str]
+    mounted: Mounted | None = None
+
+
+@dataclass(frozen=True)
+class EditorOrigin:
+    """Serve the shell and the views below `/_studio/` on the origin of
+    marimo's editor. `headers` are those marimo's server requires on a
+    request that changes state."""
+
+    headers: Mapping[str, str] = field(default_factory=dict)
 
 
 @asynccontextmanager
@@ -301,17 +315,22 @@ async def compose_attached(
     upstream: UpstreamHost,
     *,
     serve: Serve,
-    framed_by: int,
+    framed_by: int | EditorOrigin,
     report: Callable[[str], None],
 ) -> AsyncGenerator[Attached]:
     """Compose Studio for notebook file `notebook` in front of `upstream`,
     a connection to the running marimo host Studio runs in, whose editor
-    page on loopback port `framed_by` frames the Studio shell.
+    page frames the Studio shell. `framed_by` is the editor's loopback port,
+    and Studio serves each view and the shell on a loopback origin of its
+    own through `serve`, or an `EditorOrigin`, and Studio serves them on the
+    editor's origin.
 
     Studio serves the views and the shell as `compose_host` serves them for
     a notebook file, with no host surface and no Notebook pane, since the
-    shell runs beside marimo's editor. The shell's pages and the views'
-    pages name the editor's origin among their frame ancestors.
+    shell runs beside marimo's editor. On loopback origins, the shell's
+    pages and the views' pages name the editor's origin among their frame
+    ancestors. On the editor's origin, they carry no framing rule of their
+    own, so they show wherever the editor page shows.
 
     Studio never starts the notebook's runtime: the author's editor page
     starts it when it connects, so marimo's editor never resumes a session
@@ -352,7 +371,12 @@ async def compose_attached(
             tasks = await stack.enter_async_context(anyio.create_task_group())
             stack.callback(tasks.cancel_scope.cancel)
             tasks.start_soon(_open_when_shown, served.shell, served.opened, report)
-        yield Attached(served.shell.launch_link)
+        mounted = served.mounted
+        yield (
+            Attached(served.shell.launch_link)
+            if mounted is None
+            else Attached(lambda _at: mounted.launch(), mounted)
+        )
 
 
 @dataclass(frozen=True)
@@ -365,6 +389,7 @@ class _Served:
     shell: Studio | None
     views: tuple[ViewLink, ...]
     opened: OpenRun | None
+    mounted: Mounted | None = None
 
 
 async def _serve_notebook(
@@ -378,7 +403,7 @@ async def _serve_notebook(
     token: str,
     host: socket.socket | None,
     editor: str | None,
-    framed_by: int | None,
+    framed_by: int | EditorOrigin | None,
     in_editor: bool,
     environment: Mapping[str, str] | None = None,
 ) -> _Served:
@@ -388,13 +413,15 @@ async def _serve_notebook(
     file, Studio also serves the views, each on an origin of its own, and
     the Studio shell, whose workspace links marimo's editor at `editor`.
     `framed_by`, when given, is the loopback port of marimo's editor page,
-    which frames the shell. A notebook file whose views read the host's
-    results gets an open step, `in_editor` when marimo's editor owns its
-    runtime.
+    which frames the shell, or an `EditorOrigin`, and the shell and the
+    views share the editor's origin. A notebook file whose views read the
+    host's results gets an open step, `in_editor` when marimo's editor owns
+    its runtime.
     """
+    shared = framed_by if isinstance(framed_by, EditorOrigin) else None
     studio_socket = (
         stack.enter_context(await anyio.to_thread.run_sync(loopback_socket))
-        if notebook.is_file()
+        if notebook.is_file() and shared is None
         else None
     )
     opened = notebook_id = browser = None
@@ -406,16 +433,18 @@ async def _serve_notebook(
     if notebook_id is not None and browser is None:
         opened = OpenRun(upstream, notebook_id, in_editor=in_editor)
     site = development = None
-    if notebook_id is not None and studio_socket is not None:
+    if notebook_id is not None and (studio_socket is not None or shared is not None):
         development = await stack.enter_async_context(
             Development(notebook, watching=Watcher, editor=editor)
         )
-        studio_port = studio_socket.getsockname()[1]
+        framing = () if studio_socket is None else (studio_socket.getsockname()[1],)
+        if isinstance(framed_by, int):
+            framing = (*framing, framed_by)
         site = ViewSite(
             notebook_id,
             development,
             browser_assets_path(),
-            framing=(studio_port,) if framed_by is None else (studio_port, framed_by),
+            framing=framing,
             renders=None
             if browser is not None
             else await _renders(
@@ -430,19 +459,27 @@ async def _serve_notebook(
         stack.push_async_callback(gateway.aclose)
     else:
         await _served(stack, serve, gateway, host)
-    shell = None
+    shell = mounted = None
     views: list[ViewLink] = []
-    if development is not None and studio_socket is not None:
+    if development is not None:
         authoring = Authoring(development)
-        listeners = await stack.enter_async_context(
-            ViewListeners(gateway, authoring, serve)
-        )
-        for view in development.views():
-            origin = await listeners.serving(view.name)
-            if origin is not None:
-                views.append(
-                    ViewLink(view.name, origin.origin.url, origin.launch_link())
-                )
+        if shared is None:
+            listeners = await stack.enter_async_context(
+                ViewListeners(gateway, authoring, serve)
+            )
+            launch = listeners.launch
+            for view in development.views():
+                origin = await listeners.serving(view.name)
+                if origin is not None:
+                    views.append(
+                        ViewLink(view.name, origin.origin.url, origin.launch_link())
+                    )
+        else:
+
+            async def launch(name: str, at: str) -> str | None:
+                assert mounted is not None
+                return await mounted.view_link(name, at)
+
         assert notebook_id is not None
         connection = (upstream, notebook_id)
         primary = Input(None, notebook, active=connection)
@@ -467,14 +504,19 @@ async def _serve_notebook(
                 environment,
                 lambda: editor_links([connection]),
             ),
-            port=studio_socket.getsockname()[1],
+            port=None if studio_socket is None else studio_socket.getsockname()[1],
             assets=Assets(browser_assets_path()),
-            launch=listeners.launch,
+            launch=launch,
             ping=PING_INTERVAL,
-            framed_by=framed_by,
+            framed_by=framed_by if isinstance(framed_by, int) else None,
         )
-        await _served(stack, serve, shell, studio_socket)
-    return _Served(gateway, shell, tuple(views), opened)
+        if studio_socket is not None:
+            await _served(stack, serve, shell, studio_socket)
+        else:
+            assert shared is not None
+            stack.push_async_callback(shell.aclose)
+            mounted = gateway.mounted(shell, headers=shared.headers)
+    return _Served(gateway, shell, tuple(views), opened, mounted)
 
 
 async def _served(
