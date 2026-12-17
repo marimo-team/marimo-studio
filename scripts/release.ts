@@ -1,11 +1,10 @@
 /** Check releases, and number and publish preview builds. @module */
-import { Config, Console, Effect, FileSystem, Path, Schema } from "effect";
+import { Config, Console, Effect, Path, Schema } from "effect";
 import { Argument, Command } from "effect/cli";
 
 import * as Checkout from "./lib/Checkout.ts";
 import * as Node from "./lib/Node.ts";
 import * as Process from "./lib/Process.ts";
-import { root } from "./lib/Repository.ts";
 
 /** The `main` workflows that must pass for a commit before it is published. */
 export const requiredWorkflows = [
@@ -19,15 +18,6 @@ export const retainedPreviews = 30;
 
 const finalTag = /^v(\d+)\.(\d+)\.(\d+)$/;
 const previewWheel = /^marimo_studio-(\d+\.\d+\.\d+\.dev\d+)-py3-none-any\.whl$/;
-
-export class ReleaseError extends Schema.TaggedError<ReleaseError>()("ReleaseError", {
-  reason: Schema.Literals(["tag", "version", "notes", "annotation", "commit", "ancestry"]),
-  detail: Schema.String,
-}) {
-  override get message(): string {
-    return this.detail;
-  }
-}
 
 export class WorkflowNotPassed extends Schema.TaggedError<WorkflowNotPassed>()(
   "WorkflowNotPassed",
@@ -125,69 +115,6 @@ export const requireChecks = Effect.fnUntraced(function* (commit: string) {
 });
 
 /**
- * Check the release tag `tag` in the checkout at `root`: final-version form,
- * the package version, release notes, annotation, the workflow commit `sha`,
- * ancestry on `origin/main`, and the required workflows.
- */
-export const checkTag = Effect.fnUntraced(function* (tag: string, sha: string, root: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  if (!finalTag.test(tag)) {
-    return yield* ReleaseError.make({
-      reason: "tag",
-      detail: `Release tag must use final-version form vX.Y.Z: ${tag}`,
-    });
-  }
-  const version = yield* Process.read("uv", ["version", "--package", "marimo-studio", "--short"], {
-    cwd: root,
-  });
-  if (`v${version}` !== tag) {
-    return yield* ReleaseError.make({
-      reason: "version",
-      detail: `Package version ${version} does not match tag ${tag}`,
-    });
-  }
-  const notes = path.join(root, ".github", "release-notes", `${tag}.md`);
-  if (!(yield* fs.exists(notes)) || (yield* fs.stat(notes)).size === 0n) {
-    return yield* ReleaseError.make({
-      reason: "notes",
-      detail: `Release notes are missing or empty: ${notes}`,
-    });
-  }
-  const ref = `refs/tags/${tag}`;
-  if ((yield* Process.read("git", ["cat-file", "-t", ref], { cwd: root })) !== "tag") {
-    return yield* ReleaseError.make({
-      reason: "annotation",
-      detail: `Release tag ${tag} must be annotated`,
-    });
-  }
-  const commit = yield* Process.read("git", ["rev-list", "-n", "1", ref], { cwd: root });
-  if (commit !== sha) {
-    return yield* ReleaseError.make({
-      reason: "commit",
-      detail: `Release workflow SHA ${sha} does not match tag commit ${commit}`,
-    });
-  }
-  const onMain = yield* Process.read(
-    "git",
-    ["merge-base", "--is-ancestor", commit, "origin/main"],
-    { cwd: root },
-  ).pipe(
-    Effect.as(true),
-    Effect.catchTag("CommandFailed", (error) =>
-      error.exitCode === 1 ? Effect.succeed(false) : Effect.fail(error),
-    ),
-  );
-  if (!onMain) {
-    return yield* ReleaseError.make({
-      reason: "ancestry",
-      detail: `Release commit ${commit} is not on origin/main. Fetch origin/main and tag a merged commit.`,
-    });
-  }
-  yield* requireChecks(commit);
-});
-
-/**
  * The preview version of `commit`: the patch after the previous final tag,
  * with `.devN` counting commits since that tag. The count starts from the
  * commit's parent, so a commit keeps its preview version after it is tagged.
@@ -259,6 +186,12 @@ const previewAssets = Effect.fnUntraced(function* () {
   return (yield* Schema.decodeEffect(Release)(output)).assets.map(({ name }) => name);
 });
 
+const deleteAssets = Effect.fnUntraced(function* (names: ReadonlyArray<string>) {
+  for (const name of names) {
+    yield* Process.read("gh", ["release", "delete-asset", "preview", name, "--yes"]);
+  }
+});
+
 /**
  * Publish `wheel`, built from `commit`, to the `preview` release of
  * `repository`. Only the newest wheel rewrites the release notes, because
@@ -310,6 +243,14 @@ export const publishPreview = Effect.fnUntraced(function* (
   const wheels = (yield* previewAssets())
     .filter((asset) => asset.startsWith("marimo_studio-") && asset.endsWith(".whl"))
     .toSorted(newestFirst);
+  const stale = wheels.slice(retainedPreviews);
+  if (stale.includes(name)) {
+    // A commit whose checks finished after newer previews falls outside the
+    // retention window, so its wheel goes away without an announcement.
+    yield* deleteAssets(stale);
+    yield* Console.log(`${name} is older than the newest ${retainedPreviews} previews.`);
+    return;
+  }
   if (wheels[0] === name) {
     const notes = previewNotes({
       version,
@@ -321,9 +262,7 @@ export const publishPreview = Effect.fnUntraced(function* (
     });
     yield* Process.read("gh", ["release", "edit", "preview", "--notes", notes]);
   }
-  for (const stale of wheels.slice(retainedPreviews)) {
-    yield* Process.read("gh", ["release", "delete-asset", "preview", stale, "--yes"]);
-  }
+  yield* deleteAssets(stale);
 
   const pulls = yield* Schema.decodeEffect(Pulls)(
     yield* Process.read("gh", ["api", `repos/${repository}/commits/${commit}/pulls`]),
@@ -356,17 +295,6 @@ const commit = Argument.String("commit").pipe(
 export const command = Command.make("release").pipe(
   Command.withDescription("Check releases, and number and publish preview builds."),
   Command.withSubcommands([
-    Command.make("check-tag", {}, () =>
-      Effect.gen(function* () {
-        const tag = yield* Config.String("GITHUB_REF_NAME");
-        const sha = yield* Config.String("GITHUB_SHA");
-        yield* checkTag(tag, sha, root);
-      }),
-    ).pipe(
-      Command.withDescription(
-        "Check the release tag in GITHUB_REF_NAME for the workflow commit GITHUB_SHA.",
-      ),
-    ),
     Command.make("require-checks", { commit }, ({ commit }) => requireChecks(commit)).pipe(
       Command.withDescription(
         "Require CI, Platform acceptance, and Documentation to pass on main.",

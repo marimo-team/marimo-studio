@@ -1,7 +1,7 @@
 # Releasing Marimo Studio
 
 An annotated `vX.Y.Z` tag on `main` starts the trusted PyPI publication
-workflow. The tag version must match
+workflow, `release.yml`. The tag version must match
 `packages/marimo-studio/pyproject.toml`. Between releases, every validated
 `main` commit publishes a [preview build](#preview-builds).
 
@@ -189,7 +189,7 @@ version bump, following
 ## Publishing configuration
 
 Configure the [PyPI Trusted Publisher](https://docs.pypi.org/trusted-publishers/)
-for owner `marimo-team`, repository `marimo-studio`, workflow `publish.yml`,
+for owner `marimo-team`, repository `marimo-studio`, workflow `release.yml`,
 and GitHub environment `pypi`. GitHub Pages uses GitHub Actions to deploy the
 documentation at `https://marimo-team.github.io/marimo-studio/`.
 
@@ -198,42 +198,43 @@ policy limits the refs it accepts:
 
 | Environment    | Job                     | Accepted refs |
 | -------------- | ----------------------- | ------------- |
-| `pypi`         | `publish.yml` `pypi`    | `v*` tags     |
-| `preview`      | `publish.yml` `preview` | `main`        |
+| `pypi`         | `release.yml` `pypi`    | `v*` tags     |
+| `preview`      | `preview.yml` `preview` | `main`        |
 | `github-pages` | `pages.yml` `deploy`    | `main`        |
 
 PyPI matches the workflow file and environment name. The `pypi` tag policy
-keeps a branch that edits `publish.yml` from obtaining a PyPI token.
+keeps a branch that edits `release.yml` from obtaining a PyPI token.
 
 Repository visibility and security settings are managed independently of package
-publication. The release preflight, `node scripts/release.ts check-tag`,
-checks the version, tag, and successful workflows for the exact commit.
+publication. Release jobs build from the locked sources alone, so they restore
+no pnpm, uv, or marimo caches. `release-tag.yml` holds the release App key, so
+it sets up Node.js and uv and installs nothing.
 
 ## Request and approve a release
 
 Use the [release PR workflow](../RELEASING.md).
 Add authored notes at `.github/release-notes/vX.Y.Z.md` to the generated PR.
-The tagging workflow waits for CI, Platform acceptance, and GitHub Pages on the exact merge commit.
-The App then creates the annotated tag that starts `publish.yml`.
+The tagging workflow requires those notes and waits for CI, Platform acceptance, and GitHub Pages
+on the exact merge commit. The App then creates the annotated tag that starts `release.yml`.
 
 ```mermaid
 flowchart LR
-    Tag[Annotated version tag] --> Resolve[Verify tag, version, and checks]
-    Resolve --> Build[Build and inspect distributions]
+    Tag[Annotated version tag] --> Validate[Validate tag and version]
+    Validate --> Build[Build and inspect distributions]
     Build --> Attest[Attest wheel and source distribution]
     Attest --> Publish[Trusted publish to PyPI]
     Publish --> Verify[Fresh base and Deno-extra installs]
-    Verify --> Notes[GitHub release notes]
+    Verify --> Release[GitHub release]
 ```
 
-| Job                 | Responsibility                                                | Evidence                                                 |
-| ------------------- | ------------------------------------------------------------- | -------------------------------------------------------- |
-| `resolve`           | Validate tag, package version, ancestry, and workflow results | Release channel, commit, and version                     |
-| `build`             | Build the tagged commit and verify its distribution contents  | Wheel and source distribution artifact                   |
-| `attest`            | Bind distribution digests to the release workflow and commit  | GitHub build provenance                                  |
-| `pypi`              | Publish both artifacts through PyPI Trusted Publishing        | Immutable public package version                         |
-| `installed-release` | Install the exact base package and Deno extra                 | Imports, providers, starters, builds, and assets succeed |
-| `release-notes`     | Publish the authored summary and checksum assets              | Release page tied to the published tag                   |
+| Job                 | Responsibility                                                                                              | Evidence                                                 |
+| ------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `validate`          | Validate the tag form, the package version, and ancestry on `main` with the org's `validate-release` action | Release tag and version                                  |
+| `build`             | Build the tagged commit and verify its distribution contents                                                | Wheel and source distribution artifact                   |
+| `attest`            | Bind distribution digests to the release workflow and commit                                                | GitHub build provenance                                  |
+| `pypi`              | Publish both artifacts through PyPI Trusted Publishing                                                      | Immutable public package version                         |
+| `installed-release` | Install the exact base package and Deno extra                                                               | Imports, providers, starters, builds, and assets succeed |
+| `github-release`    | Publish the authored notes and the distributions with their checksums                                       | Release page tied to the published tag                   |
 
 ## Verify the public package
 
@@ -286,10 +287,12 @@ wheel=marimo_studio-0.2.4.dev14-py3-none-any.whl  # Name from the release
 uv tool install "marimo-studio @ https://github.com/$repo/releases/download/preview/$wheel"
 ```
 
-`publish.yml` starts each time one of the three workflows completes for a
+`preview.yml` starts each time one of the three workflows completes for a
 `main` push. The completion that finds all three successful for the commit
 builds the wheel. Earlier completions report which workflow is still pending
-and stop.
+and stop. A `workflow_run` job runs for the commit `main` points at when it
+starts, and the attestation names that commit, so a commit that `main` has
+already moved past leaves the preview to its successor.
 
 | Job       | Responsibility                                                                                                                                         |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |

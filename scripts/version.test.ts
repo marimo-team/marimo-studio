@@ -1,9 +1,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 
 const root = new URL("..", import.meta.url);
-const script = new URL("version.ts", import.meta.url).pathname;
+const script = fileURLToPath(new URL("version.ts", import.meta.url));
 
 const projectVersion = (): string | undefined =>
   /^version = "([^"]+)"$/m.exec(

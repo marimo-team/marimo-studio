@@ -10,6 +10,11 @@ inputs:
       "full" for the whole workspace and Python environment, or "scripts" for
       the scripts package that runs the repository commands in scripts/.
     default: full
+  cache:
+    description: >-
+      Restore and save the pnpm, uv, and marimo caches. Release jobs pass
+      "false" so they build from the locked sources alone.
+    default: "true"
   python-version:
     description: Python version for uv.
     default: "3.12"
@@ -36,7 +41,7 @@ runs:
       with:
         node-version-file: package.json
         version: 1.7.0
-        cache: true
+        cache: ${{ inputs.cache }}
         run-install: false
 
     # Node.js 26 ships without Corepack, which provides the pnpm version that
@@ -59,7 +64,7 @@ runs:
     - name: Set up uv and Python
       uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       with:
-        enable-cache: true
+        enable-cache: ${{ inputs.cache }}
         cache-dependency-glob: uv.lock
         python-version: ${{ inputs.python-version }}
 
@@ -70,7 +75,7 @@ runs:
       run: echo "marimo=$(node -p 'require("./package.json").marimo.revision')" >> "$GITHUB_OUTPUT"
 
     - name: Cache the marimo checkout and packages
-      if: inputs.workspace == 'full' && inputs.marimo-cache == 'true'
+      if: inputs.workspace == 'full' && inputs.marimo-cache == 'true' && inputs.cache == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
