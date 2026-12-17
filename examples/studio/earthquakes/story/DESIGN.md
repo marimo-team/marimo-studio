@@ -39,6 +39,8 @@ reading area.
 
 Place the selected event link and report count below the map. Keep them
 visible when the pointer leaves a circle so the reader can open the record.
+Keyboard readers focus the map and step through its events from west to east
+with the arrow keys.
 The notebook summary and links to the other views follow the last passage.
 
 ## Type

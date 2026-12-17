@@ -243,8 +243,8 @@ All host events bubble and cross shadow roots (`bubbles: true`,
 | `marimo-value-error`    | `[mo-value]`                                  | `{ selector, code, message, hint }`                |
 
 `document` dispatches `marimo-studio:runtime-ready` whenever a notebook
-connection becomes live. `event.detail.source` holds the name of
-[another notebook](#several-notebooks), or null.
+connection becomes live. For [another notebook](#several-notebooks),
+`event.detail.source` holds its name.
 The `marimo-studio:idle` event fires when the whole page becomes `ready`.
 See [Page API](page-api.md#render-records) for `RenderRecord` and
 `RenderErrorDetail`.
