@@ -59,12 +59,18 @@ class Runner:
         self.failures = dict(failures or {})
         self.commands: list[tuple[str, ...]] = []
         self.arguments: list[tuple[str, ...]] = []
+        self.targets: list[tuple[str, str] | None] = []
 
     def create(
-        self, command: Sequence[str], *, arguments: Sequence[str] = ()
+        self,
+        command: Sequence[str],
+        *,
+        arguments: Sequence[str] = (),
+        target: tuple[str, str] | None = None,
     ) -> Runner:
         self.commands.append(tuple(command))
         self.arguments.append(tuple(arguments))
+        self.targets.append(target)
         return self
 
     async def __call__(
@@ -155,6 +161,27 @@ def test_runtime_validation_passes_the_arguments_after_dashes_to_marimo_edit(
 
     assert result.exit_code == 0, result.output
     assert runner.arguments == [("--sandbox",)]
+
+
+def test_runtime_validation_attaches_the_notebook_attach_names(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project_doubled(notebook_path)
+    runner = Runner()
+
+    result = _validate(
+        notebook_path,
+        runner,
+        monkeypatch,
+        "--level",
+        "runtime",
+        "--attach",
+        "host-a",
+        "nb-1",
+    )
+
+    assert result.exit_code == 0, result.output
+    assert runner.targets == [("host-a", "nb-1")]
 
 
 def test_failed_runtime_validation_exits_1_with_a_runtime_issue(

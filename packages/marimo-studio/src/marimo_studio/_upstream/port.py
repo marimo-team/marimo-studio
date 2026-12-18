@@ -29,13 +29,15 @@ class Target:
 
     `host_id` is the id of the host's discovery record, and `notebook_id` is
     the host's opaque notebook id. `path` is the notebook's file, or None when
-    the catalog gives no file for it, such as an unsaved notebook.
+    the catalog gives no file for it, such as an unsaved notebook. `gateway`
+    marks a notebook a Studio gateway relays from another host.
     """
 
     host_id: str
     notebook_id: str
     name: str
     path: Path | None
+    gateway: bool = False
 
 
 HostStatus = Literal["unauthorized", "forbidden", "unavailable"]

@@ -96,7 +96,7 @@ from marimo_studio._protocol import protocol, workspace
 from marimo_studio._renders.service import Renders
 from marimo_studio._upstream.configured import ConfiguredHost
 from marimo_studio._upstream.connection import open_upstream, start_upstream
-from marimo_studio._upstream.discovery import process_liveness
+from marimo_studio._upstream.discovery import GATEWAY_NAME, process_liveness
 from marimo_studio._upstream.marimo import MarimoHost
 from marimo_studio._upstream.port import (
     AmbiguousTarget,
@@ -131,7 +131,6 @@ from marimo_studio.errors import (
     WorkspaceGenerationConflictError,
 )
 
-HOST_NAME = "Marimo Studio"
 _HOST_POLL = 0.25
 """Seconds between two checks that the upstream host's process runs."""
 _COPY_EXCLUDE = (ARTIFACT_DIRECTORY, ".locks", VIEW_OWNER_DIRECTORY)
@@ -200,6 +199,7 @@ async def compose_host(
     arguments: Sequence[str] = (),
     environment: Mapping[str, str] | None = None,
     report: Callable[[str], None] | None = None,
+    target: tuple[str, str] | None = None,
 ) -> AsyncGenerator[Assembly]:
     """Compose the Studio API for `notebook`, served through `serve` on
     loopback ports the operating system picks.
@@ -242,13 +242,13 @@ async def compose_host(
         port = host_socket.getsockname()[1]
         record = HostRecordFile(
             hosts_directory(environment),
-            name=HOST_NAME,
+            name=GATEWAY_NAME,
             url=f"http://127.0.0.1:{port}{API_BASE}",
             token=token,
         )
         stack.callback(record.remove)
         upstream, offered, capabilities = await _upstream(
-            stack, notebook, command, arguments, environment
+            stack, notebook, command, arguments, environment, target
         )
         editor = (
             upstream.client.editor_url if isinstance(upstream, MarimoHost) else None
@@ -700,12 +700,14 @@ def create_notebook_runner(
     *,
     arguments: Sequence[str] = (),
     environment: Mapping[str, str] | None = None,
+    target: tuple[str, str] | None = None,
 ) -> LiveNotebookRunner:
     """The runner that gives a notebook results on a running host that serves
     it, or on one `command` starts with `arguments` added to `marimo edit`.
+    `target`, a host id and a notebook id, selects the running notebook.
     Raises `NoHostRecordError` when the started host publishes no record."""
     return HostNotebookRunner(
-        lambda notebook: _connect(notebook, command, arguments, environment),
+        lambda notebook: _connect(notebook, command, arguments, environment, target),
         _reader,
     )
 
@@ -824,7 +826,15 @@ async def _enter_host(
         ) from error
     except RuntimeError as error:
         raise HostStartupError(shlex.join(command), str(error)) from error
-    except (ValueError, TargetError) as error:
+    except AmbiguousTarget as error:
+        choices = " or ".join(
+            shlex.join(["--attach", target.host_id, target.notebook_id])
+            for target in error.targets
+        )
+        raise _hinted(str(error), f"Select one with {choices}.") from error
+    except TargetError as error:
+        raise _hinted(str(error), _TARGET_HINT) from error
+    except ValueError as error:
         raise ConfigurationError(str(error)) from error
 
 
@@ -845,19 +855,36 @@ async def _until_exited(alive: Callable[[], bool]) -> None:
         await anyio.sleep(_HOST_POLL)
 
 
+def _hinted(message: str, hint: str) -> ConfigurationError:
+    error = ConfigurationError(message)
+    error.public_hint = hint
+    return error
+
+
+_TARGET_HINT = (
+    "Run `marimo-studio site targets` to list running notebooks, then pass "
+    "--attach HOST_ID NOTEBOOK_ID, or leave out --attach to start marimo."
+)
+
+
 @asynccontextmanager
 async def _connect(
     notebook: Path,
     command: Sequence[str],
     arguments: Sequence[str],
     environment: Mapping[str, str] | None,
+    target: tuple[str, str] | None = None,
 ) -> AsyncGenerator[UpstreamHost]:
     async with AsyncExitStack() as stack:
         yield await _enter_host(
             stack,
             command,
             open_upstream(
-                notebook, command=command, arguments=arguments, environment=environment
+                notebook,
+                command=command,
+                arguments=arguments,
+                environment=environment,
+                target=target,
             ),
         )
 
@@ -868,9 +895,10 @@ async def _upstream(
     command: Sequence[str],
     arguments: Sequence[str],
     environment: Mapping[str, str],
+    target: tuple[str, str] | None = None,
 ) -> tuple[UpstreamHost, frozenset[str], list[Capability]]:
     upstream = await stack.enter_async_context(
-        _connect(notebook, command, arguments, environment)
+        _connect(notebook, command, arguments, environment, target)
     )
     offered, capabilities = await _capabilities(stack, upstream, lens=True)
     return upstream, offered, capabilities
@@ -1053,7 +1081,7 @@ class _Attachment(Upstream):
             reads = READS & self.offered
             client = _client(self.host)
             # A Studio gateway may implement its advertised read with runtime.execute.
-            if client is not None and client.name == HOST_NAME:
+            if client is not None and client.name == GATEWAY_NAME:
                 reads = reads - {operations.VALUE_READ}
             grant = grant.within(VIEW_STREAMS | reads)
         return super().access(grant)

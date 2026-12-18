@@ -81,7 +81,8 @@ def targets(path: Path | None, json_output: bool) -> None:
 
     The list holds the notebooks of local marimo hosts and, with PATH, of
     the hosts that site's studio.toml configures. PATH is a studio.toml file
-    or the directory that holds one.
+    or the directory that holds one. A notebook a running Studio relays from
+    another host is marked as a Studio gateway.
     """
     found, refused = asyncio.run(
         _composition.site_targets(None if path is None else path.resolve())
@@ -96,6 +97,7 @@ def targets(path: Path | None, json_output: bool) -> None:
                         "notebook_id": target.notebook_id,
                         "name": target.name,
                         "path": (None if target.path is None else str(target.path)),
+                        "gateway": target.gateway,
                     }
                     for target in found
                 ],

@@ -15,6 +15,7 @@ from marimo_studio._protocol import protocol
 from marimo_studio._upstream.discovery import DiscoveryLocator
 from marimo_studio._upstream.marimo import READ_DEADLINE, MarimoHost
 from marimo_studio._upstream.port import UpstreamHost
+from marimo_studio._upstream.targets import attach
 
 STARTED_BY_STUDIO = "MARIMO_STUDIO_UPSTREAM"
 """Set in the environment of every marimo host Studio starts. Studio's
@@ -29,8 +30,22 @@ async def open_upstream(
     command: Sequence[str],
     arguments: Sequence[str] = (),
     environment: Mapping[str, str] | None = None,
+    target: tuple[str, str] | None = None,
 ) -> AsyncGenerator[UpstreamHost]:
-    """Attach to a host serving `notebook`, or start one in place."""
+    """Attach to a host serving `notebook`, or start one in place.
+
+    `target`, a host id and a notebook id, attaches to that notebook and
+    never starts a host. Raises `TargetError` when it is not running.
+    """
+    if target is not None:
+        async with attach(
+            notebook=None,
+            host_id=target[0],
+            notebook_id=target[1],
+            environment=environment,
+        ) as (host, _notebook_id):
+            yield host
+        return
     discovery = DiscoveryLocator(hosts_directory(environment))
     async with discovery.locate(notebook) as attached:
         if attached is not None:
