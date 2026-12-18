@@ -108,7 +108,10 @@ Commands draw their `Idempotency-Key` from `SecureRandom` and keep it for a
 HTTP. `ViewStream.ts` follows
 `<root>/_studio/events` for render records and the view's revision, and
 `Revisions.ts` reloads a top-level page when its view publishes another
-revision.
+revision. A reloaded page turns off the browser's scroll anchoring and
+scrolls back to its saved position each time its content resizes, until
+the person scrolls, so content that renders above the position after load
+leaves it in place.
 
 `src/connection/Lifecycle.ts` holds each connection's lifecycle as one
 tagged state: `Connecting`, `Live`, `Idle` and `Stopped` for a live notebook
@@ -191,5 +194,6 @@ modules from `@marimo-studio/hosts` and `@marimo-studio/outputs`, which
 | One Lens dock, of the runtime the stream reports          | `packages/presentation/tests/dock-lifecycle.test.ts`, `lens-dock.test.ts`                                                        |
 | Selectors, host names, and accept lists match the gateway | `packages/protocol/tests/values/names.test.ts`                                                                                   |
 | Revision reloads                                          | `packages/presentation/tests/revisions.test.ts`                                                                                  |
+| A reload keeps the place a person scrolled to             | `apps/e2e/tests/shell.spec.ts`                                                                                                   |
 | Cells, values, outputs, controls, reconnects in Chromium  | `apps/e2e/tests/cells.spec.ts`, `values.spec.ts`, `outputs.spec.ts`, `controls.spec.ts`, `reconnect.spec.ts`, `page-api.spec.ts` |
 | A page loses and recovers a site's host in Chromium       | `apps/e2e/tests/site.spec.ts`                                                                                                    |

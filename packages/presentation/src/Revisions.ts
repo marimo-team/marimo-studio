@@ -79,6 +79,33 @@ export function reloadKeepingScroll(window: Window): void {
   window.location.reload();
 }
 
+/** What a person does to scroll a page. */
+const INPUT_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+
+/**
+ * Keep a reloaded page at `target` while its content renders, until the
+ * person acts in it. The browser's scroll anchoring would move the position
+ * by the height that content above it gains, so the page turns anchoring off.
+ * Content can also shrink below the position and grow again, so the page
+ * scrolls to `target` each time its content resizes.
+ */
+export function followRestoredPosition(window: Window, target: readonly [number, number]): void {
+  const root = window.document.documentElement;
+  root.style.overflowAnchor = "none";
+  const observer = new ResizeObserver(() => window.scrollTo(...target));
+  const release = () => {
+    observer.disconnect();
+    root.style.removeProperty("overflow-anchor");
+    for (const event of [...INPUT_EVENTS, "pagehide"]) {
+      window.removeEventListener(event, release);
+    }
+  };
+  for (const event of [...INPUT_EVENTS, "pagehide"]) {
+    window.addEventListener(event, release, { passive: true });
+  }
+  observer.observe(window.document.body);
+}
+
 /** The scroll position a reload saved for the page at `path`, which this takes. */
 export function takeScroll(window: Window): readonly [number, number] | null {
   const saved = readScroll(window);
@@ -124,7 +151,7 @@ export function previewScroll(window: Window): void {
     }
     phase = next;
   }
-  for (const event of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+  for (const event of INPUT_EVENTS) {
     window.addEventListener(event, () => step("input"), { passive: true });
   }
   window.addEventListener("pagehide", () => step("reached"));

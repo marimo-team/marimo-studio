@@ -454,6 +454,7 @@ export function followRevisions(window: Window): void {
   );
   const scroll = Revisions.takeScroll(window);
   if (scroll !== null) {
+    Revisions.followRestoredPosition(window, scroll);
     void readiness.ready().then(() => window.scrollTo(...scroll));
   }
 }
