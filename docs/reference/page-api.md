@@ -273,10 +273,10 @@ interface SourceLocation {
 | `element.marimoValue`                   | Read-only decoded value on a `mo-value` host                                |
 | `host.marimoRender`                     | Current `RenderRecord` on a `<marimo-output render>` host                   |
 
-A `Diagnostic` identifies a problem with the notebook connection or a page
-host. For a host, `target` identifies the cell name, value selector, or render
-source when available. On a site page, `source` identifies the notebook
-that reported the problem.
+A `Diagnostic` identifies a problem with the notebook connection, a page
+host, or the page's own scripts. For a host, `target` identifies the cell
+name, value selector, or render source when available. On a site page,
+`source` identifies the notebook that reported the problem.
 
 ```ts
 interface Diagnostic {
@@ -284,11 +284,21 @@ interface Diagnostic {
   readonly message: string;
   readonly hint?: string | undefined;
   readonly severity: "error" | "warning";
-  readonly scope: "runtime" | "cell" | "output" | "value";
+  readonly scope: "runtime" | "page" | "cell" | "output" | "value";
   readonly source?: string | undefined;
   readonly target?: string | undefined;
+  readonly location?: { readonly url: string; readonly line: number; readonly column: number };
 }
 ```
+
+| `scope`                   | Reports                                                                                                                                                                                |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `runtime`                 | A notebook connection that failed                                                                                                                                                      |
+| `cell`, `output`, `value` | A host in `error`, with the host's error code, or a host in `missing` as a `warning` with code `cell-missing`, `output-missing`, or `value-missing`                                    |
+| `page`                    | `page-script-error`: an error a page script raised and did not catch, or a promise it left rejected. `location` names the script's URL, line, and column when the browser reports them |
+
+Line numbers in `location` match the view's source file: Studio inserts the
+runtime into a served page without adding lines.
 
 See [Hosts, states, and events](projections.md) for the host elements and DOM
 attributes.

@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
-import { useAtom, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import type { SourceEditorHandle } from "./SourceEditor.tsx";
 
@@ -72,12 +72,32 @@ const tabFor = (paths: ReadonlyArray<string>, current: string, key: string): str
   }
 };
 
+let visits = 0;
+
+/**
+ * Open a place in view `view`'s source: show its document in the Source
+ * pane and move the editor's cursor to its line and column.
+ */
+export const useOpenLocation = (view: string): ((location: State.SourceLocation) => void) => {
+  const shell = useShell();
+  const choose = useAtomSet(shell.tab(view));
+  const reveal = useAtomSet(shell.reveal(view));
+  return useCallback(
+    (location) => {
+      choose(location.path);
+      visits += 1;
+      reveal({ ...location, visit: visits });
+    },
+    [choose, reveal],
+  );
+};
+
 const SourceDiagnostic = ({
   diagnostic,
   onOpen,
 }: {
   diagnostic: State.Diagnostic;
-  onOpen: (path: string) => void;
+  onOpen: (location: State.SourceLocation) => void;
 }) => (
   <div
     className="studio-source-diagnostic"
@@ -89,7 +109,7 @@ const SourceDiagnostic = ({
       <button
         type="button"
         className="studio-source-diagnostic-location"
-        onClick={() => diagnostic.source && onOpen(diagnostic.source.path)}
+        onClick={() => diagnostic.source && onOpen(diagnostic.source)}
       >
         <code>
           {diagnostic.source.path}:{diagnostic.source.line}:{diagnostic.source.column}
@@ -257,8 +277,22 @@ const OpenDocument = ({
   const shell = useShell();
   const loaded = useAtomValue(shell.document(address));
   const editor = useRef<SourceEditorHandle | null>(null);
+  const [mounted, setMounted] = useState<SourceEditorHandle | null>(null);
+  const attach = useCallback((handle: SourceEditorHandle | null) => {
+    editor.current = handle;
+    setMounted(handle);
+  }, []);
+  const [reveal, setReveal] = useAtom(shell.reveal(view.name));
   const model = AsyncResult.isSuccess(loaded) ? loaded.value.handle : null;
   const state = AsyncResult.isSuccess(loaded) ? loaded.value.model : Document.Model.Loading();
+  // The editor loads on demand, so a place chosen before it mounts waits for it.
+  useEffect(() => {
+    if (reveal === null || reveal.path !== document.path || mounted === null) {
+      return;
+    }
+    mounted.reveal(reveal.line, reveal.column);
+    setReveal(null);
+  }, [document.path, mounted, reveal, setReveal]);
   const tabId = `studio-source-tab-${tabs.documents.indexOf(document)}`;
   const withEditor: Tabs = { ...tabs, focusEditor: () => editor.current?.focus() };
   return (
@@ -284,7 +318,7 @@ const OpenDocument = ({
           >
             <Suspense fallback={<div className="studio-source-loading">Opening editor</div>}>
               <SourceEditor
-                ref={editor}
+                ref={attach}
                 active={visible}
                 documentId={`${address.view}:${address.path}`}
                 incarnation={0}
@@ -324,14 +358,15 @@ export const SourcePane = ({
   const shell = useShell();
   const documents = State.documents(records, view.name);
   const [chosen, choose] = useAtom(shell.tab(view.name));
+  const openLocation = useOpenLocation(view.name);
   const active = documents.find((document) => document.path === chosen) ?? firstDocument(documents);
   const status = State.buildStatus(State.build(records, view.name));
   const [diagnostic] =
     active === undefined ? State.diagnostics(status) : State.diagnostics(status, active.path);
   const shown = diagnostic ?? State.diagnostics(status)[0];
-  const open = (path: string) => {
-    if (documents.some((document) => document.path === path)) {
-      choose(path);
+  const open = (location: State.SourceLocation) => {
+    if (documents.some((document) => document.path === location.path)) {
+      openLocation(location);
     }
   };
   const tabs: Tabs = { documents, active, status, choose, focusEditor: () => undefined };

@@ -14,6 +14,7 @@ import type { Diagnostic } from "./Readiness.ts";
 import * as Cells from "./cells/Host.ts";
 import { announceView, followRevisions, readiness, renders, selectSource } from "./composition.ts";
 import * as Outputs from "./outputs/Host.ts";
+import { followPageErrors } from "./PageErrors.ts";
 import style from "./runtime.css?inline";
 import * as Values from "./values/Host.ts";
 
@@ -42,6 +43,7 @@ if (customElements.get("marimo-output") === undefined) {
   );
 }
 Values.start(document.documentElement, { selectSource, readiness });
+followPageErrors(window, readiness);
 followRevisions(window);
 announceView(window);
 

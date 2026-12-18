@@ -135,7 +135,7 @@ Each host reflects its lifecycle on `data-state`:
 | `loading`    | Waiting for a result. Host is empty                        |
 | `stale`      | Showing the previous result while a new one arrives        |
 | `ready`      | Showing the current result                                 |
-| `missing`    | No result yet. Preview flags missing cell outputs          |
+| `missing`    | No result yet. Preview names the missing cell or value     |
 | `error`      | Showing an error and setting `data-marimo-diagnostic-code` |
 
 Busy hosts set `aria-busy="true"`: `<marimo-cell>` while `connecting` or
@@ -174,7 +174,9 @@ author-defined `data-marimo-lens-*` attributes.
 
 `globalThis.marimoStudio.ready()` resolves when `<html data-marimo-studio-state>`
 is `ready`. `globalThis.marimoStudio.diagnostics()` returns up to 200 current
-[diagnostics](page-api.md). On a site, the `source` field
+[diagnostics](page-api.md#globals-and-element-properties): one per host in
+`error` or `missing`, one per failed notebook connection, and one per error
+the page's own scripts raised and did not catch. On a site, the `source` field
 identifies the affected notebook. Other notebooks can keep updating while
 that source reconnects.
 
@@ -182,6 +184,11 @@ A page whose connection is `reconnecting` or lost keeps reconnecting. When
 the notebook answers again, the page shows its current results and returns
 to `ready` without a reload. A connection that failed for good, such as an
 ended session, stays `error`.
+
+In Studio's Preview, a host in `missing` or `error` shows which cell or value
+it cannot show and why, and Preview lists the page's diagnostics below the
+page. A served or exported page shows readers an empty host instead, so a
+host never keeps an earlier value beside an error.
 
 ### Connection diagnostics {#connection-diagnostics}
 

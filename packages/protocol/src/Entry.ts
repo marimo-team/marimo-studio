@@ -113,3 +113,30 @@ export const CONTROLS_SENT = "marimo.studio.controls-sent";
 export interface ControlsSent {
   readonly type: typeof CONTROLS_SENT;
 }
+
+/**
+ * The `type` of the message a view's page posts to the Studio shell once the
+ * shell said its frame is on screen, and again each time the page's
+ * problems change. `diagnostics` holds what `marimoStudio.diagnostics()`
+ * returns, so Preview can say what the page cannot show and why.
+ */
+export const PAGE_DIAGNOSTICS = "marimo.studio.page-diagnostics";
+
+export interface PageDiagnostic {
+  readonly code: string;
+  readonly message: string;
+  readonly hint?: string | undefined;
+  readonly severity: "error" | "warning";
+  readonly scope: "runtime" | "page" | "cell" | "output" | "value";
+  readonly source?: string | undefined;
+  readonly target?: string | undefined;
+  readonly location?:
+    | { readonly url: string; readonly line: number; readonly column: number }
+    | undefined;
+}
+
+export interface PageDiagnostics {
+  readonly type: typeof PAGE_DIAGNOSTICS;
+  readonly revision: string;
+  readonly diagnostics: ReadonlyArray<PageDiagnostic>;
+}

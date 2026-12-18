@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import type { Diagnostic as Record } from "../State.ts";
+import type { Diagnostic as Record, SourceLocation } from "../State.ts";
 
 /**
  * One problem a build reported, with what the author can do about it. A
@@ -12,7 +12,7 @@ export const Diagnostic = ({
   onOpen,
 }: {
   diagnostic: Record;
-  onOpen?: ((path: string) => void) | undefined;
+  onOpen?: ((location: SourceLocation) => void) | undefined;
 }) => {
   const [copyStatus, setCopyStatus] = useState<{ report: string; message: string } | null>(null);
   const report = JSON.stringify(diagnostic, null, 2);
@@ -36,7 +36,7 @@ export const Diagnostic = ({
           type="button"
           className="studio-diagnostic-location"
           aria-label={`Open ${text} in Source`}
-          onClick={() => onOpen(source.path)}
+          onClick={() => onOpen(source)}
         >
           <code>{text}</code>
         </button>

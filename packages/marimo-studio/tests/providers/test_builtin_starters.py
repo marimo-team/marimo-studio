@@ -314,9 +314,7 @@ if __name__ == "__main__":
     context = starter_context(inspect_notebook(notebook, include_code=True), "deck")
     starter = next(item for item in react_provider.starters() if item.key == "reveal")
 
-    source = react_provider.create(starter, context).files[
-        PurePosixPath("src/App.tsx")
-    ]
+    source = react_provider.create(starter, context).files[PurePosixPath("src/App.tsx")]
 
     assert '"title": "Revenue chart"' in source.decode()
     assert '"title": "KPIs"' in source.decode()

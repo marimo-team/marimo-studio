@@ -61,6 +61,14 @@ notebook without a runtime, and Studio starts nothing on a host it attached
 to. Start the notebook in its host's editor, or run its cells from a page
 that has the `run` capability ([Build views over a notebook on another host](other-hosts.md)).
 
+**A `mo-value` shows nothing.** Open the view in Studio's Preview. The host
+names the selector and the reason, such as `No notebook value for
+“total_next_halff”` for a misspelled variable or `Variable or pointer is
+missing` for a `[values.NAME]` entry whose `pointer` matches nothing, and
+Preview lists every such problem below the page. Fix the name in the page or
+in `view.toml` and save. `marimoStudio.diagnostics()` lists the same problems
+in the browser's console.
+
 **A host stays `missing`.** For `<marimo-cell>`, check the cell’s function
 name with `uvx marimo-studio notebook inspect --target analysis.py`. For
 `<marimo-output value>` or `mo-value`, check that the variable exists in

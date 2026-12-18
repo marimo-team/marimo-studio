@@ -36,16 +36,18 @@ export const relationship = (status: State.BuildStatus, published: boolean): str
   }
 };
 
-export const buildLabel = (status: State.BuildStatus): string => DISPLAY[status.kind].label;
+/** The build's label, for a view that has a published revision when `published`. */
+export const buildLabel = (status: State.BuildStatus, published: boolean): string =>
+  DISPLAY[shownKind(status, published)].label;
+
+// A view published before this Studio started has a revision and no build yet.
+const shownKind = (status: State.BuildStatus, published: boolean) =>
+  status.kind === "unbuilt" && published ? "succeeded" : status.kind;
 
 /** The view's build state in the Source header, with how Preview relates to it. */
 export const BuildDetails = ({ view, status }: { view: State.View; status: State.BuildStatus }) => {
   const menu = useDisclosureMenu();
-  const {
-    phase,
-    label,
-    icon: Icon,
-  } = DISPLAY[status.kind === "unbuilt" && view.revision !== null ? "succeeded" : status.kind];
+  const { phase, label, icon: Icon } = DISPLAY[shownKind(status, view.revision !== null)];
   const [diagnostic] = State.diagnostics(status);
   return (
     <>

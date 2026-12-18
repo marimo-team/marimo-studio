@@ -383,6 +383,7 @@ export function announceView(window: Window): void {
   const message: Entry.ViewShown = { type: Entry.VIEW_SHOWN, view, revision };
   root.setAttribute("data-marimo-studio-preview", "");
   Revisions.previewScroll(window);
+  reportDiagnostics(window, revision);
   // The gateway places the runtime before the page's own module scripts.
   window.document.addEventListener(
     "DOMContentLoaded",
@@ -390,6 +391,32 @@ export function announceView(window: Window): void {
     { once: true },
   );
 }
+
+/**
+ * Post the page's diagnostics to the Studio shell once the shell says the
+ * page's frame is on screen, and again each time they change. The page
+ * answers only the origin of the shell's own message.
+ */
+function reportDiagnostics(window: Window, revision: string): void {
+  let stop: (() => void) | null = null;
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent || !isFrameShown(event.data) || stop !== null) {
+      return;
+    }
+    const shell = event.origin;
+    stop = readiness.follow((diagnostics) => {
+      const message: Entry.PageDiagnostics = {
+        type: Entry.PAGE_DIAGNOSTICS,
+        revision,
+        diagnostics,
+      };
+      window.parent.postMessage(message, shell);
+    });
+  });
+}
+
+const isFrameShown = (data: unknown): boolean =>
+  typeof data === "object" && data !== null && "type" in data && data.type === Entry.FRAME_SHOWN;
 
 /**
  * Reload the page when its view publishes a revision other than the one its

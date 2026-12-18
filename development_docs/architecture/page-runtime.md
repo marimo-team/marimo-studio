@@ -58,7 +58,14 @@ releases the lease, which interrupts that work. Every host reports through
 `Readiness.ts` sets `data-marimo-studio-state` on `<html>` to `connecting`,
 `loading`, `reconnecting`, `ready`, or `error`, fires
 `marimo-studio:runtime-ready`, and hands the connections' diagnostics to the
-notice in `src/Notice.ts`.
+notice in `src/Notice.ts`. It also owns the page's diagnostics: a host in
+`error` reports its failure, a host in `missing` a warning, and
+`src/PageErrors.ts` the errors the page's own scripts leave uncaught, without
+those of the runtime's modules. In a Preview frame, `composition.ts` posts
+`Entry.PAGE_DIAGNOSTICS` to the shell's origin once the shell's `FRAME_SHOWN`
+arrives, and again on each change. `_delivery/pages/html.py` inserts the
+runtime without adding lines, so a line a browser reports is the line in the
+view's source.
 A value or output host names a value: one the view's `view.toml` declares,
 such as `order-counts`, or a selector, such as `summary.total`. It reads that
 value through `studio.value.read` under the name `hostName` in
