@@ -128,6 +128,15 @@ class Grant:
         """This grant with only the operations `operations` lists."""
         return replace(self, operations=self.operations & operations)
 
+    def naming(self, capabilities: Iterable[ViewCapability]) -> Grant:
+        """This grant, keeping only what `capabilities` also grant a view."""
+        named = Grant.for_view(capabilities)
+        return replace(
+            self,
+            operations=self.operations & named.operations,
+            code=self.code and named.code,
+        )
+
     def shows(self, cell: str | None) -> bool:
         """Whether the results of the cell named `cell` reach the client. A
         cell with no name a page can select, None or `_`, shows only to a

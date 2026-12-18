@@ -138,6 +138,16 @@ transforms, conversion rules, `accept` negotiation, and `data-marimo-allow="*"`.
 | `marimo-studio serve`                     | Readers keep the granted `values`, `controls`, and `run` capabilities. Studio withholds `edit`, `execute`, and Lens. |
 | `marimo-studio view export` (recorded)    | Readers can see saved values and switch between the control settings in `states.yaml`.                               |
 
+Under `open` and the `marimo edit` dock, a build that fails keeps the last
+published page. Its grant then holds only the capabilities that both the
+published page and the `view.toml` on disk name, so removing a capability
+takes effect even when the same edit breaks the build. A `view.toml` Studio
+cannot read names none, and the page keeps its notebook streams alone until
+the view builds again: controls turn read-only and `notebook.run()` rejects
+with `forbidden`. The Studio shell shows the failed build's diagnostic as
+for any failed build. `serve` and exports serve the publication they built
+when they started.
+
 ## How controls behave on a page {#controls-on-a-page}
 
 A [control](../reference/glossary.md#control) is an interactive element a cell

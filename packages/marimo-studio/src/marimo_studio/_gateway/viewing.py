@@ -46,7 +46,7 @@ from marimo_studio._delivery.pages.html import (
     Navigation,
     page_document,
 )
-from marimo_studio._delivery.published import grant_for, page_sources, source_root
+from marimo_studio._delivery.published import page_sources, served_grant, source_root
 from marimo_studio._gateway import pages
 from marimo_studio._gateway.files import (
     Assets,
@@ -454,7 +454,7 @@ class ViewOrigin:
         )
 
     def _grant(self, served: Published, source: str | None) -> Grant:
-        grant = grant_for(served.artifact, source)
+        grant = served_grant(served, source)
         return grant if self._operations is None else grant.within(self._operations)
 
     @asynccontextmanager
@@ -729,7 +729,7 @@ async def _send_configuration(
                 configuration,
                 view,
                 artifact.artifact_revision,
-                grant_for(artifact, source),
+                served_grant(served, source),
                 browser.notebooks[source],
                 browser.wheel,
                 f"{root}{wheel}",
