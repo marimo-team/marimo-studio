@@ -388,7 +388,7 @@ def test_open_reports_the_managed_host_startup_failure(
     if has_version_hint:
         assert "marimo 0.26.0" in details["hint"]
     else:
-        assert "hint" not in details
+        assert "--marimo" in details["hint"]
 
 
 @posix
