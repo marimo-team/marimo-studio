@@ -109,23 +109,28 @@ class ViewProjectError(ConfigurationError):
         line: int | None = None,
         column: int | None = None,
         hint: str | None = None,
+        diagnostic_code: str | None = None,
     ) -> None:
         super().__init__(message)
         self.source = source
         self.line = line
         self.column = column
+        self.diagnostic_code = diagnostic_code
         if hint is not None:
             self.public_hint = hint
 
     def diagnostic_details(self) -> dict[str, object]:
+        details: dict[str, object] = (
+            {} if self.diagnostic_code is None else {"diagnostic": self.diagnostic_code}
+        )
         if self.source is None:
-            return {}
+            return details
         source: dict[str, object] = {"path": str(self.source)}
         if self.line is not None:
             source["line"] = self.line
         if self.column is not None:
             source["column"] = self.column
-        return {"source": source}
+        return {**details, "source": source}
 
 
 class ProtocolError(ConfigurationError):
