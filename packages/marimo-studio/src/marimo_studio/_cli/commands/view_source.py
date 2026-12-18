@@ -201,6 +201,19 @@ def write(
     )
     document = asyncio.run(run_provider_operation(operation))
     if json_output:
-        echo_json({"schema": 1, **document.to_dict()})
+        owned = asyncio.run(
+            run_provider_operation(
+                partial(read_document_with_owner, notebook, view_name, document_path)
+            )
+        )
+        echo_json(
+            {
+                "schema": 1,
+                "path": document.path.as_posix(),
+                "revision": owned.document.revision,
+                "catalog_generation": owned.catalog_generation,
+                "view_generation": owned.view_generation,
+            }
+        )
         return
     render_document_write(document)

@@ -174,7 +174,19 @@ def test_view_read_and_write_share_revision_aware_source_contract(
     assert written.exit_code == 0, written.output
     updated = json.loads(written.stdout)
     assert updated["revision"] != document["revision"]
-    assert "CLI dashboard" in updated["content"]
+    assert "content" not in updated
+    again = _write_document(
+        runner,
+        notebook_path,
+        "index.html",
+        updated,
+        content.replace("CLI dashboard", "Second dashboard"),
+    )
+    assert again.exit_code == 0, again.output
+    assert (
+        "Second dashboard"
+        in _read_document(runner, notebook_path, "index.html")["content"]
+    )
     stale = _write_document(
         runner,
         notebook_path,
@@ -454,7 +466,8 @@ def test_view_manifest_read_and_write_repair_a_malformed_manifest_without_bootst
     )
 
     assert written.exit_code == 0, written.output
-    assert json.loads(written.stdout)["content"] == repaired
+    assert json.loads(written.stdout)["revision"] != document["revision"]
+    assert _read_document(runner, notebook_path, "view.toml")["content"] == repaired
 
 
 @pytest.mark.parametrize("malformed", ["schema = [\n", "schema = 2\n"])
@@ -597,7 +610,8 @@ def test_view_manifest_write_keeps_an_external_provider_independent(
     )
 
     assert written.exit_code == 0, written.output
-    assert json.loads(written.stdout)["content"] == updated
+    assert json.loads(written.stdout)["revision"] != document["revision"]
+    assert _read_document(runner, notebook_path, "view.toml")["content"] == updated
 
 
 def test_view_read_rejects_an_invalid_path_before_provider_bootstrap(
