@@ -189,7 +189,7 @@ class Assembly:
     pages cannot do with a notebook because of its host. `editors` opens each
     notebook in the marimo editor of a host Studio started, which shares the
     views' session. `controls` reports whether pages read and send the default
-    notebook's widget state.
+    notebook's widget state, and `alive` whether the process of its host runs.
     """
 
     gateway: Gateway
@@ -203,6 +203,7 @@ class Assembly:
     limits: Mapping[str | None, str] = field(default_factory=dict)
     editors: Mapping[str | None, str] = field(default_factory=dict)
     controls: bool = False
+    alive: Callable[[], bool] = lambda: True
 
     @property
     def origin(self) -> str:
@@ -293,6 +294,7 @@ async def compose_host(
                 record,
                 {},
                 editors={} if default.editor is None else {None: default.editor},
+                alive=default.alive,
             )
             return
         served = await _serve_workspace(
@@ -331,6 +333,7 @@ async def compose_host(
             },
             controls=default is not None
             and {operations.WIDGET_READ, operations.WIDGET_SEND} <= default.extended,
+            alive=(lambda: True) if default is None else default.alive,
         )
 
 

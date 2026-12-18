@@ -334,6 +334,25 @@ class HostStartupError(MarimoStudioError):
         return details
 
 
+class HostStoppedError(MarimoStudioError):
+    """The marimo host that `open` serves the views of `target` from stopped."""
+
+    code = "host-stopped"
+
+    def __init__(self, target: Path, *, started: bool) -> None:
+        super().__init__(f"The marimo host serving {target.name} stopped.")
+        self.target = target
+        self.started = started
+        self.public_hint = (
+            "Run marimo-studio open again to start a new host."
+            if started
+            else "Start the notebook's marimo host again, then run marimo-studio open."
+        )
+
+    def diagnostic_details(self) -> dict[str, object]:
+        return {"notebook": str(self.target), "started": self.started}
+
+
 async def _start(
     stack: AsyncExitStack, notebook: Path, launch: Launch, private: PrivateCopy | None
 ) -> tuple[UpstreamHost, tuple[protocol.NotebookId, ...]]:

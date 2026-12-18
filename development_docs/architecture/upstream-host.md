@@ -139,6 +139,15 @@ loop and the gateway. Leaving closes those first, then the attachment's
 renders, capabilities, connection, and the process Studio started. A reader host
 closes when `RuntimePool` reclaims it.
 
+`Assembly.alive` says whether the process that published the default
+notebook's discovery record runs, by `process_liveness`, the check
+`RuntimePool` makes for reader hosts. `open` asks every 0.25 seconds. Once the
+process exited, `open` leaves the composition, which reaps the process it
+started and removes both discovery records, and exits with `host-stopped`. It
+does not restart the host: the marimo host owns the notebook's runtime and
+session, and a new one would draw a new token, notebook ID, and runtime that
+pages and agents attached to the old host cannot follow.
+
 ## Extend
 
 A new adapter implements `UpstreamHost` and runs `UpstreamHostContract` from
