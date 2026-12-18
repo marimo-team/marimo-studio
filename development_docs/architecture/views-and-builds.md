@@ -163,6 +163,10 @@ grants, the view records them as `named` and publishes its record, and
 `ViewOrigin._stream_grant` ends each open stream whose grant changed. The next
 publication clears `named`. A build that ends with `project-changing` runs
 again.
+After each build, and after each change the watcher reports, including a
+notebook change, the loop resolves the sites the view serves against the
+saved notebook and adds each target that no longer resolves to the view's
+build record as a warning.
 
 A served entry document carries `data-marimo-studio-revision`
 (`_delivery/pages/html.py`). The page follows `/<view>/_studio/events`
@@ -196,18 +200,19 @@ The CLI (`_cli/`) and the Python API (`marimo_studio.authoring`,
 
 ## Tests
 
-| Invariant                                        | Test in `packages/marimo-studio/tests/`                                                       |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| Manifest and configuration shapes                | `views/test_project_manifest.py`, `views/test_workspace_configuration.py`                     |
-| A failed build keeps the last publication        | `artifacts/test_build_lifecycle.py`                                                           |
-| Retention keeps served revisions                 | `artifacts/test_retention.py`                                                                 |
-| Candidate output stays contained                 | `artifacts/test_candidate_security.py`                                                        |
-| Lock order and notebook locks                    | `views/test_notebook_lock.py`, `filesystem/test_locks.py`                                     |
-| Coalesced rebuilds                               | `workspace_api/test_development.py`                                                           |
-| A change during a build publishes, then rebuilds | `artifacts/test_build_lifecycle.py`, `workspace_api/test_development.py`, `cli/test_serve.py` |
-| Feed cursors and `reset`                         | `workspace_api/test_feed.py`                                                                  |
-| Preconditions, receipts, preview reload          | `gateway/test_workspace.py`                                                                   |
-| Every built-in provider passes `check_provider`  | `providers/test_builtin_contract.py`                                                          |
-| Third-party provider isolation                   | `providers/test_process_isolation.py`                                                         |
-| The source reader matches marimo's file format   | `notebook/test_source_reader.py`                                                              |
-| Runtime checks                                   | `notebook/test_host_runner.py`, `cli/test_runtime_live.py`                                    |
+| Invariant                                                       | Test in `packages/marimo-studio/tests/`                                                       |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Manifest and configuration shapes                               | `views/test_project_manifest.py`, `views/test_workspace_configuration.py`                     |
+| A failed build keeps the last publication                       | `artifacts/test_build_lifecycle.py`                                                           |
+| Retention keeps served revisions                                | `artifacts/test_retention.py`                                                                 |
+| Candidate output stays contained                                | `artifacts/test_candidate_security.py`                                                        |
+| Lock order and notebook locks                                   | `views/test_notebook_lock.py`, `filesystem/test_locks.py`                                     |
+| Coalesced rebuilds                                              | `workspace_api/test_development.py`                                                           |
+| A notebook change updates the build record's unresolved targets | `workspace_api/test_development.py`                                                           |
+| A change during a build publishes, then rebuilds                | `artifacts/test_build_lifecycle.py`, `workspace_api/test_development.py`, `cli/test_serve.py` |
+| Feed cursors and `reset`                                        | `workspace_api/test_feed.py`                                                                  |
+| Preconditions, receipts, preview reload                         | `gateway/test_workspace.py`                                                                   |
+| Every built-in provider passes `check_provider`                 | `providers/test_builtin_contract.py`                                                          |
+| Third-party provider isolation                                  | `providers/test_process_isolation.py`                                                         |
+| The source reader matches marimo's file format                  | `notebook/test_source_reader.py`                                                              |
+| Runtime checks                                                  | `notebook/test_host_runner.py`, `cli/test_runtime_live.py`                                    |
