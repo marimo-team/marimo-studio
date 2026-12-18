@@ -607,6 +607,41 @@ describe("Marimo.make with live widgets", () => {
     }),
   );
 
+  it.effect("disables a control's plugin and its widget parts while writes are unavailable", () =>
+    Effect.gen(function* () {
+      const { mounted, offer, applied } = yield* live;
+      const plugin = mounted.container?.shadowRoot?.querySelector("marimo-slider");
+      const thumb = document.createElement("span");
+      thumb.setAttribute("role", "slider");
+      plugin?.attachShadow({ mode: "open" }).append(thumb);
+
+      yield* offer(Widgets.Event.Access({ writes: null }), synced(55));
+      yield* applied(1);
+      expect(plugin?.getAttribute("data-disabled")).toBe("true");
+      expect(thumb.getAttribute("aria-disabled")).toBe("true");
+
+      yield* offer(Widgets.Event.Access({ writes: { controls: null } }), synced(56));
+      yield* applied(1);
+      expect(plugin?.hasAttribute("data-disabled")).toBe(false);
+      expect(thumb.hasAttribute("aria-disabled")).toBe(false);
+    }),
+  );
+
+  it.effect("keeps a control the notebook disabled disabled when writes return", () =>
+    Effect.gen(function* () {
+      const { mounted, offer, applied } = yield* live;
+      const plugin = mounted.container?.shadowRoot?.querySelector("marimo-slider");
+      plugin?.setAttribute("data-disabled", "true");
+
+      yield* offer(Widgets.Event.Access({ writes: null }), synced(55));
+      yield* applied(1);
+      yield* offer(Widgets.Event.Access({ writes: { controls: null } }), synced(56));
+      yield* applied(1);
+
+      expect(plugin?.getAttribute("data-disabled")).toBe("true");
+    }),
+  );
+
   it.effect("keeps the last output on reset and refreshes it after the new widget read", () =>
     Effect.gen(function* () {
       const { fake, offer, applied, send } = yield* live;

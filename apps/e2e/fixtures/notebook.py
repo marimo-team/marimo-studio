@@ -31,11 +31,13 @@ def summary(mo, time):
 @app.cell
 def broken():
     1 / 0
+    return
 
 
 @app.cell
 def refused():
     raise ValueError("refused detail")
+    return
 
 
 @app.cell
@@ -52,6 +54,7 @@ def medal_chart(frame):
     import plotly.express as px
 
     px.bar(frame, x="athlete", y="medals")
+    return
 
 
 @app.cell
@@ -63,12 +66,14 @@ def identity(mo):
         $e^{i\pi} + 1 = 0$
         """
     )
+    return
 
 
 @app.cell
 def level(mo):
     slider = mo.ui.slider(1, 10, value=3, label="Level")
     slider
+    return
 
 
 @app.cell
@@ -81,6 +86,7 @@ def threshold(mo):
 @app.cell
 def threshold_out(mo, threshold):
     mo.md(f"<p id='threshold-out'>Threshold {threshold.value}</p>")
+    return
 
 
 @app.cell
@@ -115,11 +121,13 @@ def counter(mo):
 @app.cell
 def counter_out(counter, mo):
     mo.md(f"<p id='counter-out'>Clicks {counter.value['count']}</p>")
+    return
 
 
 @app.cell
 def roster(frame, mo):
     mo.ui.table(frame)
+    return
 
 
 @app.cell
@@ -130,6 +138,7 @@ def plain():
             return ("text/plain", "plain text")
 
     Plain()
+    return
 
 
 @app.cell
@@ -142,6 +151,7 @@ def attachment(mo):
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
         )
     )
+    return
 
 
 @app.cell
@@ -185,6 +195,29 @@ def sketch():
     _axes.bar(["Ada", "Grace"], [3, 5])
     bars
     return (bars,)
+
+
+
+@app.cell
+def kinds(mo):
+    import datetime as _datetime
+
+    mo.vstack(
+        [
+            mo.ui.slider(0, 100, value=20, label="Kind slider"),
+            mo.ui.range_slider(0, 100, value=[10, 30], label="Kind span"),
+            mo.ui.number(0, 100, value=5, label="Kind number"),
+            mo.ui.dropdown(["All", "East"], value="All", label="Kind dropdown"),
+            mo.ui.multiselect(["a", "b"], value=["a"], label="Kind tags"),
+            mo.ui.radio(["fast", "slow"], value="fast", label="Kind mode"),
+            mo.ui.checkbox(value=False, label="Kind check"),
+            mo.ui.switch(value=False, label="Kind toggle"),
+            mo.ui.text(value="hello", label="Kind note"),
+            mo.ui.date(value=_datetime.date(2026, 1, 1), label="Kind day"),
+            mo.ui.button(label="Kind press"),
+        ]
+    )
+    return
 
 
 if __name__ == "__main__":
