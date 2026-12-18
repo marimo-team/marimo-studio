@@ -56,7 +56,9 @@ releases the lease, which interrupts that work. Every host reports through
 `Readiness.report`, which writes `data-state`, `aria-busy`,
 `data-marimo-diagnostic-code`, and the host's Lens marks.
 `Readiness.ts` sets `data-marimo-studio-state` on `<html>` to `connecting`,
-`loading`, `ready`, or `error`, and fires `marimo-studio:runtime-ready`.
+`loading`, `reconnecting`, `ready`, or `error`, fires
+`marimo-studio:runtime-ready`, and hands the connections' diagnostics to the
+notice in `src/Notice.ts`.
 A value or output host names a value: one the view's `view.toml` declares,
 such as `order-counts`, or a selector, such as `summary.total`. It reads that
 value through `studio.value.read` under the name `hostName` in
@@ -99,6 +101,21 @@ HTTP. `ViewStream.ts` follows
 `<root>/_studio/events` for render records and the view's revision, and
 `Revisions.ts` reloads a top-level page when its view publishes another
 revision.
+
+`src/connection/Lifecycle.ts` holds each connection's lifecycle as one
+tagged state: `Connecting`, `Live`, `Idle` and `Stopped` for a live notebook
+without a runtime, `Interrupted`, `Reconnecting`, and `Lost` while the stream
+is down, and `Failed` after a terminal failure. `Connection.ts` folds every
+notebook state into it and delivers a tick at each deadline on the
+connection's Effect clock. A drop stays silent for 3 seconds, so the client's
+first reconnects can succeed unseen, then reports `reconnecting` with a
+warning, and after 30 seconds `error`. The client keeps reconnecting every
+10 seconds, and the next `ready` makes the connection `Live` again. The
+gateway answers `502 host-unauthorized` when the host refuses Studio's
+token, which no wait fixes, so that failure is `Lost` at once. Only a
+connection to a host the page does not control, the `Session` transport,
+reports a missing runtime: `Idle` waits 3 seconds, since Studio may be
+starting that runtime, before `Stopped` reports `no-runtime`.
 
 ## Outputs and widgets
 
@@ -162,7 +179,9 @@ modules from `@marimo-studio/hosts` and `@marimo-studio/outputs`, which
 | State reduction and freshness                             | `packages/notebook/tests/State.test.ts`, `Freshness.test.ts`                                                                     |
 | Host lifecycles                                           | `packages/presentation/tests/cell-lifecycle.test.ts`, `value-lifecycle.test.ts`, `render-lifecycle.test.ts`                      |
 | Shared value reads and the connection's lifetime          | `packages/presentation/tests/value-reads.test.ts`, `connection.test.ts`                                                          |
+| A connection reports down, lost, recovered, and idle      | `packages/presentation/tests/connection-lifecycle.test.ts`, `connection.test.ts`, `notice.test.ts`                               |
 | One Lens dock, of the runtime the stream reports          | `packages/presentation/tests/dock-lifecycle.test.ts`, `lens-dock.test.ts`                                                        |
 | Selectors, host names, and accept lists match the gateway | `packages/protocol/tests/values/names.test.ts`                                                                                   |
 | Revision reloads                                          | `packages/presentation/tests/revisions.test.ts`                                                                                  |
 | Cells, values, outputs, controls, reconnects in Chromium  | `apps/e2e/tests/cells.spec.ts`, `values.spec.ts`, `outputs.spec.ts`, `controls.spec.ts`, `reconnect.spec.ts`, `page-api.spec.ts` |
+| A page loses and recovers a site's host in Chromium       | `apps/e2e/tests/site.spec.ts`                                                                                                    |

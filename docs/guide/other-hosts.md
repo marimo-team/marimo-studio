@@ -179,8 +179,14 @@ Studio reads the token when the site opens, and `open` stops with the
 host's reason when the host refuses it. When the host stops accepting the
 token while the site is open, for example after you revoke it, the
 **Sources** sheet in the Studio shell shows **The host refused Studio's
-token** and pages show the host's answer on their next read. Update the
-token, then reopen the site.
+token**, and pages report that they lost their connection to the notebook
+with the code `host-unauthorized`. Update the token, then reopen the site.
+
+When the host stops answering, pages keep their last results, say that
+they lost their connection, and pick the notebook up again once the host
+answers at the same URL with the same token and notebook ID. A plain
+`marimo edit` host draws a new token and new notebook IDs each time it
+starts, so after it restarts, update `studio.toml` and reopen the site.
 
 To [serve](serve.md) or [export](export.md) a site, give each source a
 notebook file that Studio can run.

@@ -162,6 +162,7 @@ server or host, as an `it.prop` or `it.effect.prop` of `@effect/vitest`:
 | An author's draft changes only by their own action, and conflicts resolve  | `packages/studio/tests/Document.test.ts`                        |
 | A new widget subscriber starts from a read and a bounded replay            | `packages/notebook/tests/Widgets.test.ts`                       |
 | Every `ready()` call resolves once the page settles in `ready`             | `packages/presentation/tests/readiness.test.ts`                 |
+| A connection reports down, lost, recovered, and idle as its history says   | `packages/presentation/tests/connection-lifecycle.test.ts`      |
 | Hosts sharing a value read each retry on their own                         | `packages/presentation/tests/value-reads.test.ts`               |
 | One Lens dock, of the stream's runtime, read while a Lens can appear       | `packages/presentation/tests/dock-lifecycle.test.ts`            |
 | A render host shows its record's ready bundle, one event per entry         | `packages/presentation/tests/render-lifecycle.test.ts`          |
