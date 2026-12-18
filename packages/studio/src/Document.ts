@@ -489,7 +489,9 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
           dispatch(Message.Removed());
           return;
         }
-        if (document.revision !== latest) {
+        // A failed read leaves its error until a read succeeds, also when
+        // the file returns to the revision the model holds.
+        if (document.revision !== latest || model.error !== null) {
           yield* read(true);
         }
       }
