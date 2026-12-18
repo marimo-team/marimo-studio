@@ -60,6 +60,7 @@ from marimo_studio._workspace.project_manifest import (
     CatalogProject,
     load_view_project,
 )
+from marimo_studio._workspace.replaced import reject_replaced_fields
 from marimo_studio._workspace.toml import parse_toml, read_toml
 from marimo_studio._workspace.view_owners import reconcile_view_owners
 from marimo_studio.errors import (
@@ -93,6 +94,7 @@ def _reject_unknown_config_fields(
     supported = _COMMON_CONFIG_FIELDS | (
         {"notebook"} if project else {"provider_dependencies"}
     )
+    reject_replaced_fields(data, path)
     unknown = sorted(set(data) - supported)
     if unknown:
         raise ConfigurationError(
