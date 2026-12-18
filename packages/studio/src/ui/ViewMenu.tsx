@@ -15,7 +15,8 @@ import { MenuChevron } from "./icons.tsx";
 import { NoticeActions } from "./Notice.tsx";
 import { viewFailure } from "./notices.ts";
 import { useDisclosureMenu } from "./useDisclosureMenu.ts";
-import { isViewName, VIEW_NAME_MAX_BYTES, VIEW_NAME_PATTERN } from "./useViewDraft.ts";
+import { isViewName } from "./useViewDraft.ts";
+import { VIEW_NAME_RULE, ViewNameInput } from "./ViewNameInput.tsx";
 
 type Panel =
   | { readonly kind: "list" }
@@ -307,22 +308,20 @@ export const ViewMenu = ({
         <p className="studio-remove-view-detail">
           The view moves to a new folder and its page to a new address.
         </p>
-        <label className="studio-rename-view-field">
+        <label className="studio-rename-view-field" htmlFor="studio-rename-view-name">
           <span>New name</span>
-          <input
-            type="text"
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            pattern={VIEW_NAME_PATTERN}
-            maxLength={VIEW_NAME_MAX_BYTES}
-            required
+          <ViewNameInput
+            id="studio-rename-view-name"
+            aria-describedby="studio-rename-view-hint"
             disabled={busy}
             value={name}
             ref={(input) => input?.focus()}
             onChange={(event) => setName(event.target.value)}
           />
         </label>
+        <p id="studio-rename-view-hint" className="studio-remove-view-detail">
+          {VIEW_NAME_RULE}
+        </p>
         <MessageLine notice={notice} />
         <div className="studio-form-actions">
           <button
