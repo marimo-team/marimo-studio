@@ -113,7 +113,11 @@ describe("the page's connection", () => {
     await readiness.ready();
 
     expect(readiness.diagnostics()).toEqual([
-      expect.objectContaining({ code: "controls-unread", severity: "warning", scope: "runtime" }),
+      expect.objectContaining({
+        code: "host-without-widgets",
+        severity: "warning",
+        scope: "runtime",
+      }),
     ]);
     lease.release();
   });

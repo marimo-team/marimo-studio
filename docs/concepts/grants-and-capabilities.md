@@ -191,9 +191,9 @@ accept updates:
 - Studio attached to an already-running `marimo edit` process instead of
   starting marimo itself, or `marimo edit` ran with `--no-token`. Controls
   there show the value their cell rendered with, because the host lets Studio
-  read no control values. The page reports a `controls-unread` warning in
-  `marimoStudio.diagnostics()`, and `open --json` a `controls-read-only`
-  warning. Start
+  read no control values. The page reports a `host-without-widgets` warning
+  in `marimoStudio.diagnostics()`, and `open` says why with the code
+  `attached-host`. Start
   `marimo-studio open` without a separate `marimo edit` on that notebook, or run
   Studio inside `marimo edit` with a token enabled.
 - An exported view whose `states.yaml` plan omits that control. See
