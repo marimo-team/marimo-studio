@@ -684,7 +684,7 @@ class ProviderConformance:
                             "render-source-unavailable",
                             "error",
                             "Server-side renders require an implicit notebook.",
-                            "Use page projection hosts for named sources, or build "
+                            "Use page hosts for named sources, or build "
                             "the render as a standalone view.",
                             SourceLocation(source, 1, 1),
                         ),

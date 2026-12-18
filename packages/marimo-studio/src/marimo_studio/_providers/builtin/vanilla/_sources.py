@@ -49,6 +49,14 @@ class VanillaLocalDependencyError(ViewProjectError):
     """A direct Vanilla source can fetch an undeclared project-local file."""
 
 
+class VanillaScriptSyntaxError(ViewProjectError):
+    """A page script holds JavaScript that a browser cannot parse."""
+
+
+_SYNTAX_MESSAGE = "JavaScript syntax error. The browser cannot run this script."
+_SYNTAX_HINT = "Fix the JavaScript at this line and column, then save again."
+
+
 class VanillaSourceGraphError(Exception):
     """Preserve discovered source context when graph analysis fails."""
 
@@ -229,7 +237,7 @@ def _validate_entry_contract(
     path: PurePosixPath,
 ) -> None:
     if parser.projection_outside_shell:
-        raise ValueError(f"{path}: projection hosts must be inside #app-shell")
+        raise ValueError(f"{path}: hosts must be inside #app-shell")
     if parser.has_reserved_runtime_markup:
         raise ValueError(f"{path}: source contains reserved runtime markup")
     _reject_parser_site(
@@ -431,6 +439,15 @@ def _validate_inline_dependencies(
 ) -> None:
     for script in scripts:
         for dependency in javascript_dependencies(script.content):
+            if dependency.kind == "parse error":
+                line, column = _inline_source_position(script, dependency.offset)
+                raise VanillaScriptSyntaxError(
+                    f"{entry}: {_SYNTAX_MESSAGE}",
+                    source=entry.as_posix(),
+                    line=line,
+                    column=column,
+                    hint=_SYNTAX_HINT,
+                )
             message = _javascript_dependency_message_or_error(dependency)
             if message is None:
                 continue
@@ -456,6 +473,15 @@ def _validate_source_dependencies(source: _Source) -> None:
                 )
         return
     for dependency in javascript_dependencies(source.content):
+        if dependency.kind == "parse error":
+            line, column = _source_position(source.content, dependency.offset)
+            raise VanillaScriptSyntaxError(
+                f"{source.document.path}: {_SYNTAX_MESSAGE}",
+                source=source.document.path.as_posix(),
+                line=line,
+                column=column,
+                hint=_SYNTAX_HINT,
+            )
         message = _javascript_dependency_message_or_error(dependency)
         if message is not None:
             raise _dependency_error(source, dependency.offset, message)
@@ -482,8 +508,6 @@ def _javascript_dependency_message(
             "source-phase imports are outside the artifact allowlist and "
             "require a provider that builds the JavaScript module graph"
         )
-    if dependency.kind == "parse error":
-        return "JavaScript source contains syntax the dependency check cannot parse"
     if dependency.specifier == TRUNCATED_SPECIFIER:
         return (
             f"{dependency.kind} module specifier exceeds the "
