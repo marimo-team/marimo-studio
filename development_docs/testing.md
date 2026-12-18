@@ -290,7 +290,10 @@ newest value while the runtime catches up.
 
 [`controls.test.ts`](../tests/model-check/controls.test.ts) checks the
 model, replays checker traces through each page's `WidgetUpdates`, and
-breaks one guard per `Mutation` value. Run the checker on its own with:
+breaks one guard per `Mutation` value. The model's pages all show the
+control. Which pages read a control at all is a rule with no timing, and
+`gateway/test_disclosure_properties.py` checks it beside the other content
+a grant names. Run the checker on its own with:
 
 ```console
 pnpm --filter @marimo-studio/model-check exec tla Controls.tla -config Controls.cfg -noTE

@@ -133,8 +133,12 @@ preview frames through the workspace operation `view.launch`.
 | `code`     | None: the notebook stream carries cell source          |
 
 Every view also holds `VIEW_BASE`: the stream operations and
-`studio.widget.read`, since the streams already carry every cell's output and
-a control renders at the value the runtime holds. A grant with `controls`
+`studio.widget.read`, so a control in a cell the page shows renders at the
+value the runtime holds. `disclosure.py` cuts the read and the widget
+messages to the controls and widget models that outputs of shown cells
+render: `Results` records the `object-id` and `data-model-id` attributes in
+each execution's outputs, and `answer` seeds one from the notebook for each
+read. A grant with `controls`
 also holds `studio.lens.read`, the notebook's Lens dock.
 `grant_for` in `_delivery/published.py` builds a view's `Grant` from its artifact. `ViewOrigin` can cap
 it with an operation set: export grants only reads, plus `studio.widget.send`
