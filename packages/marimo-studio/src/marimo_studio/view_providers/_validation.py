@@ -281,12 +281,14 @@ def accept_diagnostics(
                     ProjectDiagnostic(
                         "output-accept-conflict",
                         "error",
-                        f"{target} is read as {_media(accept)} here and as "
-                        f"{_media(expected)} at {location.path}:{location.line}.",
-                        f"Give every read of one {kind} the same accept list."
+                        f"{target} is read as {_media(accept)} at "
+                        f"{source.path}:{source.line} and as {_media(expected)} "
+                        f"at {location.path}:{location.line}.",
+                        f"A page reads each {kind} one way. Give both hosts the "
+                        "same accept list, or remove one of them."
                         if scope is None
-                        else f"Give every read of one {kind} in the render of "
-                        f"{scope} the same accept list.",
+                        else f"The render of {scope} reads each {kind} one way. "
+                        "Give both reads the same accept list, or remove one of them.",
                         source,
                     )
                 )
