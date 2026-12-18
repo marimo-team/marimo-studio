@@ -76,11 +76,13 @@ def targets(path: Path | None, json_output: bool) -> None:
     The list holds the notebooks of local marimo hosts and, with PATH, of
     the hosts that site's studio.toml configures. PATH is a studio.toml file
     or the directory that holds one. A notebook a running Studio relays from
-    another host is marked as a Studio gateway.
+    another host is marked as a Studio gateway. Exits with status 1 when a
+    configured host refuses.
     """
-    found, refused = asyncio.run(
+    probed = asyncio.run(
         _composition.site_targets(None if path is None else path.resolve())
     )
+    found, refused = probed.targets, probed.refused
     if json_output:
         echo_json(
             {
@@ -96,13 +98,19 @@ def targets(path: Path | None, json_output: bool) -> None:
                     for target in found
                 ],
                 "refused": [
-                    {"host_id": host_id, "status": status}
+                    {
+                        "host_id": host_id,
+                        "status": status,
+                        "cause": probed.causes.get(host_id),
+                    }
                     for host_id, status in refused.items()
                 ],
             }
         )
-        return
-    render_site_targets(found, refused)
+    else:
+        render_site_targets(found, refused, probed.causes)
+    if refused:
+        raise click.exceptions.Exit(1)
 
 
 @click.command("sources", cls=ColoredCommand)

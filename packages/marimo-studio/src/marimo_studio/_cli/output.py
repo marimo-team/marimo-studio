@@ -108,12 +108,16 @@ def render_site_export(result: SiteExportResult) -> None:
 
 
 def render_site_targets(
-    targets: Sequence[Target], refused: Mapping[str, HostStatus] | None = None
+    targets: Sequence[Target],
+    refused: Mapping[str, HostStatus] | None = None,
+    causes: Mapping[str, str] | None = None,
 ) -> None:
-    """Write attachable notebooks without host credentials, then each
-    configured host that refused."""
+    """Write attachable notebooks without host credentials under a header,
+    then each configured host that refused, with its cause."""
     if not targets and not refused:
         echo("No running notebooks found. Start a local marimo host and try again.")
+    if targets:
+        echo("NAME HOST_ID NOTEBOOK_ID PATH")
     for target in targets:
         location = f" {target.path}" if target.path is not None else ""
         relay = " (Studio gateway)" if target.gateway else ""
@@ -122,7 +126,9 @@ def render_site_targets(
             f"{location}{relay}"
         )
     for host_id, status in (refused or {}).items():
-        echo(f"{red(status)} {refusal(host_id, status)}", err=True)
+        cause = (causes or {}).get(host_id)
+        detail = f" {cause}." if cause else ""
+        echo(f"{red(status)} {refusal(host_id, status)}{detail}", err=True)
 
 
 def render_readers(

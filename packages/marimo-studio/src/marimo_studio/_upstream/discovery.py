@@ -207,7 +207,8 @@ class Probe:
     """The connections one catalog read opened, and their current catalogs.
 
     `refused` maps each configured host whose catalog could not be read to
-    the reason. `aclose` closes every connection except optionally `keep`.
+    the reason, and `causes` maps it to what happened at its URL. `aclose`
+    closes every connection except optionally `keep`.
     Call it as soon as a caller has chosen a target so unselected hosts do
     not stay open for the caller's whole attachment. Its owner is the
     context that started it.
@@ -217,9 +218,11 @@ class Probe:
         self,
         catalogs: Sequence[HostCatalog],
         refused: Mapping[str, HostStatus] | None = None,
+        causes: Mapping[str, str] | None = None,
     ) -> None:
         self.catalogs = tuple(catalogs)
         self.refused: dict[str, HostStatus] = dict(refused or {})
+        self.causes: dict[str, str] = dict(causes or {})
         self._open = {id(catalog.host): catalog.host for catalog in self.catalogs}
 
     @property

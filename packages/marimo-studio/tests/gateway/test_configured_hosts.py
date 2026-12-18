@@ -40,7 +40,9 @@ async def test_a_token_comes_from_the_named_variable(tmp_path: Path) -> None:
         )
     )
 
-    (host,) = await _composition.configured_hosts(site, {"HUB_TOKEN": " secret\n"})
+    (host,) = await _composition.configured_hosts(
+        site.hosts, {"HUB_TOKEN": " secret\n"}
+    )
 
     assert (host.id, host.url, host.token) == (
         "hub",
@@ -56,7 +58,7 @@ async def test_a_missing_variable_names_it(tmp_path: Path) -> None:
     )
 
     with pytest.raises(ConfigurationError, match=r"Set HUB_TOKEN .* host 'hub'"):
-        await _composition.configured_hosts(site, {})
+        await _composition.configured_hosts(site.hosts, {})
 
 
 async def test_a_token_file_is_read_when_studio_connects(tmp_path: Path) -> None:
@@ -65,10 +67,10 @@ async def test_a_token_file_is_read_when_studio_connects(tmp_path: Path) -> None
         site_with(tmp_path, f'url = "http://127.0.0.1:9/api"\ntoken_file = "{token}"\n')
     )
     with pytest.raises(ConfigurationError, match="Could not read the token"):
-        await _composition.configured_hosts(site, {})
+        await _composition.configured_hosts(site.hosts, {})
 
     token.write_text("from-file\n")
-    (host,) = await _composition.configured_hosts(site, {})
+    (host,) = await _composition.configured_hosts(site.hosts, {})
 
     assert host.token == "from-file"
 
@@ -81,9 +83,10 @@ async def test_an_address_the_host_client_refuses_names_the_host(
     )
 
     with pytest.raises(ConfigurationError) as refused:
-        await _composition.configured_hosts(site, {"HUB_TOKEN": "t"})
+        await _composition.configured_hosts(site.hosts, {"HUB_TOKEN": "t"})
 
     message = str(refused.value)
     assert "host 'hub' at ftp://hub.example/api" in message
-    assert "marimo-export host client accepts" in message
+    assert "refused to contact" in message
+    assert "tunnel" in refused.value.public_hint
     assert "t" not in message.split()

@@ -258,7 +258,7 @@ class MarimoHost:
             body=request.body or None,
         ) as response:
             if response.status_code == 401:
-                raise Unauthorized("The host refused Studio's token")
+                raise Unauthorized("401 Unauthorized: the host refused Studio's token")
             yield Reply(
                 response.status_code,
                 tuple(
