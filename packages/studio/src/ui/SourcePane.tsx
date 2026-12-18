@@ -137,6 +137,8 @@ const DocumentStatus = ({ model }: { model: Document.Model }) => {
 
 interface Tabs {
   readonly documents: ReadonlyArray<State.Document>;
+  /** Whether the document's file left the workspace while the author held a draft of it. */
+  readonly removed: (path: string) => boolean;
   readonly active: State.Document | undefined;
   readonly status: State.BuildStatus;
   readonly choose: (path: string) => void;
@@ -175,7 +177,9 @@ const Header = ({
           {tabs.documents.map((document, index) => {
             const selected = document.path === activePath;
             const [diagnostic] = State.diagnostics(tabs.status, document.path);
+            const removed = tabs.removed(document.path);
             const descriptions = [
+              removed ? "Removed from disk" : null,
               diagnostic
                 ? `${diagnostic.severity === "error" ? "Error" : "Warning"}: ${diagnostic.message}`
                 : null,
@@ -198,6 +202,7 @@ const Header = ({
                 role="tab"
                 data-access={document.access}
                 data-diagnostic={diagnostic?.severity}
+                data-removed={removed || undefined}
                 aria-selected={selected}
                 aria-controls="studio-source-editor-panel"
                 aria-label={
@@ -356,10 +361,19 @@ export const SourcePane = ({
   visible: boolean;
 }) => {
   const shell = useShell();
-  const documents = State.documents(records, view.name);
+  const documents = State.sourceDocuments(records, view.name, useAtomValue(shell.held(view.name)));
+  const listed = new Set<string>(State.documents(records, view.name).map(({ path }) => path));
   const [chosen, choose] = useAtom(shell.tab(view.name));
   const openLocation = useOpenLocation(view.name);
   const active = documents.find((document) => document.path === chosen) ?? firstDocument(documents);
+  // The pane keeps showing the document it opened until the author picks
+  // another, so a file another writer adds or renames moves nobody.
+  const shownPath = active?.path ?? null;
+  useEffect(() => {
+    if (chosen === null && shownPath !== null) {
+      choose(shownPath);
+    }
+  }, [choose, chosen, shownPath]);
   const status = State.buildStatus(State.build(records, view.name));
   const [diagnostic] =
     active === undefined ? State.diagnostics(status) : State.diagnostics(status, active.path);
@@ -369,7 +383,14 @@ export const SourcePane = ({
       openLocation(location);
     }
   };
-  const tabs: Tabs = { documents, active, status, choose, focusEditor: () => undefined };
+  const tabs: Tabs = {
+    documents,
+    removed: (path) => !listed.has(path),
+    active,
+    status,
+    choose,
+    focusEditor: () => undefined,
+  };
   const banner = shown ? <SourceDiagnostic diagnostic={shown} onOpen={open} /> : null;
   if (active === undefined) {
     return (

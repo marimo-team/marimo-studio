@@ -1,8 +1,9 @@
 /**
  * The shell's state as atoms over one workspace layer.
  *
- * The shell retains pending drafts across tab changes. Clean documents
- * expire five minutes after the last pane closes. Selecting another view
+ * The shell retains pending drafts across tab changes, and keeps their tabs
+ * after their files leave the workspace. Clean documents expire five minutes
+ * after the last pane closes. Selecting another view
  * releases its predecessor's preview and launches the new one. The layout
  * persists in browser storage.
  *
@@ -71,10 +72,37 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
     },
   ).pipe(Atom.keepAlive);
 
+  /**
+   * The last record the workspace listed for each document of a view with
+   * work the author has not let go of, by document id. The Source pane keeps
+   * a tab for each one after its record leaves.
+   */
+  const held = Atom.family((_view: string) =>
+    Atom.make<ReadonlyMap<string, State.Document>>(new Map()).pipe(Atom.keepAlive),
+  );
+
   // Each document's model, apart from `document`, which reads it, so the
   // model keeps its own idle time. A pending model mounts its own atom, which
   // holds it past the idle time until it settles.
   const documents = Atom.family((address: Workspace.Address) => {
+    /** Keep the document's latest record in `held` while its model is pending. */
+    const hold = (registry: AtomRegistry.AtomRegistry, pending: boolean) => {
+      const records = registry.get(held(address.view));
+      const kept = [...records.values()].find(({ path }) => path === address.path);
+      const current = registry.get(state);
+      const listed = AsyncResult.isSuccess(current)
+        ? State.documents(current.value, address.view).find(({ path }) => path === address.path)
+        : undefined;
+      const latest = pending ? (listed ?? kept) : undefined;
+      if (latest === kept) {
+        return;
+      }
+      const next = new Map([...records].filter(([, { path }]) => path !== address.path));
+      if (latest !== undefined) {
+        next.set(latest.id, latest);
+      }
+      registry.set(held(address.view), next);
+    };
     const model: Atom.Atom<AsyncResult.AsyncResult<Document.Interface>> = runtime
       .atom((get) =>
         Effect.tap(Document.make(address), (handle) =>
@@ -84,12 +112,14 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
             get.subscribe(
               handle.model,
               (value) => {
-                if (Document.pending(value)) {
+                const pending = Document.pending(value);
+                if (pending) {
                   release ??= get.registry.mount(model);
                 } else if (release !== null) {
                   release();
                   release = null;
                 }
+                hold(get.registry, pending);
               },
               { immediate: true },
             );
@@ -135,6 +165,7 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
     updateView: command((workspace) => workspace.updateView),
     deleteView: command((workspace) => workspace.deleteView),
     launchView: command((workspace) => workspace.launchView),
+    held,
     /** Which document a view's Source pane shows, by path. */
     tab: Atom.family((_view: string) =>
       Atom.make<string | null>(null).pipe(Atom.setIdleTTL("5 minutes")),

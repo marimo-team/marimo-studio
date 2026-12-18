@@ -107,6 +107,25 @@ export function shown(state: State, chosen: string | null): View | null {
 export const documents = (state: State, name: string): ReadonlyArray<Document> =>
   [...state.documents.values()].filter((document) => document.view === name);
 
+/**
+ * The documents view `name` lists in its Source pane: its documents in the
+ * workspace, then each document in `held` whose record left the workspace.
+ * `held` maps each document with work the author has not let go of to the
+ * last record the workspace listed for it.
+ */
+export function sourceDocuments(
+  state: State,
+  name: string,
+  held: ReadonlyMap<string, Document>,
+): ReadonlyArray<Document> {
+  const listed = documents(state, name);
+  const paths = new Set(listed.map(({ path }) => path));
+  return [
+    ...listed,
+    ...[...held.values()].filter(({ view, path }) => view === name && !paths.has(path)),
+  ];
+}
+
 /** The latest build of view `name`. */
 export const build = (state: State, name: string): Build | undefined =>
   [...state.builds.values()].find((build) => build.view === name);
