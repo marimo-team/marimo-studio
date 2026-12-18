@@ -34,6 +34,7 @@ and choose **Add view**.
 | Record control combinations so an exported view stays interactive        | [Record states for an export](recorded-states.md) |
 | Give each reader a private kernel on your server                         | [Serve views to readers](serve.md)                |
 | Diagnose startup, page, build, export, or serving failures               | [Troubleshoot Studio](troubleshooting.md)         |
+| Move a notebook and its views from Studio 0.4.2 to this release          | [Upgrade from Studio 0.4.2](upgrade.md)           |
 
 Find exact flags, `view.toml` keys, API signatures, and error codes in the
 [Reference](../reference/index.md).
