@@ -196,6 +196,12 @@ mount and after every stream `reset`. Live widget notifications arrive on the
 notebook event stream as `custom` events of type `studio.widget-message`
 for clients permitted either widget operation.
 
+A view's read and its widget messages cover the controls and widget models
+that outputs of the cells its page shows render. A model the runtime opens
+while its cell runs reaches the page through the read that follows the run.
+The result of a function call reaches views holding `studio.widget.send`.
+A view with `edit` or `execute` receives every control and message.
+
 Both operations answer `409 no-runtime` when no runtime is active, `404` for an
 unknown notebook, `501` when unoffered, and `403` when denied.
 `studio.widget.send` also answers `400 invalid-request` for missing

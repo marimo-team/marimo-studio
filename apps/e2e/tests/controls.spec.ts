@@ -86,6 +86,34 @@ test("a reloaded page shows the slider at the value last set", async ({ studio }
   await page.close();
 });
 
+/**
+ * What `page`'s session reads of the notebook: the notebook stream up to
+ * `ready` and the widget state, through the view's own API.
+ */
+const disclosed = (page: Page, view: string) =>
+  page.evaluate(async (api) => {
+    const readUntilReady = async (path: string) => {
+      const response = await fetch(path);
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      let text = "";
+      while (!text.includes("event: ready")) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        text += decoder.decode(value, { stream: true });
+      }
+      await reader.cancel();
+      return text;
+    };
+    const catalog = await readUntilReady(`${api}/events?kinds=notebook`);
+    const notebook = /"notebook":\{"id":"([^"]+)"/.exec(catalog)![1];
+    const stream = await readUntilReady(`${api}/notebooks/${notebook}/events`);
+    const widgets = await fetch(`${api}/notebooks/${notebook}/runtime/studio/widgets`);
+    return { stream, widgets: await widgets.json() };
+  }, `/${view}/api/marimo/v1`);
+
 test("a view without controls shows a control at the value another page set", async ({
   studio,
 }) => {
@@ -98,6 +126,22 @@ test("a view without controls shows a control at the value another page set", as
   await expect(slider(reader)).toHaveAttribute("aria-valuenow", String(value));
   await reader.reload();
   await expect(slider(reader)).toHaveAttribute("aria-valuenow", String(value));
+
+  // The page reads the state of controls its cells render, the slider among
+  // them, and nothing of the cells it does not show: the Level slider, the
+  // counter widget, and the identity cell's text. The runtime reports the
+  // values of controls that were set.
+  const shown = await reader
+    .locator("marimo-ui-element")
+    .evaluateAll((elements) => elements.map((element) => element.getAttribute("object-id")));
+  const { stream, widgets } = await disclosed(reader, "readonly");
+  const read = Object.keys(widgets.values);
+  expect(read.length).toBeGreaterThan(0);
+  expect(read.filter((id) => !shown.includes(id))).toEqual([]);
+  expect(widgets.models).toEqual([]);
+  for (const marker of ["Level", "count is", "Euler"]) {
+    expect(stream).not.toContain(marker);
+  }
   await page.close();
   await reader.close();
 });

@@ -2,19 +2,22 @@
 see, and a reader's capture of a view's streams.
 
 `add_secrets` serves `secrets.py` with three named cells. The page shows
-`shown`. `hidden` holds markers in its code, output, console, and the
-preview of the variable it binds, and `broken` fails with a marker in its
-message, its traceback, and the traceback marimo writes to its console. A
-scratch run executes marked code with a marked output, and an agent posts a
-marked custom event. `capture` reads what a page's session obtains: the
-catalog stream and the notebook stream fresh, and the notebook stream
-resumed from a cursor taken before anything ran, which replays every live
-event.
+`shown`, whose output renders the control `shown-control`. `hidden` holds
+markers in its code, output, console, the preview of the variable it binds,
+and the control and widget model its output renders, and `broken` fails
+with a marker in its message, its traceback, and the traceback marimo
+writes to its console. A scratch run executes marked code with a marked
+output, an agent posts a marked custom event, and the runtime sends a
+marked widget message to each control. `capture` reads what a page's
+session obtains: the catalog stream and the notebook stream fresh, the
+notebook stream resumed from a cursor taken before anything ran, which
+replays every live event, and the widget state when the page may read it.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
 import msgspec
@@ -35,6 +38,12 @@ CODE = {
 SHOWN = "SHOWN-OUTPUT"
 """The output of the cell the page shows, which every reader receives."""
 
+SHOWN_CONTROL = "shown-control"
+SHOWN_WIDGET = "SHOWN-WIDGET"
+"""A widget message to the control of the shown cell."""
+HIDDEN_CONTROL = "HIDDEN-CONTROL"
+HIDDEN_MODEL = "HIDDEN-MODEL"
+
 SOURCE = ("SHOWN-CODE", "HIDDEN-CODE", "BROKEN-CODE")
 """The markers in cell source, which only a grant with `code` receives."""
 
@@ -47,6 +56,9 @@ RESULTS = (
     "SCRATCH-CODE",
     "SCRATCH-OUTPUT",
     "AGENT-MESSAGE",
+    HIDDEN_CONTROL,
+    HIDDEN_MODEL,
+    "HIDDEN-WIDGET",
 )
 """The markers in results of cells the page does not show, in a variable
 preview, in scratch work, and in a custom event, which no page receives."""
@@ -58,11 +70,23 @@ HIDDEN_EXECUTION = protocol.ExecutionId("ex-hidden")
 def add_secrets(fake: FakeHost, path: str = "secrets.py") -> protocol.NotebookId:
     """Serve the marked notebook at `path` and script what each cell gives."""
     notebook = fake.add_notebook(path, CELLS, code=CODE)
-    fake.script_cell(notebook, "shown", media=_text(SHOWN))
+    fake.script_cell(
+        notebook,
+        "shown",
+        media=_html(
+            f"{SHOWN}<marimo-ui-element object-id='{SHOWN_CONTROL}' random-id='r'>"
+            "<marimo-slider></marimo-slider></marimo-ui-element>"
+        ),
+    )
     fake.script_cell(
         notebook,
         "hidden",
-        media=_text("HIDDEN-OUTPUT"),
+        media=_html(
+            f"HIDDEN-OUTPUT<marimo-ui-element object-id='{HIDDEN_CONTROL}' "
+            "random-id='h'><marimo-slider></marimo-slider></marimo-ui-element>"
+            f"<marimo-anywidget data-model-id='&quot;{HIDDEN_MODEL}&quot;'>"
+            "</marimo-anywidget>"
+        ),
         variables=[
             protocol.Variable(
                 execution_id=HIDDEN_EXECUTION,
@@ -156,6 +180,40 @@ async def run_secrets(fake: FakeHost, notebook: protocol.NotebookId) -> None:
             }
         ),
     )
+    for notification in (
+        {
+            "op": "send-ui-element-message",
+            "ui_element": SHOWN_CONTROL,
+            "message": {"note": SHOWN_WIDGET},
+        },
+        {
+            "op": "send-ui-element-message",
+            "ui_element": HIDDEN_CONTROL,
+            "message": {"note": "HIDDEN-WIDGET"},
+        },
+        {
+            "op": "model-lifecycle",
+            "model_id": HIDDEN_MODEL,
+            "message": {"method": "update", "state": {"note": "HIDDEN-WIDGET"}},
+        },
+    ):
+        fake.publish(notebook, "marimo", msgspec.json.encode({"marimo": notification}))
+
+
+def widget_state(runtime: protocol.Runtime) -> tuple[protocol.Runtime, dict[str, Any]]:
+    """The runtime and widget models to serve beside the marked notebook."""
+    return runtime, {
+        HIDDEN_MODEL: {
+            "op": "model-lifecycle",
+            "model_id": HIDDEN_MODEL,
+            "message": {
+                "method": "open",
+                "state": {"note": "HIDDEN-WIDGET"},
+                "buffer_paths": [],
+                "buffers": [],
+            },
+        }
+    }
 
 
 @dataclass(frozen=True)
@@ -165,11 +223,15 @@ class Capture:
     catalog: tuple[Frame, ...]
     snapshot: tuple[Frame, ...]
     replay: tuple[Frame, ...]
+    widgets: bytes = b""
 
     @property
     def text(self) -> str:
-        return b"".join(
-            frame.raw for frame in (*self.catalog, *self.snapshot, *self.replay)
+        return (
+            b"".join(
+                frame.raw for frame in (*self.catalog, *self.snapshot, *self.replay)
+            )
+            + self.widgets
         ).decode()
 
     def records(self, kind: str) -> list[dict[str, object]]:
@@ -187,13 +249,18 @@ async def capture(
     cursor: str,
     headers: dict[str, str],
 ) -> Capture:
-    """Read the catalog and notebook streams below `api` to `ready`, and the
-    notebook stream resumed from `cursor` through every event after it."""
+    """Read the catalog and notebook streams below `api` to `ready`, the
+    notebook stream resumed from `cursor` through every event after it, and
+    the widget state when the page may read it."""
     events = f"{api}/notebooks/{notebook}/events"
+    widgets = await http.get(
+        f"{api}/notebooks/{notebook}/runtime/studio/widgets", headers=headers
+    )
     return Capture(
         await _read(http, f"{api}/events", headers),
         await _read(http, events, headers),
         await _read(http, events, {**headers, "Last-Event-ID": cursor}),
+        widgets.content if widgets.status_code == 200 else b"",
     )
 
 
@@ -214,3 +281,7 @@ async def _read(
 
 def _text(data: str) -> protocol.Media:
     return protocol.Media(mimetype="text/plain", data=data)
+
+
+def _html(data: str) -> protocol.Media:
+    return protocol.Media(mimetype="text/html", data=data)

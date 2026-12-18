@@ -7,7 +7,8 @@ for a view surface, the opened notebook's id there and its renders.
 route table (`404`, `405`), the surface's notebook (`404`), authorization of
 the route's operation against the surface's grant (`501`, then `403`), and
 then a capability's handler, or forwarding, with event streams relayed
-frame by frame.
+frame by frame. A widget state read passes `disclosure.widget_state` unless
+the grant is whole.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ import anyio
 import msgspec
 
 from marimo_studio._gateway.problems import send_problem
-from marimo_studio._gateway.protocol.disclosure import SEEDED, Results
+from marimo_studio._gateway.protocol.disclosure import SEEDED, Results, widget_state
 from marimo_studio._gateway.protocol.forwarding import (
     pass_through,
     request_of,
@@ -49,6 +50,7 @@ from marimo_studio._host.capability import (
     Capability,
     Disconnected,
     Handler,
+    Message,
     Receive,
     Scope,
     Send,
@@ -231,6 +233,43 @@ async def _results(host: UpstreamHost, notebook_id: protocol.NotebookId) -> Resu
     raise Unreachable("The host ended the notebook stream before `ready`")
 
 
+def _disclosed_widgets(
+    host: UpstreamHost, notebook_id: protocol.NotebookId, grant: Grant, send: Send
+) -> Send:
+    """`send` for a widget state read, cutting a successful answer to the
+    controls the outputs of `grant`'s cells render as the notebook holds them
+    once the state is read."""
+    started: list[Message] = []
+
+    async def disclosed(message: Message) -> None:
+        if message["type"] == "http.response.start":
+            if message["status"] != 200:
+                await send(message)
+                return
+            started.append(message)
+            return
+        if not started:
+            await send(message)
+            return
+        controls = (await _results(host, notebook_id)).controls(grant)
+        body = (
+            message["body"]
+            if controls is None
+            else widget_state(message["body"], controls)
+        )
+        start = started.pop()
+        headers = [
+            (name, value)
+            for name, value in start["headers"]
+            if name.lower() != b"content-length"
+        ]
+        headers.append((b"content-length", str(len(body)).encode()))
+        await send({**start, "headers": headers})
+        await send({**message, "body": body})
+
+    return disclosed
+
+
 async def answer(
     upstream: Upstream,
     surface: Surface,
@@ -285,6 +324,15 @@ async def answer(
         await send_problem(send, refused)
         return
     if handler is not None:
+        grant = surface.access.grant
+        if (
+            operation == operations.WIDGET_READ
+            and notebook_id is not None
+            and not grant.whole
+        ):
+            send = _disclosed_widgets(
+                upstream.host, protocol.NotebookId(notebook_id), grant, send
+            )
         await handler(
             Caller(surface.name, surface.access.grant),
             {**scope, "path": relative, "path_params": matched.parameters},
