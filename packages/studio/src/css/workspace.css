@@ -35,6 +35,36 @@
   position: relative;
 }
 
+.studio-notebook-content {
+  display: flex;
+  flex-direction: column;
+}
+
+.studio-notebook-content > iframe {
+  flex: 1;
+  min-height: 0;
+}
+
+.studio-editor-behind {
+  background: var(--studio-warning-soft);
+  border-block-end: 1px solid color-mix(in srgb, var(--studio-warning) 35%, var(--studio-border));
+  color: var(--studio-warning);
+  font-size: 0.75rem;
+  margin: 0;
+  padding: 0.4rem 0.7rem;
+}
+
+.studio-editor-behind[data-floating] {
+  border: 1px solid color-mix(in srgb, var(--studio-warning) 35%, var(--studio-border));
+  border-radius: 5px;
+  bottom: 0.75rem;
+  left: 50%;
+  max-width: calc(100% - 2rem);
+  position: fixed;
+  transform: translateX(-50%);
+  z-index: 80;
+}
+
 .studio-pane iframe {
   background: var(--studio-background);
   border: 0;

@@ -38,9 +38,40 @@ export const viewRoot = (): URL => {
   return new URL(root, location.href);
 };
 
+/**
+ * Tell the window that frames a served view's page, with an
+ * `Entry.ControlsSent` message, that a control value the page sent reached
+ * the runtime.
+ */
+const announceControls = () => {
+  if (window.parent === window || !document.documentElement.hasAttribute(Entry.ROOT)) {
+    return;
+  }
+  const message: Entry.ControlsSent = { type: Entry.CONTROLS_SENT };
+  window.parent.postMessage(message, "*");
+};
+
+const announcing = Layer.effect(
+  Widgets.Service,
+  Effect.gen(function* () {
+    const widgets = yield* Widgets.Service;
+    return Widgets.Service.of({
+      ...widgets,
+      send: (request, key, writes) =>
+        widgets
+          .send(request, key, writes)
+          .pipe(
+            Effect.tap(() =>
+              request.kind === "set_values" ? Effect.sync(announceControls) : Effect.void,
+            ),
+          ),
+    });
+  }),
+);
+
 const widgets = (recorded: Recording | null) =>
   recorded === null
-    ? Widgets.layer()
+    ? announcing.pipe(Layer.provide(Widgets.layer()))
     : Layer.unwrap(
         Effect.promise(() =>
           recorded().then(

@@ -95,7 +95,9 @@ Studio** in its toolbar. That button and Escape send `CLOSE` to the dock,
 which checks the frame's window and origin before returning focus to the
 rail. When the shell's document unloads it sends `SHELL_LEAVING`. The dock
 supplies its own close button until the shell loads, and again when the frame
-shows another document, such as a browser's network error page.
+shows another document, such as a browser's network error page. After a
+Preview frame posts `CONTROLS_SENT`, the shell offers **Reload editor**,
+which sends `RELOAD_EDITOR`, and the dock reloads marimo's editor page.
 
 When neither a view nor a Notebook pane is available, `Studio` explains
 what a view is and offers **Add view** in the panel. When a pane is

@@ -196,6 +196,28 @@ describe("dock", () => {
     send(DockMessages.SHELL_LEAVING, 2);
     expect(toggle.hidden).toBe(true);
   });
+
+  test("reloads marimo's editor when the shell asks", async () => {
+    const reload = vi.fn<() => void>();
+    vi.stubGlobal("location", { reload });
+    start({ state: "ready", shell: SHELL });
+    const root = await shown();
+    button(root, "Open Studio").click();
+    const send = (origin: string) =>
+      globalThis.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: DockMessages.RELOAD_EDITOR },
+          origin,
+          source: frame(root)?.contentWindow ?? null,
+        }),
+      );
+
+    send("http://localhost:4999");
+    expect(reload).not.toHaveBeenCalled();
+
+    send(SHELL_ORIGIN);
+    expect(reload).toHaveBeenCalledOnce();
+  });
 });
 
 describe("theme", () => {

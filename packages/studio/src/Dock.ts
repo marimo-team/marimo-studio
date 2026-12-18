@@ -35,6 +35,7 @@ const decodeAnswer = Schema.decodeUnknownOption(Answer);
 const decodeShellReady = Schema.decodeUnknownOption(DockMessages.ShellReady);
 const decodeShellLeaving = Schema.decodeUnknownOption(DockMessages.ShellLeaving);
 const decodeClose = Schema.decodeUnknownOption(DockMessages.Close);
+const decodeReloadEditor = Schema.decodeUnknownOption(DockMessages.ReloadEditor);
 
 export const Settings = Schema.Struct({ open: Schema.Boolean, width: Schema.Finite });
 export type Settings = typeof Settings.Type;
@@ -365,6 +366,9 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
     }
     if (settings.open && Option.isSome(decodeClose(event.data))) {
       setOpen(false);
+    }
+    if (Option.isSome(decodeReloadEditor(event.data))) {
+      globalThis.location.reload();
     }
     const ready = decodeShellReady(event.data);
     if (Option.isSome(ready)) {
