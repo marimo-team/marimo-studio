@@ -184,7 +184,7 @@ statically declared reads. Replace the wildcard host with explicit hosts or
 
 **This page needs a web server.** Exported folders cannot load over `file://`.
 Serve the output directory over HTTP on `localhost` (for example
-`python -m http.server --directory dist/dashboard`) or over HTTPS.
+`python -m http.server --bind 127.0.0.1 --directory dist/dashboard`) or over HTTPS.
 
 **Exported page shows `not-found` for its notebook.** Web Crypto requires HTTPS
 or `localhost`, and every file is verified against its SHA-256 hash. Editing

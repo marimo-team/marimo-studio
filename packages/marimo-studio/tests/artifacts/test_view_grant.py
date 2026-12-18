@@ -255,7 +255,10 @@ def test_named_source_files_are_snapshotted_and_change_the_published_grant(
     ("attribute", "message"),
     [
         ("", "Choose the notebook for this result."),
-        (' mo-source="missing"', "Unknown notebook source 'missing'."),
+        (
+            ' mo-source="missing"',
+            "The view.toml of this page grants no notebook source 'missing'.",
+        ),
         (' mo-source="Bad_Source"', "Invalid notebook source 'Bad_Source'."),
         (' source="lab"', "mo-value takes mo-source"),
     ],

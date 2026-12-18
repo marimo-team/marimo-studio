@@ -90,7 +90,7 @@ def render_site(url: str, views: Sequence[tuple[str, str]]) -> None:
     """Write the default site page and each page's launch link."""
     echo(f"{green('Open')} {url}")
     for name, address in views:
-        echo(f"  {light_blue('page')} {name} {address}")
+        echo(f"  {light_blue('view')} {name} {address}")
     echo("Press Ctrl+C to stop.", err=True)
 
 
@@ -99,7 +99,7 @@ def render_site_export(site: Path, output: Path) -> None:
     echo(f"{green('Exported')} {site} to {output}")
     echo(
         "Serve the folder over HTTP to open it, for example with "
-        f"`python -m http.server --directory {output}`."
+        f"`python -m http.server --bind 127.0.0.1 --directory {output}`."
     )
 
 
@@ -139,7 +139,7 @@ def render_readers(
     if password is None:
         echo(f"  {light_blue('sign in')} none: anyone who reaches {url} reads")
     else:
-        echo(f"  {light_blue('sign in')} the password in {password}")
+        echo(f"  {light_blue('sign in')} with the password in {password}")
     echo(
         f"  {light_blue('readers')} at most {max_readers}, each reclaimed after "
         f"{idle_timeout:g} s without a page open"
@@ -157,7 +157,7 @@ def render_export(result: ExportResult) -> None:
         echo(f"  {yellow('warning')} {warning.code}: {warning.message}")
     echo(
         "Serve the folder over HTTP to open it, for example with "
-        f"`python -m http.server --directory {result.output}`."
+        f"`python -m http.server --bind 127.0.0.1 --directory {result.output}`."
     )
 
 

@@ -173,31 +173,31 @@ def _cell_failure(
         return (
             "cell-disabled",
             "Projected cell is disabled",
-            "Enable the cell in Marimo or remove its projection.",
+            "Enable the cell in marimo or remove its projection.",
         )
     if _disabled_ancestor(notebook, cell):
         return (
             "cell-disabled",
             "Projected cell has a disabled upstream dependency",
-            "Enable the disabled upstream cell in Marimo or remove this projection.",
+            "Enable the disabled upstream cell in marimo or remove this projection.",
         )
     if run is None:
         return (
             "cell-runtime-incomplete",
             "The running notebook holds no cell with this cell's saved source",
-            "Save the notebook in Marimo, then rerun the check.",
+            "Save the notebook in marimo, then rerun the check.",
         )
     if run.errors:
         return (
             "cell-execution-error",
             run.errors[0],
-            "Fix the cell in Marimo, then rerun the check.",
+            "Fix the cell in marimo, then rerun the check.",
         )
     if run.status is None:
         return (
             "cell-runtime-incomplete",
             "Cell has not run",
-            "Run the cell in Marimo, then rerun the check.",
+            "Run the cell in marimo, then rerun the check.",
         )
     if run.outcome != "succeeded":
         return (
@@ -294,7 +294,7 @@ def _projected_results(
             failure = (
                 "cell-execution-error",
                 f"The cell that defines {target!r} failed: {producer.errors[0]}",
-                "Fix the defining cell in Marimo, then rerun the check.",
+                "Fix the defining cell in marimo, then rerun the check.",
             )
         answers = [
             run.values.get(value_request(projection, rules[view]))
