@@ -268,38 +268,54 @@ export function transition(state: HostState, message: Message): Step {
 type Outcome = typeof S.ExecutionOutcome.Type;
 type ExecutionError = Extract<Outcome, { readonly kind: "failed" }>["error"];
 
-const errorText = (error: ExecutionError) =>
-  error.name === null ? error.message : `${error.name}: ${error.message}`;
+/**
+ * An exception as `Name: message`. A page receives the message of a cell it
+ * does not show as empty, so the name stands alone then.
+ */
+const errorText = (error: ExecutionError) => {
+  const name = error.name ?? "";
+  if (error.message === "") {
+    return name === "" ? "an exception" : name;
+  }
+  return name === "" ? error.message : `${name}: ${error.message}`;
+};
+
+/** Where the author reads an exception the page received without its message. */
+const WITHHELD_HINT = "Open the notebook in marimo to read the full error.";
 
 /**
  * Why a skipped cell did not run, from the cells its outcome names: the
  * cell's name when it has one, and its exception when its latest execution
  * raised one.
  */
-const skippedMessage = (
+const skipped = (
   state: State.State,
   cellId: string | null,
   outcome: Extract<Outcome, { readonly kind: "skipped" }>,
-): string => {
+): Pick<Failure, "message" | "hint"> => {
   for (const related of outcome.related) {
     if (related.cell_id === cellId) {
       continue;
     }
     const name = state.document?.cells.find((cell) => cell.id === related.cell_id)?.name;
-    const who = name === undefined || name === "_" ? "an earlier cell" : `cell “${name}”`;
+    const named = name !== undefined && name !== "" && name !== "_";
+    const who = named ? `cell “${name}”` : "an earlier cell";
     const execution = State.latestExecution(state, related.cell_id);
     const cause =
       execution?.state.status === "completed" && execution.state.outcome.kind === "failed"
         ? execution.state.outcome.error
         : null;
     if (cause !== null) {
-      return `This cell did not run because ${who} raised ${errorText(cause)}`;
+      return {
+        message: `This cell did not run because ${who} raised ${errorText(cause)}.`,
+        hint: cause.message === "" ? WITHHELD_HINT : undefined,
+      };
     }
-    if (name !== undefined && name !== "_") {
-      return `${outcome.message} (${who}).`;
+    if (named && outcome.message !== "") {
+      return { message: `${outcome.message} (${who}).` };
     }
   }
-  return outcome.message;
+  return { message: outcome.message === "" ? "This cell did not run." : outcome.message };
 };
 
 const outcomeFailure = (
@@ -314,6 +330,7 @@ const outcomeFailure = (
       return {
         code: "execution-failed",
         message: errorText(outcome.error),
+        hint: outcome.error.message === "" ? WITHHELD_HINT : undefined,
         traceback: outcome.error.traceback,
       };
     case "cancelled":
@@ -323,11 +340,7 @@ const outcomeFailure = (
         traceback: null,
       };
     case "skipped":
-      return {
-        code: "execution-skipped",
-        message: skippedMessage(state, cellId, outcome),
-        traceback: null,
-      };
+      return { code: "execution-skipped", ...skipped(state, cellId, outcome), traceback: null };
   }
 };
 

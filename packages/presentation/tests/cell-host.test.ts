@@ -5,6 +5,7 @@ import type { Lease } from "../src/Connection.ts";
 import * as Host from "../src/cells/Host.ts";
 import { Readiness } from "../src/Readiness.ts";
 import {
+  cell as cellEvent,
   execution,
   fakeConnection,
   fakeHost,
@@ -296,6 +297,86 @@ describe("<marimo-cell>", () => {
     const shown = chart.querySelector("[data-marimo-cell-error]")?.textContent ?? "";
     expect(shown).toContain("“summary”");
     expect(shown).toContain("ValueError: growth above 12% is not plausible");
+  });
+
+  // A page receives an empty message for a cell it does not show, and a cell
+  // may raise an exception without a name or a message.
+  test.each([
+    {
+      raised: { name: "ValueError", message: "growth above 12% is not plausible" },
+      cell: "summary",
+      note: "This cell did not run because cell “summary” raised ValueError: growth above 12% is not plausible.",
+      hint: undefined,
+    },
+    {
+      raised: { name: "ValueError", message: "" },
+      cell: "summary",
+      note: "This cell did not run because cell “summary” raised ValueError.",
+      hint: "Open the notebook in marimo to read the full error.",
+    },
+    {
+      raised: { name: null, message: "" },
+      cell: "_",
+      note: "This cell did not run because an earlier cell raised an exception.",
+      hint: "Open the notebook in marimo to read the full error.",
+    },
+  ])("a cell that did not run says $note", async ({ raised, cell, note, hint }) => {
+    const chart = mount("chart");
+    await host.connected();
+    const events = snapshot().filter(
+      (event) => event.event !== "execution" && event.event !== "output",
+    );
+    // The raising cell `c1` keeps the name `summary`, or has none.
+    const unnamed = cellEvent("c1", "_");
+    await host.send(
+      ...events.map((event) =>
+        cell === "_" && event.event === "cell" && JSON.stringify(event).includes('"c1"')
+          ? unnamed
+          : event,
+      ),
+    );
+    await reaches(chart, "missing");
+    await host.send(
+      execution("e3", "c1", {
+        status: "completed",
+        started_at: null,
+        completed_at: "2026-11-23T12:02:00Z",
+        outcome: {
+          kind: "failed",
+          error: {
+            kind: "exception",
+            source: "marimo",
+            severity: "error",
+            range: null,
+            traceback: null,
+            related: [],
+            ...raised,
+          },
+        },
+        depends_on: {},
+      }),
+      {
+        ...execution("e4", "c2", {
+          status: "completed",
+          started_at: null,
+          completed_at: "2026-11-23T12:02:01Z",
+          outcome: {
+            kind: "skipped",
+            reason: "exception",
+            message: "An ancestor raised an exception",
+            related: [{ cell_id: "c1", range: null, message: "Raised an exception" }],
+          },
+          depends_on: {},
+        }),
+        id: "c-2",
+      },
+    );
+
+    await reaches(chart, "error");
+    expect(chart.querySelector("[data-marimo-cell-error]")?.textContent).toBe(note);
+    expect(readiness.diagnostics().find((diagnostic) => diagnostic.target === "chart")?.hint).toBe(
+      hint,
+    );
   });
 
   test("each placement follows the same cell until it leaves the page", async () => {
