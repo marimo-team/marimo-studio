@@ -36,7 +36,10 @@ is hidden.
 
 `open` prints a Studio link whose launch key the `/open` page redeems for a
 cookie on the Studio origin. The shell then follows the workspace stream.
-Selecting a view launches it: `view.launch` returns a link with a fresh key
+The shell shows the view in `?view=`, else the view it showed first, else
+the default view, so `marimo-studio view default` moves nobody who is
+already looking at a view. Selecting a view launches it: `view.launch`
+returns a link with a fresh key
 on the view's origin, and the preview frame opens it. The shell document's
 `frame-src` admits `http://127.0.0.1:*` and `http://localhost:*`, since a view created after the
 shell loaded gets a new port and a loaded document's policy stays fixed. A

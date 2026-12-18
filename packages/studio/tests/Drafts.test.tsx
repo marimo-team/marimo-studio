@@ -4,8 +4,8 @@
  *
  * @module
  */
-import { EditorView } from "@uiw/react-codemirror";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { EditorView } from "@uiw/react-codemirror";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import type { Mounted } from "./shell.tsx";

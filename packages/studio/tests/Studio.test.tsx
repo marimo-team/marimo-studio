@@ -176,6 +176,30 @@ describe("views", () => {
     );
   });
 
+  test("a new default view moves nobody who is looking at a view", async () => {
+    const shell = await open({
+      workspace: workspace({ default_view: "report" }),
+      views: [report, view({ name: "draft", etag: "d41", default: false })],
+    });
+    await answerLaunch(shell, "report");
+    expect(await screen.findByLabelText("Switch view: report")).toBeInTheDocument();
+    await act(() =>
+      shell.run(
+        shell.server.send(
+          {
+            event: "workspace",
+            id: "c-2",
+            data: { workspace: workspace({ default_view: "draft" }) },
+          },
+          { event: "view", id: "c-3", data: { view: { ...report, default: false } } },
+          { event: "view", id: "c-4", data: { view: view({ name: "draft", default: true }) } },
+        ),
+      ),
+    );
+    expect(screen.getByLabelText("Switch view: report")).toBeInTheDocument();
+    expect(await shell.run(shell.server.waiting)).toEqual([]);
+  });
+
   test("renames the shown view and keeps showing it under its new name", async () => {
     const shell = await open({ views: [report, draft] });
     await answerLaunch(shell, "report");
