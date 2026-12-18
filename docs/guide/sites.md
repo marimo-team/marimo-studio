@@ -101,6 +101,28 @@ title = "Lesson"
 Both notebooks run live in the demo. The `delivery = "recorded"` setting
 takes effect when you [serve the site to readers](#share-the-course).
 
+## Add a page
+
+A page is a folder under `views/` beside `studio.toml`. The folder holds the
+page's `view.toml` and `index.html`. To add a page named `summary` to The Coin
+Lab, create its folder and list it in `studio.toml`.
+
+```sh
+# studio-coin-lab/views/summary  Folder of the new page
+
+mkdir -p \
+  studio-coin-lab/views/summary
+```
+
+```toml
+[pages.summary]
+title = "Summary"
+```
+
+Write `views/summary/view.toml` and `views/summary/index.html` the way the
+next section writes the **Compare** page's files, then reopen the site.
+**Summary** appears in the site navigation and in the shell's page menu.
+
 ## Choose what a page can do
 
 In `views/compare/view.toml`, let the page read values from both sources
