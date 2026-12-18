@@ -88,9 +88,13 @@ def test_view_help_lists_authoring_commands() -> None:
         "create",
         "default",
         "export",
+        "hold",
         "inspect",
+        "read",
+        "release",
         "remove",
         "rename",
+        "write",
     }
 
 

@@ -93,7 +93,7 @@ def inspect(
     render_view_inspection(result)
 
 
-@click.command("read", cls=ColoredCommand, hidden=True)
+@click.command("read", cls=ColoredCommand)
 @view_name_argument
 @click.argument("path")
 @target_option
@@ -127,7 +127,7 @@ def read(
     render_view_document(snapshot.document)
 
 
-@click.command("write", cls=ColoredCommand, hidden=True)
+@click.command("write", cls=ColoredCommand)
 @view_name_argument
 @click.argument("path")
 @target_option
