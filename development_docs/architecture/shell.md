@@ -60,8 +60,9 @@ tab. A document with unsaved edits, a write in flight, or a conflict keeps
 its tab when another writer removes or renames its file. `Shell.held` keeps
 the last record of each such document, the tab reads **Removed from disk**,
 and the draft stays until the author discards it. A version from disk
-replaces the text of a document without unsaved edits as one step of the
-editor's history, so undo reaches the author's own edits before it.
+replaces the text of a document without unsaved edits by changing only the
+range that differs, outside the editor's undo history. Undo then takes back
+the author's own edits and keeps the other writer's.
 
 Preview loads a new publication behind the visible frame. A newer revision
 cancels the pending launch or frame. Returning to the visible revision
