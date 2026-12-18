@@ -223,7 +223,12 @@ def render_view_inspection(result: ViewInspection) -> None:
         if diagnostic.hint:
             echo(f"      {light_blue('repair')} {diagnostic.hint}")
     if not result.diagnostics:
-        echo("    none")
+        echo(
+            "    none from source inspection. The build's errors are under latest "
+            "attempt."
+            if result.latest_build.phase == "failed"
+            else "    none"
+        )
     if result.build is not None:
         echo(
             f"  {light_blue('published')} {result.build.profile} "
