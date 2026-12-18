@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { XIcon } from "lucide-react";
@@ -120,6 +120,13 @@ export const App = ({ brand }: { brand: StudioBrand }) => {
 
   const records = AsyncResult.getOrElse(result, () => null);
   const view = AsyncResult.getOrElse(shown, () => null);
+  const [opened, open] = useAtom(shell.opened);
+  const first = view?.name ?? null;
+  useEffect(() => {
+    if (opened === null && first !== null) {
+      open(first);
+    }
+  }, [first, open, opened]);
 
   let body;
   if (ended) {

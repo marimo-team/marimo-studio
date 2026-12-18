@@ -44,9 +44,19 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
   /** The view the author chose, kept in the address bar as `?view=`. */
   const chosen = Atom.searchParam("view").pipe(Atom.keepAlive);
 
-  /** The view the shell shows: the chosen one while it exists, else the default. */
+  /**
+   * The view the shell showed first. It stands in for a choice the author has
+   * not made, so a change of the default view moves nobody who is looking at
+   * a view.
+   */
+  const opened = Atom.make<string | null>(null).pipe(Atom.keepAlive);
+
+  /**
+   * The view the shell shows: the chosen one while it exists, else the one it
+   * showed first, else the default.
+   */
   const shown = Atom.readable((get) =>
-    AsyncResult.map(get(state), (records) => State.shown(records, get(chosen) || null)),
+    AsyncResult.map(get(state), (records) => State.shown(records, get(chosen) || get(opened))),
   );
 
   /**
@@ -155,6 +165,7 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
     state,
     shown,
     chosen,
+    opened,
     layout,
     sources,
     addSource: command((workspace) => workspace.addSource),
