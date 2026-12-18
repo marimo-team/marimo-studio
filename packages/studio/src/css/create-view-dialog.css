@@ -493,6 +493,14 @@
   min-height: 1.75rem;
 }
 
+.studio-setting-hint {
+  color: var(--studio-muted);
+  font-size: 0.8rem;
+  grid-column: 2;
+  line-height: 1.4;
+  margin: -0.6rem 0 0;
+}
+
 .studio-setting-label {
   align-items: center;
   display: flex;
@@ -737,6 +745,11 @@
 }
 
 @container (max-width: 18rem) {
+  .studio-setting-hint {
+    grid-column: 1;
+    margin-top: 0;
+  }
+
   .studio-setting:not([data-kind="boolean"]) {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.4rem;
