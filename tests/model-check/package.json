@@ -2,7 +2,7 @@
   "name": "@marimo-studio/model-check",
   "version": "0.0.0",
   "private": true,
-  "description": "Check Studio's live editing and notebook stream models with TLA+",
+  "description": "Check Studio's live editing, grant, and notebook stream models with TLA+",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
