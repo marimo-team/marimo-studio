@@ -86,19 +86,64 @@ test("a reloaded page shows the slider at the value last set", async ({ studio }
   await page.close();
 });
 
-test("a view without controls renders them read-only and asks for no widget state", async ({
+test("a view without controls shows a control at the value another page set", async ({
   studio,
 }) => {
-  const page = await studio.context.newPage();
-  const requests: Array<string> = [];
-  page.on("request", (request) => requests.push(new URL(request.url()).pathname));
-  await page.goto(studio.url("native"));
-  await expect(page.locator(host("level"))).toHaveAttribute("data-state", "ready");
+  const page = await studio.open("controls");
+  const reader = await studio.open("readonly");
+  await settled(reader);
+  const value = await step(page);
 
-  await expect(page.locator(`${host("level")} marimo-ui-element`)).toHaveAttribute(
-    "aria-disabled",
-    "true",
+  await expect(threshold(reader)).toHaveText(`Threshold ${value}`);
+  await expect(slider(reader)).toHaveAttribute("aria-valuenow", String(value));
+  await reader.reload();
+  await expect(slider(reader)).toHaveAttribute("aria-valuenow", String(value));
+  await page.close();
+  await reader.close();
+});
+
+test("a view without controls disables every kind of control for every input", async ({
+  studio,
+}) => {
+  const page = await studio.open("readonly");
+  const kinds = page.locator(host("kinds"));
+  await expect(kinds).toHaveAttribute("data-state", "ready");
+  const parts = [
+    kinds.getByRole("slider", { name: "Kind slider" }),
+    kinds.getByRole("slider", { name: "Minimum" }),
+    kinds.getByRole("slider", { name: "Maximum" }),
+    kinds.getByRole("textbox", { name: /Kind number/ }),
+    kinds.getByRole("combobox", { name: "Kind dropdown" }),
+    kinds.getByRole("button", { name: "Kind tags" }),
+    kinds.getByRole("radio", { name: "fast" }),
+    kinds.getByRole("checkbox", { name: "Kind check" }),
+    kinds.getByRole("switch", { name: "Kind toggle" }),
+    kinds.getByRole("textbox", { name: "Kind note" }),
+    kinds.getByRole("spinbutton", { name: /year/ }),
+    kinds.getByRole("button", { name: "Kind press" }),
+  ];
+  for (const part of parts) {
+    await expect(part).toBeDisabled();
+  }
+  await expect(kinds.getByRole("slider", { name: "Kind slider" })).toHaveAttribute(
+    "aria-valuenow",
+    "20",
   );
-  expect(requests.filter((path) => path.includes("/studio/widgets"))).toStrictEqual([]);
+  await expect(kinds.getByRole("combobox", { name: "Kind dropdown" })).toHaveValue("All");
+
+  const thumb = slider(page);
+  await thumb.focus();
+  await page.keyboard.press("ArrowRight");
+  const box = await thumb.boundingBox();
+  if (box !== null) {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2);
+    await page.mouse.up();
+  }
+  await kinds.getByRole("checkbox", { name: "Kind check" }).click({ force: true });
+
+  await expect(thumb).toHaveAttribute("aria-valuenow", String(await settled(page)));
+  await expect(kinds.getByRole("checkbox", { name: "Kind check" })).not.toBeChecked();
   await page.close();
 });
