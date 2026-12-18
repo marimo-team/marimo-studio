@@ -15,7 +15,7 @@ from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.options import MarimoCommand, marimo_option
 from marimo_studio._cli.output import echo_json, render_served, render_site
 from marimo_studio._cli.signals import until_signal
-from marimo_studio._composition import compose_host
+from marimo_studio._composition import HostStoppedError, compose_host
 from marimo_studio._serving import serving
 
 ATTACHED_CONTROLS = (
@@ -226,6 +226,7 @@ async def _serve(
     output: Literal["text", "demo", "json"],
 ) -> None:
     stream = diagnostics()
+    stopped = False
     async with (
         until_signal() as interrupt,
         compose_host(
@@ -269,4 +270,19 @@ async def _serve(
                 [(link.view, link.url) for link in assembly.views],
                 notebook=assembly.notebook,
             )
-        await interrupt.wait()
+        async with anyio.create_task_group() as waits:
+
+            async def host_stops() -> None:
+                nonlocal stopped
+                await assembly.stopped()
+                stopped = True
+                waits.cancel_scope.cancel()
+
+            async def interrupted() -> None:
+                await interrupt.wait()
+                waits.cancel_scope.cancel()
+
+            waits.start_soon(host_stops)
+            waits.start_soon(interrupted)
+    if stopped:
+        raise HostStoppedError(notebook, started=assembly.notebook is not None)

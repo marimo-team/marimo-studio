@@ -116,7 +116,6 @@ with that status and emits `notebook-environment-error`.
 | Code                              | Exit | Condition                                                                                                                                      |
 | --------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `configuration-error`             | 3    | Invalid configuration, `view.toml`, or file budget                                                                                             |
-| `notebook-unsaved`                | 3    | marimo's editor holds unsaved changes to a notebook whose script header the command would change (`details.hosts`). Save in marimo, then rerun |
 | `notebook-source-error`           | 3    | Notebook is not readable marimo source (`details.source` gives the line)                                                                       |
 | `view-project-error`              | 3    | View project or build breaks the view contract (carries the first diagnostic)                                                                  |
 | `view-not-found`                  | 3    | View does not exist (`details.available_views` lists existing views)                                                                           |
@@ -141,7 +140,9 @@ with that status and emits `notebook-environment-error`.
 | `source-too-large`                | 3    | Document exceeds 64 MiB                                                                                                                        |
 | `runtime-timeout`                 | 3    | Notebook run and reads exceeded `--runtime-timeout`                                                                                            |
 | `host-startup-error`              | 3    | Managed marimo host failed to launch or serve its catalog (`details.cause`, optional `host_code`, `host_status`)                               |
+| `notebook-unsaved`                | 3    | marimo's editor holds unsaved changes to a notebook whose script header the command would change (`details.hosts`). Save in marimo, then rerun |
 | `no-host-record`                  | 3    | `--marimo` published no discovery record within 60 seconds (`details.command`, `cause`)                                                        |
+| `host-stopped`                    | 3    | The marimo host `open` serves stopped (`details.notebook`, `started` says whether `open` started it)                                           |
 | `export-error`                    | 3    | Export failed (`details.code` refines the cause in [Export codes](#export-codes))                                                              |
 | `browser-configuration-too-large` | 3    | Browser export configuration exceeds 16 MiB                                                                                                    |
 | `artifact-integrity-failed`       | 3    | Published files do not match their recorded digests                                                                                            |

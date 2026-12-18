@@ -144,7 +144,8 @@ marimo-studio open [OPTIONS] NOTEBOOK [-- MARIMO_ARGS]...
 ```
 
 Serves the Studio shell, each view of `NOTEBOOK`, and the host API on loopback
-ports until interrupted with <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+ports until interrupted with <kbd>Ctrl</kbd>+<kbd>C</kbd>, or until the marimo
+host serving `NOTEBOOK` stops.
 
 | Argument / Option | Type / Default | Behavior                                                           |
 | ----------------- | -------------- | ------------------------------------------------------------------ |
@@ -217,8 +218,18 @@ With `--json`:
 }
 ```
 
+When the marimo host's process stops, `open` reports `host-stopped`, closes
+its origins, removes its discovery records, and exits with status 3. Open
+pages report that they lost their connection. Run `open` again to start a new
+host.
+
+```text
+Error: The marimo host serving analysis.py stopped.
+Hint: Run marimo-studio open again to start a new host.
+```
+
 **Errors:** `configuration-error`, `no-host-record`, `host-startup-error`,
-`view-project-error`, `protocol-error`.
+`host-stopped`, `view-project-error`, `protocol-error`.
 
 ## `serve` {#serve}
 
