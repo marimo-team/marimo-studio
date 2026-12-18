@@ -285,6 +285,43 @@ if __name__ == "__main__":
     assert [target.target for target in plan.cell_targets] == ["introduction"]
 
 
+def test_reveal_starter_titles_slides_with_cell_names_in_sentence_case(
+    tmp_path: Path,
+) -> None:
+    notebook = tmp_path / "sales.py"
+    notebook.write_text(
+        """\
+import marimo
+
+__generated_with = "0.0.0"
+app = marimo.App()
+
+@app.cell
+def revenue_chart():
+    "chart"
+    return
+
+@app.cell
+def KPIs():
+    "numbers"
+    return
+
+if __name__ == "__main__":
+    app.run()
+""",
+        encoding="utf-8",
+    )
+    context = starter_context(inspect_notebook(notebook, include_code=True), "deck")
+    starter = next(item for item in react_provider.starters() if item.key == "reveal")
+
+    source = react_provider.create(starter, context).files[
+        PurePosixPath("src/App.tsx")
+    ]
+
+    assert '"title": "Revenue chart"' in source.decode()
+    assert '"title": "KPIs"' in source.decode()
+
+
 def test_output_cells_exclude_the_transitive_disabled_closure(
     tmp_path: Path,
 ) -> None:
