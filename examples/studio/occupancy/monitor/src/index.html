@@ -53,21 +53,40 @@
   const rows = readingRows(series);
   const latest = rows.at(-1);
   </script>
-  <script id="10" type="text/html">
+  <script id="10" type="text/html" output="readout">
     <section class="readout" aria-label="Room readings" data-marimo-lens-inputs="summary-data series-data">
-      <div class="scope-line"><span class="status-dot" aria-hidden="true"></span><span id="scope-label">${summary.scope_label}</span><span>${integer.format(summary.observations)} readings</span></div>
+      <div class="scope-line"><span class="status-dot" aria-hidden="true"></span><span id="scope-label"></span><span id="reading-count"></span></div>
       <div class="metrics">
-        <article><h2>Latest ${summary.metric}</h2><p><strong id="latest-reading">${decimal.format(latest?.value ?? 0)}</strong> <span>${unitFor(summary.metric)}</span></p><small>Final reading in this scope</small></article>
-        <article><h2>Occupied share</h2><p><strong id="occupied-share">${percent.format(summary.occupancy_rate)}</strong></p><small>${integer.format(summary.occupied)} occupied readings</small></article>
-        <article><h2>Flagged readings</h2><p><strong id="flagged-readings">${integer.format(summary.anomalies)}</strong></p><small>Above the local deviation threshold</small></article>
-        <article><h2>Occupied time</h2><p><strong>${decimal.format(summary.estimated_occupied_hours)}</strong> <span>hours</span></p><small>Estimated from the sampling interval</small></article>
+        <article><h2>Latest <span id="metric-name">reading</span></h2><p><strong id="latest-reading">…</strong> <span id="metric-unit"></span></p><small>Final reading in this scope</small></article>
+        <article><h2>Occupied share</h2><p><strong id="occupied-share">…</strong></p><small><span id="occupied-count">…</span> occupied readings</small></article>
+        <article><h2>Flagged readings</h2><p><strong id="flagged-readings">…</strong></p><small>Above the local deviation threshold</small></article>
+        <article><h2>Occupied time</h2><p><strong id="occupied-hours">…</strong> <span>hours</span></p><small>Estimated from the sampling interval</small></article>
       </div>
     </section>
     <section class="section-heading" data-marimo-lens-inputs="summary-data">
       <p class="eyebrow">01 / Signal history</p>
-      <h2 id="signal-heading">${summary.metric} over time</h2>
-      <p>The measured signal against a ${summary.monitor.baseline_window}-reading rolling baseline. Amber marks readings beyond the local ${Math.round(summary.monitor.anomaly_quantile * 100)}th-percentile deviation.</p>
+      <h2 id="signal-heading">Signal over time</h2>
+      <p>The measured signal against a <span id="baseline-window">…</span>-reading rolling baseline. Amber marks readings beyond the local <span id="deviation">…</span>th-percentile deviation.</p>
     </section>
+  </script>
+  <script id="15" type="module">
+  const fields = {
+    "scope-label": summary.scope_label,
+    "reading-count": `${integer.format(summary.observations)} readings`,
+    "metric-name": summary.metric,
+    "metric-unit": unitFor(summary.metric),
+    "latest-reading": decimal.format(latest?.value ?? 0),
+    "occupied-share": percent.format(summary.occupancy_rate),
+    "occupied-count": integer.format(summary.occupied),
+    "flagged-readings": integer.format(summary.anomalies),
+    "occupied-hours": decimal.format(summary.estimated_occupied_hours),
+    "signal-heading": `${summary.metric} over time`,
+    "baseline-window": summary.monitor.baseline_window,
+    "deviation": Math.round(summary.monitor.anomaly_quantile * 100),
+  };
+  for (const [id, value] of Object.entries(fields)) {
+    readout.querySelector(`#${id}`).textContent = value;
+  }
   </script>
   <script id="11" type="module">
   display(historyChart(rows, summary.metric, width));

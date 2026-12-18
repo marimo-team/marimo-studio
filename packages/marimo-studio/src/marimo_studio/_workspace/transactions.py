@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -127,7 +127,7 @@ def write_file_transaction(
     *,
     expected: Mapping[Path, Version | None] | None = None,
     new_directories: Collection[Path] = (),
-) -> Iterator[None]:
+) -> Generator[None]:
     """Write related files under ``root`` and restore prior state after a failure.
 
     ``expected`` maps a path to the version the caller read, or to ``None``
@@ -236,7 +236,7 @@ def workspace_transaction(
     *,
     expected: Mapping[Path, Version | None],
     new_directories: Collection[Path] = (),
-) -> Iterator[None]:
+) -> Generator[None]:
     """Run one named workspace mutation as a file transaction.
 
     A conditional write that fails once the transaction began raises

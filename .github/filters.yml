@@ -2,51 +2,35 @@ ci_control: &ci_control
   - ".github/filters.yml"
   - ".github/workflows/ci.yml"
   - ".github/actions/pr-validation/**"
-  - ".github/actions/setup-js/**"
-  - ".github/actions/test-python/**"
-  - "Makefile"
-  - "scripts/check-workflow-results.sh"
-  - "scripts/check-workflow-results.test.sh"
-
-browser_control: &browser_control
-  - ".github/filters.yml"
-  - ".github/workflows/e2e.yml"
-  - ".github/actions/pr-validation/**"
-  - ".github/actions/setup-js/**"
-  - "scripts/check-workflow-results.sh"
-  - "scripts/check-workflow-results.test.sh"
+  - ".github/actions/setup/**"
+  - "package.json"
 
 pages_control: &pages_control
   - ".github/filters.yml"
   - ".github/workflows/pages.yml"
-  - ".github/actions/setup-js/**"
-  - "Makefile"
-  - "scripts/check-workflow-results.sh"
-  - "scripts/check-workflow-results.test.sh"
-  - .github/actions/pr-validation/**
+  - ".github/actions/pr-validation/**"
+  - ".github/actions/setup/**"
+  - "package.json"
 
-# Publication scripts are tested through their shell boundary in the Python
-# suite.
+# Publication scripts are tested through their command boundary.
 publication_scripts: &publication_scripts
-  - "scripts/check-release.sh"
-  - "scripts/preview-version.sh"
-  - "scripts/publish-preview.sh"
-  - "scripts/release.sh"
-  - "scripts/require-release-checks.sh"
-  - "scripts/verify-pypi.sh"
-  - "scripts/write-dist-checksums.py"
+  - "scripts/release.ts"
 
 python_inputs: &python_inputs
   - *ci_control
-  - *publication_scripts
+  - "package.json"
+  - "scripts/setup.ts"
+  - "scripts/lib/Checkout.ts"
+  - "scripts/lib/Marimo*.ts"
   - ".python-version"
   - "pyproject.toml"
   - "uv.lock"
   - "packages/marimo-studio/pyproject.toml"
   - "packages/marimo-studio/src/**"
   - "packages/marimo-studio/tests/**"
-  - "scripts/python-test.sh"
-  - "scripts/fetch-tex-packages.sh"
+  - "protocols/**"
+  - "scripts/test-python.ts"
+  - "scripts/tex-packages.ts"
 
 frontend_inputs: &frontend_inputs
   - *ci_control
@@ -58,26 +42,36 @@ frontend_inputs: &frontend_inputs
   - "vite.config.ts"
   - "apps/browser/**"
   - "apps/e2e/**"
-  - "packages/marimo-frontend/**"
+  - "packages/hosts/**"
+  - "packages/notebook/**"
+  - "packages/outputs/**"
   - "packages/presentation/**"
   - "packages/protocol/**"
-  - "packages/runtime/**"
   - "packages/studio/**"
-  - "tools/oxlint/**"
+  - "protocols/**"
+  - "scripts/*.ts"
+  - "scripts/lib/**"
+  - "scripts/package.json"
+  - "scripts/tsconfig.json"
+  - "tests/model-check/**"
 
 browser_assets: &browser_assets
   - "apps/browser/**"
   - "apps/docs/public/brand/marimo-studio-mark-dark.svg"
   - "apps/docs/public/brand/marimo-studio-mark-light.svg"
-  - "packages/marimo-frontend/package.json"
-  - "packages/marimo-frontend/scripts/**"
-  - "packages/marimo-frontend/src/**"
+  - "packages/hosts/package.json"
+  - "packages/hosts/scripts/**"
+  - "packages/hosts/src/**"
+  - "packages/notebook/package.json"
+  - "packages/notebook/src/**"
+  - "packages/outputs/bundle/**"
+  - "packages/outputs/package.json"
+  - "packages/outputs/scripts/**"
+  - "packages/outputs/src/**"
   - "packages/presentation/package.json"
   - "packages/presentation/src/**"
   - "packages/protocol/package.json"
   - "packages/protocol/src/**"
-  - "packages/runtime/package.json"
-  - "packages/runtime/src/**"
   - "packages/studio/package.json"
   - "packages/studio/src/**"
 
@@ -85,46 +79,11 @@ browser_product: &browser_product
   - *browser_assets
   - "packages/marimo-studio/pyproject.toml"
   - "packages/marimo-studio/src/**"
-  - "!packages/marimo-studio/src/marimo_studio/_release_checks/**"
-
-browser_infra: &browser_infra
-  - *browser_control
-  - ".python-version"
-  - "package.json"
-  - "pnpm-lock.yaml"
-  - "pnpm-workspace.yaml"
-  - "pyproject.toml"
-  - "tsconfig.json"
-  - "tsconfig.node.json"
-  - "uv.lock"
-  - "apps/e2e/package.json"
-  - "apps/e2e/scripts/tsconfig.json"
-  - "apps/e2e/scripts/browser.ts"
-  - "apps/e2e/scripts/graceful-shutdown.ts"
-  - "apps/e2e/scripts/network.ts"
-  - "apps/e2e/scripts/paths.ts"
-  - "apps/e2e/scripts/preparation-process.ts"
-  - "apps/e2e/scripts/prepare-pyodide.ts"
-  - "apps/e2e/scripts/process-group.ts"
-  - "apps/e2e/scripts/server-process.ts"
-  - Makefile
-  - scripts/distribution_metadata.py
-  - scripts/verify-dist.sh
-  - scripts/write-dist-checksums.py
-  - apps/e2e/playwright.merge.config.ts
-notebook_services: &notebook_services
-  - apps/e2e/scripts/notebook-services.ts
-  - apps/e2e/scripts/notebook-process-registry.ts
-  - apps/e2e/scripts/notebook-process-supervisor.ts
-  - apps/e2e/scripts/registered-notebook-process.ts
-  - apps/e2e/scripts/_compat/**
-  - apps/e2e/scripts/static-server.py
 
 # Pull requests that change these paths also run the macOS and Windows
 # contracts that otherwise run after merge.
 platform_sensitive:
   - ".github/**"
-  - "Makefile"
   - ".python-version"
   - "package.json"
   - "pnpm-lock.yaml"
@@ -136,32 +95,29 @@ platform_sensitive:
   - "packages/marimo-studio/pyproject.toml"
   - "packages/marimo-studio/src/marimo_studio/_filesystem/**"
   - "packages/marimo-studio/src/marimo_studio/_processes/**"
-  - "packages/marimo-studio/src/marimo_studio/_server/development/**"
-  - "packages/marimo-studio/src/marimo_studio/view_providers/_host/**"
-  - "packages/marimo-studio/src/marimo_studio/view_providers/_bundled/_deno/**"
+  - "packages/marimo-studio/src/marimo_studio/_upstream/**"
+  - "packages/marimo-studio/src/marimo_studio/_workspace_api/watcher.py"
+  - "packages/marimo-studio/src/marimo_studio/_providers/host/**"
+  - "packages/marimo-studio/src/marimo_studio/_providers/builtin/_deno/**"
   - "packages/marimo-studio/tests/filesystem/**"
   - "packages/marimo-studio/tests/processes/**"
-  - "scripts/distribution_metadata.py"
-  - "scripts/python-test.sh"
-  - "scripts/verify-installed-wheel.sh"
-  - "scripts/verify-installed-package.py"
-  - "apps/e2e/package.json"
-  - "apps/e2e/playwright*.ts"
-  - "apps/e2e/scripts/**"
-  - "apps/e2e/unit/**"
+  - "packages/marimo-studio/tests/distribution/**"
+  - "scripts/test-python.ts"
+  - "scripts/package.ts"
+  - "scripts/lib/**"
 
 # The platform workflow selects every platform contract when it changes.
 platform_control:
   - ".github/workflows/platforms.yml"
 
 # Pull requests that change the documentation site or its examples build the
-# complete site. Other pull requests that reach the site export a smoke subset.
+# complete site.
 docs_site:
   - *pages_control
   - ".github/actions/setup-pixi/**"
   - "pixi.toml"
   - "pixi.lock"
-  - "scripts/fetch-tex-packages.sh"
+  - "scripts/tex-packages.ts"
   - "README.md"
   - "docs/**"
   - "apps/docs/**"
@@ -190,7 +146,7 @@ pages:
   - ".github/actions/setup-pixi/**"
   - "pixi.toml"
   - "pixi.lock"
-  - "scripts/fetch-tex-packages.sh"
+  - "scripts/tex-packages.ts"
   - "README.md"
   - "docs/**"
   - "apps/docs/**"
@@ -252,12 +208,10 @@ distribution:
   - "skills/marimo-studio/**"
   - "apps/e2e/fixtures-provider/provider/**"
   - *publication_scripts
-  - "scripts/distribution_metadata.py"
-  - "scripts/verify-dist.sh"
-  - "scripts/verify-installed-wheel.sh"
-  - "scripts/verify-installed-package.py"
-  - "scripts/verify-external-provider.py"
-  - "scripts/verify-provider-bootstrap.py"
+  - "scripts/package.ts"
+  - "scripts/lib/**"
+  - "scripts/package.json"
+  - "packages/marimo-studio/tests/distribution/**"
 
 installed_distribution:
   - *ci_control
@@ -274,89 +228,7 @@ installed_distribution:
   - "packages/marimo-studio/src/**"
   - *browser_assets
   - "apps/e2e/fixtures-provider/provider/**"
-  - "scripts/distribution_metadata.py"
-  - "scripts/verify-installed-wheel.sh"
-  - "scripts/verify-installed-package.py"
-  - "scripts/verify-external-provider.py"
-  - "scripts/verify-provider-bootstrap.py"
-
-main_browser:
-  - *browser_product
-  - *browser_infra
-  - "Makefile"
-  - "apps/e2e/playwright.config.ts"
-  - "apps/e2e/fixtures/**"
-  - "apps/e2e/fixtures-hosted/**"
-  - "apps/e2e/fixtures-provider/provider/**"
-  - "apps/e2e/tests/**"
-  - "!apps/e2e/tests/provider-notebook.spec.ts"
-  - "!apps/e2e/tests/provider-preview.spec.ts"
-  - "!apps/e2e/tests/provider-runtime.spec.ts"
-  - "!apps/e2e/tests/provider-reveal.spec.ts"
-  - "!apps/e2e/tests/external-provider.spec.ts"
-  - "!apps/e2e/tests/provider-quarto.spec.ts"
-  - "!apps/e2e/tests/provider-latex.spec.ts"
-  - "apps/e2e/scripts/collaborative-workspace.ts"
-  - *notebook_services
-  - apps/e2e/scripts/fixture-provider-package.ts
-  - apps/e2e/scripts/main-workspace.ts
-  - apps/e2e/scripts/export-repository.ts
-  - "!apps/e2e/tests/provider-fixture.ts"
-
-provider_browser:
-  - *browser_product
-  - *browser_infra
-  - "apps/e2e/playwright.providers.config.ts"
-  - "apps/e2e/fixtures-provider/**"
-  - "apps/e2e/tests/provider-notebook.spec.ts"
-  - "apps/e2e/tests/provider-preview.spec.ts"
-  - "apps/e2e/tests/provider-runtime.spec.ts"
-  - "apps/e2e/tests/provider-reveal.spec.ts"
-  - "apps/e2e/tests/external-provider.spec.ts"
-  - "apps/e2e/tests/provider-quarto.spec.ts"
-  - "apps/e2e/tests/provider-latex.spec.ts"
-  - "apps/e2e/tests/!(*.spec).ts"
-  - *notebook_services
-  - apps/e2e/scripts/fixture-provider-package.ts
-  - apps/e2e/scripts/provider-workspace.ts
-  - ".github/actions/setup-pixi/**"
-  - "pixi.toml"
-  - "pixi.lock"
-  - "scripts/fetch-tex-packages.sh"
-  - apps/e2e/scripts/export-repository.ts
-  - apps/e2e/tests/provider-fixture.ts
-
-installed_browser:
-  - *browser_product
-  - *browser_infra
-  - "apps/e2e/playwright.installed.config.ts"
-  - "apps/e2e/fixtures-installed/**"
-  - "apps/e2e/installed-tests/**"
-  - "apps/e2e/scripts/installed-package-network.ts"
-  - "apps/e2e/scripts/run-installed-package.ts"
-  - "apps/e2e/scripts/installed-workspace.ts"
-  - *notebook_services
-  - "apps/e2e/tests/!(*.spec).ts"
-  - "!apps/e2e/tests/provider-fixture.ts"
-
-windows_unit:
-  - *browser_infra
-  - "apps/e2e/unit/**"
-  - "apps/e2e/scripts/**"
-  - "apps/e2e/tests/!(*.spec).ts"
-  - "vite.config.ts"
-
-windows_lifecycle:
-  - *browser_product
-  - *browser_infra
-  - "apps/e2e/fixtures-provider/provider/**"
-  - "apps/e2e/tests/forced-interruption.spec.ts"
-  - "apps/e2e/tests/vanilla-local-sources.spec.ts"
-  - "apps/e2e/tests/!(*.spec).ts"
-  - "apps/e2e/fixtures/**"
-  - "apps/e2e/scripts/collaborative-workspace.ts"
-  - *notebook_services
-  - apps/e2e/scripts/fixture-provider-package.ts
-  - apps/e2e/scripts/main-workspace.ts
-  - apps/e2e/scripts/export-repository.ts
-  - "!apps/e2e/tests/provider-fixture.ts"
+  - "packages/marimo-studio/tests/distribution/**"
+  - "scripts/package.ts"
+  - "scripts/lib/**"
+  - "scripts/package.json"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -32,7 +32,7 @@ _TOOLS: ContextVar[ProviderTools] = ContextVar(
 
 
 @contextmanager
-def provider_tools(tools: ProviderTools) -> Iterator[None]:
+def provider_tools(tools: ProviderTools) -> Generator[None]:
     """Use ``tools`` for the provider calls made in this context."""
     token = _TOOLS.set(tools)
     try:
@@ -59,5 +59,10 @@ def tool_environment(environment: Mapping[str, str] | None = None) -> dict[str, 
 
 
 def find_tool(command: str) -> str | None:
-    """Return the executable a provider command named ``command`` runs."""
+    """Return the executable a provider command named ``command`` runs.
+
+    For CLI provider calls on standalone notebooks with ``[tool.pixi]``
+    metadata, Studio searches the notebook's pixi script environment before
+    ``PATH``. A path in ``command`` is returned when it names an executable.
+    """
     return shutil.which(command, path=tool_environment().get("PATH"))

@@ -7,8 +7,10 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from marimo_studio._artifacts.repository import read_profile_state
+from marimo_studio._providers.builtin.quarto import provider
+from marimo_studio._providers.builtin.quarto._render import QUARTO_MIN_VERSION
 from marimo_studio._views.build import build_view_project_sync
-from marimo_studio._views.inspection import (
+from marimo_studio._views.project_inspection import (
     inspect_view_project_sync,
     inspection_request,
 )
@@ -18,8 +20,6 @@ from marimo_studio._workspace.project_manifest import (
 )
 from marimo_studio.errors import ViewProjectError
 from marimo_studio.view_providers import JsonValue, ProviderError, SourceLocation
-from marimo_studio.view_providers._builtin.quarto import provider
-from marimo_studio.view_providers._builtin.quarto._render import QUARTO_MIN_VERSION
 
 from ..helpers import load_standalone_project
 from ..provider_test_support import provider_starter_context, publish
@@ -103,7 +103,7 @@ def _project(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
     (root / "view.toml").write_text(
-        encode_view_manifest("marimo-studio/quarto", options),
+        encode_view_manifest("marimo-studio/quarto", (), options),
         encoding="utf-8",
     )
     if index is not None:
@@ -287,6 +287,7 @@ def test_every_project_file_except_guidance_is_a_build_input(
 
     assert {item.path.as_posix() for item in inspection.inputs} == {
         "view.toml",
+        "states.yaml",
         "index.qmd",
         "figures/logo.svg",
         "raw_files/rows.csv",

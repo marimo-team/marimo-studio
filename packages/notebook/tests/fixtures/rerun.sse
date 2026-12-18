@@ -1,0 +1,55 @@
+id: 5c18a115-600
+event: run
+data: {"run":{"created_at":"2026-11-23T12:59:30.518659Z","id":"run-k0hh9fy0864rgr53","notebook_id":"nb-kfrtye57qg9e97h3","origin":{"kind":"cells","cell_ids":["SFPL"]},"runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"queued"}},"request_id":"0d9f8a52-6a3e-4f3c-9c8e-2b6a1f4e7d10","time":"2026-11-23T12:59:30Z"}
+
+id: 5c18a115-601
+event: output.removed
+data: {"id":"fee4dae2-e2ec-4ead-8b92-4a283ccb4511:output"}
+
+id: 5c18a115-602
+event: console.removed
+data: {"id":"fee4dae2-e2ec-4ead-8b92-4a283ccb4511-0"}
+
+id: 5c18a115-603
+event: variable.removed
+data: {"id":"fee4dae2-e2ec-4ead-8b92-4a283ccb4511-variable-doubled"}
+
+id: 5c18a115-604
+event: execution.removed
+data: {"id":"fee4dae2-e2ec-4ead-8b92-4a283ccb4511"}
+
+id: 5c18a115-605
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"SFPL","code_fingerprint":"py-ast-v1:3.12:a0323354becd77b7f5e28cbf307e7f8307b482a35ec4ba400512a49850cf4bb8","created_at":"2026-11-23T12:59:30.522569Z","id":"4cbdbc19-fe10-4032-8334-b6bb46b309fa","run_id":"run-k0hh9fy0864rgr53","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"queued"}},"request_id":"0d9f8a52-6a3e-4f3c-9c8e-2b6a1f4e7d10","time":"2026-11-23T12:59:30Z"}
+
+id: 5c18a115-606
+event: run
+data: {"run":{"created_at":"2026-11-23T12:59:30.518659Z","id":"run-k0hh9fy0864rgr53","notebook_id":"nb-kfrtye57qg9e97h3","origin":{"kind":"cells","cell_ids":["SFPL"]},"runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"running","started_at":"2026-11-23T12:59:30.523000Z"}},"request_id":"0d9f8a52-6a3e-4f3c-9c8e-2b6a1f4e7d10","time":"2026-11-23T12:59:30Z"}
+
+id: 5c18a115-607
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"SFPL","code_fingerprint":"py-ast-v1:3.12:a0323354becd77b7f5e28cbf307e7f8307b482a35ec4ba400512a49850cf4bb8","created_at":"2026-11-23T12:59:30.522569Z","id":"4cbdbc19-fe10-4032-8334-b6bb46b309fa","run_id":"run-k0hh9fy0864rgr53","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"running","started_at":"2026-11-23T12:59:30.523100Z"}},"request_id":"0d9f8a52-6a3e-4f3c-9c8e-2b6a1f4e7d10","time":"2026-11-23T12:59:30Z"}
+
+id: 5c18a115-608
+event: output
+data: {"output":{"execution_id":"4cbdbc19-fe10-4032-8334-b6bb46b309fa","id":"4cbdbc19-fe10-4032-8334-b6bb46b309fa:output","media":{"data":"<pre class='text-xs'>110</pre>","mimetype":"text/html"}},"request_id":"0d9f8a52-6a3e-4f3c-9c8e-2b6a1f4e7d10","time":"2026-11-23T12:59:30Z"}
+
+id: 5c18a115-609
+event: variable
+data: {"variable":{"execution_id":"4cbdbc19-fe10-4032-8334-b6bb46b309fa","id":"4cbdbc19-fe10-4032-8334-b6bb46b309fa-variable-doubled","name":"doubled","preview":null,"revision":{"execution_id":"4cbdbc19-fe10-4032-8334-b6bb46b309fa","update":0},"type":"int"},"request_id":"0d9f8a52-6a3e-4f3c-9c8e-2b6a1f4e7d10","time":"2026-11-23T12:59:30Z"}
+
+id: 5c18a115-610
+event: variable
+data: {"variable":{"execution_id":"4cbdbc19-fe10-4032-8334-b6bb46b309fa","id":"4cbdbc19-fe10-4032-8334-b6bb46b309fa-variable-doubled","name":"doubled","preview":"110","revision":{"execution_id":"4cbdbc19-fe10-4032-8334-b6bb46b309fa","update":0},"type":"int"},"request_id":"0d9f8a52-6a3e-4f3c-9c8e-2b6a1f4e7d10","time":"2026-11-23T12:59:30Z"}
+
+id: 5c18a115-611
+event: console
+data: {"console":{"content":{"kind":"text","stream":"stdout","text":"doubled 110\n"},"execution_id":"4cbdbc19-fe10-4032-8334-b6bb46b309fa","id":"4cbdbc19-fe10-4032-8334-b6bb46b309fa-0","seq":0},"request_id":"0d9f8a52-6a3e-4f3c-9c8e-2b6a1f4e7d10","time":"2026-11-23T12:59:30Z"}
+
+id: 5c18a115-612
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"SFPL","code_fingerprint":"py-ast-v1:3.12:a0323354becd77b7f5e28cbf307e7f8307b482a35ec4ba400512a49850cf4bb8","created_at":"2026-11-23T12:59:30.522569Z","id":"4cbdbc19-fe10-4032-8334-b6bb46b309fa","run_id":"run-k0hh9fy0864rgr53","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","started_at":"2026-11-23T12:59:30.523100Z","completed_at":"2026-11-23T12:59:30.531000Z","outcome":{"kind":"succeeded"},"depends_on":{"print":null,"threshold":{"execution_id":"cb0e3463-020f-4cf4-8e18-42f208cd0ed3","update":0}}}},"request_id":"0d9f8a52-6a3e-4f3c-9c8e-2b6a1f4e7d10","time":"2026-11-23T12:59:30Z"}
+
+id: 5c18a115-613
+event: run
+data: {"run":{"created_at":"2026-11-23T12:59:30.518659Z","id":"run-k0hh9fy0864rgr53","notebook_id":"nb-kfrtye57qg9e97h3","origin":{"kind":"cells","cell_ids":["SFPL"]},"runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","started_at":"2026-11-23T12:59:30.523000Z","completed_at":"2026-11-23T12:59:30.537000Z","outcome":{"kind":"succeeded"}}},"request_id":"0d9f8a52-6a3e-4f3c-9c8e-2b6a1f4e7d10","time":"2026-11-23T12:59:30Z"}

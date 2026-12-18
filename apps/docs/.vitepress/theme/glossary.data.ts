@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createMarkdownRenderer, defineLoader } from "vitepress";
 
-import { type Glossary, readGlossary } from "../glossary.ts";
+import type { Glossary } from "../glossary.ts";
+
+import { readGlossary } from "../glossary.ts";
 
 declare const data: Glossary;
 export { data };

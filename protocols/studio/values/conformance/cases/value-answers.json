@@ -1,0 +1,347 @@
+[
+  {
+    "name": "embedded media",
+    "valid": true,
+    "body": {
+      "variable_id": "v-metrics",
+      "revision": {
+        "execution_id": "e12",
+        "update": 0
+      },
+      "accepted": "application/json",
+      "value": {
+        "kind": "media",
+        "media": {
+          "mimetype": "application/json",
+          "data": "42"
+        }
+      }
+    },
+    "schema": "ValueAnswer"
+  },
+  {
+    "name": "handle",
+    "valid": true,
+    "body": {
+      "variable_id": "v-chart",
+      "revision": {
+        "execution_id": "e12",
+        "update": 0
+      },
+      "accepted": "image/png",
+      "value": {
+        "kind": "handle",
+        "media_id": "m-7f3a",
+        "mimetype": "image/png",
+        "size": 1024
+      }
+    },
+    "schema": "ValueAnswer"
+  },
+  {
+    "name": "empty handle",
+    "valid": true,
+    "body": {
+      "variable_id": "v-chart",
+      "revision": {
+        "execution_id": "e12",
+        "update": 0
+      },
+      "accepted": "image/png",
+      "value": {
+        "kind": "handle",
+        "media_id": "m-7f3a",
+        "mimetype": "image/png",
+        "size": 0
+      }
+    },
+    "schema": "ValueAnswer"
+  },
+  {
+    "name": "future field",
+    "valid": true,
+    "body": {
+      "variable_id": "v-metrics",
+      "revision": {
+        "execution_id": "e12",
+        "update": 0
+      },
+      "accepted": "application/json",
+      "value": {
+        "kind": "media",
+        "media": {
+          "mimetype": "application/json",
+          "data": "42"
+        }
+      },
+      "future": true
+    },
+    "schema": "ValueAnswer"
+  },
+  {
+    "name": "media with a display size",
+    "valid": true,
+    "body": {
+      "variable_id": "v-figure",
+      "revision": {
+        "execution_id": "e12",
+        "update": 0
+      },
+      "accepted": "*/*",
+      "value": {
+        "kind": "media",
+        "media": {
+          "mimetype": "image/png",
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAAC0lEQVR4nGNgAAEAAAYAAf6MZ8gAAAAASUVORK5CYII="
+        },
+        "metadata": {
+          "width": 272,
+          "height": 198
+        }
+      }
+    },
+    "schema": "ValueAnswer"
+  },
+  {
+    "name": "handle with a display size",
+    "valid": true,
+    "body": {
+      "variable_id": "v-figure",
+      "revision": {
+        "execution_id": "e12",
+        "update": 0
+      },
+      "accepted": "*/*",
+      "value": {
+        "kind": "handle",
+        "media_id": "m-7f3a",
+        "mimetype": "image/png",
+        "size": 2400000,
+        "metadata": {
+          "width": 1200,
+          "height": 800
+        }
+      }
+    },
+    "schema": "ValueAnswer"
+  },
+  {
+    "name": "missing revision",
+    "valid": false,
+    "body": {
+      "variable_id": "v-metrics",
+      "value": {
+        "kind": "media",
+        "media": {
+          "mimetype": "application/json",
+          "data": "42"
+        }
+      },
+      "accepted": "application/json"
+    },
+    "schema": "ValueAnswer"
+  },
+  {
+    "name": "empty variable id",
+    "valid": false,
+    "body": {
+      "variable_id": "",
+      "revision": {
+        "execution_id": "e12",
+        "update": 0
+      },
+      "accepted": "application/json",
+      "value": {
+        "kind": "media",
+        "media": {
+          "mimetype": "application/json",
+          "data": "42"
+        }
+      }
+    },
+    "schema": "ValueAnswer"
+  },
+  {
+    "name": "unknown value kind",
+    "valid": false,
+    "body": {
+      "variable_id": "v-metrics",
+      "revision": {
+        "execution_id": "e12",
+        "update": 0
+      },
+      "accepted": "application/json",
+      "value": {
+        "kind": "ref",
+        "ref": "m-7f3a"
+      }
+    },
+    "schema": "ValueAnswer"
+  },
+  {
+    "name": "media without a mimetype",
+    "valid": false,
+    "body": {
+      "variable_id": "v-metrics",
+      "revision": {
+        "execution_id": "e12",
+        "update": 0
+      },
+      "accepted": "application/json",
+      "value": {
+        "kind": "media",
+        "media": {
+          "data": "42"
+        }
+      }
+    },
+    "schema": "ValueAnswer"
+  },
+  {
+    "name": "negative size",
+    "valid": false,
+    "body": {
+      "variable_id": "v-chart",
+      "revision": {
+        "execution_id": "e12",
+        "update": 0
+      },
+      "accepted": "image/png",
+      "value": {
+        "kind": "handle",
+        "media_id": "m-7f3a",
+        "mimetype": "image/png",
+        "size": -1
+      }
+    },
+    "schema": "ValueAnswer"
+  },
+  {
+    "name": "fractional size",
+    "valid": false,
+    "body": {
+      "variable_id": "v-chart",
+      "revision": {
+        "execution_id": "e12",
+        "update": 0
+      },
+      "accepted": "image/png",
+      "value": {
+        "kind": "handle",
+        "media_id": "m-7f3a",
+        "mimetype": "image/png",
+        "size": 1.5
+      }
+    },
+    "schema": "ValueAnswer"
+  },
+  {
+    "name": "empty media id",
+    "valid": false,
+    "body": {
+      "variable_id": "v-chart",
+      "revision": {
+        "execution_id": "e12",
+        "update": 0
+      },
+      "accepted": "image/png",
+      "value": {
+        "kind": "handle",
+        "media_id": "",
+        "mimetype": "image/png",
+        "size": 1024
+      }
+    },
+    "schema": "ValueAnswer"
+  },
+  {
+    "name": "display size without a height",
+    "valid": false,
+    "body": {
+      "variable_id": "v-figure",
+      "revision": {
+        "execution_id": "e12",
+        "update": 0
+      },
+      "accepted": "image/png",
+      "value": {
+        "kind": "media",
+        "media": {
+          "mimetype": "image/png",
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAAC0lEQVR4nGNgAAEAAAYAAf6MZ8gAAAAASUVORK5CYII="
+        },
+        "metadata": {
+          "width": 272
+        }
+      }
+    },
+    "schema": "ValueAnswer"
+  },
+  {
+    "name": "fractional display size",
+    "valid": false,
+    "body": {
+      "variable_id": "v-figure",
+      "revision": {
+        "execution_id": "e12",
+        "update": 0
+      },
+      "accepted": "image/png",
+      "value": {
+        "kind": "media",
+        "media": {
+          "mimetype": "image/png",
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAAC0lEQVR4nGNgAAEAAAYAAf6MZ8gAAAAASUVORK5CYII="
+        },
+        "metadata": {
+          "width": 271.5,
+          "height": 198
+        }
+      }
+    },
+    "schema": "ValueAnswer"
+  },
+  {
+    "name": "negative display size",
+    "valid": false,
+    "body": {
+      "variable_id": "v-figure",
+      "revision": {
+        "execution_id": "e12",
+        "update": 0
+      },
+      "accepted": "image/png",
+      "value": {
+        "kind": "media",
+        "media": {
+          "mimetype": "image/png",
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAAC0lEQVR4nGNgAAEAAAYAAf6MZ8gAAAAASUVORK5CYII="
+        },
+        "metadata": {
+          "width": -1,
+          "height": 198
+        }
+      }
+    },
+    "schema": "ValueAnswer"
+  },
+  {
+    "name": "missing accepted",
+    "valid": false,
+    "body": {
+      "variable_id": "v-metrics",
+      "revision": {
+        "execution_id": "e12",
+        "update": 0
+      },
+      "value": {
+        "kind": "media",
+        "media": {
+          "mimetype": "application/json",
+          "data": "42"
+        }
+      }
+    },
+    "schema": "ValueAnswer"
+  }
+]

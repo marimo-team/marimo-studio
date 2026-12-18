@@ -8,13 +8,17 @@ requires that it already runs there instead of starting another process.
 
 from __future__ import annotations
 
+import copy
+import json
 import os
+import platform
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Mapping, MutableMapping
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, metadata, requires, version
@@ -34,7 +38,9 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
-from marimo_studio._composition import create_environment_flag_builder
+from marimo_studio._providers.host.identity import (
+    BUILTIN_PROVIDER_REQUIREMENTS,
+)
 from marimo_studio._workspace.config import (
     discover_studio_definition,
     discover_views,
@@ -44,15 +50,24 @@ from marimo_studio._workspace.environment_requirements import (
     allows_source_checkout,
     bootstrap_launch_requirements,
     dependency_constraint,
+    effective_dependency_requirement,
+    replace_studio_launch_requirement,
     studio_dependency_constraint,
     uses_dependency_source,
 )
-from marimo_studio._workspace.installation import invoking_studio
-from marimo_studio._workspace.metadata import read_notebook_metadata
-from marimo_studio._workspace.models import NotebookEnvironment, StudioWorkspace
+from marimo_studio._workspace.installation import (
+    InvokingDistribution,
+    distribution_source,
+    invoking_distribution,
+    invoking_studio,
+)
+from marimo_studio._workspace.metadata import (
+    read_notebook_metadata,
+    set_package_requirement,
+)
+from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio._workspace.python_project import (
     ProjectEnvironment,
-    has_project_environment,
     project_environment,
 )
 from marimo_studio._workspace.python_project import (
@@ -62,9 +77,6 @@ from marimo_studio._workspace.python_project import (
     project_metadata as _project_metadata,
 )
 from marimo_studio.errors import ConfigurationError, DependencyError
-from marimo_studio.view_providers._host.package_policy import (
-    BUILTIN_PROVIDER_REQUIREMENTS,
-)
 
 SANDBOX_ENV = "MARIMO_STUDIO_SANDBOX_BOOTSTRAPPED"
 # Activation state from an enclosing virtual, conda, or pixi environment. A uv
@@ -79,7 +91,11 @@ _ACTIVATION_ENV = (
 )
 _RESULT_CHANNEL_ENV = "MARIMO_STUDIO_RESULT_CHANNEL"
 _DIAGNOSTIC_CHANNEL_ENV = "MARIMO_STUDIO_DIAGNOSTIC_CHANNEL"
+# uv passes these on to the CLI it runs. Windows delivers a console Ctrl+C
+# to every process attached to the console.
+_FORWARDED_SIGNALS = (signal.SIGINT, signal.SIGTERM) if os.name == "posix" else ()
 _STUDIO_DISTRIBUTION = canonicalize_name("marimo-studio")
+_EXPORT_DISTRIBUTION = canonicalize_name("marimo-export")
 
 
 class EnvironmentTarget(Protocol):
@@ -192,49 +208,6 @@ def _read_target_notebook_metadata(path: Path) -> dict[str, object] | None:
     return dict(data) if data is not None else None
 
 
-def parse_notebook_environment(path: Path) -> NotebookEnvironment:
-    data = _read_target_notebook_metadata(path)
-    if data is None:
-        return NotebookEnvironment(
-            requires_python=_package_python_requirement(),
-            dependencies=(),
-        )
-
-    dependencies = data.get("dependencies", [])
-    if not isinstance(dependencies, list) or not all(
-        isinstance(item, str) for item in dependencies
-    ):
-        raise ConfigurationError("PEP 723 dependencies must be an array of strings")
-    requires_python = data.get(
-        "requires-python",
-        _package_python_requirement(),
-    )
-    if not isinstance(requires_python, str):
-        raise ConfigurationError("PEP 723 requires-python must be a string")
-    try:
-        SpecifierSet(requires_python)
-    except InvalidSpecifier as error:
-        raise ConfigurationError(
-            f"Invalid requires-python constraint: {error}"
-        ) from error
-    return NotebookEnvironment(
-        requires_python=requires_python,
-        dependencies=tuple(dependencies),
-    )
-
-
-def _package_python_requirement() -> str:
-    try:
-        requirement = metadata("marimo-studio")["Requires-Python"]
-    except KeyError as error:
-        raise DependencyError(
-            "marimo-studio package metadata has no Requires-Python"
-        ) from error
-    if requirement is None:
-        raise DependencyError("marimo-studio package metadata has no Requires-Python")
-    return requirement
-
-
 def _package_version() -> Version:
     try:
         package_version = metadata("marimo-studio")["Version"]
@@ -276,7 +249,7 @@ def _target_marker_environment(
     project_metadata: dict[str, object] | None,
     provider_ids: tuple[str, ...],
 ) -> MarkerEnvironment | None:
-    distributions = _provider_distributions(provider_ids)
+    distributions = _provider_distributions(provider_ids) | {_EXPORT_DISTRIBUTION}
     documents = (
         (notebook_metadata,)
         if project_metadata is None
@@ -466,27 +439,8 @@ def provider_bootstrap_required(target: EnvironmentTarget) -> bool:
     )
 
 
-def should_reenter(target: EnvironmentTarget, requested: bool | None) -> bool:
-    if os.environ.get(SANDBOX_ENV) == "1" or _runs_in_pixi_workspace(target):
-        return False
-    if requested is not None:
-        return requested
-    environment = parse_notebook_environment(target.notebook)
-    current_python = Version(
-        f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
-    )
-    return (
-        has_project_environment(environment_root(target))
-        or bool(environment.dependencies)
-        or not SpecifierSet(environment.requires_python).contains(
-            current_python,
-            prereleases=True,
-        )
-    )
-
-
 @contextmanager
-def _live_diagnostics(path: Path, relay: Callable[[TextIO], None]) -> Iterator[None]:
+def _live_diagnostics(path: Path, relay: Callable[[TextIO], None]) -> Generator[None]:
     stopped = Event()
     failures: list[BaseException] = []
 
@@ -536,9 +490,7 @@ def _run_command(
     process_stream: Callable[[TextIO], None] | None,
 ) -> EnvironmentRunResult:
     if not capture_result and diagnostic_stream is None and process_stream is None:
-        return EnvironmentRunResult(
-            subprocess.run(command, env=child_env, check=False).returncode
-        )
+        return EnvironmentRunResult(_wait_for(command, child_env))
     with ExitStack() as stack:
         directory = Path(
             stack.enter_context(
@@ -576,13 +528,7 @@ def _run_command(
         else:
             live = nullcontext()
         with live:
-            result = subprocess.run(
-                command,
-                env=child_env,
-                check=False,
-                stdout=stdout,
-                stderr=stderr,
-            )
+            returncode = _wait_for(command, child_env, stdout=stdout, stderr=stderr)
         captured_result = (
             result_channel.read_text(encoding="utf-8") if capture_result else ""
         )
@@ -592,7 +538,43 @@ def _run_command(
                     continue
                 output.seek(0)
                 process_stream(output)
-        return EnvironmentRunResult(result.returncode, captured_result)
+        return EnvironmentRunResult(returncode, captured_result)
+
+
+def _wait_for(
+    command: list[str],
+    child_env: dict[str, str],
+    *,
+    stdout: TextIO | None = None,
+    stderr: TextIO | None = None,
+) -> int:
+    """Run the child CLI to its exit, passing on SIGINT and SIGTERM.
+
+    The child owns the processes and files it starts, so the parent sends it
+    each signal it receives and keeps waiting. The child then releases them
+    before the parent removes the channel folder.
+    """
+    process: subprocess.Popen[bytes] | None = None
+    received: list[int] = []
+
+    def forward(number: int, _frame: object) -> None:
+        if process is None:
+            received.append(number)
+        else:
+            process.send_signal(number)
+
+    previous = {number: signal.signal(number, forward) for number in _FORWARDED_SIGNALS}
+    try:
+        with subprocess.Popen(
+            command, env=child_env, stdout=stdout, stderr=stderr
+        ) as process:
+            # Signals that arrived before the child started reach it now.
+            for number in received:
+                process.send_signal(number)
+            return process.wait()
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
 
 
 def environment_command(
@@ -601,6 +583,7 @@ def environment_command(
     *,
     quiet: bool = False,
     uv: str = "uv",
+    child_env: Mapping[str, str] | None = None,
 ) -> list[str]:
     """Build the uv command for a notebook environment.
 
@@ -624,17 +607,11 @@ def environment_command(
     )
     launch_requirements = bootstrap.launch_requirements
     marker_environment = bootstrap.marker_environment
-    notebook_constraint = studio_dependency_constraint(
-        _read_target_notebook_metadata(target.notebook) or {}
-    )
-    constraints = (notebook_constraint,)
+    documents = (_read_target_notebook_metadata(target.notebook) or {},)
     if compose_project:
         assert project_metadata is not None
-        constraints = (
-            notebook_constraint,
-            studio_dependency_constraint(project_metadata),
-        )
-    flags = create_environment_flag_builder()(
+        documents += (project_metadata,)
+    flags = _notebook_environment_flags(
         target.notebook,
         launch_requirements,
         compose_project=compose_project,
@@ -655,33 +632,306 @@ def environment_command(
                 marker_environment=marker_environment,
             ):
                 flags.extend(["--no-sources-package", distribution])
-    command.extend(flags)
-    local_source = _invoking_studio_source(source_root)
-    if local_source and allows_source_checkout(
+    local_source = (
+        ["--with-editable", str(source_root)]
+        if source_root is not None
+        else _invoking_source(invoking_studio())
+    )
+    use_invoking_studio = bool(local_source) and allows_source_checkout(
         _package_version(),
-        constraints,
+        (studio_dependency_constraint(document) for document in documents),
         marker_environment=marker_environment,
-    ):
-        command.extend(local_source)
+    )
+    if use_invoking_studio:
+        flags.extend(local_source)
+    export = invoking_distribution(_EXPORT_DISTRIBUTION)
+    if export is not None:
+        export_version = Version(export.version)
+        project_export = (
+            dependency_constraint(project_metadata, export.name)
+            if compose_project and project_metadata is not None
+            else None
+        )
+        if project_export is not None and not allows_source_checkout(
+            export_version,
+            (project_export,),
+            marker_environment=marker_environment,
+        ):
+            project_source = _resolved_project_export(
+                command,
+                flags,
+                child_env,
+                requires_direct_reference=project_export.source_owned
+                or any(value.url is not None for value in project_export.requirements),
+            )
+            flags.extend(
+                [
+                    "--no-sync",
+                    "--no-sources-package",
+                    _EXPORT_DISTRIBUTION,
+                    *project_source,
+                ]
+            )
+        elif use_invoking_studio and (source := _invoking_source(export)):
+            if allows_source_checkout(
+                export_version,
+                (
+                    dependency_constraint(document, export.name)
+                    for document in documents
+                ),
+                marker_environment=marker_environment,
+            ):
+                flags.extend(source)
+            else:
+                # The editable Studio can bring a uv workspace source of its own.
+                flags.extend(["--no-sources-package", _EXPORT_DISTRIBUTION])
+    command.extend(flags)
     command.extend(["--", *args])
     return command
 
 
-def _invoking_studio_source(source_root: Path | None) -> list[str]:
-    """Return uv flags that install the direct source of the invoking Studio.
+def _resolved_project_export(
+    project: list[str],
+    flags: list[str],
+    env: Mapping[str, str] | None,
+    *,
+    requires_direct_reference: bool,
+) -> list[str]:
+    # Sync with the project's sources before suppressing the workspace source
+    # for marimo-export in the provider overlay.
+    python = flags[flags.index("--python") + 1] if "--python" in flags else None
+    selected_python = ["--python", python] if python is not None else []
+    resolved = subprocess.run(
+        [
+            *project,
+            *selected_python,
+            "--",
+            "python",
+            "-I",
+            "-c",
+            "import json; from importlib.metadata import distribution; "
+            "package = distribution('marimo-export'); "
+            "recorded = package.read_text('direct_url.json'); "
+            "print(json.dumps([package.version, recorded]))",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if resolved.returncode == 0:
+        try:
+            package_version, recorded = json.loads(resolved.stdout)
+        except (ValueError, TypeError):
+            pass
+        else:
+            package = distribution_source(
+                _EXPORT_DISTRIBUTION, package_version, recorded
+            )
+            if source := _invoking_source(package):
+                return source
+            if not requires_direct_reference:
+                return ["--with", package.requirement]
+    raise DependencyError(
+        "Could not carry the project's marimo-export source into the provider "
+        "environment. Install Studio with the view's provider requirements in "
+        "the project and run the command through `uv run marimo-studio` there."
+    )
 
-    An index install needs no flag because the launch requirements already pin
-    its version.
+
+def _with_requirement(value: str) -> str:
+    """Spell a local path requirement as the file URL that `uv --with` accepts."""
+    try:
+        parsed = Requirement(value)
+    except InvalidRequirement:
+        source = value.partition(" ;")[0]
+    else:
+        if parsed.url is None:
+            return value
+        source = parsed.url
+    if Path(source).is_absolute():
+        replacement = Path(source).as_uri()
+    elif source.startswith("file:"):
+        replacement = source.replace(",", "%2C")
+    else:
+        return value
+    return value.replace(source, replacement, 1)
+
+
+def _replace_requirement(
+    project: MutableMapping[str, object],
+    name: str,
+    value: str,
+) -> None:
+    dependencies = project.get("dependencies")
+    if dependencies is None:
+        dependencies = []
+        project["dependencies"] = dependencies
+    if not isinstance(dependencies, list):
+        raise ConfigurationError("PEP 723 dependencies must be an array of strings")
+    matches = []
+    for index, dependency in enumerate(dependencies):
+        try:
+            dependency_name = Requirement(str(dependency)).name
+        except InvalidRequirement:
+            continue
+        if canonicalize_name(dependency_name) == canonicalize_name(name):
+            matches.append(index)
+    if matches:
+        dependencies[matches[0]] = value
+        for index in reversed(matches[1:]):
+            del dependencies[index]
+        return
+    dependencies.append(value)
+
+
+def _uv_settings(project: Mapping[str, object]) -> Mapping[str, object]:
+    tool = project.get("tool")
+    uv = tool.get("uv") if isinstance(tool, Mapping) else None
+    return uv if isinstance(uv, Mapping) else {}
+
+
+def _remove_dependency_source(
+    project: MutableMapping[str, object],
+    name: str,
+) -> None:
+    sources = _uv_settings(project).get("sources")
+    if not isinstance(sources, MutableMapping):
+        return
+    normalized = canonicalize_name(name)
+    for source_name in tuple(sources):
+        if canonicalize_name(str(source_name)) == normalized:
+            del sources[source_name]
+
+
+def _requirement_lines(
+    project: Mapping[str, object], notebook: Path
+) -> tuple[str, ...]:
+    """Return the notebook's dependencies with `[tool.uv.sources]` applied.
+
+    A git, path, or URL source becomes a direct reference. A path becomes a
+    file URL, and a relative path resolves against the notebook's folder.
     """
-    if source_root is not None:
-        return ["--with-editable", str(source_root)]
-    studio = invoking_studio()
-    if studio is None:
+    dependencies = project.get("dependencies") or []
+    if not isinstance(dependencies, list):
+        raise ConfigurationError("PEP 723 dependencies must be an array of strings")
+    lines = [str(dependency) for dependency in dependencies]
+    sources = _uv_settings(project).get("sources")
+    if not isinstance(sources, Mapping):
+        return tuple(lines)
+    for name, source in sources.items():
+        if not isinstance(source, Mapping):
+            continue
+        index = next(
+            (
+                position
+                for position, line in enumerate(lines)
+                if line == name or line.startswith(tuple(f"{name}{c}" for c in "=<>~"))
+            ),
+            None,
+        )
+        if index is None:
+            continue
+        if "git" in source:
+            reference = source.get("rev") or source.get("branch") or source.get("tag")
+            url = f"git+{source['git']}"
+            direct = f"{name} @ {url}@{reference}" if reference else f"{name} @ {url}"
+        elif "path" in source:
+            path = Path(str(source["path"]))
+            if not path.is_absolute():
+                path = Path(os.path.normpath(notebook.parent / path))
+            direct = f"{name} @ {path.as_uri()}"
+        elif "url" in source:
+            direct = f"{name} @ {source['url']}"
+        else:
+            continue
+        marker = source.get("marker")
+        lines[index] = f"{direct}; {marker}" if marker else direct
+    return tuple(lines)
+
+
+def _notebook_environment_flags(
+    notebook: Path,
+    launch_requirements: tuple[str, ...],
+    *,
+    compose_project: bool,
+    marker_environment: MarkerEnvironment | None,
+) -> list[str]:
+    """Return self-contained `uv run` flags for the notebook's PEP 723 metadata.
+
+    The launch requirements replace the notebook's own entries for the same
+    distributions. A dependency source stays active only where it applies to
+    the selected requirement. With ``compose_project`` the flags add to the
+    surrounding project's environment instead of an isolated one.
+    """
+    project: dict[str, object] = copy.deepcopy(
+        _read_target_notebook_metadata(notebook) or {}
+    )
+    resolved = replace_studio_launch_requirement(
+        launch_requirements,
+        (studio_dependency_constraint(project),),
+        marker_environment=marker_environment,
+    )
+    for requirement in resolved:
+        name = canonicalize_name(Requirement(requirement).name)
+        constraint = dependency_constraint(project, name)
+        source_active = uses_dependency_source(
+            constraint,
+            marker_environment=marker_environment,
+        )
+        if name == _STUDIO_DISTRIBUTION:
+            if source_active:
+                _replace_requirement(project, name, requirement)
+            else:
+                set_package_requirement(project, requirement)
+            continue
+        if not source_active:
+            _remove_dependency_source(project, name)
+        _replace_requirement(
+            project,
+            name,
+            effective_dependency_requirement(
+                requirement,
+                (constraint,),
+                marker_environment=marker_environment,
+            ),
+        )
+    requirements = _requirement_lines(project, notebook)
+    flags = [] if compose_project else ["--isolated", "--no-project"]
+    flags.append("--compile-bytecode")
+    for requirement in requirements:
+        flags.extend(["--with", _with_requirement(requirement)])
+    if not requirements:
+        # uv may reuse a cached environment for an empty requirement set.
+        flags.append("--refresh")
+    python = project.get("requires-python")
+    if isinstance(python, str):
+        flags.extend(["--python", python])
+    elif not compose_project:
+        flags.extend(["--python", platform.python_version()])
+    settings = _uv_settings(project)
+    index_url = settings.get("index-url")
+    if isinstance(index_url, str):
+        flags.extend(["--index-url", index_url])
+    extra_index_urls = settings.get("extra-index-url")
+    if isinstance(extra_index_urls, list):
+        for url in extra_index_urls:
+            flags.extend(["--extra-index-url", str(url)])
+    indexes = settings.get("index")
+    if isinstance(indexes, list):
+        for index in indexes:
+            if isinstance(index, Mapping) and "url" in index:
+                flags.extend(["--index", str(index["url"])])
+    return flags
+
+
+def _invoking_source(installed: InvokingDistribution | None) -> list[str]:
+    if installed is None:
         return []
-    if studio.editable is not None:
-        return ["--with-editable", str(studio.editable)]
-    if studio.url is not None:
-        return ["--with", studio.requirement]
+    if installed.editable is not None:
+        return ["--with-editable", str(installed.editable)]
+    if installed.url is not None:
+        return ["--with", _with_requirement(installed.requirement)]
     return []
 
 
@@ -733,6 +983,7 @@ def run_in_notebook_environment(
         ["marimo-studio", *args],
         quiet=capture_result or diagnostic_stream is not None,
         uv=uv,
+        child_env=child_env,
     )
     return _run_command(
         command,

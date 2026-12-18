@@ -1,0 +1,252 @@
+"""Run the upstream contracts against marimo hosts started from the pinned checkout."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import AsyncIterator, Iterator
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+import pytest
+from marimo_export.host import HostRecord
+
+from marimo_studio._host.keys import new_key
+from marimo_studio._protocol import protocol
+from marimo_studio._upstream.connection import open_upstream, start_upstream
+from marimo_studio._upstream.discovery import DiscoveryLocator, read_records
+from marimo_studio._upstream.marimo import MarimoHost
+from marimo_studio._upstream.port import Credentials, Forward, UpstreamHost
+
+from ..live_support import (
+    MARIMO,
+    SMALL,
+    environment,
+    processes_of,
+    records_in,
+)
+from ..upstream.support import UpstreamHostContract
+
+pytestmark = [
+    pytest.mark.anyio,
+    pytest.mark.marimo_host,
+    pytest.mark.xdist_group("marimo-host"),
+    pytest.mark.skipif(os.name != "posix", reason="live hosts are verified on POSIX"),
+]
+
+
+@dataclass(frozen=True)
+class Live:
+    state: Path
+    notebook: Path
+
+    @property
+    def environment(self) -> dict[str, str]:
+        return environment(self.state)
+
+    @property
+    def records(self) -> Path:
+        return self.state / "marimo" / "hosts-v1"
+
+    def managed(
+        self,
+    ) -> AbstractAsyncContextManager[
+        tuple[UpstreamHost, tuple[protocol.NotebookId, ...]]
+    ]:
+        return start_upstream(
+            self.notebook, command=MARIMO, environment=self.environment, copy=False
+        )
+
+
+@pytest.fixture
+def live(tmp_path: Path) -> Iterator[Live]:
+    notebook = tmp_path / "notebooks" / "small.py"
+    notebook.parent.mkdir()
+    notebook.write_text(SMALL, encoding="utf-8")
+    state = tmp_path / "state"
+    yield Live(state, notebook)
+    assert processes_of(state) == []
+    assert records_in(state) == []
+
+
+@dataclass(frozen=True)
+class KitHost:
+    directory: Path
+    records: Path
+    host: UpstreamHost
+
+
+@pytest.fixture(scope="module")
+async def kit_host(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[KitHost]:
+    """One host serving a directory. Each kit case adds its own notebook, so
+    each case has its own runtime."""
+    root = tmp_path_factory.mktemp("kit")
+    directory = root / "notebooks"
+    directory.mkdir()
+    state = root / "state"
+    async with (
+        start_upstream(
+            directory, command=MARIMO, environment=environment(state), copy=False
+        ) as (host, _ids),
+    ):
+        yield KitHost(directory, state / "marimo" / "hosts-v1", host)
+    assert processes_of(state) == []
+    assert records_in(state) == []
+
+
+class TestLiveMarimoHost(UpstreamHostContract):
+    @pytest.fixture
+    def notebook(self, kit_host: KitHost) -> Path:
+        path = kit_host.directory / f"kit_{uuid4().hex[:8]}.py"
+        path.write_text(SMALL, encoding="utf-8")
+        return path
+
+    @pytest.fixture
+    async def upstream(
+        self, kit_host: KitHost, notebook: Path
+    ) -> AsyncIterator[UpstreamHost]:
+        async with DiscoveryLocator(kit_host.records).locate(notebook) as host:
+            assert host is not None
+            yield host
+        notebook_id = await kit_host.host.resolve(notebook)
+        stop = Forward(
+            "DELETE",
+            f"/notebooks/{notebook_id}/runtime",
+            headers=(("Idempotency-Key", new_key()),),
+        )
+        async with kit_host.host.forward(stop):
+            pass
+
+
+async def test_a_managed_host_is_found_by_its_record(live: Live) -> None:
+    async with live.managed() as (host, _ids):
+        records = read_records(live.records)
+        credentials = host.credentials
+        served = await host.resolve(live.notebook)
+
+    assert len(records) == 1
+    assert credentials is Credentials.EDITOR
+    assert served is not None
+
+
+async def test_the_bearer_token_opens_the_host_api_only(live: Live) -> None:
+    async with live.managed():
+        ((_path, record),) = read_records(live.records)
+        server = record.url.removesuffix("/api/marimo/v1")
+        bearer = {"Authorization": f"Bearer {record.token}"}
+        async with httpx.AsyncClient(trust_env=False, headers=bearer) as client:
+            async with client.stream(
+                "GET", f"{record.url}/events?kinds=host"
+            ) as stream:
+                api = stream.status_code
+            editor = (await client.get(f"{server}/")).status_code
+            kernel = (
+                await client.post(f"{server}/api/kernel/set_ui_element_value")
+            ).status_code
+
+    assert (api, editor, kernel) == (200, 303, 401)
+
+
+async def test_managed_host_opens_the_editor_routes(live: Live) -> None:
+    async with live.managed() as (host, _ids):
+        assert isinstance(host, MarimoHost)
+        async with host.client.forward("GET", "/", editor=True) as reply:
+            assert reply.status_code == 200
+
+
+async def test_directory_host_reads_the_selected_notebooks_public_file(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "notebooks"
+    reports = []
+    for name in ("first", "second"):
+        folder = root / name
+        public = folder / "public"
+        public.mkdir(parents=True)
+        (public / "style.css").write_text(f".{name} {{ color: red }}", encoding="utf-8")
+        notebook = folder / "report.py"
+        notebook.write_text(SMALL, encoding="utf-8")
+        reports.append(notebook)
+
+    async with start_upstream(
+        root, command=MARIMO, environment=environment(tmp_path / "state"), copy=False
+    ) as (host, _ids):
+        for notebook in reports:
+            notebook_id = await host.resolve(notebook)
+            assert notebook_id is not None
+            result = await host.read_public_file(
+                notebook_id, "public/style.css", max_bytes=64
+            )
+            content = f".{notebook.parent.name} {{ color: red }}".encode()
+            assert result == ("text/css; charset=utf-8", content)
+
+
+async def test_discovery_attaches_to_a_running_host(live: Live) -> None:
+    async with (
+        live.managed() as (started, _ids),
+        DiscoveryLocator(live.records).locate(live.notebook) as attached,
+    ):
+        assert attached is not None
+        credentials = attached.credentials
+        ids = (
+            await attached.resolve(live.notebook),
+            await started.resolve(live.notebook),
+        )
+
+    assert credentials is Credentials.BEARER
+    assert ids[0] is not None
+    assert ids[0] == ids[1]
+
+
+async def test_discovery_ignores_a_stale_record(live: Live, tmp_path: Path) -> None:
+    connected: list[str] = []
+
+    def connect(record: HostRecord) -> UpstreamHost:
+        connected.append(record.url)
+        return MarimoHost.from_record(record)
+
+    async with live.managed():
+        ((path, record),) = read_records(live.records)
+        stale = path.with_name("stale.json")
+        stale.write_bytes(
+            path.read_bytes().replace(
+                record.url.encode(), b"http://127.0.0.1:9/api/marimo/v1"
+            )
+        )
+        stale.chmod(0o600)
+        stale_data = stale.read_text().replace(str(record.pid), str(2**22 - 1))
+        stale.write_text(stale_data)
+        async with DiscoveryLocator(live.records, connect=connect).locate(
+            live.notebook
+        ) as found:
+            assert found is not None
+        stale.unlink(missing_ok=True)
+
+    assert connected == [record.url]
+
+
+async def test_open_upstream_starts_a_host_when_none_serves_the_notebook(
+    live: Live,
+) -> None:
+    async with open_upstream(
+        live.notebook, command=MARIMO, environment=live.environment
+    ) as upstream:
+        credentials = upstream.credentials
+
+    assert credentials is Credentials.EDITOR
+
+
+async def test_open_upstream_attaches_to_a_host_that_serves_the_notebook(
+    live: Live,
+) -> None:
+    async with (
+        live.managed(),
+        open_upstream(
+            live.notebook, command=MARIMO, environment=live.environment
+        ) as upstream,
+    ):
+        credentials = upstream.credentials
+
+    assert credentials is Credentials.BEARER

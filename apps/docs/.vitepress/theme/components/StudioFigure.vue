@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { withBase } from "vitepress";
 
-// `name` selects a figure that scripts/example-figure/render.ts writes to
-// public/figures/ as NAME-LAYOUT-THEME.webp.
+// `name` selects a figure in public/figures/ named NAME-LAYOUT-THEME.webp.
 const props = defineProps<{ name: string; alt: string }>();
 
 const themes = ["light", "dark"] as const;

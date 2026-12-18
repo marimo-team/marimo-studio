@@ -1,13 +1,7 @@
+import type { ComputedRef, InjectionKey, Ref } from "vue";
+
 import { useLayout } from "vitepress/theme";
-import {
-  inject,
-  onMounted,
-  provide,
-  ref,
-  type ComputedRef,
-  type InjectionKey,
-  type Ref,
-} from "vue";
+import { inject, onMounted, provide, ref } from "vue";
 
 import { sidebarCollapsedClass, sidebarStorageKey } from "../sidebar-state.ts";
 

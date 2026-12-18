@@ -1,0 +1,3 @@
+schema = 2
+provider = "marimo-studio/typst"
+capabilities = ["controls"]

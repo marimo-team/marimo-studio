@@ -1,0 +1,10 @@
+{
+  "kind": "invoke",
+  "namespace": "Hstk-0",
+  "name": "search",
+  "args": {
+    "page_size": 10,
+    "page_number": 0,
+    "query": "b"
+  }
+}

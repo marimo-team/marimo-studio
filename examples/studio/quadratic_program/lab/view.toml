@@ -1,2 +1,8 @@
-schema = 1
+schema = 2
 provider = "marimo-studio/svelte"
+capabilities = ["run", "controls", "values"]
+
+# The lab walks the sweep as an array of solved rows.
+[values.sweep]
+variable = "sweep"
+accept = ["application/json"]

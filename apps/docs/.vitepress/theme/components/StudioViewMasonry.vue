@@ -36,7 +36,7 @@ const interleaved = Array.from({ length: depth }, (_, index) =>
 // measured in poster widths.
 const columnCount = 3;
 const captionHeight = 0.2;
-const columns: { height: number; tiles: typeof interleaved }[] = Array.from(
+const columns: Array<{ height: number; tiles: typeof interleaved }> = Array.from(
   { length: columnCount },
   () => ({ height: 0, tiles: [] }),
 );

@@ -11,13 +11,15 @@ from marimo_studio._artifacts.retention import artifact_exclusion_guard
 from marimo_studio._artifacts.store import remove_artifact_state
 from marimo_studio._filesystem.files import ABSENT, FileTree, Version
 from marimo_studio._filesystem.names import temporary_name
-from marimo_studio._notebook.locking import notebook_write_lock
 from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.config_snapshot import snapshot_workspace_config
 from marimo_studio._workspace.models import StudioWorkspace
-from marimo_studio._workspace.mutation_lock import view_retirement_lock
-from marimo_studio._workspace.ownership import PresentViewOwner, require_owned_view
+from marimo_studio._workspace.mutation_lock import (
+    notebook_write_lock,
+    view_retirement_lock,
+)
 from marimo_studio._workspace.transactions import workspace_transaction
+from marimo_studio._workspace.view_owners import PresentViewOwner, require_owned_view
 from marimo_studio.errors import (
     ConfigurationError,
     LastViewError,

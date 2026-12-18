@@ -138,14 +138,12 @@ def test_manifest_parse_failure_has_repair_document_and_last_publication(
 def test_manifest_repair_reports_only_a_build_of_this_view(
     notebook_path: Path,
 ) -> None:
-    from marimo_studio._authoring.view import inspect_view as inspect_authored
-
     studio = published_dashboard(notebook_path)
     # State that another tool copied in carries no record of this view.
     studio.locations.artifacts("dashboard").joinpath("owner").unlink()
     studio.view("dashboard").manifest.write_text("provider = [")
 
-    invalid = asyncio.run(inspect_authored(notebook_path, "dashboard"))
+    invalid = asyncio.run(open_workspace(notebook_path).view("dashboard").inspect())
 
     assert [item.path.as_posix() for item in invalid.documents] == ["view.toml"]
     assert invalid.build is None
@@ -216,6 +214,43 @@ def test_inspection_reports_a_provider_failure_in_its_confirming_pass(
     assert not inspected.files_complete
 
 
+def test_inspection_reports_a_provider_failure_in_its_first_pass(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from marimo_studio._views import inspect as inspection_module
+    from marimo_studio.view_providers import (
+        ProjectDiagnostic,
+        ProjectInspection,
+        ViewProject,
+    )
+
+    published_dashboard(notebook_path)
+    view = open_workspace(notebook_path).view("dashboard")
+    original = inspection_module.inspect_view_project
+    calls = 0
+    download = ProjectDiagnostic(
+        code="provider-analysis-failed",
+        severity="error",
+        message="Import 'https://registry.npmjs.org/typescript' failed",
+    )
+
+    async def fail_then_inspect(project: ViewProject) -> ProjectInspection:
+        nonlocal calls
+        result = await original(project)
+        calls += 1
+        if calls == 1:
+            return replace(result, diagnostics=(*result.diagnostics, download))
+        return result
+
+    monkeypatch.setattr(inspection_module, "inspect_view_project", fail_then_inspect)
+    inspected = asyncio.run(view.inspect())
+
+    assert [item.message for item in inspected.diagnostics] == [download.message]
+    assert not inspected.files_complete
+
+
 def test_public_inspection_exposes_manifest_repair_and_rejects_stale_owners(
     notebook_path: Path,
 ) -> None:
@@ -246,7 +281,7 @@ def test_public_inspection_exposes_manifest_repair_and_rejects_stale_owners(
 def test_invalid_sibling_manifest_is_reported_as_workspace_failure(
     notebook_path: Path,
 ) -> None:
-    from marimo_studio._views.api import prepare_view
+    from marimo_studio._views.create import prepare_view
     from marimo_studio.errors import ConfigurationError
 
     studio = published_dashboard(notebook_path)

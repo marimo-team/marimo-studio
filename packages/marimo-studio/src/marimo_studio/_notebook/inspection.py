@@ -1,4 +1,4 @@
-"""Inspect a notebook statically or through an explicit runtime probe."""
+"""Inspect a saved notebook's cells and their dependency graph."""
 
 from __future__ import annotations
 
@@ -7,14 +7,9 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
-from marimo_studio._composition import (
-    create_runtime_probe,
-    create_static_notebook_loader,
-)
 from marimo_studio._filesystem.files import FileTree
 from marimo_studio._filesystem.settle import while_unchanged
 from marimo_studio._notebook.cell_refs import cell_refs
-from marimo_studio._notebook.ports import StaticNotebook
 from marimo_studio._notebook.records import (
     CellConfigSpec,
     CellSelector,
@@ -25,15 +20,14 @@ from marimo_studio._notebook.records import (
     select_cells,
 )
 from marimo_studio._notebook.source_generation import (
+    NotebookSourceGeneration,
     capture_notebook_source_generation,
-    require_notebook_source_generation,
 )
-from marimo_studio._processes.limits import DEFAULT_RUNTIME_TIMEOUT
+from marimo_studio._notebook.source_reader import StaticNotebook, read_notebook_source
 from marimo_studio.errors import ConfigurationError
 
 _PREVIEW_LINES = 8
 _PREVIEW_CHARS = 600
-_RUNTIME_JSON_BYTES = 64 * 1024
 
 
 def _revision(static: StaticNotebook, cells: tuple[CellSpec, ...]) -> str:
@@ -100,27 +94,21 @@ def _notebook_snapshot(
             f"Expected a Python marimo notebook: {notebook_path}. "
             "Convert other notebook formats with `marimo convert`."
         )
-    load = create_static_notebook_loader()
     static = (
         while_unchanged(
             notebook_path,
-            lambda: load(notebook_path, _saved_source(notebook_path)),
+            lambda: read_notebook_source(notebook_path, _saved_source(notebook_path)),
         )
         if source is None
-        else load(notebook_path, source)
+        else read_notebook_source(notebook_path, source)
     )
     source_digests = [
         hashlib.sha256(cell.code.encode("utf-8")).hexdigest() for cell in static.cells
     ]
     refs = cell_refs(cell.code for cell in static.cells)
-
-    by_runtime_id = {
-        cell.runtime_id: refs[index] for index, cell in enumerate(static.cells)
-    }
     cells = tuple(
         CellSpec(
             ref=refs[index],
-            runtime_id=cell.runtime_id,
             index=index,
             kind=cell.kind,
             name=cell.name if cell.name != "_" else None,
@@ -129,16 +117,8 @@ def _notebook_snapshot(
             preview=_preview(cell.code),
             definitions=cell.definitions,
             references=cell.references,
-            upstream=tuple(
-                by_runtime_id[runtime_id]
-                for runtime_id in cell.parents
-                if runtime_id in by_runtime_id
-            ),
-            downstream=tuple(
-                by_runtime_id[runtime_id]
-                for runtime_id in cell.children
-                if runtime_id in by_runtime_id
-            ),
+            upstream=tuple(refs[parent] for parent in cell.parents),
+            downstream=tuple(refs[child] for child in cell.children),
             config=CellConfigSpec(
                 column=cell.column,
                 disabled=cell.disabled,
@@ -150,15 +130,6 @@ def _notebook_snapshot(
             code=None,
         )
         for index, cell in enumerate(static.cells)
-    )
-    order = {cell.ref: cell.index for cell in cells}
-    cells = tuple(
-        replace(
-            cell,
-            upstream=tuple(sorted(cell.upstream, key=order.__getitem__)),
-            downstream=tuple(sorted(cell.downstream, key=order.__getitem__)),
-        )
-        for cell in cells
     )
     return (
         NotebookSpec(
@@ -181,7 +152,53 @@ def inspect_notebook_result(
     limit: int | None = None,
 ) -> InspectionResult:
     """Return selected static notebook cells as one capability result."""
+    return _selected(
+        *_notebook_snapshot(path),
+        include_code=include_code,
+        selectors=selectors,
+        output_expressions=output_expressions,
+        context=context,
+        limit=limit,
+    )
+
+
+def inspect_notebook_generation(
+    path: str | Path,
+    *,
+    include_code: bool = False,
+    selectors: tuple[CellSelector, ...] = (),
+    output_expressions: bool = False,
+    context: InspectionContext = "selected",
+    limit: int | None = None,
+) -> tuple[InspectionResult, NotebookSourceGeneration]:
+    """Return selected static notebook cells and the generation of the saved
+    file they were read from, so a caller can refuse a file that changed
+    while it used them."""
     notebook, static = _notebook_snapshot(path)
+    result = _selected(
+        notebook,
+        static,
+        include_code=include_code,
+        selectors=selectors,
+        output_expressions=output_expressions,
+        context=context,
+        limit=limit,
+    )
+    return result, capture_notebook_source_generation(
+        notebook.path, static.source_revision
+    )
+
+
+def _selected(
+    notebook: NotebookSpec,
+    static: StaticNotebook,
+    *,
+    include_code: bool,
+    selectors: tuple[CellSelector, ...],
+    output_expressions: bool,
+    context: InspectionContext,
+    limit: int | None,
+) -> InspectionResult:
     cells = select_cells(
         notebook,
         selectors=selectors,
@@ -191,64 +208,11 @@ def inspect_notebook_result(
     )
     if include_code:
         cells = _attach_selected_code(static, cells)
-    return InspectionResult(
-        notebook=notebook,
-        cells=cells,
-    )
-
-
-async def inspect_runtime(
-    path: str | Path,
-    *,
-    include_code: bool = False,
-    selectors: tuple[CellSelector, ...] = (),
-    output_expressions: bool = False,
-    context: InspectionContext = "selected",
-    limit: int | None = None,
-    runtime_timeout: float = DEFAULT_RUNTIME_TIMEOUT,
-) -> InspectionResult:
-    """Run a notebook and return its static graph, outputs, and JSON values."""
-    notebook, static = _notebook_snapshot(path)
-    selected = select_cells(
-        notebook,
-        selectors=selectors,
-        output_expressions=output_expressions,
-        context=context,
-        limit=limit,
-    )
-    cells = _attach_selected_code(static, selected) if include_code else selected
-    value_groups = tuple(cell.definitions for cell in selected if cell.definitions)
-    source_generation = capture_notebook_source_generation(
-        notebook.path,
-        static.source_revision,
-    )
-    runtime = await create_runtime_probe()(
-        notebook.path,
-        cell_ids=tuple(cell.runtime_id for cell in selected),
-        value_selector_groups=value_groups,
-        output_groups=(),
-        show_tracebacks=True,
-        timeout=runtime_timeout,
-        max_json_bytes=_RUNTIME_JSON_BYTES,
-        source_generation=source_generation,
-    )
-    require_notebook_source_generation(notebook.path, source_generation)
-    return InspectionResult(
-        notebook=notebook,
-        cells=cells,
-        runtime=runtime,
-    )
+    return InspectionResult(notebook=notebook, cells=cells)
 
 
 def _attach_selected_code(
     static: StaticNotebook,
     cells: tuple[CellSpec, ...],
 ) -> tuple[CellSpec, ...]:
-    code = {cell.runtime_id: cell.code for cell in static.cells}
-    return tuple(
-        replace(
-            cell,
-            code=code[cell.runtime_id],
-        )
-        for cell in cells
-    )
+    return tuple(replace(cell, code=static.cells[cell.index].code) for cell in cells)

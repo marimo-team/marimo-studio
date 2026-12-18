@@ -7,9 +7,9 @@ import json
 from pathlib import Path, PurePosixPath
 from typing import Literal, NoReturn, cast
 
+from marimo_export import ReadSpec, Rules, Transform
 from marimo_export.values import MAX_ACCEPTED_MEDIA_TYPES, Size
 
-from marimo_studio._artifacts.limits import ARTIFACT_OUTPUT_BUDGET
 from marimo_studio._artifacts.paths import normalized_artifact_path, read_secure_bytes
 from marimo_studio._artifacts.records import (
     ArtifactFile,
@@ -20,6 +20,16 @@ from marimo_studio._artifacts.records import (
     ViewBuildPhase,
     ViewBuildState,
 )
+from marimo_studio._filesystem.budgets import ARTIFACT_OUTPUT_BUDGET
+from marimo_studio._host.grant import ViewCapability, parse_view_capabilities
+from marimo_studio._host.values import (
+    MAX_VALUES,
+    NO_VALUES,
+    Declared,
+    Values,
+    is_value_name,
+)
+from marimo_studio._providers.host.identity import ProviderProvenance
 from marimo_studio._workspace.models import RESERVED_VIEW_ASSET_NAMES
 from marimo_studio.errors import ConfigurationError
 from marimo_studio.view_providers import (
@@ -29,7 +39,6 @@ from marimo_studio.view_providers import (
     SourceLocation,
 )
 from marimo_studio.view_providers._artifact_sites import ArtifactSite
-from marimo_studio.view_providers._host.records import ProviderProvenance
 from marimo_studio.view_providers._targets import MAX_CELL_TARGETS, MAX_RENDERS
 from marimo_studio.view_providers._validation import (
     validate_artifact_site,
@@ -276,17 +285,49 @@ def _file_records(files: tuple[ArtifactFile, ...]) -> list[dict[str, object]]:
     ]
 
 
+_MANIFEST_SCHEMA = 6
+
+
+def _source_record(source: Transform | Rules) -> dict[str, object]:
+    record: dict[str, object] = {
+        "language": source.language,
+        "source": source.source,
+        "filename": source.filename,
+    }
+    if isinstance(source, Transform):
+        record["call"] = source.call
+    return record
+
+
+def _value_record(declared: Declared) -> dict[str, object]:
+    read = declared.read
+    return {
+        "variable": read.variable,
+        "pointer": read.pointer,
+        "transform": None if read.transform is None else _source_record(read.transform),
+        "accept": list(read.accept) if declared.fixed_accept else None,
+    }
+
+
 def _artifact_identity(
     document: str,
     files: tuple[ArtifactFile, ...],
     sites: tuple[ArtifactSite, ...],
+    capabilities: tuple[ViewCapability, ...],
     template: ArtifactTemplate | None = None,
+    declared: Values = NO_VALUES,
 ) -> dict[str, object]:
     identity: dict[str, object] = {
-        "schema": 4,
+        "schema": _MANIFEST_SCHEMA,
         "document": document,
         "files": _file_records(files),
         "sites": [item.to_dict() for item in sites],
+        "capabilities": list(capabilities),
+        "values": {
+            name: _value_record(entry)
+            for name, entry in sorted(declared.declared.items())
+        },
+        "rules": [_source_record(source) for source in declared.rules],
     }
     if template is not None:
         identity["template"] = {
@@ -301,10 +342,12 @@ def artifact_revision(
     document: str,
     files: tuple[ArtifactFile, ...],
     sites: tuple[ArtifactSite, ...],
+    capabilities: tuple[ViewCapability, ...],
     template: ArtifactTemplate | None = None,
+    declared: Values = NO_VALUES,
 ) -> str:
     encoded = json.dumps(
-        _artifact_identity(document, files, sites, template),
+        _artifact_identity(document, files, sites, capabilities, template, declared),
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
@@ -316,7 +359,9 @@ def artifact_manifest(
     document: object,
     files: tuple[ArtifactFile, ...],
     sites: tuple[ArtifactSite, ...],
+    capabilities: tuple[ViewCapability, ...],
     template: ArtifactTemplate | None = None,
+    declared: Values = NO_VALUES,
 ) -> ArtifactManifest:
     path = normalized_artifact_path(document, "Artifact document path")
     if path not in {item.path for item in files}:
@@ -342,8 +387,12 @@ def artifact_manifest(
         _invalid("Artifact template must contain each render source")
     if any(site.render is not None and site.render not in renders for site in sites):
         _invalid("Artifact render read names a render the artifact does not publish")
-    revision = artifact_revision(path.as_posix(), files, sites, template)
-    return ArtifactManifest(revision, path, files, sites, template)
+    revision = artifact_revision(
+        path.as_posix(), files, sites, capabilities, template, declared
+    )
+    return ArtifactManifest(
+        revision, path, files, sites, capabilities, template, declared
+    )
 
 
 def artifact_manifest_dict(manifest: ArtifactManifest) -> dict[str, object]:
@@ -352,7 +401,9 @@ def artifact_manifest_dict(manifest: ArtifactManifest) -> dict[str, object]:
             manifest.document.as_posix(),
             manifest.files,
             manifest.sites,
+            manifest.capabilities,
             manifest.template,
+            manifest.declared,
         ),
         "artifact_revision": manifest.artifact_revision,
     }
@@ -371,8 +422,17 @@ def _artifact_files(value: object, label: str) -> tuple[ArtifactFile, ...]:
 
 
 def decode_artifact_manifest(value: object) -> ArtifactManifest:
-    _require_schema(value, 4, "Artifact manifest")
-    fields = {"schema", "artifact_revision", "document", "files", "sites"}
+    _require_schema(value, _MANIFEST_SCHEMA, "Artifact manifest")
+    fields = {
+        "schema",
+        "artifact_revision",
+        "document",
+        "files",
+        "sites",
+        "capabilities",
+        "values",
+        "rules",
+    }
     if isinstance(value, dict) and "template" in value:
         fields.add("template")
     data = _object(value, fields, "Artifact manifest")
@@ -400,11 +460,17 @@ def decode_artifact_manifest(value: object) -> ArtifactManifest:
                 )
             ),
         )
+    try:
+        capabilities = parse_view_capabilities(data["capabilities"])
+    except ValueError as error:
+        _invalid(f"Artifact manifest {error}")
     manifest = artifact_manifest(
         data["document"],
         files,
         sites,
+        capabilities,
         template,
+        _declared(data["values"], data["rules"]),
     )
     if (
         _revision(data["artifact_revision"], "Artifact revision")
@@ -412,6 +478,67 @@ def decode_artifact_manifest(value: object) -> ArtifactManifest:
     ):
         _invalid("Artifact manifest digest does not match its content")
     return manifest
+
+
+def _transform(value: object, label: str) -> Transform:
+    data = _object(value, {"language", "source", "filename", "call"}, label)
+    call = data["call"]
+    try:
+        return Transform(
+            _string(data["source"], f"{label} source"),
+            None if call is None else _string(call, f"{label} call"),
+            _string(data["language"], f"{label} language"),
+            filename=_string(data["filename"], f"{label} filename"),
+        )
+    except (TypeError, ValueError) as error:
+        _invalid(f"{label} is invalid: {error}")
+
+
+def _rules(value: object, label: str) -> Rules:
+    data = _object(value, {"language", "source", "filename"}, label)
+    try:
+        return Rules(
+            _string(data["source"], f"{label} source"),
+            _string(data["language"], f"{label} language"),
+            filename=_string(data["filename"], f"{label} filename"),
+        )
+    except (TypeError, ValueError) as error:
+        _invalid(f"{label} is invalid: {error}")
+
+
+def _declared(values: object, rules: object) -> Values:
+    if not isinstance(values, dict) or len(values) > MAX_VALUES:
+        _invalid("Artifact values are invalid")
+    declared: dict[str, Declared] = {}
+    for name, value in values.items():
+        label = f"Artifact value {name!r}"
+        if not isinstance(name, str) or not is_value_name(name):
+            _invalid(f"{label} has an invalid name")
+        data = _object(value, {"variable", "pointer", "transform", "accept"}, label)
+        accept = data["accept"]
+        try:
+            read = ReadSpec(
+                _string(data["variable"], f"{label} variable"),
+                _string(data["pointer"], f"{label} pointer", empty=True),
+                None
+                if data["transform"] is None
+                else _transform(data["transform"], f"{label} transform"),
+                ()
+                if accept is None
+                else _string_array(
+                    accept, f"{label} accept", maximum=MAX_ACCEPTED_MEDIA_TYPES
+                ),
+            )
+        except (TypeError, ValueError) as error:
+            _invalid(f"{label} is invalid: {error}")
+        declared[name] = Declared(read, accept is not None)
+    return Values(
+        declared,
+        tuple(
+            _rules(item, "Artifact rules")
+            for item in _array(rules, "Artifact rules", maximum=MAX_VALUES)
+        ),
+    )
 
 
 def _publication(value: object) -> ArtifactPublication:

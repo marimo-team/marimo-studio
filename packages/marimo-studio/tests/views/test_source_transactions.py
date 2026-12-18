@@ -3,7 +3,7 @@
 import multiprocessing
 import os
 import stat
-from collections.abc import Iterator
+from collections.abc import Generator
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
@@ -23,9 +23,11 @@ from marimo_studio._artifacts.inputs import (
 )
 from marimo_studio._filesystem.files import FileTree
 from marimo_studio._filesystem.names import TemporaryKind
-from marimo_studio._views.api import prepare_view
+from marimo_studio._providers.host.identity import ProviderProvenance
+from marimo_studio._providers.host.registry import provider_registry
 from marimo_studio._views.build import publish_view as publish_artifact
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._views.create import prepare_view
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio._views.sources import (
     PreparedSourceWrite,
     read_project_source,
@@ -34,7 +36,7 @@ from marimo_studio._views.sources import (
     write_project_source,
     write_source,
 )
-from marimo_studio._workspace import load_studio
+from marimo_studio._workspace.config import load_studio
 from marimo_studio.errors import (
     SourceConflictError,
     ViewProjectError,
@@ -45,8 +47,6 @@ from marimo_studio.view_providers import (
     ProjectInspection,
     ViewProject,
 )
-from marimo_studio.view_providers._host import provider_registry
-from marimo_studio.view_providers._host.records import ProviderProvenance
 
 from .source_test_support import SOURCE_PATH
 from .source_test_support import document as _document
@@ -118,7 +118,7 @@ def test_source_commit_holds_the_catalog_owner_through_replacement(
     @contextmanager
     def observed_mutation_lock(
         view_root: Path, filename: str, *, blocking: bool = True
-    ) -> Iterator[bool]:
+    ) -> Generator[bool]:
         if filename == ".catalog.lock" and get_ident() != owner_thread:
             catalog_waiting.set()
         with mutation_lock(view_root, filename, blocking=blocking) as acquired:
@@ -396,7 +396,7 @@ def test_source_conflict_waits_for_an_in_progress_replacement(
         return project_revision(*args, **kwargs)
 
     @contextmanager
-    def observe_lock(view_root: Path, filename: str) -> Iterator[None]:
+    def observe_lock(view_root: Path, filename: str) -> Generator[None]:
         if get_ident() != owner and replacing.is_set():
             waiting.set()
         with mutation_lock(view_root, filename):
@@ -479,7 +479,7 @@ def test_source_write_revalidates_catalog_identity_after_waiting_for_view_lock(
     waiting = Barrier(2)
 
     @contextmanager
-    def observed_lock(view_root: Path, view_name: str) -> Iterator[None]:
+    def observed_lock(view_root: Path, view_name: str) -> Generator[None]:
         waiting.wait(timeout=5)
         with original_lock(view_root, view_name):
             yield
@@ -535,7 +535,7 @@ def test_source_input_hashing_finishes_before_the_mutation_lock(
         return snapshot(selected, selected_inspection, provenance)
 
     @contextmanager
-    def observed_lock(view_root: Path, view_name: str) -> Iterator[None]:
+    def observed_lock(view_root: Path, view_name: str) -> Generator[None]:
         nonlocal inside_lock
         with mutation_lock(view_root, view_name):
             inside_lock = True

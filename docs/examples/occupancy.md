@@ -10,90 +10,72 @@ pageClass: studio-example-page
 # Building occupancy
 
 [`occupancy.py`](https://github.com/marimo-team/marimo-studio/blob/main/examples/occupancy.py)
-loads the UCI Occupancy Detection training split with
-[Polars](https://pola.rs/), a dataframe library for Python. It defines rolling
-sensor baselines, anomaly candidates, a transparent occupancy score, and a
-threshold sweep.
+loads the UCI Occupancy Detection training split with [Polars](https://pola.rs/)
+and computes rolling sensor baselines, anomaly candidates, an occupancy score,
+and a threshold sweep.
 
 ## Compare the views
 
 <StudioExample family="occupancy" />
 
-In **Monitor**, choose an observation scope and signal. The controls resolve 12
-prepared combinations. [Observable Notebook Kit](https://observablehq.com/notebook-kit/kit)
-connects those results to [Observable Plot](https://observablehq.com/plot/) charts
-in a field-notebook layout, updating the signal, baseline, anomalies, and summary together.
+In **Monitor**, pick an observation scope and signal to switch among 12
+recorded states. [Observable Notebook Kit](https://observablehq.com/notebook-kit/kit)
+connects those results to [Observable Plot](https://observablehq.com/plot/)
+charts in a field-notebook layout.
 
-In **Field report**, choose one of the three prepared scopes. The React view lays
-out the notebook's `occupancy_analysis` snapshot with
-[pdfcn](https://github.com/shadcn-labs/pdfcn), a set of shadcn-style PDF
-components, as a room-use summary, a sensor comparison, and the occupancy-score
-evidence. [Takumi](https://takumi.kane.tw/docs/pdf), a WebAssembly layout
-engine, renders the three A4 pages to a vector PDF in the browser, and the view
-shows them beside a download link.
+In **Field report**, choose one of three recorded scopes. This React view
+formats the notebook's `occupancy_analysis` value with
+[pdfcn](https://github.com/shadcn-labs/pdfcn) components as a room-use summary,
+sensor comparison, and occupancy-score evidence.
+[Takumi](https://takumi.kane.tw/docs/pdf), a WebAssembly layout engine, renders
+the three A4 pages to a vector PDF directly in the browser beside a download
+link.
 
-In **Journal paper**, the notebook argues its occupancy score as a short
-[LaTeX](https://www.latex-project.org/) paper in the journal template of
-[IEEE TVCG](https://www.computer.org/csdl/journal/tg), the IEEE Transactions on
-Visualization and Computer Graphics. [Tectonic](https://tectonic-typesetting.github.io/), a
-self-contained TeX engine, typesets it from the notebook's own results: its
-matplotlib figures as vector graphics drawn at the width of the page's columns,
-its daily, sensor, and error-episode dataframes as tables, and its numbers and
-dates in prose formatted by the paper. Sentences switch with the data, so the
-off-hours scope, which has no occupied readings, reads correctly too. Run the notebook locally and change **Scope** or
-**Occupancy threshold** in Notebook, and Studio typesets the paper again.
+In **Journal paper**, the notebook presents the occupancy score as a
+[LaTeX](https://www.latex-project.org/) paper in the
+[IEEE TVCG](https://www.computer.org/csdl/journal/tg) template, compiled by
+[Tectonic](https://tectonic-typesetting.github.io/). It embeds matplotlib
+figures as column-width vector graphics, turns dataframes into LaTeX tables,
+formats numbers and dates in prose, and adapts wording when a scope has no
+occupied readings. Changing **Scope** or **Occupancy threshold** in a live
+session recompiles the paper.
 
-In **Model review**, choose one of three prepared scopes and move the threshold
-across 17 notebook-computed operating points. Threshold changes update
-accuracy, precision, recall, the curve marker, confusion counts, and error
-evidence in the browser. [Recharts](https://recharts.org/) renders the threshold
-curve as a React component.
+In **Model review**, pick one of three recorded scopes and drag the threshold
+across 17 notebook-computed operating points. Accuracy, precision, recall,
+confusion counts, error evidence, and the
+[Recharts](https://recharts.org/) threshold curve update immediately in the
+browser.
 
-Open **Notebook** to inspect the rolling calculations, room profiles, and
-threshold evaluation that every view presents.
+Open `occupancy.py` in the view caption to inspect the sensor calculations and
+threshold sweep.
 
 ## Run locally
 
-The Journal paper compiles with [Tectonic](https://tectonic-typesetting.github.io/),
-which the notebook declares for [pixi](https://pixi.prefix.dev/) beside its
-Python packages:
-
-```python
-# [tool.pixi.workspace]
-# channels = ["conda-forge"]
-#
-# [tool.pixi.dependencies]
-# tectonic = ">=0.15"
-```
-
-From the root of a clone set up as described in
-[Run an example locally](index.md#run-an-example-locally), open the notebook in
-marimo's pixi sandbox:
+`paper` compiles with [Tectonic](https://tectonic-typesetting.github.io/),
+supplied by the repository's [pixi](https://pixi.prefix.dev/) environment. From
+a clone prepared as described in
+[Run an example locally](index.md#run-an-example-locally):
 
 ```console
-uv run marimo edit examples/occupancy.py --sandbox=pixi
+pixi run uv run marimo-studio open examples/occupancy.py \
+  --marimo "uv run --no-project --with marimo==0.26.0 --with-requirements $PWD/examples/occupancy.py marimo"
 ```
 
-pixi installs the notebook's environment, including Tectonic, and marimo runs
-the notebook there. Studio runs the same Tectonic when it typesets the paper.
-Studio opens `monitor`, the notebook's default view. Switch among `monitor`,
-`pdf-report`, `paper`, and `model-review`.
+Studio opens `monitor`, the default view. Switch among `monitor`, `pdf-report`,
+`paper`, and `model-review`.
 
-The paper's first compile downloads its TeX packages and can outlast the 120
-second build, which then reports `latex-compile-unfinished`. Build again to
-continue from the downloaded packages, or cache them once from the repository
-root:
+The paper's first compile downloads required TeX packages and can exceed the
+120-second build limit (`latex-compile-unfinished`). Build again to resume from
+the cache, or pre-fetch the packages once from a checkout prepared with
+`pnpm bootstrap`:
 
 ```console
-pixi run --locked ./scripts/fetch-tex-packages.sh
+node scripts/tex-packages.ts
 ```
 
 The notebook fetches the pinned occupancy CSV from `raw.githubusercontent.com`,
-and the Field report loads Takumi's WebAssembly module from jsDelivr. The
-Browser runtime also needs [Pyodide](https://pyodide.org/), the Python
-distribution that runs in the browser, and its Python packages on an uncached
-run. [LaTeX](../guide/formats.md#latex) explains the notebook metadata and the
-view format.
+and `pdf-report` loads Takumi's WebAssembly module from jsDelivr. See
+[LaTeX](../guide/formats.md#latex).
 
 ## Read the source
 

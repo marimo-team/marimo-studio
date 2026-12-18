@@ -1,39 +1,63 @@
+import cloudflare from "@cloudflare/oxlint-config/vite-plus";
 import { defineConfig } from "vite-plus";
-
-import { antiSlopIgnorePatterns, antiSlopRules } from "./tools/oxlint/anti-slop/preset.ts";
 
 const generated = [
   "**/__marimo__/**",
   "apps/docs/.vitepress/cache/**",
   "apps/docs/.vitepress/dist/**",
-  "apps/e2e/.cache/**",
   "dist/**",
-  "packages/marimo-frontend/.cache/**",
+  "pixi.lock",
   "packages/marimo-studio/src/marimo_studio/_static/**",
 ];
 
 const providerToolSources = [
-  "packages/marimo-studio/src/marimo_studio/view_providers/_builtin/**/analyzer.ts",
-  "packages/marimo-studio/src/marimo_studio/view_providers/_builtin/**/analyzers/**",
-  "packages/marimo-studio/src/marimo_studio/view_providers/_builtin/**/starters/**",
+  "packages/marimo-studio/src/marimo_studio/_providers/builtin/**/analyzer.ts",
+  "packages/marimo-studio/src/marimo_studio/_providers/builtin/**/analyzers/**",
+  "packages/marimo-studio/src/marimo_studio/_providers/builtin/**/starters/**",
 ];
 
-// Example and fixture view projects keep the formatting their starters wrote.
-const viewProjects = ["apps/e2e/fixtures/studio/**", "examples/studio/**"];
+// Recording fixtures keep marimo-export's bytes, which their file names hash.
+const recordings = ["tests/fixtures/recording/**"];
 
-const ignored = [...generated, ...viewProjects, ...providerToolSources, ...antiSlopIgnorePatterns];
+// Example view projects keep the formatting their starters wrote.
+const viewProjects = ["examples/studio/**"];
+
+// The renderer bundle compiles against marimo's frontend, which only its build resolves.
+const rendererBundle = ["packages/outputs/bundle/**"];
+
+const ignored = [
+  ...generated,
+  ...recordings,
+  ...viewProjects,
+  ...providerToolSources,
+  ...rendererBundle,
+];
+
+// Effect 4 ships every module Studio uses, and adapters reach consumers only
+// through a composition root.
+const effectRestrictedImports = [
+  "@effect/platform",
+  "@effect/platform/*",
+  "@effect/schema",
+  "effect/unstable/*",
+  "@effect-atom/*",
+  "@effect-rx/*",
+  "jotai",
+  "zod",
+];
+const adapterImports = ["@marimo-studio/hosts/*", "@marimo-studio/outputs/*"];
+const presentationRestrictedImports = [
+  "@marimo-studio/studio",
+  "@marimo-studio/studio/*",
+  "../**/protocol/**",
+  "../**/studio/**",
+];
 
 const studioPackageRestrictedImports = [
-  "@marimo-studio/marimo-frontend",
-  "@marimo-studio/marimo-frontend/*",
   "@marimo-studio/presentation",
   "@marimo-studio/presentation/*",
   "@marimo-studio/studio",
   "@marimo-studio/studio/*",
-  "@marimo-team/frontend",
-  "@marimo-team/frontend/*",
-  "@/*",
-  "../**/marimo-frontend/**",
   "../**/presentation/**",
   "../**/protocol/**",
 ];
@@ -54,34 +78,59 @@ export default defineConfig({
     },
   },
   lint: {
+    extends: [cloudflare],
     categories: {
       correctness: "error",
     },
-    env: {
-      browser: true,
-      builtin: true,
-    },
-    ignorePatterns: ignored,
-    jsPlugins: [
-      { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
-      { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
-    ],
+    env: cloudflare.env,
+    ignorePatterns: [...cloudflare.ignorePatterns, ...ignored],
+    jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
     options: {
       denyWarnings: true,
       reportUnusedDisableDirectives: "error",
       typeAware: true,
       typeCheck: true,
     },
-    plugins: ["import", "react", "typescript", "unicorn"],
     rules: {
-      ...antiSlopRules,
       "eslint/no-nested-ternary": "error",
       "import/no-cycle": "error",
       "import/no-duplicates": "error",
-      "import/no-self-import": "error",
-      "typescript/consistent-type-imports": "error",
-      "typescript/no-import-type-side-effects": "error",
+      // Effect names the error underneath another one `cause`.
+      "unicorn/catch-error-name": ["error", { name: "cause" }],
       "vite-plus/prefer-vite-plus-imports": "error",
+      // @effect/vitest registers tests through `it.effect` and its variants.
+      "vitest/no-standalone-expect": [
+        "error",
+        {
+          additionalTestBlockFunctions: [
+            "it.effect",
+            "it.effect.each",
+            "it.effect.prop",
+            "it.live",
+            "it.prop",
+          ],
+        },
+      ],
+      // Effect and the workspace's own modules are written for namespace
+      // imports, as in `import * as Process from "./lib/Process.ts"`.
+      "import/no-namespace": "off",
+      // DOM code narrows elements and events with `instanceof`, and Effect
+      // errors are classes.
+      "@nkzw/no-instanceof": "off",
+      // Effect's `Data.TaggedEnum` spells a variant without fields as `{}`.
+      "typescript/no-empty-object-type": "off",
+      // Helpers stay beside the one function that calls them.
+      "unicorn/consistent-function-scoping": "off",
+      // The shell's status messages, groups, and separators carry valid ARIA
+      // roles, and the suggested tags bring form and layout behavior.
+      "jsx-a11y/prefer-tag-over-role": "off",
+      // The shell's `<details>` menus and `<dialog>` handle their own keys.
+      "jsx-a11y/click-events-have-key-events": "off",
+      "jsx-a11y/no-noninteractive-element-interactions": "off",
+      // Scrollable diagnostics take focus so keyboards can scroll them.
+      "jsx-a11y/no-noninteractive-tabindex": "off",
+      // Field controls get their label from a `<label htmlFor>` in the parent.
+      "jsx-a11y/control-has-associated-label": "off",
     },
     overrides: [
       {
@@ -93,10 +142,6 @@ export default defineConfig({
               patterns: [
                 "@marimo-studio/protocol",
                 "@marimo-studio/protocol/*",
-                "@marimo-team/frontend",
-                "@marimo-team/frontend/*",
-                "@/*",
-                "../**/marimo-frontend/**",
                 "../**/presentation/src/**",
                 "../**/protocol/**",
                 "../**/studio/src/**",
@@ -106,54 +151,57 @@ export default defineConfig({
         },
       },
       {
-        files: ["packages/marimo-frontend/**"],
+        files: ["packages/presentation/**"],
+        rules: {
+          "eslint/no-restricted-imports": ["error", { patterns: presentationRestrictedImports }],
+        },
+      },
+      {
+        files: ["packages/presentation/src/**"],
         rules: {
           "eslint/no-restricted-imports": [
             "error",
-            {
-              patterns: ["@marimo-studio/*"],
-            },
+            { patterns: [...presentationRestrictedImports, ...adapterImports] },
           ],
         },
       },
       {
-        files: ["packages/runtime/src/**"],
+        files: ["packages/presentation/src/cells/**", "packages/presentation/src/*.ts"],
         rules: {
           "eslint/no-restricted-imports": [
             "error",
             {
               patterns: [
-                "@marimo-studio/marimo-frontend",
-                "@marimo-studio/marimo-frontend/*",
-                "@marimo-studio/presentation",
-                "@marimo-studio/presentation/*",
-                "@marimo-studio/studio",
-                "@marimo-studio/studio/*",
-                "@marimo-team/*",
-                "jotai",
-                "react",
-                "react-dom",
-                "react-dom/*",
+                ...presentationRestrictedImports,
+                ...effectRestrictedImports,
+                ...adapterImports,
               ],
             },
           ],
         },
       },
       {
-        files: ["packages/presentation/**"],
+        files: ["packages/presentation/src/composition.ts"],
+        rules: {
+          "eslint/no-restricted-imports": [
+            "error",
+            { patterns: [...presentationRestrictedImports, ...effectRestrictedImports] },
+          ],
+        },
+      },
+      {
+        files: ["packages/notebook/src/**", "packages/hosts/src/**", "packages/outputs/src/**"],
         rules: {
           "eslint/no-restricted-imports": [
             "error",
             {
               patterns: [
+                ...effectRestrictedImports,
+                ...adapterImports,
+                "@marimo-studio/presentation",
+                "@marimo-studio/presentation/*",
                 "@marimo-studio/studio",
                 "@marimo-studio/studio/*",
-                "@marimo-team/frontend",
-                "@marimo-team/frontend/*",
-                "@/*",
-                "../**/marimo-frontend/**",
-                "../**/protocol/**",
-                "../**/studio/**",
               ],
             },
           ],
@@ -171,24 +219,26 @@ export default defineConfig({
         },
       },
       {
-        files: ["packages/studio/src/features/**"],
+        files: ["packages/studio/src/**"],
         rules: {
           "eslint/no-restricted-imports": [
             "error",
             {
-              patterns: [...studioPackageRestrictedImports, "../**/app/**"],
+              patterns: [
+                ...studioPackageRestrictedImports,
+                ...effectRestrictedImports,
+                ...adapterImports,
+              ],
             },
           ],
         },
       },
       {
-        files: ["packages/studio/src/shared/**"],
+        files: ["packages/studio/src/main.tsx"],
         rules: {
           "eslint/no-restricted-imports": [
             "error",
-            {
-              patterns: [...studioPackageRestrictedImports, "../**/app/**", "../**/features/**"],
-            },
+            { patterns: [...studioPackageRestrictedImports, ...effectRestrictedImports] },
           ],
         },
       },
@@ -200,8 +250,6 @@ export default defineConfig({
             {
               patterns: [
                 "@marimo-studio/*",
-                "@marimo-team/frontend",
-                "@marimo-team/frontend/*",
                 "@marimo-team/marimo-export",
                 "@marimo-team/marimo-export/*",
                 "jotai",
@@ -209,7 +257,6 @@ export default defineConfig({
                 "react",
                 "react-dom",
                 "react-dom/*",
-                "../**/marimo-frontend/**",
                 "../**/presentation/**",
                 "../**/studio/**",
               ],
@@ -243,6 +290,34 @@ export default defineConfig({
         },
       },
       {
+        // Playwright fixtures hand each test to a callback named `use`, which
+        // this rule reads as React's `use`.
+        files: ["apps/e2e/tests/**"],
+        rules: {
+          "react-hooks/rules-of-hooks": "off",
+        },
+      },
+      {
+        // Vue compiles these macros out of `<script setup>`.
+        files: ["**/*.vue"],
+        globals: {
+          defineEmits: "readonly",
+          defineExpose: "readonly",
+          defineModel: "readonly",
+          defineOptions: "readonly",
+          defineProps: "readonly",
+          defineSlots: "readonly",
+          withDefaults: "readonly",
+        },
+      },
+      {
+        // Build and verification scripts report their progress on the terminal.
+        files: ["**/scripts/**"],
+        rules: {
+          "eslint/no-console": "off",
+        },
+      },
+      {
         files: ["**/*.test.ts", "**/*.test.tsx", "**/tests/**"],
         rules: {
           "typescript/unbound-method": "off",
@@ -253,26 +328,13 @@ export default defineConfig({
         // predate them and use ref, portal host, and effect patterns the rules
         // report. New files keep the rules.
         files: [
-          "packages/marimo-frontend/src/radix-compose-refs.ts",
-          "packages/presentation/src/prepared/portals.tsx",
-          "packages/presentation/src/runtime/cells/CellOutput.tsx",
-          "packages/presentation/src/runtime/cells/DuplicateCellPortal.tsx",
-          "packages/presentation/src/runtime/cells/use-cell-host.ts",
-          "packages/presentation/src/runtime/outputs/DuplicateOutputPortal.tsx",
-          "packages/presentation/src/runtime/outputs/use-output-host.ts",
-          "packages/studio/src/app/StudioHost.tsx",
-          "packages/studio/src/features/navigation/RuntimeMenu.tsx",
-          "packages/studio/src/features/navigation/WorkspaceMenu.tsx",
-          "packages/studio/src/features/source-editor/SourceEditor.tsx",
-          "packages/studio/src/features/source-editor/SourcePane.tsx",
-          "packages/studio/src/features/source-editor/SourceProjectDetails.tsx",
-          "packages/studio/src/features/views/FirstViewToolbar.tsx",
-          "packages/studio/src/features/views/ViewMenu.tsx",
-          "packages/studio/src/features/views/useViewMenu.ts",
-          "packages/studio/src/features/workspace/PaneMenu.tsx",
-          "packages/studio/src/features/workspace/TrustedFrame.tsx",
-          "packages/studio/src/shared/editor-workspace.ts",
-          "packages/studio/src/shared/useDisclosureMenu.ts",
+          "packages/studio/src/ui/BuildDetails.tsx",
+          "packages/studio/src/ui/PaneMenu.tsx",
+          "packages/studio/src/ui/Panes.tsx",
+          "packages/studio/src/ui/SourceEditor.tsx",
+          "packages/studio/src/ui/ViewMenu.tsx",
+          "packages/studio/src/ui/WorkspaceMenu.tsx",
+          "packages/studio/src/ui/useDisclosureMenu.ts",
         ],
         rules: {
           "react/immutability": "off",

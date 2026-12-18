@@ -23,6 +23,5 @@ jobs:
         with:
           workflows: |
             ci.yml
-            e2e.yml
             platforms.yml
             pages.yml

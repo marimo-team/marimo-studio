@@ -1,0 +1,362 @@
+import type { ReactNode } from "react";
+
+import { useAtom, useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
+import { lazy, Suspense, useEffect, useRef } from "react";
+
+import type { SourceEditorHandle } from "./SourceEditor.tsx";
+
+import * as Document from "../Document.ts";
+import * as State from "../State.ts";
+import { Address } from "../Workspace.ts";
+import { BuildDetails } from "./BuildDetails.tsx";
+import { useShell } from "./context.ts";
+import { SourceConflict } from "./SourceConflict.tsx";
+
+// CodeMirror and its languages load with the first document the pane opens,
+// so the shell's first load stays small.
+const SourceEditor = lazy(async () => ({
+  default: (await import("./SourceEditor.tsx")).SourceEditor,
+}));
+
+const STATUS_LABELS = {
+  loading: "Loading",
+  unavailable: "Unavailable",
+  saved: "Saved",
+  unsaved: "Unsaved",
+  saving: "Saving…",
+  external: "Updated from disk",
+  conflict: "Conflict",
+  error: "Could not save",
+} as const satisfies Record<Document.Status, string>;
+
+const TAB_END_GUTTER = 4;
+
+const revealTab = (tab: HTMLElement): void => {
+  const scroller = tab.parentElement;
+  if (!scroller) {
+    return;
+  }
+  const bounds = tab.getBoundingClientRect();
+  const visible = scroller.getBoundingClientRect();
+  if (bounds.left < visible.left) {
+    scroller.scrollLeft += bounds.left - visible.left;
+  } else if (bounds.right > visible.right - TAB_END_GUTTER) {
+    scroller.scrollLeft += bounds.right - visible.right + TAB_END_GUTTER;
+  }
+};
+
+/** The document a view's Source pane opens first: its first editable page source. */
+export const firstDocument = (
+  documents: ReadonlyArray<State.Document>,
+): State.Document | undefined =>
+  documents.find((document) => document.path !== "view.toml" && document.access === "edit") ??
+  documents[0];
+
+const tabFor = (paths: ReadonlyArray<string>, current: string, key: string): string | undefined => {
+  const index = paths.indexOf(current);
+  if (index < 0) {
+    return undefined;
+  }
+  switch (key) {
+    case "ArrowLeft":
+      return paths[(index - 1 + paths.length) % paths.length];
+    case "ArrowRight":
+      return paths[(index + 1) % paths.length];
+    case "Home":
+      return paths[0];
+    case "End":
+      return paths.at(-1);
+    default:
+      return undefined;
+  }
+};
+
+const SourceDiagnostic = ({
+  diagnostic,
+  onOpen,
+}: {
+  diagnostic: State.Diagnostic;
+  onOpen: (path: string) => void;
+}) => (
+  <div
+    className="studio-source-diagnostic"
+    data-severity={diagnostic.severity}
+    role={diagnostic.severity === "error" ? "alert" : "status"}
+  >
+    <span>{diagnostic.message}</span>
+    {diagnostic.source ? (
+      <button
+        type="button"
+        className="studio-source-diagnostic-location"
+        onClick={() => diagnostic.source && onOpen(diagnostic.source.path)}
+      >
+        <code>
+          {diagnostic.source.path}:{diagnostic.source.line}:{diagnostic.source.column}
+        </code>
+      </button>
+    ) : null}
+    {diagnostic.hint ? <small>{diagnostic.hint}</small> : null}
+  </div>
+);
+
+/** The document's status in the Source header. */
+const DocumentStatus = ({ model }: { model: Document.Model }) => {
+  const status = Document.status(model);
+  return (
+    <span
+      className="studio-source-status"
+      data-state={status}
+      role="status"
+      aria-label="Source document status"
+    >
+      {model._tag === "Open" && status === "error" ? model.error : STATUS_LABELS[status]}
+    </span>
+  );
+};
+
+interface Tabs {
+  readonly documents: ReadonlyArray<State.Document>;
+  readonly active: State.Document | undefined;
+  readonly status: State.BuildStatus;
+  readonly choose: (path: string) => void;
+  readonly focusEditor: () => void;
+}
+
+/** The Source header: a tab per document, the open document's status, and the build. */
+const Header = ({
+  tabs,
+  view,
+  model,
+}: {
+  tabs: Tabs;
+  view: State.View;
+  model: Document.Model | null;
+}) => {
+  const elements = useRef(new Map<string, HTMLButtonElement>());
+  const activePath = tabs.active?.path;
+  useEffect(() => {
+    if (activePath === undefined) {
+      return;
+    }
+    const frame = globalThis.requestAnimationFrame(() => {
+      const tab = elements.current.get(activePath);
+      if (tab) {
+        revealTab(tab);
+      }
+    });
+    return () => globalThis.cancelAnimationFrame(frame);
+  }, [activePath]);
+  const paths = tabs.documents.map((document) => document.path);
+  return (
+    <header className="studio-pane-header studio-source-header">
+      <div className="studio-source-header-row">
+        <div className="studio-source-tabs" role="tablist" aria-label="View source files">
+          {tabs.documents.map((document, index) => {
+            const selected = document.path === activePath;
+            const [diagnostic] = State.diagnostics(tabs.status, document.path);
+            const descriptions = [
+              diagnostic
+                ? `${diagnostic.severity === "error" ? "Error" : "Warning"}: ${diagnostic.message}`
+                : null,
+              document.access === "read" ? "Read-only" : null,
+            ].filter((description) => description !== null);
+            const descriptionId = `studio-source-tab-${index}-description`;
+            return (
+              <button
+                key={document.id}
+                ref={(element) => {
+                  if (element) {
+                    elements.current.set(document.path, element);
+                  } else {
+                    elements.current.delete(document.path);
+                  }
+                }}
+                id={`studio-source-tab-${index}`}
+                type="button"
+                className="studio-control"
+                role="tab"
+                data-access={document.access}
+                data-diagnostic={diagnostic?.severity}
+                aria-selected={selected}
+                aria-controls="studio-source-editor-panel"
+                aria-label={
+                  document.label && document.label !== document.path
+                    ? `${document.label}, ${document.path}`
+                    : document.path
+                }
+                aria-describedby={descriptions.length > 0 ? descriptionId : undefined}
+                tabIndex={selected ? 0 : -1}
+                title={document.path}
+                onClick={() => tabs.choose(document.path)}
+                onKeyDown={(event) => {
+                  if (selected && event.key === "Tab" && !event.shiftKey) {
+                    event.preventDefault();
+                    tabs.focusEditor();
+                    return;
+                  }
+                  const next = tabFor(paths, document.path, event.key);
+                  if (next === undefined) {
+                    return;
+                  }
+                  event.preventDefault();
+                  tabs.choose(next);
+                  elements.current.get(next)?.focus();
+                }}
+              >
+                <span>{document.label ?? document.path}</span>
+                {document.access === "read" ? (
+                  <span className="studio-source-readonly" aria-hidden="true">
+                    Read-only
+                  </span>
+                ) : null}
+                {descriptions.length > 0 ? (
+                  <span id={descriptionId} className="studio-visually-hidden">
+                    {descriptions.join(". ")}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+        <div className="studio-source-meta">
+          {model === null ? (
+            <span
+              className="studio-source-status"
+              role="status"
+              aria-label="Source document status"
+            >
+              {tabs.documents.length === 0 ? "No source documents" : STATUS_LABELS.loading}
+            </span>
+          ) : (
+            <DocumentStatus model={model} />
+          )}
+          <BuildDetails view={view} status={tabs.status} />
+        </div>
+      </div>
+    </header>
+  );
+};
+
+/** The open document: the Source header with its status, its conflict, and its editor. */
+const OpenDocument = ({
+  tabs,
+  view,
+  address,
+  document,
+  visible,
+  diagnostic,
+}: {
+  tabs: Tabs;
+  view: State.View;
+  address: Address;
+  document: State.Document;
+  visible: boolean;
+  diagnostic: ReactNode;
+}) => {
+  const shell = useShell();
+  const loaded = useAtomValue(shell.document(address));
+  const editor = useRef<SourceEditorHandle | null>(null);
+  const model = AsyncResult.isSuccess(loaded) ? loaded.value.handle : null;
+  const state = AsyncResult.isSuccess(loaded) ? loaded.value.model : Document.Model.Loading();
+  const tabId = `studio-source-tab-${tabs.documents.indexOf(document)}`;
+  const withEditor: Tabs = { ...tabs, focusEditor: () => editor.current?.focus() };
+  return (
+    <>
+      <Header tabs={withEditor} view={view} model={state} />
+      {diagnostic}
+      {model !== null && state._tag === "Open" && state.phase._tag === "Conflict" ? (
+        <SourceConflict
+          current={state.phase.current}
+          draft={state.draft}
+          name={document.path}
+          onTakeSaved={model.takeSaved}
+          onOverwrite={model.overwrite}
+        />
+      ) : null}
+      <div className="studio-pane-content studio-source-content">
+        {model !== null && state._tag === "Open" ? (
+          <div
+            id="studio-source-editor-panel"
+            className="studio-source-editor"
+            role="tabpanel"
+            aria-labelledby={tabId}
+          >
+            <Suspense fallback={<div className="studio-source-loading">Opening editor</div>}>
+              <SourceEditor
+                ref={editor}
+                active={visible}
+                documentId={`${address.view}:${address.path}`}
+                incarnation={0}
+                label={`${document.path} source`}
+                language={document.language}
+                readOnly={state.access === "read"}
+                replacementVersion={state.replaced}
+                value={state.draft}
+                onChange={model.edit}
+                onSave={model.save}
+              />
+            </Suspense>
+          </div>
+        ) : (
+          <div className="studio-source-loading" role="status">
+            {state._tag === "Unavailable" ? state.message : `Loading ${document.path}`}
+          </div>
+        )}
+      </div>
+    </>
+  );
+};
+
+/**
+ * A view's source documents as tabs, the open document in CodeMirror, and
+ * the view's build with the diagnostics a failed build reported.
+ */
+export const SourcePane = ({
+  records,
+  view,
+  visible,
+}: {
+  records: State.State;
+  view: State.View;
+  visible: boolean;
+}) => {
+  const shell = useShell();
+  const documents = State.documents(records, view.name);
+  const [chosen, choose] = useAtom(shell.tab(view.name));
+  const active = documents.find((document) => document.path === chosen) ?? firstDocument(documents);
+  const status = State.buildStatus(State.build(records, view.name));
+  const [diagnostic] =
+    active === undefined ? State.diagnostics(status) : State.diagnostics(status, active.path);
+  const shown = diagnostic ?? State.diagnostics(status)[0];
+  const open = (path: string) => {
+    if (documents.some((document) => document.path === path)) {
+      choose(path);
+    }
+  };
+  const tabs: Tabs = { documents, active, status, choose, focusEditor: () => undefined };
+  const banner = shown ? <SourceDiagnostic diagnostic={shown} onOpen={open} /> : null;
+  if (active === undefined) {
+    return (
+      <>
+        <Header tabs={tabs} view={view} model={null} />
+        {banner}
+        <div className="studio-pane-content studio-source-content">
+          <div className="studio-source-loading" role="status">
+            This view has no source files to edit.
+          </div>
+        </div>
+      </>
+    );
+  }
+  return (
+    <OpenDocument
+      tabs={tabs}
+      view={view}
+      address={new Address({ view: view.name, path: active.path })}
+      document={active}
+      visible={visible}
+      diagnostic={banner}
+    />
+  );
+};

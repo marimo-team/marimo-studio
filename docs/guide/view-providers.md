@@ -1,20 +1,23 @@
 ---
 title: Add a view provider
-description: Write a Python package that teaches Studio a new view format, from a frontend framework to a typesetting tool.
+description: Write a Python package that adds a new view format to Studio, whether an HTML template, a bundled JavaScript framework, or a PDF renderer.
 ---
 
 # Add a view provider
 
-A [view provider](../reference/glossary.md#view-provider) is a Python package
-that teaches Studio one [format](../reference/glossary.md#format). Install one
-in the notebook's environment, and its starters appear in the **New view**
-dialog beside the built-in ones:
+Register a Python [view provider](../reference/glossary.md#view-provider) under
+the `marimo_studio.view_provider` entry point to add a new
+[format](../reference/glossary.md#format), JavaScript bundler, or PDF renderer
+to Studio's **New view** dialog and CLI:
 
-![The New view dialog lists Acme report and Acme dashboard under acme-views, above the built-in starters from marimo-studio, and shows the files the selected Acme report creates](/screenshots/provider-new-view.png)
+```toml
+[project.entry-points."marimo_studio.view_provider"]
+report = "acme_views:provider"
+```
 
-This page builds `acme-views`, the package in that dialog. **Acme report**
-starts a plain HTML page and needs only Python. **Acme dashboard** adds a
-[Lit](https://lit.dev/) component bundled by Vite.
+Below is the complete `acme-views` package with two starters: **Acme report**
+(plain HTML, Python only) and **Acme dashboard** (a [Lit](https://lit.dev/)
+component bundled with Vite), plus an SVG render provider.
 
 ::: warning Advanced feature
 The view provider API is an advanced extension point. Pin `marimo-studio` to
@@ -23,40 +26,41 @@ the minor line you test, such as `marimo-studio>=0.4,<0.5`.
 
 ## What a provider receives and returns
 
-A provider works with the files of a
-[view project](../reference/glossary.md#view-project). Studio calls its
-methods at fixed moments and validates each record they return:
+Studio calls a provider's methods at fixed lifecycle points against a
+[view project](../reference/glossary.md#view-project) and validates each
+returned record:
 
-| When                                                 | Studio calls                   | The provider receives                                                                       | The provider returns                                                               |
-| ---------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| The **New view** dialog opens                        | `availability()`, `starters()` | Nothing                                                                                     | Whether it can run, and its starters                                               |
-| Someone creates a view                               | `create()`                     | The chosen starter and the saved notebook's cells                                           | The first files of the view project                                                |
-| Source opens, or a file in the view project changes  | `inspect()`                    | The view project                                                                            | Its source documents, build inputs, hosts, and renders                             |
-| Preview, `marimo run`, or an export needs a new page | `build()`                      | A [build snapshot](../reference/glossary.md#build-snapshot) of the build inputs             | A [page](../reference/glossary.md#page): an HTML entry file and the files it loads |
-| A notebook result that a render reads changes        | `render()`                     | The render template, values as JSON, and outputs and cells as media, such as images or PDFs | [Rendered files](../reference/glossary.md#rendered-files), such as a PDF           |
+| When                                                | Studio calls                   | The provider receives                                                                       | The provider returns                                                               |
+| --------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| The **New view** dialog opens                       | `availability()`, `starters()` | Nothing                                                                                     | Whether it can run, and its starters                                               |
+| Someone creates a view                              | `create()`                     | The chosen starter and the saved notebook's cells                                           | The first files of the view project                                                |
+| Source opens, or a file in the view project changes | `inspect()`                    | The view project                                                                            | Its source documents, build inputs, hosts, and renders                             |
+| Preview, `serve`, or an export needs a new page     | `build()`                      | A [build snapshot](../reference/glossary.md#build-snapshot) of the build inputs             | A [page](../reference/glossary.md#page): an HTML entry file and the files it loads |
+| A notebook result that a render reads changes       | `render()`                     | The render template, values as JSON, and outputs and cells as media, such as images or PDFs | [Rendered files](../reference/glossary.md#rendered-files), such as a PDF           |
 
-A provider never runs the notebook. `build()` writes a page whose hosts are
-still empty, and Studio fills them from the session while the page is open, as
-[How Studio works](../how-studio-works.md#hosts-receive-results-while-the-page-is-open)
-describes. `render()` is the one method that receives notebook results, and
-they arrive already converted to JSON and images.
+A provider never executes the notebook. `build()` writes a page whose hosts are
+empty and read results when opened
+([How Studio works](../how-studio-works.md#hosts-receive-results-while-the-page-is-open)).
+Only `render()` receives notebook results, already converted to JSON and media.
 
 ## Choose a pattern
 
 Every provider imports one module, `marimo_studio.view_providers`. Pick the
 pattern closest to your tool:
 
-| Pattern                                                                | The build                                           | SDK pieces                                                  | Example                                                                                                                                            |
-| ---------------------------------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [HTML page](#write-the-provider)                                       | copies or templates HTML                            | `html_sites`, `copy_inputs`                                 | this guide's `ReportProvider`                                                                                                                      |
-| [Framework build](#add-a-framework-build)                              | bundles JavaScript with a pinned toolchain          | `request.runner`, `request.work_root`, `request.cache_root` | [`deno_react`](https://github.com/marimo-team/marimo-studio/tree/main/packages/marimo-studio/src/marimo_studio/view_providers/_builtin/deno_react) |
-| [Command-line tool](../reference/provider-api.md#check-external-tools) | runs an installed tool that writes HTML             | `probe_tool`, `copy_inputs`, `ProviderError`                | [`quarto`](https://github.com/marimo-team/marimo-studio/tree/main/packages/marimo-studio/src/marimo_studio/view_providers/_builtin/quarto)         |
-| [Rendered file](#publish-a-rendered-file)                              | renders files, such as a PDF, from notebook results | `Render`, `render_page`, `render()`                         | [`typst`](https://github.com/marimo-team/marimo-studio/tree/main/packages/marimo-studio/src/marimo_studio/view_providers/_builtin/typst)           |
+| Pattern                                                                | The build                                           | SDK pieces                                                  | Example                                                                                                                                       |
+| ---------------------------------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| [HTML page](#write-the-provider)                                       | copies or templates HTML                            | `html_sites`, `copy_inputs`                                 | this guide's `ReportProvider`                                                                                                                 |
+| [Framework build](#add-a-framework-build)                              | bundles JavaScript with a pinned toolchain          | `request.runner`, `request.work_root`, `request.cache_root` | [`deno_react`](https://github.com/marimo-team/marimo-studio/tree/main/packages/marimo-studio/src/marimo_studio/_providers/builtin/deno_react) |
+| [Command-line tool](../reference/provider-api.md#check-external-tools) | runs an installed tool that writes HTML             | `probe_tool`, `copy_inputs`, `ProviderError`                | [`quarto`](https://github.com/marimo-team/marimo-studio/tree/main/packages/marimo-studio/src/marimo_studio/_providers/builtin/quarto)         |
+| [Rendered file](#publish-a-rendered-file)                              | renders files, such as a PDF, from notebook results | `Render`, `render_page`, `render()`                         | [`typst`](https://github.com/marimo-team/marimo-studio/tree/main/packages/marimo-studio/src/marimo_studio/_providers/builtin/typst)           |
 
-When no pattern fits, start from the HTML page provider and replace `build()`
-with your tool's steps. The built-in Quarto provider also imports private
-`_builtin.quarto` helpers, so copy its use of the public module and keep
-your provider's imports to `marimo_studio.view_providers`.
+For an installed tool, use `probe_tool()` in `availability()` to check its
+version. In `build()`, use `request.runner.run()` with
+`cwd=request.project.root` and direct the tool's output to
+`request.staging_root`. Report a nonzero exit as a `ProviderError` with a
+diagnostic the view author can act on. See
+[Check external tools](../reference/provider-api.md#check-external-tools).
 
 ## Ask a coding agent
 
@@ -98,12 +102,12 @@ Studio's Source pane for editing. A
 [build input](../reference/glossary.md#build-input) rebuilds the page when it
 changes.
 
-| File         | Written by                  | Source document     | Build input |
-| ------------ | --------------------------- | ------------------- | ----------- |
-| `index.html` | the provider, at creation   | yes                 | yes         |
-| `AGENTS.md`  | the provider, at creation   | yes                 | no          |
-| `DESIGN.md`  | the user or an agent, later | yes, once it exists | no          |
-| `view.toml`  | Studio                      | CLI and Python only | yes         |
+| File         | Written by                    | Source document     | Build input |
+| ------------ | ----------------------------- | ------------------- | ----------- |
+| `index.html` | the provider, at creation     | yes                 | yes         |
+| `AGENTS.md`  | the provider, at creation     | yes                 | no          |
+| `DESIGN.md`  | the author or an agent, later | yes, once it exists | no          |
+| `view.toml`  | Studio                        | CLI and Python only | yes         |
 
 `AGENTS.md` tells a coding agent which file holds the page, what the
 `<marimo-cell>` hosts mean, and where decisions belong. The `marimo-studio`
@@ -127,8 +131,8 @@ to other packages. Studio derives these names from the registration:
 | `view.toml`  | `provider = "acme-views/report"` | Written to the view project at creation |
 
 Studio reads the entry points once per process, from its own Python
-environment. Restart `marimo edit` after you install a provider or change its
-starters. An unavailable provider's starters appear disabled with the recovery
+environment. Restart `marimo-studio open` after you install a provider or
+change its starters. An unavailable provider's starters appear disabled with the recovery
 action it returned.
 
 ## Create the package
@@ -265,18 +269,17 @@ describes. Studio keeps the starter list for the life of the process.
 
 `create()` receives the saved notebook in `context.notebook` and returns every
 file of the new project in a `StarterPlan`. Studio writes the files. When
-creating the view adds Studio configuration or cell aliases to the notebook,
-Studio calls `create()` again with the configured notebook, so return the same
-plan for the same notebook. `ReportProvider` writes one `<marimo-cell>` host into
+creating the view adds Studio configuration to the notebook, Studio calls
+`create()` again with the configured notebook, so return the same plan for the
+same notebook. `ReportProvider` writes one `<marimo-cell>` host into
 `index.html` for each cell in `context.output_cells`, and adds `AGENTS.md`.
 
-`context.output_cells` lists the cells that may display output. It leaves out
-disabled cells and their descendants, because marimo never runs them.
+`context.output_cells` lists the named cells that may display output. It
+leaves out disabled cells and their descendants, because marimo never runs
+them.
 
-`context.cell_targets` supplies the name each host uses. A named cell such as
-`summary` keeps its name. For an unnamed cell, Studio proposes an alias such as
-`cell-2` and saves it in the notebook when the provider returns that target in
-`StarterPlan.cell_targets`.
+`context.cell_targets` supplies the name each host uses, which is the cell's
+marimo name, such as `summary`. A page finds a cell by that name.
 
 ### `inspect()`: describe the project
 
@@ -322,8 +325,8 @@ available acme-views/report
   starters acme-views/report:default
 ```
 
-Start `uv run marimo edit analysis.py`, open the view menu, and choose **New
-view**. **Acme report** appears under **From acme-views**, with **Files
+Start `uv run marimo-studio open analysis.py`, open the view menu, and choose
+**New view**. **Acme report** appears under **From acme-views**, with **Files
 created** listing `index.html, AGENTS.md`. Or create the view from the CLI:
 
 ```console
@@ -343,9 +346,7 @@ Lead with the threshold control, then its result.
 ```
 
 Studio lists `DESIGN.md` at its next inspection, such as after the next save of
-`index.html`:
-
-![Source pane for the briefing view with index.html, AGENTS.md, and DESIGN.md tabs, showing marimo-cell hosts named cell-2 and summary](/screenshots/provider-source.png){width=696}
+`index.html`.
 
 Every environment that edits, builds, or exports the view needs the provider
 package. Publish it to a package index, or declare it as a path or Git source
@@ -642,10 +643,8 @@ starter in four places:
   framework never replaces them.
 
 To place hosts inside components, extend `inspect()` to report them as
-`ProjectionSite` records from the component source, as the built-in providers
-in
-[`view_providers/_builtin`](https://github.com/marimo-team/marimo-studio/tree/main/packages/marimo-studio/src/marimo_studio/view_providers/_builtin)
-do for JSX and Svelte.
+`ProjectionSite` records from the component source. The built-in providers
+show how to inspect JSX and Svelte. [Built-in provider sources](https://github.com/marimo-team/marimo-studio/tree/main/packages/marimo-studio/src/marimo_studio/_providers/builtin)
 
 ## Publish a rendered file
 
@@ -736,7 +735,7 @@ class CardProvider:
         text = "pending" if total is None else str(total)
         card = template.replace("{{ total }}", escape(text))
         (request.output_root / CARD).write_text(card, encoding="utf-8")
-        # The total sits across the middle of the card, so Lens can select it.
+        # The total sits across the middle of the card.
         total_region = RenderRegion(
             CARD,
             Rect(x=0.05, y=0.35, width=0.7, height=0.35),
@@ -775,8 +774,7 @@ defines the contract, including figure sizes and preview files.
 A rendered file is a picture of results, so Studio cannot tell on its own
 which pixels show which result. `render()` returns a
 [render region](../reference/glossary.md#render-region) for each part the
-provider placed, and [Lens](lens.md) can select that part and trace it to its
-cell. `CardProvider` returns one region, `total_region`, for the total across
+provider placed, which ties that part to the cell behind it. `CardProvider` returns one region, `total_region`, for the total across
 the middle of the card.
 
 `Rect` measures fractions of the file's width and height from its top left
@@ -825,9 +823,9 @@ Studio checks each result against these rules and reports the one it breaks.
 Studio rebuilds a view when its inputs, the provider package version, or the
 tool version from `availability()` change. While the package is installed with
 `uv add --editable`, an edit to its files also rebuilds the view, and
-`marimo edit` rebuilds an open view as soon as the file is saved. Reinstalling
+`marimo-studio open` rebuilds an open view as soon as the file is saved. Reinstalling
 a non-editable install from a local directory rebuilds it the same way. Restart
-marimo after changing the provider's `info`, its starters, or whether it
+Studio after changing the provider's `info`, its starters, or whether it
 defines `render()`. Release a new version when the build output changes for the
 same inputs.
 
@@ -861,29 +859,28 @@ uv run marimo-studio doctor acme-views/vite
 uv run marimo-studio view create dash --target analysis.py \
   --starter acme-views/vite:default
 uv run marimo-studio view build dash --target analysis.py
-uv run marimo run analysis.py
+uv run marimo-studio open analysis.py
 ```
 
-| Command                  | Expected result                                                             |
-| ------------------------ | --------------------------------------------------------------------------- |
-| `doctor acme-views/vite` | First line `available acme-views/vite`, exit status 0                       |
-| `view create`            | `Created view dash`                                                         |
-| `view build`             | `Built dash for development use`                                            |
-| `marimo run`             | `http://localhost:2718/dash/` shows the Lit header and the notebook's cells |
+| Command                  | Expected result                                                    |
+| ------------------------ | ------------------------------------------------------------------ |
+| `doctor acme-views/vite` | First line `available acme-views/vite`, exit status 0              |
+| `view create`            | `Created view dash`                                                |
+| `view build`             | `Built dash for development use`                                   |
+| `open`                   | The `view dash` link shows the Lit header and the notebook's cells |
 
-`marimo run` builds the `production` profile on the first request. The provider
-works when `/dash/` shows the notebook's controls and outputs and no
-`This section is unavailable.` placeholder.
+The provider works when the page shows the notebook's controls and outputs and
+every host's `data-state` is `ready`.
 
 ## Troubleshoot
 
-| Message or symptom                                                                              | Fix                                                                                                        |
-| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `Unknown view provider 'acme-views/vite'`                                                       | Install the package in the environment that runs Studio, check the entry point, and restart `marimo edit`. |
-| `view.toml sets 'port', which Acme Vite does not read.`                                         | Add the option to `info.options`, or remove it from `view.toml`.                                           |
-| `Provider working directory is outside the view snapshot`                                       | Run commands in `request.work_root` or `request.project.root`.                                             |
-| `expected one element with id="app-shell"`                                                      | Keep one `#app-shell` element in the entry document.                                                       |
-| `projection-site-missing`, and the page shows `This section is unavailable.` in place of a cell | Build from `request.project.root` and keep each host's `data-marimo-studio-site` attribute.                |
+| Message or symptom                                        | Fix                                                                                                 |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `Unknown view provider 'acme-views/vite'`                 | Install the package in the environment that runs Studio, check the entry point, and restart Studio. |
+| `view.toml sets 'port', which Acme Vite does not read.`   | Add the option to `info.options`, or remove it from `view.toml`.                                    |
+| `Provider working directory is outside the view snapshot` | Run commands in `request.work_root` or `request.project.root`.                                      |
+| `expected one element with id="app-shell"`                | Keep one `#app-shell` element in the entry document.                                                |
+| `projection-site-missing`, and a host stays empty         | Build from `request.project.root` and keep each host's `data-marimo-studio-site` attribute.         |
 
 The [View provider API](../reference/provider-api.md) defines every record and
 [term](../reference/provider-api.md#terms) on this page.

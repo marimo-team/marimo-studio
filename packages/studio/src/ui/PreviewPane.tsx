@@ -1,0 +1,215 @@
+import { useAtomValue } from "@effect/atom-react";
+import * as Entry from "@marimo-studio/protocol/Entry";
+import { Option, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { useEffect, useRef } from "react";
+
+import * as Preview from "../Preview.ts";
+import * as State from "../State.ts";
+import { relationship } from "./BuildDetails.tsx";
+import { useShell } from "./context.ts";
+import { Diagnostic } from "./Diagnostic.tsx";
+
+/** What the preview reports over or instead of its frame. */
+type Status =
+  | { readonly kind: "progress"; readonly heading: string; readonly message: string }
+  | {
+      readonly kind: "failed";
+      readonly heading: string;
+      readonly message: string;
+      readonly diagnostics: ReadonlyArray<State.Diagnostic>;
+      readonly retry: boolean;
+    };
+
+const statusOf = (
+  view: State.View,
+  build: State.BuildStatus,
+  model: Preview.Model,
+): Status | null => {
+  const rendered = model.shown !== null;
+  if (model.failure !== null) {
+    return {
+      kind: "failed",
+      heading: rendered ? "The preview could not update" : "The preview could not open",
+      message: model.failure,
+      diagnostics: [],
+      retry: true,
+    };
+  }
+  if (build.kind === "failed") {
+    return {
+      kind: "failed",
+      heading: rendered ? "The latest build failed" : "The view could not build",
+      message: relationship(build, view.revision !== null),
+      diagnostics: State.diagnostics(build),
+      retry: false,
+    };
+  }
+  if (build.kind === "running") {
+    return {
+      kind: "progress",
+      heading: rendered ? "Updating preview" : "Preparing preview",
+      message: relationship(build, view.revision !== null),
+    };
+  }
+  if (!rendered) {
+    return {
+      kind: "progress",
+      heading: "Preparing preview",
+      message: view.revision === null ? relationship(build, false) : `Opening ${view.name}`,
+    };
+  }
+  return null;
+};
+
+const StatusPanel = ({
+  status,
+  rendered,
+  onRetry,
+  onOpen,
+}: {
+  status: Status;
+  rendered: boolean;
+  onRetry: () => void;
+  onOpen: (path: string) => void;
+}) => {
+  const failed = status.kind === "failed";
+  return (
+    <div className="studio-preview-status-panel" data-rendered={rendered}>
+      <div role={failed ? "alert" : "status"}>
+        <div className="studio-preview-status-heading">
+          {failed ? null : (
+            <span role="progressbar" aria-label={status.message}>
+              <span className="studio-view-loading-indicator" aria-hidden="true" />
+            </span>
+          )}
+          <strong>{status.heading}</strong>
+        </div>
+        {failed
+          ? status.diagnostics.map((diagnostic, index) => (
+              <Diagnostic
+                key={`${diagnostic.code}:${index}`}
+                diagnostic={diagnostic}
+                onOpen={onOpen}
+              />
+            ))
+          : null}
+        <p className="studio-preview-activity" title={status.message}>
+          {status.message}
+        </p>
+        {failed && status.retry ? (
+          <button type="button" className="studio-control" onClick={onRetry}>
+            Retry preview
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+const decodeViewShown = Schema.decodeUnknownOption(
+  Schema.Struct({ type: Schema.Literal(Entry.VIEW_SHOWN), view: Schema.String }),
+);
+
+/** The scheme and host of `url`, which every view origin of one Studio shares. */
+const siteOf = (url: string) => {
+  const { protocol, hostname } = new URL(url);
+  return `${protocol}//${hostname}`;
+};
+
+const Frames = ({
+  view,
+  build,
+  preview,
+  onOpen,
+  onShow,
+}: {
+  view: State.View;
+  build: State.BuildStatus;
+  preview: Preview.Interface;
+  onOpen: (path: string) => void;
+  onShow: (view: string) => void;
+}) => {
+  const model = useAtomValue(preview.model);
+  const status = statusOf(view, build, model);
+  const elements = useRef(new Map<number, HTMLIFrameElement>());
+  useEffect(() => {
+    // A link inside a frame can open another view's page, which says so from
+    // that view's own origin.
+    const follow = (event: MessageEvent) => {
+      const frame = [...elements.current.values()].find(
+        (element) => element.contentWindow === event.source,
+      );
+      if (frame === undefined || !event.origin.startsWith(`${siteOf(frame.src)}:`)) {
+        return;
+      }
+      const shown = decodeViewShown(event.data);
+      if (Option.isSome(shown)) {
+        onShow(shown.value.view);
+      }
+    };
+    window.addEventListener("message", follow);
+    return () => window.removeEventListener("message", follow);
+  }, [onShow]);
+  return (
+    <>
+      {Preview.frames(model).map((frame) => (
+        <iframe
+          key={frame.key}
+          ref={(element) => {
+            if (element === null) {
+              elements.current.delete(frame.key);
+            } else {
+              elements.current.set(frame.key, element);
+            }
+          }}
+          src={frame.url}
+          title={`${view.name} view`}
+          data-preview-frame=""
+          data-preview-view={view.name}
+          data-preview-revision={frame.revision}
+          data-loading={frame === model.loading || undefined}
+          aria-hidden={frame === model.loading || undefined}
+          tabIndex={frame === model.loading ? -1 : undefined}
+          onLoad={() => preview.loaded(frame.key)}
+        />
+      ))}
+      {status === null ? null : (
+        <StatusPanel
+          status={status}
+          rendered={model.shown !== null}
+          onRetry={preview.retry}
+          onOpen={onOpen}
+        />
+      )}
+    </>
+  );
+};
+
+/**
+ * The shown view's page in preview frames, with the build's progress or
+ * failure over the last page that built.
+ */
+export const PreviewPane = ({
+  records,
+  view,
+  onOpen,
+  onShow,
+}: {
+  records: State.State;
+  view: State.View;
+  onOpen: (path: string) => void;
+  /** A preview frame shows the page of view `view`. */
+  onShow: (view: string) => void;
+}) => {
+  const shell = useShell();
+  const preview = useAtomValue(shell.preview(view.name));
+  const build = State.buildStatus(State.build(records, view.name));
+  return (
+    <div className="studio-pane-content studio-preview-content">
+      {AsyncResult.isSuccess(preview) ? (
+        <Frames view={view} build={build} preview={preview.value} onOpen={onOpen} onShow={onShow} />
+      ) : null}
+    </div>
+  );
+};

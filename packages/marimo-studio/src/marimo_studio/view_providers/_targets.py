@@ -1,6 +1,7 @@
 """Validate projection targets at provider and artifact boundaries.
 
-Value and output targets are marimo-export value selectors, such as
+Value and output targets name values: a value ``view.toml`` declares, such
+as ``order-counts``, or a marimo-export value selector, such as
 ``metrics.total`` or ``report.rows[0]["label"]``. Cell targets name a notebook
 cell.
 """
@@ -10,6 +11,8 @@ from __future__ import annotations
 import re
 
 from marimo_export.values import MAX_SELECTOR_BYTES, ValueSelector
+
+from marimo_studio._host.values import is_value_name
 
 _CELL_ALIAS = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 
@@ -72,5 +75,7 @@ def validate_projection_target(kind: str, target: object) -> str:
             raise ValueError("Cell targets must be canonical notebook cell names")
         return value
     if kind in {"value", "output"}:
+        if is_value_name(target):
+            return target
         return ValueSelector(target).source
     raise ValueError("Projection site kind is invalid")

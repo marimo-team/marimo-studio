@@ -25,13 +25,7 @@
     {
       "description": "Preserve uv's explicit release-age exemptions.",
       "matchDatasources": ["pypi"],
-      "matchPackageNames": [
-        "agent-plugins",
-        "marimo",
-        "marimo-export",
-        "marimo-lens",
-        "marimo-studio"
-      ],
+      "matchPackageNames": ["agent-plugins", "marimo", "marimo-export", "marimo-studio"],
       "minimumReleaseAge": "0 days"
     },
     {
@@ -49,12 +43,7 @@
     },
     {
       "description": "Review Marimo compatibility and coordinated Python/browser export releases together, including non-major updates.",
-      "matchPackageNames": [
-        "marimo",
-        "marimo-export",
-        "@marimo-team/frontend",
-        "@marimo-team/marimo-export"
-      ],
+      "matchPackageNames": ["marimo", "marimo-export"],
       "groupName": "Marimo compatibility",
       "groupSlug": "marimo-compatibility",
       "dependencyDashboardApproval": true

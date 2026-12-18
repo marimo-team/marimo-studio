@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
 
 from marimo_studio._artifacts.paths import (
@@ -27,7 +27,7 @@ def _view_lock(
     *,
     blocking: bool = True,
     create: bool = True,
-) -> Iterator[bool]:
+) -> Generator[bool]:
     if create:
         ensure_artifact_root(project)
     base = artifact_base(project)
@@ -51,7 +51,7 @@ def artifact_lock(
     *,
     blocking: bool = True,
     create: bool = True,
-) -> Iterator[bool]:
+) -> Generator[bool]:
     """Acquire the short view-local publication and lease lock.
 
     Creating the lock also claims the view's state for its current
@@ -75,7 +75,7 @@ def build_lock(
     *,
     blocking: bool = True,
     create: bool = True,
-) -> Iterator[bool]:
+) -> Generator[bool]:
     """Serialize provider work independently from publication and lease reads."""
     with _view_lock(
         project,

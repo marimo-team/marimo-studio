@@ -1,0 +1,68 @@
+import { useState } from "react";
+
+import type { Diagnostic as Record } from "../State.ts";
+
+/**
+ * One problem a build reported, with what the author can do about it. A
+ * diagnostic with a source location names it as a button that opens the
+ * document there.
+ */
+export const Diagnostic = ({
+  diagnostic,
+  onOpen,
+}: {
+  diagnostic: Record;
+  onOpen?: ((path: string) => void) | undefined;
+}) => {
+  const [copyStatus, setCopyStatus] = useState<{ report: string; message: string } | null>(null);
+  const report = JSON.stringify(diagnostic, null, 2);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(report);
+      setCopyStatus({ report, message: "Copied" });
+    } catch {
+      setCopyStatus({ report, message: "Select the technical details to copy them." });
+    }
+  };
+  const source = diagnostic.source;
+  let location = null;
+  if (source !== null) {
+    const text = `${source.path}:${source.line}:${source.column}`;
+    location =
+      onOpen === undefined ? (
+        <code>{text}</code>
+      ) : (
+        <button
+          type="button"
+          className="studio-diagnostic-location"
+          aria-label={`Open ${text} in Source`}
+          onClick={() => onOpen(source.path)}
+        >
+          <code>{text}</code>
+        </button>
+      );
+  }
+  return (
+    <div className="studio-diagnostic" data-severity={diagnostic.severity}>
+      <p className="studio-diagnostic-message">{diagnostic.message}</p>
+      {location}
+      <p className="studio-diagnostic-hint">
+        <strong>What you can do</strong>
+        {diagnostic.hint ||
+          "Review the technical details and the terminal running Studio, then save again."}
+      </p>
+      <details className="studio-diagnostic-details">
+        <summary>Technical details</summary>
+        <pre tabIndex={0} aria-label="Diagnostic details">
+          {report}
+        </pre>
+        <button type="button" className="studio-control" onClick={() => void copy()}>
+          Copy diagnostic
+        </button>
+        <span role="status" className="studio-diagnostic-copy-status">
+          {copyStatus?.report === report ? copyStatus.message : null}
+        </span>
+      </details>
+    </div>
+  );
+};

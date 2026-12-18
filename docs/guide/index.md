@@ -1,42 +1,33 @@
 ---
-title: Guide
-description: Build views of a marimo notebook, place its results, share the views, and work with coding agents, Lens, and marimohub.
+title: Guides
+description: Task guides for building, styling, exporting, and serving marimo Studio views.
 ---
 
-# Guide
+# Guides
 
-New to Studio? Build a first view in [Getting started](getting-started.md) or
-ask a [coding agent](coding-agents.md) for one.
-[What is Studio?](../what-is-studio.md) explains the model, and
-[How Studio works](../how-studio-works.md) shows how a page receives notebook
-results. The [glossary](../reference/glossary.md) defines every term the guides
-use.
+New to Studio? [Get started](getting-started.md) builds a first view.
 
 ## Build views
 
-| I want to                                                                  | Guide                                                   |
-| -------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Place cells, outputs, and values in a page or a PDF                        | [Place notebook results in a view](notebook-results.md) |
-| Pick HTML, React, Svelte, Reveal.js, Notebook Kit, Quarto, Typst, or LaTeX | [Choose a format](formats.md)                           |
-| Edit, build, create, rename, and remove views                              | [Work in Studio](work-in-studio.md)                     |
-| Theme a page and the notebook output it places                             | [Style a page](styling.md)                              |
-| Add a format for another framework, template, or build tool                | [Add a view provider](view-providers.md)                |
+| Task                                                                             | Guide                                         |
+| -------------------------------------------------------------------------------- | --------------------------------------------- |
+| Open the Studio shell, use the Notebook pane, Add view, or dock in `marimo edit` | [Work in the Studio shell](work-in-studio.md) |
+| Place cells, outputs, values, and PDFs on a page, and call the Page API          | [Place results on a page](view-pages.md)      |
+| Declare named values, write selectors, and run transforms and rules              | [Read and transform values](values.md)        |
+| Pick HTML, React, Reveal.js, Svelte, Notebook Kit, Quarto, Typst, or LaTeX       | [Choose a format](formats.md)                 |
+| Style a page, theme placed outputs, and match light or dark mode                 | [Style a view](styling.md)                    |
+| Hand view authoring and validation to a coding agent                             | [Work with coding agents](coding-agents.md)   |
+| Select parts of a view in Preview and hand them with their cells to an agent     | [Select results with Lens](lens.md)           |
+| Build a Python view provider for another framework or build tool                 | [Add a view provider](view-providers.md)      |
 
-## Share views
+## Ship and debug views
 
-| I want to                                                     | Guide                                                   |
-| ------------------------------------------------------------- | ------------------------------------------------------- |
-| Serve a view with Python, run it in the browser, or export it | [Run or export a view](run-and-share.md)                |
-| Link views, share state in the URL, and keep sessions         | [Link views and keep state](navigation-and-sessions.md) |
-| Host a live Python view behind authentication                 | [Deploy a live Python view](deploy.md)                  |
-| Diagnose a build, runtime, or export failure                  | [Troubleshoot Studio](troubleshooting.md)               |
+| Task                                                              | Guide                                             |
+| ----------------------------------------------------------------- | ------------------------------------------------- |
+| Export a view as static files or as an in-browser Pyodide page    | [Export a view](export.md)                        |
+| Record control combinations so an exported view stays interactive | [Record states for an export](recorded-states.md) |
+| Serve live views to readers behind a password and reverse proxy   | [Serve views to readers](serve.md)                |
+| Diagnose startup, page, build, export, or serving failures        | [Troubleshoot Studio](troubleshooting.md)         |
 
-## Integrations
-
-| I want to                                                            | Guide                                          |
-| -------------------------------------------------------------------- | ---------------------------------------------- |
-| Ask a coding agent for a notebook and its views                      | [Author with a coding agent](coding-agents.md) |
-| Point at part of a view, even inside a PDF, and hand it to the agent | [Select results with Lens](lens.md)            |
-| Author and serve views on a self-hosted notebook platform            | [Use Studio in marimohub](marimohub.md)        |
-
-The [reference](../reference/index.md) defines every command, setting, and API.
+Exact flags, `view.toml` keys, API signatures, and error codes live in the
+[Reference](../reference/index.md).

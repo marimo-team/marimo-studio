@@ -4,37 +4,29 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./dev-reload": "./src/dev-reload.ts",
-    "./json": "./src/json.ts",
-    "./prepared-projections": "./src/prepared/index.ts",
-    "./render-inputs": "./src/renders/inputs.ts",
-    "./runtime": "./src/main.ts",
-    "./runtime-state": "./src/runtime-state.ts",
-    "./runtimes": "./src/runtime/catalog.ts",
-    "./session-replay": "./src/document/session-preservation.ts",
-    "./static-runtime": "./src/static.ts"
+    "./api": "./src/api.ts",
+    "./runtime": "./src/runtime.ts"
   },
   "scripts": {
-    "check:upstream": "pnpm --filter @marimo-studio/marimo-frontend check:upstream",
-    "test": "pnpm check:upstream && vp test"
+    "test": "vp test",
+    "test:tear": "tear test tests/readiness.tear.ts --runs 300"
   },
   "dependencies": {
-    "@marimo-studio/marimo-frontend": "workspace:*",
+    "@marimo-studio/hosts": "workspace:*",
+    "@marimo-studio/notebook": "workspace:*",
+    "@marimo-studio/outputs": "workspace:*",
     "@marimo-studio/protocol": "workspace:*",
-    "@marimo-studio/runtime": "workspace:*",
+    "@marimo-team/host-protocol": "file:../../vendor/host-protocol",
     "@marimo-team/marimo-export": "catalog:",
-    "jotai": "catalog:",
-    "pdfjs-dist": "catalog:",
-    "react": "catalog:",
-    "react-dom": "catalog:",
-    "zod": "catalog:"
+    "@uwdata/flechette": "catalog:",
+    "effect": "catalog:",
+    "pdfjs-dist": "catalog:"
   },
   "devDependencies": {
-    "@types/react": "catalog:",
-    "@types/react-dom": "catalog:",
+    "@anomaly/tear": "catalog:",
+    "@effect/vitest": "catalog:",
     "jsdom": "catalog:",
     "typescript": "catalog:",
-    "vite": "catalog:",
     "vite-plus": "catalog:"
   }
 }

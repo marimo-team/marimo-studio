@@ -1,4 +1,5 @@
 {
+  "$schema": "./node_modules/@effect/tsgo/schema.json",
   "compilerOptions": {
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": false,
@@ -15,29 +16,123 @@
     "noImplicitOverride": true,
     "noUncheckedSideEffectImports": true,
     "noUnusedLocals": true,
-    "paths": {
-      "@/*": ["./packages/marimo-frontend/.cache/marimo/frontend/src/*"],
-      "@marimo-studio/marimo-frontend/*": ["./packages/marimo-frontend/src/*"],
-      "@marimo-team/frontend/unstable_internal/*": [
-        "./packages/marimo-frontend/.cache/marimo/frontend/src/*"
-      ],
-      "@marimo-team/react-slotz": [
-        "./packages/marimo-frontend/.cache/marimo/frontend/node_modules/@marimo-team/react-slotz"
-      ]
-    },
     "resolveJsonModule": true,
     "skipLibCheck": true,
     "strict": true,
     "target": "ES2023",
     "types": ["node", "vite/client"],
     "useDefineForClassFields": true,
-    "verbatimModuleSyntax": true
+    "verbatimModuleSyntax": true,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "allowedUnstableApis": [
+          "@effect/atom-react",
+          "@effect/platform-node-shared",
+          "@effect/vitest",
+          "effect/Arbitrary",
+          "effect/FileSystem",
+          "effect/Path",
+          "effect/cli",
+          "effect/crypto",
+          "effect/encoding",
+          "effect/http",
+          "effect/http-api",
+          "effect/process",
+          "effect/reactivity"
+        ],
+        "diagnosticSeverity": {
+          "abortControllerInEffect": "error",
+          "anyUnknownInErrorContext": "error",
+          "catchUnfailableEffect": "error",
+          "classSelfMismatch": "error",
+          "cryptoRandomUUIDInEffect": "error",
+          "deterministicKeys": "error",
+          "duplicatePackage": "error",
+          "effectFnImplicitAny": "error",
+          "effectInVoidSuccess": "error",
+          "effectTryWithoutCatch": "error",
+          "experimentalApiUsage": "error",
+          "extendsNativeError": "error",
+          "floatingEffect": "error",
+          "floatingEffectInVitest": "error",
+          "globalConsoleInEffect": "error",
+          "globalDateInEffect": "error",
+          "globalErrorInEffectCatch": "error",
+          "globalErrorInEffectFailure": "error",
+          "globalFetchInEffect": "error",
+          "globalRandomInEffect": "error",
+          "globalTimersInEffect": "error",
+          "instanceOfSchema": "error",
+          "layerMergeAllWithDependencies": "error",
+          "leakingRequirements": "error",
+          "mapMapErrorToMapBoth": "error",
+          "mapSomeToAsSome": "error",
+          "missingConcurrencyOption": "error",
+          "missingEffectContext": "error",
+          "missingEffectError": "error",
+          "missingLayerContext": "error",
+          "missingReturnYieldStar": "error",
+          "missingStarInYieldEffectGen": "error",
+          "multipleEffectProvide": "error",
+          "nestedEffectGenYield": "error",
+          "newSchemaClass": "error",
+          "optionMatchToFromOption": "error",
+          "outdatedApi": "error",
+          "overriddenSchemaConstructor": "error",
+          "preferTypedSchemaDecoder": "error",
+          "preferUnsafeConstructor": "error",
+          "processEnvInEffect": "error",
+          "promiseAllInEffect": "error",
+          "promiseInEffectSuccess": "error",
+          "promiseRaceInEffect": "error",
+          "returnEffectInGen": "error",
+          "runEffectInsideEffect": "error",
+          "runOfExitToRunExit": "error",
+          "schemaStructWithTag": "error",
+          "schemaSyncInEffect": "error",
+          "serviceNotAsClass": "error",
+          "strictEffectProvide": "error",
+          "tryCatchInEffectGen": "error",
+          "unknownInEffectCatch": "error",
+          "unnecessaryEffectGen": "error",
+          "unnecessaryFailYieldableError": "error",
+          "unnecessaryTypeofType": "error",
+          "unsafeEffectTypeAssertion": "error"
+        },
+        "overrides": [
+          {
+            "include": [
+              "packages/*/tests/**/*.ts",
+              "packages/*/tests/**/*.tsx",
+              "packages/*/src/testing/**/*.ts",
+              "scripts/**/*.ts"
+            ],
+            "options": {
+              "diagnosticSeverity": {
+                "strictEffectProvide": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/*/tests/**/*.types.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "floatingEffect": "off",
+                "missingEffectError": "off",
+                "strictEffectProvide": "off"
+              }
+            }
+          }
+        ]
+      }
+    ]
   },
   "include": ["apps/**/*.ts", "packages/**/*.ts", "packages/**/*.tsx"],
   "exclude": [
     "apps/docs/.vitepress/cache",
     "apps/docs/.vitepress/dist",
-    "packages/marimo-frontend/.cache",
+    "packages/outputs/bundle",
     "packages/marimo-studio/src/marimo_studio/_static"
   ]
 }

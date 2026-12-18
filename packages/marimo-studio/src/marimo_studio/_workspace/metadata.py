@@ -14,7 +14,6 @@ from packaging.utils import NormalizedName, canonicalize_name
 from tomlkit import TOMLDocument
 
 from marimo_studio._filesystem.files import FileTree
-from marimo_studio._notebook.records import CellRef
 from marimo_studio._workspace.python_project import project_environment
 from marimo_studio._workspace.python_requirement import (
     intersect_python_requirements,
@@ -427,7 +426,7 @@ def browser_notebook_metadata_source(
     *,
     imported_distributions: Iterable[str],
 ) -> str:
-    """Return source with PEP 723 metadata for a browser runtime.
+    """Return source with PEP 723 metadata for the `browser` host.
 
     Provider dependencies are removed when their normalized PEP 508
     requirements match `provider_dependencies`. Dependencies with different
@@ -487,37 +486,10 @@ def _studio_requirement(document: Mapping[str, Any]) -> str:
     return _package_requirement()
 
 
-def set_cell_bindings(
-    config: MutableMapping[str, Any],
-    bindings: Mapping[str, CellRef],
-    *,
-    remove: Iterable[str] = (),
-) -> None:
-    """Set cell aliases in a mutable Studio configuration."""
-    removed = tuple(remove)
-    cells = config.get("cells")
-    if cells is None:
-        if not bindings:
-            return
-        cells = tomlkit.table()
-        config["cells"] = cells
-    if not isinstance(cells, MutableMapping):
-        raise ConfigurationError("cells must be a TOML table")
-    for alias in removed:
-        cells.pop(alias, None)
-    for alias, ref in bindings.items():
-        value = tomlkit.inline_table()
-        value["ref"] = str(ref)
-        cells[alias] = value
-    if removed and not cells:
-        del config["cells"]
-
-
 def configured_notebook_source(
     path: Path,
     default_view: str,
     provider_requirements: Iterable[str] = (),
-    cell_bindings: Mapping[str, CellRef] | None = None,
     *,
     source: str | None = None,
 ) -> str:
@@ -566,7 +538,6 @@ def configured_notebook_source(
             (_studio_requirement(document), *provider_requirements),
             provider_owned=provider_owned,
         )
-    set_cell_bindings(config, cell_bindings or {})
     return _replace_metadata(source, path, document)
 
 

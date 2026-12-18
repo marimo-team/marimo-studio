@@ -4,6 +4,9 @@
   color-scheme: dark;
   font-family: "DM Sans", "Helvetica Neue", Arial, sans-serif;
   font-synthesis: none;
+  /* DM Sans and IBM Plex Mono set about this line height themselves. Fixing
+     it keeps the fallback fonts' line boxes the same size while they load. */
+  line-height: 1.3;
   --mono-font: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
   --basalt-950: #111517;
   --basalt-900: #15171b;
@@ -52,7 +55,7 @@ a:focus-visible,
 
 .operations-shell {
   width: min(100%, 108rem);
-  min-height: 100vh;
+  min-height: 100dvh;
   margin-inline: auto;
   padding: clamp(1rem, 2vw, 2rem);
 }
@@ -105,7 +108,7 @@ h2 {
   display: flex;
   align-items: center;
   gap: 0.65rem;
-  min-width: max-content;
+  min-width: 12.25rem;
   padding: 0.7rem 0.85rem;
   border: 1px solid var(--basalt-700);
   border-radius: 999px;
@@ -159,7 +162,7 @@ h2 {
   border-right: 0;
 }
 
-.metric-strip span,
+.metric-strip span:not([hidden]),
 .event-facts dt {
   display: block;
   color: var(--muted);
@@ -207,17 +210,40 @@ h2 {
   margin-bottom: 0;
 }
 
+.filter-output {
+  display: grid;
+  align-content: center;
+  align-items: center;
+  min-width: 0;
+  min-height: 4.5rem;
+  container-type: inline-size;
+}
+
+.filter-output > * {
+  grid-area: 1 / 1;
+}
+
+.filter-output [role="status"] {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.filter-output[data-mounted] [role="status"] {
+  visibility: hidden;
+}
+
 .notebook-controls marimo-cell {
+  --marimo-cell-surface: var(--basalt-850);
+  --marimo-cell-background: var(--basalt-850);
+  --marimo-cell-foreground: var(--paper);
+  --marimo-cell-muted: var(--muted);
   display: block;
+  /* Covers the loading line in the frame the controls first paint, before
+     the observer marks the output as mounted. */
+  background: var(--basalt-900);
   max-width: 100%;
   min-width: 0;
   overflow-x: auto;
-}
-
-.notebook-controls marimo-cell:is(:not(:defined), [data-state="connecting"], [data-state="loading"]):empty::before {
-  --marimo-cell-skeleton-color: rgb(0 122 252 / 22%);
-  --marimo-cell-skeleton-height: 4.5rem;
-  animation: operations-copy-pulse 1.25s ease-in-out infinite;
 }
 
 .operations-workspace {
@@ -387,8 +413,9 @@ h2 {
 }
 
 .event-picker select {
-  max-width: min(21rem, 42vw);
-  min-height: 2.75rem;
+  width: min(21rem, 42vw);
+  min-width: 0;
+  height: 2.75rem;
   border: 1px solid var(--basalt-700);
   border-radius: 4px;
   background: var(--basalt-850);
@@ -433,7 +460,7 @@ h2 {
   gap: 1rem;
   place-content: center;
   place-items: center;
-  background: rgb(14 16 18 / 86%);
+  background: var(--basalt-900);
   color: var(--muted);
   font-family: var(--mono-font);
   font-size: 0.75rem;
@@ -660,6 +687,7 @@ h2 {
 
 .event-place {
   margin: 0 0 1rem;
+  min-height: 2lh;
   color: #dbe1dd;
   font-size: 1rem;
   line-height: 1.35;
@@ -681,6 +709,9 @@ h2 {
   color: #e3e8e4;
   font-family: var(--mono-font);
   font-size: 0.78rem;
+}
+
+.event-facts .status-value {
   text-transform: capitalize;
 }
 
@@ -731,6 +762,10 @@ marimo-output {
     grid-column: 1 / -1;
   }
 
+  .event-place {
+    min-height: 1lh;
+  }
+
   .event-facts {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     column-gap: 1.25rem;
@@ -762,10 +797,10 @@ marimo-output {
 
 @media (max-width: 48rem) {
   .operations-shell {
-    padding: max(0.8rem, env(safe-area-inset-top))
-      max(0.8rem, env(safe-area-inset-right))
-      max(0.8rem, env(safe-area-inset-bottom))
-      max(0.8rem, env(safe-area-inset-left));
+    padding: max(1rem, env(safe-area-inset-top))
+      max(1rem, env(safe-area-inset-right))
+      max(1rem, env(safe-area-inset-bottom))
+      max(1rem, env(safe-area-inset-left));
   }
 
   .operations-header,
@@ -807,12 +842,20 @@ marimo-output {
 
   .map-panel {
     grid-row: 1;
-    grid-template-rows: auto minmax(22rem, 55svh);
+    grid-template-rows: auto auto;
   }
 
   .control-rail,
   .detail-panel {
     grid-column: auto;
+  }
+
+  .detail-panel {
+    min-height: 24rem;
+  }
+
+  .event-list button {
+    padding-inline-start: 0.65rem;
   }
 
   .event-facts {
@@ -836,17 +879,18 @@ marimo-output {
 
   .event-picker select {
     width: 100%;
+    min-width: 0;
     max-width: none;
+    font-size: 1rem;
   }
 
-  marimo-slider::part(label),
-  marimo-dropdown::part(label) {
-    white-space: nowrap;
+  .notebook-controls {
+    gap: 1rem;
   }
 
-  marimo-slider::part(control),
-  marimo-dropdown::part(control) {
-    min-height: 2.75rem;
+  .map-stage {
+    aspect-ratio: 1.24;
+    min-height: 0;
   }
 
   .maplibregl-popup {
@@ -863,10 +907,52 @@ marimo-output {
   }
 }
 
-@media (max-width: 23rem) {
-  marimo-slider::part(label) {
-    max-width: 4.5rem;
-    white-space: normal;
+@media (hover: none) {
+  .hover-readout {
+    display: none;
+  }
+}
+
+@media (max-width: 48rem), (pointer: coarse) {
+  .filter-output {
+    min-height: 6.25rem;
+  }
+
+  @container (max-width: 33rem) {
+    .filter-output::before {
+      content: "";
+      grid-area: 1 / 1;
+      min-height: 11.5rem;
+    }
+  }
+
+  .maplibregl-ctrl-attrib.maplibregl-compact {
+    box-sizing: border-box;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+
+  .maplibregl-ctrl-attrib-inner {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    width: min(65vw, 18rem);
+    padding: 0.4rem 0.6rem;
+    background: white;
+  }
+
+  .maplibregl-ctrl-attrib-button {
+    width: 44px;
+    height: 44px;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+
+  .source-link {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
   }
 }
 

@@ -1,0 +1,11 @@
+{
+  "kind": "model",
+  "model_id": "d7126adc6dbb490cb53b788920263f90",
+  "message": {
+    "kind": "custom",
+    "content": {
+      "type": "reset"
+    }
+  },
+  "buffers": []
+}

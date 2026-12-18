@@ -1,0 +1,107 @@
+{
+  "description": "The problem a value read answers when marimo-export's read program fails, keyed by the program's failure code. The gateway answers it through marimo-export's value reader, and the browser host from the program's failure envelope. `failure` is the envelope's error members, `accept` the read's accept list, and `problem` the response body, whose status is the response status.",
+  "cases": [
+    {
+      "name": "a rules or transform source that does not load",
+      "failure": {
+        "code": "invalid-request",
+        "message": "Loading the rules raised ModuleNotFoundError: No module named 'not_installed_pkg' (rules.py, line 1)."
+      },
+      "accept": ["application/json"],
+      "problem": {
+        "type": "urn:marimo:problem:invalid-request",
+        "title": "Invalid request",
+        "status": 400,
+        "detail": "Loading the rules raised ModuleNotFoundError: No module named 'not_installed_pkg' (rules.py, line 1)."
+      }
+    },
+    {
+      "name": "a pointer that selects nothing",
+      "failure": {
+        "code": "not-found",
+        "message": "Variable or pointer is missing."
+      },
+      "accept": ["application/json"],
+      "problem": {
+        "type": "urn:marimo:problem:not-found",
+        "title": "Not found",
+        "status": 404,
+        "detail": "Variable or pointer is missing."
+      }
+    },
+    {
+      "name": "no representation in an accepted type",
+      "failure": {
+        "code": "not-acceptable",
+        "message": "builtins:dict has no representation as application/json. The item at /rows/0/total is a fractions:Fraction with no data rule. Fix: rules.data(\"fractions:Fraction\", lambda value: {...}).",
+        "path": "/rows/0/total",
+        "value_type": "fractions:Fraction",
+        "available": ["*/*"],
+        "fix": "rules.data(\"fractions:Fraction\", lambda value: {...})"
+      },
+      "accept": ["application/json"],
+      "problem": {
+        "type": "urn:marimo-studio:problem:not-acceptable",
+        "title": "Not acceptable",
+        "status": 406,
+        "detail": "builtins:dict has no representation as application/json. The item at /rows/0/total is a fractions:Fraction with no data rule. Fix: rules.data(\"fractions:Fraction\", lambda value: {...}).",
+        "path": "/rows/0/total",
+        "value_type": "fractions:Fraction",
+        "accept": ["application/json"],
+        "available": ["*/*"],
+        "fix": "rules.data(\"fractions:Fraction\", lambda value: {...})"
+      }
+    },
+    {
+      "name": "a transform that gives other bytes for one revision",
+      "failure": {
+        "code": "nondeterministic",
+        "message": "The transform in transforms.py gave different application/json bytes on two runs over the same value revision, so it is nondeterministic."
+      },
+      "accept": ["application/json"],
+      "problem": {
+        "type": "urn:marimo-studio:problem:nondeterministic",
+        "title": "Nondeterministic",
+        "status": 409,
+        "detail": "The transform in transforms.py gave different application/json bytes on two runs over the same value revision, so it is nondeterministic."
+      }
+    },
+    {
+      "name": "every acceptable representation beyond the read limit",
+      "failure": {
+        "code": "too-large",
+        "message": "builtins:str exceeds the read limit of 20 bytes as application/json (42 bytes).",
+        "path": "",
+        "value_type": "builtins:str",
+        "available": ["application/json"],
+        "fix": "a larger max_bytes, or a pointer or a transform that filters or aggregates the value"
+      },
+      "accept": ["application/json"],
+      "problem": {
+        "type": "urn:marimo-studio:problem:too-large",
+        "title": "Content too large",
+        "status": 413,
+        "detail": "builtins:str exceeds the read limit of 20 bytes as application/json (42 bytes).",
+        "path": "",
+        "value_type": "builtins:str",
+        "accept": ["application/json"],
+        "available": ["application/json"],
+        "fix": "a larger max_bytes, or a pointer or a transform that filters or aggregates the value"
+      }
+    },
+    {
+      "name": "a transform that raises",
+      "failure": {
+        "code": "read-failed",
+        "message": "The transform raised ZeroDivisionError: division by zero (transforms.py, line 2)."
+      },
+      "accept": ["application/json"],
+      "problem": {
+        "type": "urn:marimo-studio:problem:read-failed",
+        "title": "Read failed",
+        "status": 500,
+        "detail": "The transform raised ZeroDivisionError: division by zero (transforms.py, line 2)."
+      }
+    }
+  ]
+}

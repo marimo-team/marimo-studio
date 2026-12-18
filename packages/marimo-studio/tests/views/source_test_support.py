@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from marimo_studio._views.api import prepare_view
-from marimo_studio._workspace import load_studio
+from marimo_studio._views.create import prepare_view
+from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.models import StudioWorkspace
 
 SOURCE_PATH = "index.html"

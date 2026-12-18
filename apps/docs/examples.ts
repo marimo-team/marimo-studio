@@ -125,14 +125,14 @@ export interface DocumentationExampleView {
   key: string;
   label: string;
   poster: DocumentationPosterShape;
-  technologies: readonly DocumentationTechnology[];
+  technologies: ReadonlyArray<DocumentationTechnology>;
 }
 
 export interface DocumentationExampleFamily {
   notebook: string;
   slug: string;
   title: string;
-  views: readonly DocumentationExampleView[];
+  views: ReadonlyArray<DocumentationExampleView>;
 }
 
 export const documentationExampleFamilies = [
@@ -274,11 +274,7 @@ export const documentationExampleFamilies = [
       },
     ],
   },
-] as const satisfies readonly DocumentationExampleFamily[];
-
-export const documentationDefaultExamplePaths = documentationExampleFamilies.map(
-  ({ slug, views }) => `/examples/${slug}/${views[0].key}/index.html`,
-);
+] as const satisfies ReadonlyArray<DocumentationExampleFamily>;
 
 /** One captured page of an example family: its notebook or one of its views. */
 export interface DocumentationExamplePage {
@@ -297,7 +293,7 @@ export const documentationExamplePages = ({
   notebook,
   slug,
   views,
-}: DocumentationExampleFamily): DocumentationExamplePage[] => [
+}: DocumentationExampleFamily): Array<DocumentationExamplePage> => [
   {
     detail: notebook.split("/").at(-1) ?? notebook,
     key: "notebook",
@@ -316,9 +312,9 @@ export const documentationExamplePages = ({
 
 /**
  * The example wall heads a column with each notebook and stacks its views
- * beneath it, on a plane tilted away from the reader. tools/example-showcase
- * renders it for the README, and the landing page hero scrolls it. Lengths
- * are in card widths, so both keep the same proportions at any size.
+ * beneath it, on a plane tilted away from the reader. The landing page hero
+ * scrolls it. Lengths are in card widths, so it keeps the same proportions at
+ * any size.
  */
 export const documentationExampleWall = {
   /** A card shows a 16:10 page capture beneath its header. */

@@ -12,7 +12,7 @@ interface PendingPage {
 
 /** Laid-out pages of one PDF, released together when it is replaced. */
 export interface PdfPages {
-  readonly pages: readonly HTMLElement[];
+  readonly pages: ReadonlyArray<HTMLElement>;
   /** Keep the text layers aligned when the pages are laid out at `width`. */
   resize(width: number): void;
   destroy(): void;
@@ -20,31 +20,29 @@ export interface PdfPages {
 
 const MAX_PIXEL_RATIO = 2;
 
+/** CSS pixels per PDF point at most, so a small page keeps near its print size on a wide screen. */
+const MAX_SCALE = 1.5;
+
+const fit = (width: number, natural: number): number => Math.min(width, natural * MAX_SCALE);
+
 let engine: Promise<PdfEngine> | undefined;
 
-// Presentation frames have an opaque origin, so the pdf.js engine runs from a
-// data URL in the same way as the WebAssembly notebook worker. Every PDF
-// shares this one worker. Passing it to getDocument keeps a destroyed loading
-// task from terminating it.
+// Every PDF shares one pdf.js worker, which loads from the runtime's assets.
+// Passing it to getDocument keeps a destroyed loading task from terminating it.
 const loadEngine = (): Promise<PdfEngine> => {
   if (engine) {
     return engine;
   }
-  const loading = Promise.all([import("pdfjs-dist"), import("./pdf-engine-source.ts")]).then(
-    ([pdfjs, source]) => ({
-      pdfjs,
-      worker: pdfjs.PDFWorker.create({
-        name: "marimo-studio-pdf",
-        port: new Worker(
-          `data:text/javascript;charset=utf-8,${encodeURIComponent(source.default)}`,
-          {
-            type: "module",
-            name: "marimo-studio-pdf",
-          },
-        ),
-      }),
+  const loading = Promise.all([
+    import("pdfjs-dist"),
+    import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
+  ]).then(([pdfjs, worker]) => ({
+    pdfjs,
+    worker: pdfjs.PDFWorker.create({
+      name: "marimo-studio-pdf",
+      port: new Worker(worker.default, { type: "module", name: "marimo-studio-pdf" }),
     }),
-  );
+  }));
   // A failed chunk load leaves the next PDF free to retry.
   loading.catch(() => {
     if (engine === loading) {
@@ -100,14 +98,15 @@ export const openPdf = async (
       Array.from({ length: pdf.numPages }, (_, index) => pdf.getPage(index + 1)),
     );
     signal.throwIfAborted();
-    const containers: HTMLElement[] = [];
+    const containers: Array<HTMLElement> = [];
     const widths = new Map<HTMLElement, number>();
     const pending = new Map<Element, PendingPage>();
     for (const page of pages) {
       const natural = page.getViewport({ scale: 1 });
-      const scale = width / natural.width;
+      const scale = fit(width, natural.width) / natural.width;
       const container = document.createElement("div");
       container.className = "page";
+      container.style.maxWidth = `${natural.width * MAX_SCALE}px`;
       container.style.setProperty("--total-scale-factor", String(scale));
       container.style.aspectRatio = `${natural.width} / ${natural.height}`;
       containers.push(container);
@@ -136,7 +135,10 @@ export const openPdf = async (
       // the scale factor, so it follows the laid-out width.
       resize: (layout) => {
         for (const [container, natural] of widths) {
-          container.style.setProperty("--total-scale-factor", String(layout / natural));
+          container.style.setProperty(
+            "--total-scale-factor",
+            String(fit(layout, natural) / natural),
+          );
         }
       },
       destroy: () => {
@@ -144,9 +146,9 @@ export const openPdf = async (
         void task.destroy();
       },
     };
-  } catch (error) {
+  } catch (cause) {
     await task.destroy();
-    throw error;
+    throw cause;
   } finally {
     signal.removeEventListener("abort", abort);
   }

@@ -1,0 +1,27 @@
+{
+  "runtime_id": "rt-123",
+  "values": {
+    "Xref-0": 55
+  },
+  "models": [
+    {
+      "op": "model-lifecycle",
+      "model_id": "d7126adc6dbb490cb53b788920263f90",
+      "message": {
+        "method": "open",
+        "state": {
+          "_anywidget_id": "__main__.Counter",
+          "_model_module": "anywidget",
+          "_model_module_version": "~0.11.*",
+          "_model_name": "AnyModel",
+          "_view_module": "anywidget",
+          "_view_module_version": "~0.11.*",
+          "_view_name": "AnyView",
+          "count": 3
+        },
+        "buffer_paths": [],
+        "buffers": []
+      }
+    }
+  ]
+}

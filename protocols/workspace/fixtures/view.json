@@ -1,0 +1,8 @@
+{
+  "name": "report",
+  "etag": "a41b7c",
+  "provider": "vanilla",
+  "default": true,
+  "url": "/report/",
+  "revision": "sha256:5d2e0c11"
+}

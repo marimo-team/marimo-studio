@@ -69,11 +69,8 @@ def _configuration_semantics(studio: StudioDefinition) -> tuple[object, ...]:
         studio.notebook,
         studio.view_root,
         studio.default_view,
-        studio.default_runtime,
-        studio.runtimes,
-        studio.preserve_session,
-        studio.show_cell_logs,
-        tuple(sorted(studio.cells.items())),
+        studio.default_host,
+        studio.hosts,
     )
 
 

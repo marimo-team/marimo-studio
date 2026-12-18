@@ -1,0 +1,467 @@
+import { describe, layer } from "@effect/vitest";
+import * as View from "@marimo-studio/protocol/View";
+import * as Api from "@marimo-studio/protocol/Workspace";
+import * as Problems from "@marimo-team/host-protocol/Problems";
+import { Arbitrary, Effect, Fiber, Schema } from "effect";
+import { AtomRegistry } from "effect/reactivity";
+import { TestClock } from "effect/testing";
+import { expect, test } from "vite-plus/test";
+
+import * as Document from "../src/Document.ts";
+import * as Workspace from "../src/Workspace.ts";
+import { content, document, read, snapshot } from "./fixtures.ts";
+import * as Server from "./Server.ts";
+
+const disk = content;
+const opened = Document.transition(
+  Document.Model.Loading(),
+  Document.Message.Read({ content: disk(), external: false }),
+);
+const edited = Document.transition(opened, Document.Message.Edited({ draft: "<h1>Revenue</h1>" }));
+
+/** The version on disk a conflict carries. */
+const conflictOf = (model: Document.Model) =>
+  model._tag === "Open" && model.phase._tag === "Conflict" ? model.phase.current : undefined;
+
+describe("transition", () => {
+  test("a read document is saved, with the draft equal to the text on disk", () => {
+    expect(Document.status(opened)).toBe("saved");
+    expect(Document.dirty(opened)).toBe(false);
+  });
+
+  test("an edit makes the draft unsaved until it is written", () => {
+    expect(Document.status(edited)).toBe("unsaved");
+    const writing = Document.transition(
+      edited,
+      Document.Message.WriteStarted({ content: "<h1>Revenue</h1>" }),
+    );
+    expect(Document.status(writing)).toBe("saving");
+    const written = Document.transition(
+      writing,
+      Document.Message.Written({
+        saved: { revision: disk({ revision: "sha256:77" }).revision, content: "<h1>Revenue</h1>" },
+      }),
+    );
+    expect(Document.status(written)).toBe("saved");
+  });
+
+  test("a change on disk replaces a draft without unsaved edits", () => {
+    const changed = Document.transition(
+      opened,
+      Document.Message.Read({
+        content: disk({ revision: "sha256:88", content: "<h1>Costs</h1>" }),
+        external: true,
+      }),
+    );
+    expect(Document.status(changed)).toBe("external");
+    expect(changed._tag === "Open" && changed.draft).toBe("<h1>Costs</h1>");
+  });
+
+  test("a change on disk makes a draft with unsaved edits a conflict that keeps the edits", () => {
+    const changed = Document.transition(
+      edited,
+      Document.Message.Read({
+        content: disk({ revision: "sha256:88", content: "<h1>Costs</h1>" }),
+        external: true,
+      }),
+    );
+    expect(Document.status(changed)).toBe("conflict");
+    expect(changed._tag === "Open" && changed.draft).toBe("<h1>Revenue</h1>");
+    expect(conflictOf(changed)?.content).toBe("<h1>Costs</h1>");
+  });
+
+  test("a second change on disk updates the conflict and keeps the edits", () => {
+    const changed = [
+      disk({ revision: "sha256:88", content: "<h1>Costs</h1>" }),
+      disk({ revision: "sha256:99", content: "<h1>Margins</h1>" }),
+    ].reduce(
+      (model, content) =>
+        Document.transition(model, Document.Message.Read({ content, external: true })),
+      edited,
+    );
+    expect(Document.status(changed)).toBe("conflict");
+    expect(changed._tag === "Open" && changed.draft).toBe("<h1>Revenue</h1>");
+    expect(conflictOf(changed)?.content).toBe("<h1>Margins</h1>");
+  });
+
+  test("taking a removed file drops the draft and leaves the document unavailable", () => {
+    const removed = Document.transition(edited, Document.Message.Conflicted({ current: null }));
+    const taken = Document.transition(removed, Document.Message.SavedVersionTaken());
+    expect(Document.status(taken)).toBe("unavailable");
+  });
+
+  test("an overwrite on its way closes the conflict to taking the version on disk", () => {
+    const current = {
+      revision: disk({ revision: "sha256:88" }).revision,
+      content: "<h1>Costs</h1>",
+    };
+    const overwriting = [
+      Document.Message.Conflicted({ current }),
+      Document.Message.WriteStarted({ content: "<h1>Revenue</h1>" }),
+      Document.Message.SavedVersionTaken(),
+    ].reduce(Document.transition, edited);
+    expect(Document.status(overwriting)).toBe("saving");
+    expect(overwriting._tag === "Open" && overwriting.draft).toBe("<h1>Revenue</h1>");
+  });
+
+  test("taking the saved version drops the draft for the version on disk", () => {
+    const conflicted = Document.transition(
+      edited,
+      Document.Message.Conflicted({
+        current: { revision: disk().revision, content: "<h1>Costs</h1>" },
+      }),
+    );
+    const taken = Document.transition(conflicted, Document.Message.SavedVersionTaken());
+    expect(Document.status(taken)).toBe("external");
+    expect(taken._tag === "Open" && taken.draft).toBe("<h1>Costs</h1>");
+  });
+
+  test("a read-only document ignores edits", () => {
+    const readOnly = Document.transition(
+      Document.Model.Loading(),
+      Document.Message.Read({ content: disk({ access: "read" }), external: false }),
+    );
+    expect(Document.transition(readOnly, Document.Message.Edited({ draft: "x" }))).toEqual(
+      readOnly,
+    );
+  });
+});
+
+const address = new Workspace.Address({
+  view: View.ViewName.make("report"),
+  path: Api.DocumentPath.make("index.html"),
+});
+
+/** A document model over the fake server, opened at the fixture's text. */
+const open = Effect.gen(function* () {
+  const server = yield* Server.Service;
+  const registry = yield* AtomRegistry.AtomRegistry;
+  yield* server.connected;
+  yield* server.send(
+    ...snapshot({
+      documents: [
+        document({ id: "report/index.html", path: "index.html", revision: "sha256:e3b0c442" }),
+      ],
+    }),
+  );
+  const model = yield* Effect.forkChild(Document.make(address));
+  const request = yield* server.answer({ kind: "accept", body: disk() });
+  // oxlint-disable-next-line vitest/no-standalone-expect -- each test yields this setup.
+  expect(request).toMatchObject({
+    operation: "document.read",
+    params: { view: "report", path: "index.html" },
+  });
+  return { server, registry, document: yield* Fiber.join(model) };
+});
+
+/** Wait until the model's status is `status`. */
+const until = (
+  registry: AtomRegistry.AtomRegistry,
+  model: Document.Interface,
+  status: Document.Status,
+) =>
+  Effect.callback<Document.Model>((resume) => {
+    const stop = registry.subscribe(
+      model.model,
+      (value) => {
+        if (Document.status(value) === status) {
+          resume(Effect.succeed(value));
+        }
+      },
+      { immediate: true },
+    );
+    return Effect.sync(stop);
+  });
+
+layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
+  it.effect("writes an edit 350 ms after the last keystroke against the revision it read", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      model.edit("<h1>Rev</h1>");
+      yield* TestClock.adjust("200 millis");
+      model.edit("<h1>Revenue</h1>");
+      yield* TestClock.adjust("350 millis");
+      const write = yield* server.answer({
+        kind: "accept",
+        body: document({ revision: "sha256:77aa01" }),
+      });
+      expect(write).toMatchObject({
+        operation: "document.write",
+        ifMatch: "sha256:e3b0c442",
+        payload: { content: "<h1>Revenue</h1>" },
+      });
+      yield* until(registry, model, "saved");
+    }),
+  );
+
+  it.effect("shows the version on disk when a write meets a newer revision", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      model.edit("<h1>Revenue</h1>");
+      model.save();
+      const problem = read(Api.SourceConflictProblem, "problems/source-conflict.json");
+      yield* server.answer({ kind: "reject", problem });
+      const conflicted = yield* until(registry, model, "conflict");
+      expect(conflictOf(conflicted)?.content).toBe(problem.document?.content);
+      model.overwrite();
+      const overwrite = yield* server.answer({
+        kind: "accept",
+        body: document({ revision: "sha256:99" }),
+      });
+      expect(overwrite.ifMatch).toBe(problem.document?.revision);
+      expect(overwrite.payload).toEqual({ content: "<h1>Revenue</h1>" });
+      yield* until(registry, model, "saved");
+    }),
+  );
+
+  it.effect("reads a document again when it changes on disk while it has no unsaved edits", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      yield* server.send({
+        event: "document",
+        id: "c-2",
+        data: {
+          document: document({
+            id: "report/index.html",
+            path: "index.html",
+            revision: "sha256:88",
+          }),
+        },
+      });
+      const reread = yield* server.answer({
+        kind: "accept",
+        body: disk({ revision: "sha256:88", content: "<h1>Costs</h1>" }),
+      });
+      expect(reread.operation).toBe("document.read");
+      const updated = yield* until(registry, model, "external");
+      expect(updated._tag === "Open" && updated.draft).toBe("<h1>Costs</h1>");
+    }),
+  );
+
+  it.effect("keeps unsaved edits as a conflict when the document changes on disk", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      model.edit("<h1>Revenue</h1>");
+      yield* server.send({
+        event: "document",
+        id: "c-2",
+        data: {
+          document: document({
+            id: "report/index.html",
+            path: "index.html",
+            revision: "sha256:88",
+          }),
+        },
+      });
+      yield* server.answer({
+        kind: "accept",
+        body: disk({ revision: "sha256:88", content: "<h1>Costs</h1>" }),
+      });
+      const conflicted = yield* until(registry, model, "conflict");
+      expect(conflicted._tag === "Open" && conflicted.draft).toBe("<h1>Revenue</h1>");
+      model.takeSaved();
+      const taken = yield* until(registry, model, "external");
+      expect(taken._tag === "Open" && taken.draft).toBe("<h1>Costs</h1>");
+    }),
+  );
+
+  it.effect(
+    "keeps unsaved edits without a conflict when the file on disk returns to their base",
+    () =>
+      Effect.gen(function* () {
+        const { server, registry, document: model } = yield* open;
+        model.edit("<h1>Revenue</h1>");
+        const base = disk();
+        const changed = (revision: string) =>
+          server.send({
+            event: "document",
+            id: `c-${revision}`,
+            data: { document: document({ id: "report/index.html", path: "index.html", revision }) },
+          });
+        yield* changed("sha256:88");
+        yield* server.answer({
+          kind: "accept",
+          body: disk({ revision: "sha256:88", content: "<h1>Costs</h1>" }),
+        });
+        yield* until(registry, model, "conflict");
+        yield* changed(base.revision);
+        yield* server.answer({ kind: "accept", body: base });
+        const settled = yield* until(registry, model, "unsaved");
+        expect(settled._tag === "Open" && [settled.draft, settled.saved.revision]).toEqual([
+          "<h1>Revenue</h1>",
+          base.revision,
+        ]);
+      }),
+  );
+
+  it.effect("reports a write that failed and keeps the draft", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      model.edit("<h1>Revenue</h1>");
+      model.save();
+      yield* server.answer({
+        kind: "reject",
+        problem: Problems.ForbiddenProblem.make({ detail: "index.html is read-only" }),
+      });
+      const failed = yield* until(registry, model, "error");
+      expect(failed._tag === "Open" && [failed.error, failed.draft]).toEqual([
+        "index.html is read-only",
+        "<h1>Revenue</h1>",
+      ]);
+    }),
+  );
+});
+
+/**
+ * The author, another writer on disk, and the gateway, each as one actor.
+ * The author edits, saves, takes the version on disk, or writes over it, and
+ * time passes for the save that follows an edit. The other writer changes or
+ * deletes the file. The gateway answers the request that waited longest from
+ * the file as it is, and reports each new revision on the workspace stream.
+ */
+const Command = Schema.Union([
+  Schema.TaggedStruct("Edit", {}),
+  Schema.TaggedStruct("Save", {}),
+  Schema.TaggedStruct("Wait", {}),
+  Schema.TaggedStruct("TakeSaved", {}),
+  Schema.TaggedStruct("Overwrite", {}),
+  Schema.TaggedStruct("Change", {}),
+  Schema.TaggedStruct("Delete", {}),
+  Schema.TaggedStruct("Respond", {}),
+]);
+type Command = typeof Command.Type;
+
+/** Let every fiber the last step woke run until it waits again. */
+const settle = Effect.promise(
+  () =>
+    new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    }),
+).pipe(Effect.repeat({ times: 50 }));
+
+const decodeWrite = Schema.decodeUnknownSync(Api.WriteDocumentRequest);
+
+/** Run `commands`, then let the author take the way out of a conflict. Returns whether every check held. */
+const model = (commands: ReadonlyArray<Command>) =>
+  Effect.gen(function* () {
+    const { server, registry, document: handle } = yield* open;
+    const initial = disk();
+    let file: Document.Version | null = { revision: initial.revision, content: initial.content };
+    let revisions = 0;
+    let cursor = 2;
+    // Every text the author typed. Studio writes no other text.
+    const typed = new Set<string>();
+    let held = true;
+    const current = () => registry.get(handle.model);
+    const announce = (revision: string | null) =>
+      server.send({
+        event: "document",
+        id: `c-${(cursor += 1)}`,
+        data: { document: document({ id: "report/index.html", path: "index.html", revision }) },
+      });
+    const replace = (content: string | null) => {
+      revisions += 1;
+      file = content === null ? null : disk({ revision: `sha256:${revisions}`, content });
+      return file;
+    };
+    const respond = Effect.gen(function* () {
+      const [request] = yield* server.waiting;
+      if (request === undefined) {
+        return;
+      }
+      if (request.operation === "document.read") {
+        yield* server.answer(
+          file === null
+            ? { kind: "reject", problem: Problems.NotFoundProblem.make() }
+            : { kind: "accept", body: disk(file) },
+        );
+        return;
+      }
+      const { content } = decodeWrite(request.payload);
+      if (!typed.has(content)) {
+        held = false;
+      }
+      if (file === null || request.ifMatch !== file.revision) {
+        yield* server.answer({
+          kind: "reject",
+          problem: Api.SourceConflictProblem.make({
+            document: file === null ? null : disk(file),
+          }),
+        });
+        return;
+      }
+      const written = replace(content);
+      yield* server.answer({ kind: "accept", body: document({ revision: written?.revision }) });
+      yield* announce(written?.revision ?? null);
+    });
+    const step = (command: Command, index: number): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        switch (command._tag) {
+          case "Edit": {
+            const draft = `<h1>Draft ${index}</h1>`;
+            typed.add(draft);
+            return handle.edit(draft);
+          }
+          case "Save":
+            return handle.save();
+          case "Wait":
+            return yield* TestClock.adjust("350 millis");
+          case "TakeSaved":
+            return handle.takeSaved();
+          case "Overwrite":
+            return handle.overwrite();
+          case "Change":
+            return yield* announce(replace(`<h1>Disk ${index}</h1>`)?.revision ?? null);
+          case "Delete":
+            return yield* announce(replace(null)?.revision ?? null);
+          case "Respond":
+            return yield* respond;
+        }
+      });
+    for (const [index, command] of commands.entries()) {
+      const before = current();
+      yield* step(command, index);
+      yield* settle;
+      const after = current();
+      // A draft with unsaved edits changes only when the author edits it or
+      // takes the version on disk.
+      if (
+        Document.dirty(before) &&
+        command._tag !== "Edit" &&
+        command._tag !== "TakeSaved" &&
+        (after._tag !== "Open" || before._tag !== "Open" || after.draft !== before.draft)
+      ) {
+        return false;
+      }
+      if (!held) {
+        return false;
+      }
+    }
+    // Quiet: answer every request and let the pending save go out.
+    for (let pass = 0; pass < 4; pass += 1) {
+      yield* TestClock.adjust("350 millis");
+      yield* settle;
+      while ((yield* server.waiting).length > 0) {
+        yield* respond;
+        yield* settle;
+      }
+    }
+    // A conflict always has a way out: the author can drop the draft.
+    if (Document.status(current()) === "conflict") {
+      handle.takeSaved();
+      yield* settle;
+      if (Document.status(current()) === "conflict") {
+        return false;
+      }
+    }
+    return held;
+  });
+
+layer(Server.workspaceLayer, { buildPerTest: true })("document model", (it) => {
+  it.effect.prop(
+    "keeps the author's edits until the author lets go of them, and every conflict has a way out",
+    [Arbitrary.array(Arbitrary.schema(Command), { maxLength: 12 })],
+    ([commands]) => model(commands),
+    { arbitrary: { runs: 60 } },
+  );
+});

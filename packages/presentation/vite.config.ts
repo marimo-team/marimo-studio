@@ -1,19 +1,15 @@
-import { createMarimoViteIntegration } from "@marimo-studio/marimo-frontend/vite";
 import { defineConfig } from "vite-plus";
 
-const marimo = createMarimoViteIntegration();
 const contracts = [
-  "tests/retry.test.ts",
-  "tests/cell-state.test.ts",
-  "tests/cell-output-policy.test.ts",
-  "tests/value-state.test.ts",
+  "tests/cell-lifecycle.test.ts",
+  "tests/cell-lifecycle-properties.test.ts",
+  "tests/dock-lifecycle.test.ts",
+  "tests/render-lifecycle.test.ts",
+  "tests/revisions-properties.test.ts",
+  "tests/value-lifecycle.test.ts",
 ];
 
 export default defineConfig({
-  plugins: marimo.plugins,
-  resolve: {
-    alias: marimo.aliases,
-  },
   test: {
     pool: "threads",
     projects: [

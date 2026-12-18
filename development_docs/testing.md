@@ -1,0 +1,246 @@
+# Tests
+
+Studio's tests assert behavior through the boundary a consumer uses: a port,
+an HTTP route, a stream, a command, a file, a browser page, or an installed
+package. This page maps each suite to what it protects and how to run it.
+
+| Suite                        | Where                                                                    | Run                                              |
+| ---------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------ |
+| Python unit and contract     | `packages/marimo-studio/tests/` except `distribution/`                   | `node scripts/test-python.ts --profile standard` |
+| Protocol conformance         | `packages/marimo-studio/tests/protocol`, `protocols/studio`              | `node scripts/protocol.ts check`                 |
+| Live, on pinned marimo hosts | Tests marked `marimo_host`                                               | `node scripts/test-python.ts --profile live`     |
+| Frontend unit and contract   | `packages/*/tests/`, `apps/browser/tests/`, `apps/e2e/unit/`, `scripts/` | `pnpm test:frontend`                             |
+| Frontend models              | `packages/*/tests/*.system.ts`, `packages/*/tests/*.tear.ts`             | `pnpm test:tear`                                 |
+| Browser acceptance           | `apps/e2e/tests/*.spec.ts`                                               | `pnpm e2e`                                       |
+| Distribution                 | `packages/marimo-studio/tests/distribution/`                             | `pnpm package`                                   |
+
+## Python profiles
+
+`node scripts/test-python.ts` selects tests by pytest marker, declared in the
+root `pyproject.toml`. Paths and pytest flags after `--` are forwarded, so
+`node scripts/test-python.ts -- packages/marimo-studio/tests/gateway -x` runs
+one directory.
+
+| Profile            | Selects                                                                       |
+| ------------------ | ----------------------------------------------------------------------------- |
+| `all` (default)    | Everything, under `pixi run`, after fetching TeX packages                     |
+| `standard`         | Everything without native processes, Deno, pixi tools, or the marimo checkout |
+| `supported-python` | `supported_python`, the contracts promised on every supported Python          |
+| `native`           | `native_process`, process ownership                                           |
+| `deno`             | `deno`, the Deno-backed providers                                             |
+| `pixi`             | `pixi`, Quarto and LaTeX                                                      |
+| `protocol`         | `marimo_checkout`, tests that read the pinned checkout                        |
+| `live`             | `marimo_host`, tests against hosts of the pinned marimo release               |
+
+`--parallel` spreads tests over up to eight workers. `--python 3.13` runs in a
+frozen, isolated environment for that version.
+
+## Contract kits
+
+Every port ships a kit beside it that each adapter's test subclasses:
+
+| Kit                     | Defined in                                  | Run by                                                                                          |
+| ----------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `UpstreamHostContract`  | `tests/upstream/support.py`                 | `tests/upstream/test_fake_host.py`, `tests/upstream/test_live.py`, `tests/gateway/test_live.py` |
+| `ValueReaderContract`   | `tests/capabilities/values_support.py`      | `tests/capabilities/test_values.py`, `tests/capabilities/test_live.py`                          |
+| `WidgetChannelContract` | `tests/capabilities/widgets_support.py`     | `tests/capabilities/test_widgets.py`, `tests/capabilities/test_widgets_live.py`                 |
+| `check_provider`        | `view_providers/testing.py`                 | `tests/providers/test_builtin_contract.py` and third-party providers                            |
+| `contract` (`Notebook`) | `packages/notebook/src/testing/Contract.ts` | `packages/notebook/tests/Notebook.test.ts`, `Browser.test.ts`, `Snapshot.test.ts`               |
+| `contract` (streams)    | `packages/notebook/src/testing/Stream.ts`   | `packages/notebook/tests/Notebook.test.ts`, `packages/studio/tests/Workspace.test.ts`           |
+
+The architecture check keeps runtime code from importing a `testing` module,
+so the wheel never imports pytest. Fakes, such as `FakeHost`, never enter a
+composition root.
+
+## Live profile
+
+The live profile starts real marimo hosts with
+`uv run --no-project --with marimo==<marimo.version> marimo`
+(`packages/marimo-studio/tests/live_support.py`), each with a private
+`XDG_STATE_HOME`, and checks that no process it started outlives a test. It
+needs `pnpm bootstrap`. It covers the upstream kit, the gateway, the
+capabilities, renders, the `open`, `serve`, `view export`, and runtime
+validation commands, and Studio inside `marimo edit`. CI runs the `protocol`
+profile through `pnpm lint` and the live profile in the `live` job of `ci.yml`. Run the live profile locally
+before handing off a change to those areas.
+
+`tests/gateway/test_live.py::test_the_gateway_passes_the_conformance_tests_the_reference_host_passes`
+runs marimo's host conformance suite from the checkout, with the tests of
+the experimental `analysis` objects the gateway relays, against marimo's own
+host and against the gateway, and
+requires the two sets of passing tests to be equal. It leaves out
+`test_edit_atomicity_and_conflicts`, which reads the frames after `ready` as
+its edit's own and so races marimo's background analysis of a new notebook on
+every host:
+
+```console
+node scripts/test-python.ts --profile live -- packages/marimo-studio/tests/gateway/test_live.py -k conformance
+```
+
+## Browser acceptance
+
+`pnpm e2e` builds, then runs Playwright in Chromium.
+Each worker starts `marimo-studio open` on `apps/e2e/fixtures/notebook.py`
+with the pinned marimo and reads its links from `--json`. Proxies and static
+servers listen on port 0.
+
+| Spec                                        | Covers                                                                             |
+| ------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `cells.spec.ts`                             | Cell outputs, reruns, errors, duplicate and missing hosts                          |
+| `values.spec.ts`                            | Selectors, declared values, JSON, Arrow, accept lists, readiness, undeclared names |
+| `outputs.spec.ts`                           | marimo's renderer, read-only outputs, relative URLs                                |
+| `controls.spec.ts`                          | Sliders, anywidget, table search, across pages and reloads                         |
+| `page-api.spec.ts`                          | `connect`, `run`, refused operations                                               |
+| `reconnect.spec.ts`                         | Resume by cursor                                                                   |
+| `renders.spec.ts`                           | Typst PDFs, rerenders, regions                                                     |
+| `shell.spec.ts`                             | Views, Source saves, conflicts, failed builds, view creation, layouts              |
+| `origins.spec.ts`                           | Per-view origin isolation                                                          |
+| `export.spec.ts`, `states.spec.ts`          | Exported folders from a static server, recorded state swaps                        |
+| `in-browser.spec.ts`                        | Pyodide outputs, values, controls, and `run()`                                     |
+| `serve-keep.spec.ts`, `serve-strip.spec.ts` | `serve` behind a proxy with and without a path prefix                              |
+| `providers.spec.ts`                         | Each built-in provider's default starter on every host                             |
+
+`providers.spec.ts` creates one view per built-in provider on
+`apps/e2e/fixtures-starters/notebook.py` and checks it through `open`, a
+recorded export, and a browser-host export. Its tests carry the `@providers`
+tag. A provider whose starter is unavailable in the environment, such as
+LaTeX without Tectonic, is skipped with the reason `marimo-studio starters`
+gives. Run the matrix alone with every provider tool from pixi:
+
+```console
+pixi run pnpm --filter @marimo-studio/e2e e2e --grep @providers
+```
+
+## Distribution
+
+`pnpm package` builds the wheel and source distribution, rebuilds the wheel
+from the source distribution and requires the two to match, and runs
+`packages/marimo-studio/tests/distribution/` against the archives and fresh
+installed environments. The standard suite skips that folder, and
+`scripts/package.ts` stops pytest's conftest loading at it, so the fixtures
+of `tests/conftest.py` stay out of the installed environments.
+[Releasing](releasing.md) lists the phases.
+
+## Property and state-machine tests
+
+An example test checks the cases its author thought of. A property test states
+a contract for every input, and [Hypothesis](https://hypothesis.readthedocs.io/)
+generates inputs and shrinks a failure to its smallest form. Use one where a
+contract spans many inputs or many interleavings:
+
+| Shape                                          | Write                                                                                    | Example                                             |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| A rule over a value: a rewrite, parser, budget | `@given` with a generator of realistic inputs and the rule written out as the oracle     | `tests/gateway/test_grants_properties.py`           |
+| An owner whose callers interleave              | A `PortalMachine` (`tests/machines.py`) with one rule per caller action and `invariant`s | `tests/upstream/test_process_per_reader_machine.py` |
+| A byte stream read in chunks                   | `@given` over the stream and its chunking, compared with the frames sent                 | `tests/upstream/test_frames_properties.py`          |
+
+`PortalMachine` keeps one event loop alive for a Hypothesis
+`RuleBasedStateMachine`. `enter` opens the owner on that loop, `soon` starts
+a caller that holds the owner across rules, and `settle` runs every woken task
+until each one waits again. Make one rule one step of the code between two
+awaits, and model at least two callers wherever the owner serves more than
+one. Hold slow exits open with an event the machine releases in a rule of
+its own, so a stop that takes a while is a state the machine reaches.
+
+TypeScript packages use Effect's own `Arbitrary` module. A model test
+declares its commands as a tagged `Schema` union, draws a command list from
+`Schema.Array(Command)`, and runs it against the module through the fake
+server or host, as an `it.prop` or `it.effect.prop` of `@effect/vitest`:
+
+| Contract                                                                   | Test                                                            |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| An author's draft changes only by their own action, and conflicts resolve  | `packages/studio/tests/Document.test.ts`                        |
+| A new widget subscriber starts from a read and a bounded replay            | `packages/notebook/tests/Widgets.test.ts`                       |
+| Every `ready()` call resolves once the page settles in `ready`             | `packages/presentation/tests/readiness.test.ts`                 |
+| Hosts sharing a value read each retry on their own                         | `packages/presentation/tests/value-reads.test.ts`               |
+| One Lens dock, of the stream's runtime, read while a Lens can appear       | `packages/presentation/tests/dock-lifecycle.test.ts`            |
+| A render host shows its record's ready bundle, one event per entry         | `packages/presentation/tests/render-lifecycle.test.ts`          |
+| A record lists exactly the operations the page reaches                     | `packages/hosts/tests/access.test.ts`                           |
+| A stream resumed at any cursor reaches the state one connection reaches    | `packages/notebook/tests/State.properties.test.ts`              |
+| Workspace events reduce purely, idempotently, and ignore unknown names     | `packages/studio/tests/State.properties.test.ts`                |
+| A cell host shows its state's result and fires each event once             | `packages/presentation/tests/cell-lifecycle-properties.test.ts` |
+| A page reloads once, after its view publishes a new revision               | `packages/presentation/tests/revisions-properties.test.ts`      |
+| The media store keeps the newest handles within its byte and count budgets | `packages/hosts/tests/MediaStore.test.ts`                       |
+| Control values select the state marimo-export resolves                     | `packages/hosts/tests/Snapshot.test.ts`                         |
+| Workspace records survive encoding                                         | `packages/protocol/tests/workspace/roundtrip.test.ts`           |
+
+Draw inputs the way production meets them. An `operations` list comes from
+what the upstream host offers, and a subset draws each member with even odds,
+so large subsets appear as often as small ones. Before keeping a property
+that found a bug, run it against the code without the fix and confirm it
+fails with the counterexample it reported.
+
+## Model checks
+
+A model check explores every order of steps in a small model of a protocol,
+up to the model's bounds. `tests/model-check` holds
+[TLA+](https://lamport.azurewebsites.net/tla/tla.html) models of how Studio
+follows the marimo host protocol, checked by [tla](https://github.com/aidenybai/tla-ts),
+a TLA+ model checker that runs on Node without a JVM:
+
+```console
+pnpm --filter @marimo-studio/model-check test
+```
+
+`HostStream.tla` models a page that follows a notebook stream: the host's
+retained log, `reset`, and runtimes that start and stop, `Client.follow`'s
+cursor and records, and the widget state `Widgets` reads and replays. Its
+contracts are that a new widget subscriber starts from the state of a
+runtime the page's records hold, and that a caught-up page holds the host's
+runtime. The test checks three things:
+
+- The model as the code behaves satisfies every invariant in `HostStream.cfg`.
+- Witness scenarios are reachable, so a pass is not vacuous. A witness adds
+  `Witness == ~(scenario)` and expects the checker to violate it.
+- Each broken variant, set through a constant such as `Widgets = "reset"`,
+  violates the invariant it names, with a path the test asserts.
+
+Each action names the code it stands for. When a change touches
+`packages/notebook/src/Client.ts`, `Notebook.ts`, `State.ts`, or
+`Widgets.ts`, follow the [`verify-host-stream`](../.agents/skills/verify-host-stream/SKILL.md)
+skill to bring the model in line and check it again. `pnpm --filter
+@marimo-studio/model-check model` runs the checker on its own and prints a
+counterexample as a numbered list of states.
+
+## Frontend models
+
+[tear](https://github.com/anomalyco/tear) explores a TypeScript module the
+way its callers meet it. A model test lists the steps callers can take, and
+tear picks them, schedules the module's fibers, answers its HTTP requests,
+and moves time, then checks the model's invariants after every step. Use one
+where callers overlap through requests, retries, or timers, so the order of
+their steps decides the outcome:
+
+```console
+pnpm test:tear
+```
+
+| Contract                                                                                                                         | Model                                           |
+| -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| A command keeps its key across an uncertain answer within its retry window, and a mutation sends one request at a time           | `packages/notebook/tests/Client.system.ts`      |
+| The page enters `ready` only once its hosts settle and its current connection is live, and a replaced connection reports nothing | `packages/presentation/tests/readiness.tear.ts` |
+
+tear runs model tests in [Bun](https://bun.sh/), a JavaScript runtime that
+pixi installs with the other system tools, so `pnpm test:tear` runs each
+package's `test:tear` script through `pixi run`. A `*.system.ts` model drives
+an Effect module through `effectHost` from `@anomaly/tear/host/effect`, which
+builds the module's layer over tear's HTTP client and clock. A `*.tear.ts`
+model drives a class through `host` from `@anomaly/tear/mbt`.
+
+A failure prints the steps that broke an invariant and a replay token. Rerun
+that trial from the package folder:
+
+```console
+pixi run pnpm exec tear test tests/readiness.tear.ts --test presentation-readiness --replay <token>
+```
+
+## Write a test
+
+- Assert supported behavior through the consumer's boundary. One contract per
+  test, named for the behavior.
+- Wait on observable readiness: `anyio.Event`, a stream's `ready`, an
+  element's `data-state`, Effect `Deferred` or `Queue`. No sleeps.
+- Inject time: Python owners take a clock callable, such as `Receipts(clock=...)`,
+  and TypeScript uses `TestClock`.
+- A new adapter runs its port's kit. A new upstream-facing behavior gets a
+  live case.

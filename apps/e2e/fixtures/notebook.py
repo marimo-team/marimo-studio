@@ -1,206 +1,188 @@
 # /// script
-# requires-python = ">=3.10"
-# dependencies = [
-#     "anywidget==0.9.21",
-#     "marimo-studio",
-#     "marimo-studio-e2e-provider==1.0.0"
-# ]
-#
-# [tool.uv.sources]
-# marimo-studio-e2e-provider = { path = "../fixtures-provider/provider" }
+# requires-python = ">=3.12"
 #
 # [tool.marimo-studio]
-# default = "dashboard"
-# preserve_session = false
-# provider_dependencies = ["marimo-studio-e2e-provider==1.0.0"]
-# runtime = "server"
-# runtimes = ["server", "wasm"]
-#
-# [tool.marimo-studio.cells]
+# default = "runner"
 # ///
 
 import marimo
 
 __generated_with = "0.24.0"
-app = marimo.App(width="medium")
+app = marimo.App()
 
 
 @app.cell
-def imports():
-    import marimo as mo
-
-    class MixedControlCache:
-        def __init__(self):
-            self.control = None
-
-    mixed_control_cache = MixedControlCache()
-    query_params = mo.query_params()
-    return mixed_control_cache, mo, query_params
-
-
-@app.cell
-def controls(mo):
-    fail_outputs = mo.ui.switch(
-        value=False,
-        label="Fail projected outputs",
-    )
-    scale = mo.ui.slider(
-        start=1,
-        stop=3,
-        value=2,
-        show_value=True,
-        label="Scale",
-    )
-    slow_scale = mo.ui.slider(
-        start=1,
-        stop=3,
-        value=1,
-        show_value=True,
-        label="Slow scale",
-    )
-    mo.vstack([scale, slow_scale, fail_outputs])
-    return fail_outputs, scale, slow_scale
-
-
-@app.cell
-def metric(scale):
-    metric = scale.value * 21
-    responsive_value = "responsive" * 80
-    metric
-    return metric, responsive_value
-
-
-@app.cell
-def slow_metric(slow_scale):
+def setup():
     import time
 
-    if slow_scale.value == 3:
-        time.sleep(1)
-    slow_metric = slow_scale.value * 7
-    slow_metric
-    return (slow_metric,)
+    import marimo as mo
+
+    return mo, time
 
 
 @app.cell
-def counter_widget():
+def summary(mo, time):
+    stamp = time.time_ns()
+    print("summary ran")
+    mo.md(f"<p id='summary'>Run {stamp}</p>")
+    return (stamp,)
+
+
+@app.cell
+def broken():
+    1 / 0
+    return
+
+
+@app.cell
+def medals():
+    import pandas as pd
+
+    frame = pd.DataFrame({"athlete": ["Ada", "Grace", "Linus"], "medals": [3, 5, 2]})
+    frame
+    return (frame,)
+
+
+@app.cell
+def medal_chart(frame):
+    import plotly.express as px
+
+    px.bar(frame, x="athlete", y="medals")
+    return
+
+
+@app.cell
+def identity(mo):
+    mo.md(r"Euler's identity: $e^{i\pi} + 1 = 0$")
+    return
+
+
+@app.cell
+def level(mo):
+    slider = mo.ui.slider(1, 10, value=3, label="Level")
+    slider
+    return
+
+
+@app.cell
+def threshold(mo):
+    threshold = mo.ui.slider(0, 1000, value=10, label="Threshold")
+    threshold
+    return (threshold,)
+
+
+@app.cell
+def threshold_out(mo, threshold):
+    mo.md(f"<p id='threshold-out'>Threshold {threshold.value}</p>")
+    return
+
+
+@app.cell
+def counter(mo):
     import anywidget
     import traitlets
 
-    class CounterWidget(anywidget.AnyWidget):
+    class Counter(anywidget.AnyWidget):
         _esm = """
-        export default {
-          render({ model, el }) {
-            const button = document.createElement("button");
-            const update = () => {
-              button.textContent = `Widget count: ${model.get("value")}`;
-            };
-            button.addEventListener("click", () => {
-              model.set("value", model.get("value") + 1);
-              model.save_changes();
-            });
-            model.on("change:value", update);
-            update();
-            el.append(button);
-            return () => model.off("change:value", update);
-          },
-        };
+        function render({ model, el }) {
+          const button = document.createElement("button");
+          const show = () => {
+            button.textContent = `count is ${model.get("count")}`;
+          };
+          button.addEventListener("click", () => {
+            model.set("count", model.get("count") + 1);
+            model.save_changes();
+          });
+          model.on("change:count", show);
+          show();
+          el.appendChild(button);
+        }
+        export default { render };
         """
-        value = traitlets.Int(7).tag(sync=True)
+        count = traitlets.Int(0).tag(sync=True)
 
-    counter = CounterWidget()
+    counter = mo.ui.anywidget(Counter())
     counter
     return (counter,)
 
 
 @app.cell
-def rich_outputs(fail_outputs, metric, mixed_control_cache, mo):
-    if fail_outputs.value:
-        raise RuntimeError("Projected output fixture failure")
+def counter_out(counter, mo):
+    mo.md(f"<p id='counter-out'>Clicks {counter.value['count']}</p>")
+    return
 
-    class SharedProjectedControl:
-        def __init__(self):
-            self.control = None
 
+@app.cell
+def roster(frame, mo):
+    mo.ui.table(frame)
+    return
+
+
+@app.cell
+def plain():
+    # marimo shows a bare string as HTML. This object shows as text/plain.
+    class Plain:
         def _mime_(self):
-            if self.control is None:
-                self.control = mo.ui.slider(
-                    start=1,
-                    stop=3,
-                    value=1,
-                    show_value=True,
-                    label="Shared projected control",
-                )
-            return self.control._mime_()
+            return ("text/plain", "plain text")
 
-    class FreshProjectedControl:
-        def __init__(self, value):
-            self.value = value
-            self.control = None
+    Plain()
+    return
 
-        def _mime_(self):
-            if self.control is None:
-                self.control = mo.ui.slider(
-                    start=1,
-                    stop=3,
-                    value=self.value,
-                    show_value=True,
-                    label="Fresh projected control",
-                )
-            return self.control._mime_()
 
-    class MixedProjectedControls:
-        def __init__(self, value, cache):
-            self.value = value
-            self.cache = cache
-            self.fresh = None
+@app.cell
+def attachment(mo):
+    import base64 as _base64
 
-        def _mime_(self):
-            if self.fresh is None:
-                self.fresh = mo.ui.slider(
-                    start=1,
-                    stop=3,
-                    value=self.value,
-                    show_value=True,
-                    label="Mixed fresh control",
-                )
-            if self.cache.control is None:
-                self.cache.control = mo.ui.slider(
-                    start=1,
-                    stop=3,
-                    value=1,
-                    show_value=True,
-                    label="Mixed cached control",
-                )
-            return mo.hstack([self.fresh, self.cache.control])._mime_()
-
-    alternate_summary = mo.md(f"### Alternate total: {metric}")
-    fresh_control = FreshProjectedControl(metric // 21)
-    long_output = {
-        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": mo.md(
-            "Long selector ready"
+    # A 1x1 PNG, which marimo serves as a virtual file below `./@file/`.
+    mo.image(
+        _base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
         )
-    }
-    projected_control = SharedProjectedControl()
-    projected_control_alias = projected_control
-    projected_control_peer = projected_control
-    mixed_controls = MixedProjectedControls(metric // 21, mixed_control_cache)
-    rich_summary = mo.md(f"### Current total: {metric}")
-    rich_table = mo.ui.table(
-        [{"Measure": "Current total", "Value": metric}],
-        selection=None,
-        pagination=False,
     )
-    return (
-        alternate_summary,
-        fresh_control,
-        long_output,
-        mixed_controls,
-        projected_control,
-        projected_control_alias,
-        projected_control_peer,
-        rich_summary,
-        rich_table,
-    )
+    return
+
+
+@app.cell
+def report(time):
+    import matplotlib.pyplot as _plt
+    import numpy as _np
+    import pandas as _pd
+    import plotly.express as _px
+
+    _stamp = time.time_ns()
+    metrics = {"total": 42, "label": "Ada", "rows": [1, 2, 3], "stamp": _stamp}
+    # Each run gets its own edition, which a render reads as JSON.
+    edition = _stamp // 1_000
+    large = _pd.DataFrame({"x": _np.arange(100_000), "y": _np.arange(100_000) * 0.5})
+    chart = _px.bar(x=["Ada", "Grace"], y=[3, _stamp % 7], title="Medals")
+    figure, _axes = _plt.subplots(figsize=(3, 2))
+    _axes.plot([1, 2, 3], [3, 1, _stamp % 5])
+    return chart, edition, figure, large, metrics
+
+
+@app.cell
+def choices(mo):
+    size = mo.ui.slider(1, 4, value=1, label="Size")
+    color = mo.ui.dropdown(["red", "blue"], value="red", label="Color")
+    mo.hstack([size, color])
+    return color, size
+
+
+@app.cell
+def choice_out(color, mo, size):
+    picked = f"{color.value} {size.value}"
+    mo.md(f"<p id='choice-out'>Picked {picked}</p>")
+    return (picked,)
+
+
+@app.cell
+def sketch():
+    import matplotlib.pyplot as _plt
+
+    bars, _axes = _plt.subplots(figsize=(2, 1))
+    _axes.bar(["Ada", "Grace"], [3, 5])
+    bars
+    return (bars,)
 
 
 if __name__ == "__main__":

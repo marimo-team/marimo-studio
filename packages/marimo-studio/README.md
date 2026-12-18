@@ -34,6 +34,10 @@ format yourself. Pages stay live, so changing a control updates every result
 that reads it, and PDFs compile again with the new values. Every result traces
 back to the notebook cell that computed it.
 
+Studio runs in front of a marimo host. It reads the notebook's results through
+marimo's host protocol, serves each view with the operations its project
+grants, and builds the view from its source whenever that source changes.
+
 You can start from HTML, React, Svelte, Reveal.js, Observable Notebook Kit,
 Quarto, Typst, or LaTeX, and bring any other framework, template, or build tool
 with a
@@ -99,39 +103,45 @@ example shows both views next to the notebook.
 
 ## Get started
 
-Paste this request into Claude Code, Codex, or another terminal agent:
+Open one of your marimo notebooks with Studio:
+
+```console
+uvx marimo-studio open analysis.py
+```
+
+`open` attaches to a running marimo host that serves the notebook, or starts
+`marimo edit --headless` with the `marimo` on your `PATH`, and prints a Studio
+link. Open the link, click **Add view**, choose **HTML document**, and create
+the view. Source and Preview open side by side. Edit the view's files in Source or in
+your own editor, and Preview rebuilds when you save.
+[uv](https://docs.astral.sh/uv/) supplies `uvx`.
+
+The marimo that Studio starts must serve the host protocol, and the
+notebook's packages must import in its environment. Pass the command that
+runs it with `--marimo`, and marimo's own arguments after `--`:
+
+```console
+uvx marimo-studio open analysis.py --marimo "uv run --with polars marimo"
+```
+
+To work with a coding agent, paste this request into Claude Code, Codex, or
+another terminal agent:
 
 ```text
 Run `uvx --with marimo-studio agent-plugins read marimo-studio` and create
 a scrollytelling report and a slide deck explaining calculus basics.
 ```
 
-The agent reads the instructions Studio ships for coding agents, starts a
-notebook with Studio, writes the calculus in Python cells, then builds both
-views and shows them beside the notebook. [uv](https://docs.astral.sh/uv/)
-supplies `uvx`.
-
-To work by hand, open one of your marimo notebooks with Studio:
-
-```console
-uvx --with marimo-studio marimo edit analysis.py --sandbox --watch
-```
-
-Click **Add view** in the toolbar, choose **HTML document**, and create the
-view. Notebook and Preview open side by side. Edit the view's files in Studio's
-Source pane or in your own editor, and Preview rebuilds when you save.
-
-![Notebook, Preview, and view source in Studio](https://marimo-team.github.io/marimo-studio/screenshots/studio-develop.png)
+The agent reads the instructions Studio ships for coding agents, writes the
+calculus in Python cells, builds both views, and gives you their links.
 
 [Getting started](https://marimo-team.github.io/marimo-studio/guide/getting-started) walks through a first view,
-[Author with a coding agent](https://marimo-team.github.io/marimo-studio/guide/coding-agents) covers working
-with an agent, and
-[Select results with Lens](https://marimo-team.github.io/marimo-studio/guide/lens) points the agent at any part
-of a view, down to a figure inside a PDF.
+and [Author with a coding agent](https://marimo-team.github.io/marimo-studio/guide/coding-agents) covers working
+with an agent.
 
 ## Examples
 
-Each example notebook backs four views:
+The examples build four views from each notebook:
 
 - [Quadratic programs](https://marimo-team.github.io/marimo-studio/examples/quadratic-programs): a Reveal.js
   lecture, an HTML explainer, a Svelte and D3 lab, and a Typst report.
@@ -146,12 +156,13 @@ D3, Mosaic, Three.js, MapLibre, Observable Plot, and Recharts run in the
 views' own code and draw the values those views read from the notebook. A
 page can load any JavaScript library the same way.
 
-## Run or export a view
+## Serve or export a view
 
-Serve the notebook's views as a live Python app:
+Serve the notebook's views to readers, each with a marimo process of their
+own, after they sign in with the password in `password.txt`:
 
 ```console
-uvx --with marimo-studio marimo run analysis.py --sandbox
+uvx marimo-studio serve analysis.py --token-password-file password.txt
 ```
 
 Or export the `dashboard` view as a static site:
@@ -160,10 +171,12 @@ Or export the `dashboard` view as a static site:
 uvx marimo-studio view export dashboard --target analysis.py --output dist/dashboard
 ```
 
-The export runs the notebook on your machine, saves the results for each state
-the view prepares, and leaves the notebook source out of the site. Views can
-also run Python in your reader's browser.
-[Run or export a view](https://marimo-team.github.io/marimo-studio/guide/run-and-share) compares the options.
+The export runs the notebook on your machine, records the results for each
+state the view's `states.yaml` declares as a
+[marimo-export](https://marimo-team.github.io/marimo-export/) recording, and
+leaves the notebook source out of the site. A notebook whose Studio configuration sets `host = "browser"` runs
+in each reader's browser through [Pyodide](https://pyodide.org/) instead.
+[Export a view](https://marimo-team.github.io/marimo-studio/guide/export) compares the two kinds of export.
 
 ## Documentation
 

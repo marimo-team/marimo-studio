@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from marimo_studio._views.api import prepare_view
+from marimo_studio._views.create import prepare_view
 from marimo_studio.errors import (
     ConfigurationError,
 )

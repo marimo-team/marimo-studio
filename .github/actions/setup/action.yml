@@ -1,0 +1,94 @@
+name: Set up the workspace
+description: >-
+  Install Node.js and pnpm from package.json, the scripts package, and uv with
+  Python. The full workspace also prepares the pinned marimo checkout, installs
+  every package, and syncs the Python environment.
+
+inputs:
+  workspace:
+    description: >-
+      "full" for the whole workspace and Python environment, or "scripts" for
+      the scripts package that runs the repository commands in scripts/.
+    default: full
+  python-version:
+    description: Python version for uv.
+    default: "3.12"
+  marimo-cache:
+    description: >-
+      Restore and save the marimo checkout and the vendored packages through
+      the Actions cache, keyed by their revisions and the scripts that prepare
+      them. With "false", node scripts/setup.ts upstream prepares them as in a
+      fresh clone.
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Socket Firewall
+      if: runner.os != 'Windows'
+      uses: socketdev/action@ba6de6cc0565af1f42295590380973573297e31f # v1.3.2
+      with:
+        mode: firewall-free
+        firewall-version: "1.15.0"
+
+    - name: Set up Vite+
+      uses: voidzero-dev/setup-vp@3754dd7dbdb32bd8f6d28b6043de13ad3a75f21f # v1.21.1
+      with:
+        node-version-file: package.json
+        version: 1.7.0
+        cache: true
+        run-install: false
+
+    # Node.js 26 ships without Corepack, which provides the pnpm version that
+    # package.json pins. The Windows runner image preinstalls a yarn shim that
+    # Corepack replaces.
+    - name: Enable pnpm
+      shell: bash
+      run: |
+        ${{ runner.os != 'Windows' && 'sfw ' || '' }}npm install --global ${{ runner.os == 'Windows' && '--force ' || '' }}corepack@0.36.0
+        corepack enable pnpm
+
+    # scripts/setup.ts prepares the marimo checkout and the vendored packages
+    # that the workspace installs from, so the scripts package installs first.
+    - name: Install the scripts package
+      shell: bash
+      run: >-
+        ${{ runner.os != 'Windows' && 'sfw ' || '' }}vp install --frozen-lockfile
+        --filter @marimo-studio/scripts
+
+    - name: Set up uv and Python
+      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      with:
+        enable-cache: true
+        cache-dependency-glob: uv.lock
+        python-version: ${{ inputs.python-version }}
+
+    - name: Read the pinned marimo revision
+      id: pins
+      if: inputs.workspace == 'full'
+      shell: bash
+      run: echo "marimo=$(node -p 'require("./package.json").marimo.revision')" >> "$GITHUB_OUTPUT"
+
+    - name: Cache the marimo checkout and packages
+      if: inputs.workspace == 'full' && inputs.marimo-cache == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          .cache/marimo
+          vendor/host-protocol
+        key: marimo-${{ runner.os }}-${{ steps.pins.outputs.marimo }}-${{ hashFiles('scripts/lib/Checkout.ts', 'scripts/lib/Marimo.ts') }}
+
+    - name: Prepare the upstream checkout
+      if: inputs.workspace == 'full'
+      shell: bash
+      run: node scripts/setup.ts upstream
+
+    - name: Install the workspace
+      if: inputs.workspace == 'full'
+      shell: bash
+      run: ${{ runner.os != 'Windows' && 'sfw ' || '' }}vp install --frozen-lockfile
+
+    - name: Sync the Python environment
+      if: inputs.workspace == 'full'
+      shell: bash
+      run: uv sync --locked

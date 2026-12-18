@@ -9,25 +9,30 @@ authors = [{ name = "Péter Ferenc Gyarmati", email = "dev.petergy@gmail.com" }]
 requires-python = ">=3.10,<3.15"
 dependencies = [
   "agent-plugins>=0.2.4",
+  "anyio>=4.10",
   "click>=8.2",
   "htpy>=26.5.1",
-  "marimo==0.25.2",
-  "marimo-export>=0.2.2,<0.3",
+  "httpx>=0.28",
+  "marimo-export>=0.3.0,<0.4",
   "markupsafe>=3",
+  "msgspec>=0.22.0",
   "packaging>=25",
   "platformdirs>=4",
+  "psutil>=5.9",
+  "pyyaml>=6.0.1",
+  "starlette>=0.37.2",
   "tomli>=2; python_version < '3.11'",
   "tomlkit>=0.14",
   "tree-sitter>=0.25.2",
   "tree-sitter-javascript>=0.25.0",
+  "uvicorn>=0.29",
   "watchdog>=6.0.0",
 ]
 
 [project.optional-dependencies]
 deno = ["deno>=2.9.5"]
-lens = ["marimo-lens>=0.2.3"]
 typst = ["typst>=0.15"]
-recommended = ["marimo-studio[deno,lens]"]
+recommended = ["marimo-studio[deno]"]
 
 [project.urls]
 Homepage = "https://marimo-team.github.io/marimo-studio/"
@@ -37,79 +42,45 @@ Repository = "https://github.com/marimo-team/marimo-studio"
 Issues = "https://github.com/marimo-team/marimo-studio/issues"
 
 [project.scripts]
-marimo-studio = "marimo_studio._cli:main"
+marimo-studio = "marimo_studio._cli.main:main"
+
+[project.entry-points."marimo.server.asgi.lifespan"]
+marimo-studio = "marimo_studio._marimo_server.extension:lifespan"
 
 [project.entry-points."marimo.server.asgi.middleware"]
-marimo-studio = "marimo_studio._entrypoints:server_middleware"
+marimo-studio = "marimo_studio._marimo_server.extension:middleware"
 
-[project.entry-points."marimo.kernel.lifespan"]
-marimo-studio = "marimo_studio._composition:kernel_lifespan"
-
-[project.entry-points."marimo.agent.capability"]
-studio = "marimo_studio.agent"
+[project.entry-points."marimo_export.experimental.adapters"]
+marimo-studio = "marimo_studio._host.adapter:StudioAdapter"
 
 [project.entry-points."marimo_studio.view_provider"]
-latex = "marimo_studio.view_providers._builtin.latex:provider"
-notebook-kit = "marimo_studio.view_providers._builtin.deno_obsnotebook:provider"
-quarto = "marimo_studio.view_providers._builtin.quarto:provider"
-react = "marimo_studio.view_providers._builtin.deno_react:provider"
-svelte = "marimo_studio.view_providers._builtin.deno_svelte:provider"
-typst = "marimo_studio.view_providers._builtin.typst:provider"
-vanilla = "marimo_studio.view_providers._builtin.vanilla:provider"
+latex = "marimo_studio._providers.builtin.latex:provider"
+notebook-kit = "marimo_studio._providers.builtin.deno_obsnotebook:provider"
+quarto = "marimo_studio._providers.builtin.quarto:provider"
+react = "marimo_studio._providers.builtin.deno_react:provider"
+svelte = "marimo_studio._providers.builtin.deno_svelte:provider"
+typst = "marimo_studio._providers.builtin.typst:provider"
+vanilla = "marimo_studio._providers.builtin.vanilla:provider"
 
 [tool.ruff]
 src = ["src"]
 target-version = "py310"
 
+[tool.ruff.format]
+# marimo's generator formats these at 79 columns.
+exclude = ["src/marimo_studio/_protocol/*"]
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "TID251"]
 
-[tool.ruff.lint.flake8-tidy-imports.banned-api]
-"marimo._ast" = { msg = "Private Marimo imports belong in marimo_studio._compat" }
-"marimo._cli" = { msg = "Private Marimo imports belong in marimo_studio._compat" }
-"marimo._code_mode" = { msg = "Private Marimo imports belong in marimo_studio._compat" }
-"marimo._config" = { msg = "Private Marimo imports belong in marimo_studio._compat" }
-"marimo._messaging" = { msg = "Private Marimo imports belong in marimo_studio._compat" }
-"marimo._output" = { msg = "Private Marimo imports belong in marimo_studio._compat" }
-"marimo._plugins" = { msg = "Private Marimo imports belong in marimo_studio._compat" }
-"marimo._runtime" = { msg = "Private Marimo imports belong in marimo_studio._compat" }
-"marimo._save" = { msg = "Private Marimo imports belong in marimo_studio._compat" }
-"marimo._schemas" = { msg = "Private Marimo imports belong in marimo_studio._compat" }
-"marimo._server" = { msg = "Private Marimo imports belong in marimo_studio._compat" }
-"marimo._session" = { msg = "Private Marimo imports belong in marimo_studio._compat" }
-"marimo._types" = { msg = "Private Marimo imports belong in marimo_studio._compat" }
-"marimo._utils" = { msg = "Private Marimo imports belong in marimo_studio._compat" }
-"marimo_studio._compat" = { msg = "Compose compatibility adapters at an application or server boundary" }
-
 [tool.ruff.lint.per-file-ignores]
-"src/marimo_studio/_compat/**/*.py" = ["TID251"]
-"src/marimo_studio/_composition.py" = ["TID251"]
-"tests/app_helpers.py" = ["TID251"]
-"tests/conftest.py" = ["TID251"]
-"tests/agent/test_client_connection.py" = ["TID251"]
-"tests/agent/test_code_mode_bridge.py" = ["TID251"]
-"tests/agent/test_workspace.py" = ["TID251"]
-"tests/marimo_compat/**/*.py" = ["TID251"]
-"tests/projections/test_authorization.py" = ["TID251"]
-"tests/server/app_test_support.py" = ["TID251"]
-"tests/server/test_context.py" = ["TID251"]
-"tests/server/test_delivery_directory_routes.py" = ["TID251"]
-"tests/server/test_preview_urls.py" = ["TID251"]
-"tests/server/test_editor_runtime_assets.py" = ["TID251"]
-"tests/server/test_kiosk_sessions.py" = ["TID251"]
-"tests/server/test_peer_controls.py" = ["TID251"]
-"tests/server/test_presentation_runtime.py" = ["TID251"]
-"tests/server/test_projection_api.py" = ["TID251"]
-"tests/server/test_render_routes.py" = ["TID251"]
-"tests/server/test_runtime_config.py" = ["TID251"]
-"tests/server/test_session_startup.py" = ["TID251"]
-"tests/views/test_runtime_validation.py" = ["TID251"]
-"tests/views/test_view_setup.py" = ["TID251"]
-"tests/views/test_workspace_catalog.py" = ["TID251"]
-"tests/views/test_workspace_binding_ownership.py" = ["TID251"]
-"tests/views/test_workspace_configuration.py" = ["TID251"]
-"tests/views/test_workspace_deletion_lifecycle.py" = ["TID251"]
-"tests/views/test_workspace_security.py" = ["TID251"]
+# Generated descriptions run past the line length, and marimo's generator
+# writes suppressions for rules this project does not enable and imports a
+# document without unions does not use.
+"src/marimo_studio/_protocol/*" = ["E501", "F401", "RUF100"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"marimo" = { msg = "Studio reaches marimo over the host protocol. Import nothing from marimo" }
 
 [build-system]
 requires = ["agent-plugins>=0.2.4", "uv_build>=0.12,<0.14"]

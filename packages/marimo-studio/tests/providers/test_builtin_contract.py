@@ -2,22 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager, nullcontext
 from importlib.metadata import EntryPoint, entry_points
 from pathlib import PurePosixPath
 
 import pytest
 
-from marimo_studio.view_providers._host import (
-    BUILTIN_PROVIDER_REQUIREMENTS,
-    provider_registry,
-    selected_registry,
-)
-from marimo_studio.view_providers._host.registry import (
+from marimo_studio._providers.host.identity import BUILTIN_PROVIDER_REQUIREMENTS
+from marimo_studio._providers.host.registry import (
     ENTRY_POINT_GROUP,
     ProviderCandidate,
     ProviderRegistry,
+    provider_registry,
+    selected_registry,
 )
 from marimo_studio.view_providers.testing import check_provider
 
@@ -37,7 +35,7 @@ _BUILTIN = {
 
 
 @contextmanager
-def _separate_distribution(point: EntryPoint) -> Iterator[str]:
+def _separate_distribution(point: EntryPoint) -> Generator[str]:
     """Load ``point`` from another distribution, in an isolated worker process."""
     candidate = ProviderCandidate(point.name, "acme-split", "1.0.0", point)
     with selected_registry(ProviderRegistry((candidate,), isolate_operations=True)):

@@ -1,6 +1,6 @@
-import type { RenderRegion } from "@marimo-studio/protocol/render";
+import type { RenderRecord, RenderRegion } from "../api.ts";
 
-import type { RenderRecord } from "./view.ts";
+import * as Lens from "../Lens.ts";
 
 /** The named slot of a render host's shadow root that shows region layers. */
 export const REGION_SLOT = "marimo-regions";
@@ -10,7 +10,7 @@ const REGION_ATTRIBUTE = "data-marimo-studio-region";
 const LAYER_ATTRIBUTE = "data-marimo-studio-regions";
 const MEDIA_SELECTOR = "img, video, [data-marimo-render-file]";
 const VIDEO_EVENTS = ["timeupdate", "seeked", "play", "pause", "loadedmetadata", "emptied"];
-// Lens bounds the notebook sources of one target.
+// The bound Studio puts on the reads of one region.
 const MAX_SOURCES = 64;
 let sourceIds = 0;
 let regionHosts = 0;
@@ -28,9 +28,7 @@ export interface RenderSurface {
  * The notebook cell that produced one read, the value the read narrows to,
  * and the name the notebook shows for the cell.
  */
-export interface ReadProducer {
-  readonly cellId: string;
-  readonly selector: string | null;
+export interface ReadProducer extends Lens.Source {
   readonly label?: string;
 }
 
@@ -40,7 +38,7 @@ export type ProducerOf = (read: string) => ReadProducer | undefined;
 interface Layer {
   readonly surface: RenderSurface;
   readonly element: HTMLElement;
-  readonly regions: readonly { readonly region: RenderRegion; readonly element: HTMLElement }[];
+  readonly regions: ReadonlyArray<{ readonly region: RenderRegion; readonly element: HTMLElement }>;
   readonly release: () => void;
 }
 
@@ -63,10 +61,7 @@ const where = (region: RenderRegion): string => {
 const sourceElement = (producer: ReadProducer, slot?: string): HTMLElement => {
   const element = document.createElement("span");
   element.hidden = true;
-  element.dataset.marimoLensCellId = producer.cellId;
-  if (producer.selector !== null) {
-    element.dataset.marimoLensSelector = producer.selector;
-  }
+  Lens.mark(element, producer);
   if (slot) {
     element.slot = slot;
   }
@@ -150,13 +145,13 @@ const absolute = (url: string) => new URL(url, document.baseURI).href;
 export const markupSurfaces = (
   host: HTMLElement,
   record: RenderRecord,
-): readonly RenderSurface[] => {
+): ReadonlyArray<RenderSurface> => {
   const files = new Map(record.files.map((file) => [absolute(file.url), file.path]));
   const pdfs = new Set(
     record.files.filter((file) => file.mediaType === "application/pdf").map((file) => file.path),
   );
   const file = (url: string) => (url ? files.get(absolute(url)) : undefined);
-  const surfaces: RenderSurface[] = [];
+  const surfaces: Array<RenderSurface> = [];
   for (const element of host.querySelectorAll<HTMLElement>(MEDIA_SELECTOR)) {
     if (element.closest(`[${LAYER_ATTRIBUTE}]`)) {
       continue;
@@ -186,19 +181,18 @@ export const markupSurfaces = (
 };
 
 /**
- * Publish the regions of a render's bundle as Lens selection targets.
+ * Publish the regions of a render's bundle as selection targets.
  *
- * Lens selects targets in the page's light DOM, so each surface gets a layer
- * element in the host's light DOM, which the regions slot shows above the
- * presentation. A layer covers the picture of its surface, and each region is
- * a box in it that carries its reads as notebook sources. The host itself
+ * Each surface gets a layer in the host's light DOM so Lens can find its
+ * targets. The regions slot shows the layer over the presentation. Each
+ * region is a box that carries its reads as notebook sources. The host itself
  * carries every read of the render, so selecting it traces the whole file.
- * Regions ignore the pointer until Lens arms a selection, so readers keep
- * scrolling, selecting text, and using video controls.
+ * Regions ignore the pointer, so readers keep scrolling, selecting text, and
+ * using video controls.
  */
 export class RenderRegions {
-  private layers: Layer[] = [];
-  private sources: HTMLElement[] = [];
+  private layers: Array<Layer> = [];
+  private sources: Array<HTMLElement> = [];
   private readonly created = new WeakSet<Node>();
   private readonly elements = new WeakMap<HTMLElement, number>();
   private nextElement = 0;
@@ -221,8 +215,8 @@ export class RenderRegions {
    */
   show(
     record: RenderRecord,
-    surfaces: readonly RenderSurface[],
-    reads: readonly string[],
+    surfaces: ReadonlyArray<RenderSurface>,
+    reads: ReadonlyArray<string>,
     producerOf: ProducerOf,
   ): void {
     // A runtime configuration or markup change that leaves the bundle, its
@@ -241,18 +235,18 @@ export class RenderRegions {
       this.resize.observe(this.host);
       surfaces.forEach((surface) => this.resize?.observe(surface.element));
     }
-    const ids = this.regionIds(record.regions, producerOf);
+    const identified = this.identify(record.regions, producerOf);
     // A page can show the same file part on several surfaces, and each copy
-    // of a region needs its own ID for Lens to find it again.
+    // of a region needs its own ID for a selection to find it again.
     const copies = new Map<string, number>();
     for (const surface of surfaces) {
       const files = new Set([surface.file, ...(surface.poster ? [surface.poster] : [])]);
-      const regions = record.regions
+      const regions = identified
         .filter(
-          (region) =>
+          ({ region }) =>
             files.has(region.file) && (surface.page === null || region.page === surface.page),
         )
-        .toSorted((left, right) => area(right) - area(left));
+        .toSorted((left, right) => area(right.region) - area(left.region));
       if (regions.length === 0) {
         continue;
       }
@@ -262,9 +256,8 @@ export class RenderRegions {
       element.slot = REGION_SLOT;
       element.setAttribute("aria-hidden", "true");
       Object.assign(element.style, { position: "absolute", pointerEvents: "none" });
-      const shown = regions.map((region) => {
+      const shown = regions.map(({ region, id }) => {
         const box = this.regionElement(region, producerOf);
-        const id = ids.get(region)!;
         const copy = copies.get(id) ?? 0;
         copies.set(id, copy + 1);
         box.id = copy === 0 ? id : `${id}-copy-${copy}`;
@@ -327,8 +320,8 @@ export class RenderRegions {
 
   private signature(
     record: RenderRecord,
-    surfaces: readonly RenderSurface[],
-    reads: readonly string[],
+    surfaces: ReadonlyArray<RenderSurface>,
+    reads: ReadonlyArray<string>,
     producerOf: ProducerOf,
   ): string {
     const identity = (element: HTMLElement) => {
@@ -381,12 +374,12 @@ export class RenderRegions {
 
   /**
    * Trace the whole file to every read of the render. The host names its
-   * sources by ID, which Lens takes as its complete input set, so the sources
-   * of the regions inside it never add up past what one target may carry.
+   * sources by ID as its complete input set, so the sources of the regions
+   * inside it never add up past `MAX_SOURCES`.
    */
   private describeHost(
     record: RenderRecord,
-    reads: readonly string[],
+    reads: ReadonlyArray<string>,
     producerOf: ProducerOf,
   ): void {
     const seen = new Set<string>();
@@ -422,14 +415,14 @@ export class RenderRegions {
   /**
    * Name each region by what it shows rather than where, so a selection made
    * before the notebook recomputes a value stays attached to the same part of
-   * the file. Lens finds a target again by its ID. Regions that show the same
+   * the file. A selection finds its target again by ID. Regions that show the same
    * reads in the same place of the source are numbered in bundle order.
    */
-  private regionIds(
-    regions: readonly RenderRegion[],
+  private identify(
+    regions: ReadonlyArray<RenderRegion>,
     producerOf: ProducerOf,
-  ): Map<RenderRegion, string> {
-    const ids = new Map<RenderRegion, string>();
+  ): Array<{ readonly region: RenderRegion; readonly id: string }> {
+    const identified: Array<{ readonly region: RenderRegion; readonly id: string }> = [];
     const occurrences = new Map<string, number>();
     // Keep the numbers of the keys this render shows, so the map stays as
     // large as one render while a region that renders again keeps its ID.
@@ -451,10 +444,10 @@ export class RenderRegions {
       shown.set(key, known);
       const occurrence = occurrences.get(key) ?? 0;
       occurrences.set(key, occurrence + 1);
-      ids.set(region, `${this.regionPrefix}-${known}-${occurrence}`);
+      identified.push({ region, id: `${this.regionPrefix}-${known}-${occurrence}` });
     }
     this.regionKeys = shown;
-    return ids;
+    return identified;
   }
 
   private regionElement(region: RenderRegion, producerOf: ProducerOf): HTMLElement {
@@ -482,8 +475,8 @@ export class RenderRegions {
     if (region.source) {
       element.dataset.marimoLensRenderSource = JSON.stringify(region.source);
     }
-    // Lens records the file part a target shows, its page or its time span, as
-    // structured evidence beside the readable detail. JSON leaves out the
+    // The media attribute records the file part a target shows, its page or
+    // its time span, as structured data beside the readable detail. JSON leaves out the
     // undefined fields of a part without a page or time.
     element.dataset.marimoLensMedia = JSON.stringify({
       path: region.file,

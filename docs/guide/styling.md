@@ -1,14 +1,13 @@
 ---
-title: Style a page
-description: Style a view page with your own CSS, theme the notebook cells and outputs it places, and size their loading states.
+title: Style a view
+description: Style a view page with CSS, theme placed marimo cells and outputs through CSS custom properties, match light and dark mode, and style loading and error states.
 ---
 
-# Style a page
+# Style a view
 
-A [page](../reference/glossary.md#page) owns its layout and styling. Write CSS inline in an HTML page, or
-import a stylesheet from a React or Svelte entry point. Define page colors and
-fonts on `:root`. marimo's theme tokens apply inside placed cells and outputs
-and do not reach the rest of the page.
+Style a view [page](../reference/glossary.md#page) with standard CSS on `:root`
+and pass `--marimo-cell-*` custom properties into placed cells and outputs so
+they match the surrounding layout:
 
 ```html
 <main id="app-shell" class="report">
@@ -21,6 +20,7 @@ and do not reach the rest of the page.
 
 ```css
 :root {
+  color-scheme: light dark;
   --background: Canvas;
   --foreground: CanvasText;
   --border: color-mix(in srgb, CanvasText 18%, transparent);
@@ -55,14 +55,40 @@ body {
 }
 ```
 
-Typst, LaTeX, and Quarto documents style themselves with their own templates.
-See [Choose a format](formats.md).
+Write styles inline in an HTML view or import stylesheets in React and Svelte.
+Quarto, Typst, and LaTeX views use their own document themes and templates
+([Choose a format](formats.md)).
+
+## Follow light and dark
+
+marimo renders placed cells and outputs in the page's theme. It reads a `dark`
+or `light` class or `data-theme` on `<body>` or `<html>` first, then the
+page's `color-scheme`, then the background color of `<body>` or `<html>`. A
+page that sets `color-scheme: light` stays light when the reader's system is
+dark. Setting `color-scheme: light dark` on `:root` follows the reader's
+`prefers-color-scheme` and makes system colors such as `Canvas` and
+`CanvasText` adapt automatically. For explicit color palettes, define both
+themes:
+
+```css
+:root {
+  --background: #ffffff;
+  --foreground: #1b1f1d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #141615;
+    --foreground: #e8ebe9;
+  }
+}
+```
 
 ## Theme placed cells and outputs
 
-Native marimo output renders inside its own boundary. Set `--marimo-cell-*`
-variables on a `marimo-cell` or `marimo-output` host, or on any ancestor, to
-match it to the page:
+marimo renders outputs inside a shadow root. Set `--marimo-cell-*` custom
+properties on `<marimo-cell>`, `<marimo-output>`, or any ancestor to align
+rendered outputs with the page:
 
 ```css
 .report {
@@ -72,58 +98,63 @@ match it to the page:
   --marimo-cell-border-color: var(--border);
   --marimo-cell-accent: var(--primary);
   --marimo-cell-radius: 0.5rem;
-  --marimo-cell-padding: 1rem;
 }
 ```
 
-| Variable                                                                              | Styles                                                              |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `--marimo-cell-font`, `--marimo-cell-heading-font`                                    | Body and heading fonts                                              |
-| `--marimo-cell-foreground`, `--marimo-cell-background`                                | Text and background. Borders and muted text mix from the foreground |
-| `--marimo-cell-surface`                                                               | Card and popover surfaces inside the output                         |
-| `--marimo-cell-accent`                                                                | Links, selected options, slider fills, and focus rings              |
-| `--marimo-cell-border-color`, `--marimo-cell-muted`, `--marimo-cell-muted-foreground` | Borders and muted surfaces and text, set directly                   |
-| `--marimo-cell-radius`, `--marimo-cell-padding`                                       | Corner radius and padding                                           |
-| `--marimo-cell-content-width`, `--marimo-cell-font-size`                              | Rendered Markdown width and base size                               |
-| `--marimo-cell-error`                                                                 | Cell error treatment                                                |
+| Custom property                                                                       | Controls                                                       |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `--marimo-cell-font`, `--marimo-cell-heading-font`                                    | Body and heading fonts                                         |
+| `--marimo-cell-foreground`, `--marimo-cell-background`                                | Text and background (borders and muted tones derive from them) |
+| `--marimo-cell-surface`                                                               | Card and popover surfaces inside rendered outputs              |
+| `--marimo-cell-accent`, `--marimo-cell-accent-foreground`                             | Links, selected options, slider fills, and contrast text       |
+| `--marimo-cell-border-color`, `--marimo-cell-muted`, `--marimo-cell-muted-foreground` | Explicit border and muted surface or text colors               |
+| `--marimo-cell-radius`                                                                | Corner radius                                                  |
+| `--marimo-cell-content-width`, `--marimo-cell-font-size`                              | Output content width and base font size                        |
 
-Without an accent, controls use the foreground color and links keep marimo's
-link color. Markdown keeps marimo's `1rem` base size. Set
-`--marimo-cell-font-size: 1em` to size it from the surrounding element, as the
-Reveal.js starter does so notebook text scales with its slides. Tooltips,
-dropdown menus, and date pickers open outside the placed cell and keep
-marimo's theme.
+Without `--marimo-cell-accent`, controls inherit the foreground color and links
+keep marimo's default link color. Output text defaults to `1rem`. Set
+`--marimo-cell-font-size: 1em` to scale output text with its container (as the
+Reveal.js starter does for slides).
 
-## Size loading states
+## Style loading, error, and disabled states
 
-`marimo-cell`, `<marimo-output value>`, and `[mo-value]` hosts show a skeleton
-while they connect and load. A render host, `<marimo-output render>`, shows the
-skeleton until Studio's runtime starts, then shows its progress in its toolbar.
-Give a host the size of the final result so the page does not shift:
+Studio's built-in host rules have zero CSS specificity, so any selector you
+write overrides them. Each host sets `data-state` (`connecting`, `loading`,
+`stale`, `ready`, `missing`, or `error`) and `aria-busy="true"` while waiting.
+Reserve space for charts to prevent layout shifts and dim hosts during reruns:
 
 ```css
 marimo-output[value="revenue_chart"] {
-  --marimo-cell-skeleton-height: 24rem;
-  --marimo-cell-skeleton-radius: 0.5rem;
+  display: block;
+  min-height: 24rem;
 }
 
-[mo-value="metrics.total"] {
-  --marimo-value-skeleton-width: 4ch;
-  --marimo-value-skeleton-height: 0.8em;
+[data-state="stale"] {
+  opacity: 0.6;
+  transition: opacity 150ms;
 }
 ```
 
-Set `data-skeleton="none"` on a `marimo-cell` or `marimo-output` host to
-leave its slot empty while it loads.
-Hosts also expose `data-state` for your own loading and error styles.
-[Notebook result projections](../reference/projections.md#host-lifecycle)
-lists the states.
+Error and console blocks expose `[data-marimo-cell-error]`,
+`[data-marimo-output-error]`, and `[data-marimo-cell-console]`. Controls that
+cannot accept updates carry `aria-disabled="true"` and
+`[data-marimo-controls-unavailable]`. Render hosts expose `::part()` hooks for
+`toolbar`, `open`, `download`, `problems`, and `content`:
+
+```css
+marimo-output[render]::part(toolbar) {
+  font: 0.8125rem/1.4 var(--text-font);
+}
+```
+
+See [Hosts, states, and events](../reference/projections.md) for all host
+attributes and states.
 
 ## Use the HTML starter helpers
 
 The HTML starter loads a pinned [UnoCSS](https://unocss.dev/) runtime and the
 [Iconify Icon](https://iconify.design/docs/iconify-icon/) web component from
-jsDelivr. Use utility classes and named icons directly in the page:
+jsDelivr for utility classes and icons without a bundler:
 
 ```html
 <section class="grid gap-6 md:grid-cols-2">
@@ -138,8 +169,7 @@ jsDelivr. Use utility classes and named icons directly in the page:
 </button>
 ```
 
-Both scripts need network access. The hosting Content Security Policy must
-allow jsDelivr in `script-src`, the Iconify API in `connect-src`, and the
-inline `<style>` element that UnoCSS generates in `style-src`, which usually
-means `'unsafe-inline'`. Use precompiled CSS when the host allows only nonce
-or hash styles.
+Studio's view content security policy allows `https:` scripts, connections, and
+inline styles under `open`, `serve`, and exports. If your own web server adds a
+stricter header in front of an export, allow jsDelivr in `script-src`, the
+Iconify API in `connect-src`, and `'unsafe-inline'` in `style-src`.

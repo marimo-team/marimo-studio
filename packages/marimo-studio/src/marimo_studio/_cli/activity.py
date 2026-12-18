@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from threading import Event, Lock, Thread
 from typing import TYPE_CHECKING
@@ -22,27 +22,18 @@ def activity(
     phase: str,
     view: str | None,
     interval: float = 5.0,
-) -> Iterator[Callable[[StaticExportProgress], None]]:
+) -> Generator[Callable[[StaticExportProgress], None]]:
     started = time.monotonic()
     stopped = Event()
     lock = Lock()
     failures: list[BaseException] = []
-    status: dict[str, object] = {
-        "view": view,
-        "phase": phase,
-        "state": None,
-        "cache": None,
-    }
+    status: dict[str, object] = {"view": view, "phase": phase}
     latest: list[StaticExportProgress] = []
 
     def progress(event: StaticExportProgress) -> None:
         with lock:
             latest[:] = [event]
-            record = event.event.to_dict()
-            status["phase"] = record["kind"]
-            for key in ("state", "cache"):
-                if record.get(key) is not None:
-                    status[key] = record[key]
+            status["phase"] = event.event.kind
             stream.emit_progress(event)
 
     def heartbeat() -> None:

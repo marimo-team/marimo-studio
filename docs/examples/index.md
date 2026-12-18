@@ -1,6 +1,6 @@
 ---
 title: Examples
-description: Compare the views that share one marimo notebook per example.
+description: Example marimo notebooks paired with interactive web pages, slide decks, Quarto articles, and typeset PDFs exported with recorded states.
 sidebar: false
 aside: false
 outline: false
@@ -9,10 +9,10 @@ pageClass: studio-example-page
 
 # Examples
 
-Each example notebook backs four views, from lecture decks and linked
-explorers to Quarto articles and Typst and LaTeX PDFs. Open an example to
-compare how each view presents one analysis. The published views are Prepared
-exports, so they run without a Python kernel.
+Each example is one [marimo](https://marimo.io/) notebook with several views.
+Open one to switch between them. Every view on this site is a static export, so
+changing a control listed in `states.yaml` switches to recorded results with no
+Python running.
 
 <div class="studio-example-gallery">
   <StudioExampleCard family="quadratic-programs">A lecture deck, a reading explainer, an interactive geometry lab, and a typeset Typst report.</StudioExampleCard>
@@ -23,29 +23,22 @@ exports, so they run without a Python kernel.
 
 ## Run an example locally
 
-The examples run with the Studio in a clone of the
+Run any example from a clone of the
 [repository](https://github.com/marimo-team/marimo-studio). Install the tools
-that [Contributing](https://github.com/marimo-team/marimo-studio/blob/main/CONTRIBUTING.md#set-up)
-lists, then run `make setup` once from the repository root. It installs the
-locked dependencies and builds Studio's browser assets. Open one example
+listed in
+[Contributing](https://github.com/marimo-team/marimo-studio/blob/main/CONTRIBUTING.md#set-up)
+and run `pnpm bootstrap` once from the repository root. Then open an example
 notebook:
 
 ```console
-uv run marimo edit examples/quadratic_program.py --sandbox
+pixi run uv run marimo-studio open examples/quadratic_program.py \
+  --marimo "uv run --no-project --with marimo==0.26.0 --with-requirements $PWD/examples/quadratic_program.py marimo"
 ```
 
-Replace `quadratic_program.py` with `athletes.py` or `earthquakes.py` to open
-another example. Studio discovers the view projects stored beside each
-notebook. Each example page lists the tools its views need.
-[Building occupancy](occupancy.md#run-locally) declares Tectonic for its LaTeX
-paper and opens with `--sandbox=pixi`. The examples fetch pinned datasets and
-can load fonts, maps, or remote modules declared by their view source.
-
-Serve every example's views as an app, with Quarto and Tectonic from the
-repository's pixi environment:
-
-```console
-pixi run --locked uv run marimo run examples --sandbox
-```
-
-The start page lists the four notebooks, and each opens at its default view.
+`pixi run` puts the repository's Quarto and Tectonic on `PATH`, and
+`--with-requirements` installs the notebook's dependencies beside marimo.
+Replace `quadratic_program.py` with `athletes.py`, `earthquakes.py`, or
+`occupancy.py` in both places to open another example. Open the printed
+`Open Studio at` link to work in the Studio shell, or a `view` link to open one
+view alone. The examples fetch pinned datasets and load any remote fonts, maps,
+or modules referenced by their view source.

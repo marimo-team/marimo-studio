@@ -10,58 +10,54 @@ pageClass: studio-example-page
 # Quadratic programs
 
 [`quadratic_program.py`](https://github.com/marimo-team/marimo-studio/blob/main/examples/quadratic_program.py)
-states a small quadratic program with [CVXPY](https://www.cvxpy.org/), a Python
-library for convex optimization. It solves the program for four shapes of the
-objective and every direction of its linear term. Cell by cell, the notebook
-holds the argument of a short lesson: the standard form, why the problem
-matters, its geometry, duality, and the key ideas. Every view reads its
-results from these cells.
+formulates a quadratic program with [CVXPY](https://www.cvxpy.org/), a Python
+library for convex optimization, and solves it across four objective shapes and
+linear-term directions. Each cell holds one step of the lesson (standard form,
+geometry, duality, and summary), and all four views read their results from
+these cells.
 
 ## Compare the views
 
 <StudioExample family="quadratic-programs" />
 
-**Lecture** is a [Reveal.js](https://revealjs.com/) deck. Each slide projects
-one notebook cell or draws from the notebook's `region`, `bowl`, and `solution`
-values. Step through the two-dimensional example to add the walls, the feasible
-region, the level curves, and the solution in turn. On the next slide, change
-the shape of _P_ and the direction of _q_ with the notebook's own controls.
+**Lecture** is a [Reveal.js](https://revealjs.com/) slide deck. Each slide
+places a notebook cell or draws from the `region`, `bowl`, and `solution`
+values. Step through the two-dimensional example to introduce the constraints,
+feasible region, level curves, and optimum, then adjust **Shape of P** and
+**Direction of q** with the notebook's own controls.
 
-**Explainer** is a single HTML page. Its reading column projects the notebook's
-Markdown, while the figure, the solution summary, and a table of dual values stay
-beside it. The native **Shape of P** and **Direction of q** controls select one
-of 48 prepared notebook states.
-
-**Lab** is a [Svelte](https://svelte.dev/) app drawn with
-[D3](https://d3js.org/). Drag the handle around the dial, or scrub the value
-curve beneath it, to turn _q_. The notebook's `sweep` records the solution for
-180 directions, so the optimum, the level curves, the readout, and the active
-walls update in the browser. **Shape of P** selects one of four prepared
+**Explainer** is a plain HTML page. Its reading column places the notebook's
+Markdown cells while the figure, solution summary, and dual-value table stay
+beside it. **Shape of P** and **Direction of q** switch among 48 recorded
 states.
 
-**Report** is a two-page worked example typeset with
-[Typst](https://typst.app/) in the style of a short paper. It sets the standard
-form and the example's data in math, embeds the notebook's own matplotlib
-figures of the region and the direction sweep as vector graphics, and
-tabulates each wall's slack and dual value. Run the notebook locally and change
-**Shape of P** or **Direction of q** in Notebook, and Studio renders the PDF
-again with the new solution.
+**Lab** is a [Svelte](https://svelte.dev/) view drawn with
+[D3](https://d3js.org/). Drag the dial handle or scrub the value curve to
+rotate _q_. The notebook's `sweep` value supplies 180 precomputed directions so
+the optimum, level curves, readout, and active constraints update smoothly in
+the browser. **Shape of P** switches among four recorded states.
 
-Open **Notebook** to read the analysis the views share.
+**Report** is a two-page worked example typeset with
+[Typst](https://typst.app/). It sets the standard form in math, embeds the
+notebook's matplotlib figures as vector graphics, and tabulates each
+constraint's slack and dual value. Changing **Shape of P** or
+**Direction of q** in a live session recompiles the PDF with the new solution.
+
+Open `quadratic_program.py` in the view caption to inspect the shared notebook.
 
 ## Run locally
 
-From the root of a clone set up as described in
+From a repository clone prepared as described in
 [Run an example locally](index.md#run-an-example-locally):
 
 ```console
-uv run marimo edit examples/quadratic_program.py --sandbox
+pixi run uv run marimo-studio open examples/quadratic_program.py \
+  --marimo "uv run --no-project --with marimo==0.26.0 --with-requirements $PWD/examples/quadratic_program.py marimo"
 ```
 
-Studio opens the Explainer, the notebook's default view. The Lecture and Lab
-views build with the Deno toolchain supplied by `marimo-studio[deno]`, and they
-and the Explainer load their fonts from jsDelivr. The Report compiles with the
-Typst compiler from `marimo-studio[typst]` and its embedded fonts.
+Studio opens `explainer`, the default view. `lecture` and `lab` build with
+`marimo-studio[deno]` and load fonts from jsDelivr. `report` compiles with
+`marimo-studio[typst]` and its embedded fonts.
 
 ## Read the source
 

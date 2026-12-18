@@ -14,7 +14,7 @@ from marimo_studio._cli.environment import SANDBOX_ENV
 
 
 def _run_cli(
-    runtime_assets: Path,
+    browser_assets: Path,
     *args: str,
     bootstrapped: bool = True,
     environment: Mapping[str, str] | None = None,
@@ -23,11 +23,11 @@ def _run_cli(
 from pathlib import Path
 import sys
 
-import marimo_studio._delivery.assets as assets
+import marimo_studio._delivery.pages.assets as assets
 
-runtime_assets = Path(sys.argv[1])
-assets.runtime_assets_path = lambda: runtime_assets
-from marimo_studio._cli import main
+browser_assets = Path(sys.argv[1])
+assets.browser_assets_path = lambda: browser_assets
+from marimo_studio._cli.main import main
 
 sys.argv = ["marimo-studio", *sys.argv[2:]]
 main()
@@ -40,7 +40,7 @@ main()
     else:
         child_environment.pop(SANDBOX_ENV, None)
     return subprocess.run(
-        [sys.executable, "-c", script, str(runtime_assets), *args],
+        [sys.executable, "-c", script, str(browser_assets), *args],
         check=False,
         capture_output=True,
         env=child_environment,

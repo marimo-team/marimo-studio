@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 from pathlib import Path
 
 import click
 
-from marimo_studio._authoring.view import hold_publication, release_publication
 from marimo_studio._cli.diagnostics import json_option
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.options import (
@@ -17,9 +17,12 @@ from marimo_studio._cli.options import (
 )
 from marimo_studio._cli.output import echo_json
 from marimo_studio._cli.targets import resolve_notebook
+from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._views.publication_hold import (
     DEFAULT_PUBLICATION_HOLD_SECONDS,
     MAX_PUBLICATION_HOLD_SECONDS,
+    hold_view_publication,
+    release_view_publication,
 )
 
 
@@ -33,7 +36,7 @@ def _hold_owner(
     return value
 
 
-@click.command("hold", cls=ColoredCommand)
+@click.command("hold", cls=ColoredCommand, hidden=True)
 @view_name_argument
 @target_option
 @click.option(
@@ -59,9 +62,10 @@ def hold(
     Release with the returned token. Expiry resumes automatic publication even
     when the editing process exits before release. Source files stay on disk.
     """
-    result = asyncio.run(
-        hold_publication(resolve_notebook(target), view_name, owner=owner, ttl=ttl)
+    operation = partial(
+        hold_view_publication, resolve_notebook(target), view_name, owner=owner, ttl=ttl
     )
+    result = asyncio.run(run_provider_operation(operation))
     if json_output:
         echo_json({"schema": 1, "view": view_name, **result.to_dict()})
         return
@@ -69,7 +73,7 @@ def hold(
     click.echo(f"Release token: {result.token}")
 
 
-@click.command("release", cls=ColoredCommand)
+@click.command("release", cls=ColoredCommand, hidden=True)
 @view_name_argument
 @target_option
 @click.option(
@@ -78,9 +82,10 @@ def hold(
 @json_option
 def release(view_name: str, target: Path | None, token: str, json_output: bool) -> None:
     """Release the matching publication hold so current source builds."""
-    result = asyncio.run(
-        release_publication(resolve_notebook(target), view_name, token)
+    operation = partial(
+        release_view_publication, resolve_notebook(target), view_name, token
     )
+    result = asyncio.run(run_provider_operation(operation))
     if json_output:
         echo_json(
             {

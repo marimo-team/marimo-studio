@@ -1,0 +1,19 @@
+{
+  "variable_id": "v-figure",
+  "revision": {
+    "execution_id": "e12",
+    "update": 0
+  },
+  "accepted": "*/*",
+  "value": {
+    "kind": "media",
+    "media": {
+      "mimetype": "image/png",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAAC0lEQVR4nGNgAAEAAAYAAf6MZ8gAAAAASUVORK5CYII="
+    },
+    "metadata": {
+      "width": 1,
+      "height": 1
+    }
+  }
+}

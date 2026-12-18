@@ -1,6 +1,8 @@
 packages:
   - apps/*
   - packages/*
+  - scripts
+  - tests/model-check
 
 publicHoistPattern:
   - vue
@@ -11,8 +13,12 @@ publicHoistPattern:
 catalogMode: prefer
 
 catalog:
-  "@marimo-team/marimo-export": 0.2.2
-  "@playwright/test": 1.61.1
+  "@playwright/test": 1.65.1
+  effect: 4.2.1
+  "@effect/atom-react": 4.2.1
+  "@effect/platform-node-shared": 4.2.1
+  "@effect/vitest": 4.2.1
+  "@effect/tsgo": 0.76.2
   "@codemirror/lang-css": ^6.3.1
   "@codemirror/lang-html": ^6.4.9
   "@codemirror/lang-json": ^6.0.2
@@ -28,36 +34,42 @@ catalog:
   "@testing-library/dom": 10.4.2
   "@testing-library/jest-dom": 7.0.1
   "@testing-library/react": 16.3.3
-  "@testing-library/user-event": 14.6.7
-  "@types/node": ^24.19.0
+  "@types/node": ^26.6.6
   "@types/picomatch": 2.3.4
   "@types/react": ^19.2.10
   "@types/react-dom": ^19.2.3
   "@uiw/react-codemirror": 4.25.12
   "@uwdata/flechette": 2.5.0
   jsdom: 30.1.1
-  jotai: ^2.17.0
   lucide-react: 1.48.0
   pdfjs-dist: 6.3.289
   react: ^19.2.4
   react-dom: ^19.2.4
-  typescript: ^6.0.3
-  vite: npm:@voidzero-dev/vite-plus-core@1.0.0
-  vite-plus: 1.0.0
+  tla: 0.0.10
+  typescript: 7.0.2
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
+  vite-plus: 1.9.0
   vitepress: 2.0.0-alpha.20
   vue: ^3.5.39
-  zod: 4.5.4
-  oxlint: 1.86.0
-  "@oxlint/plugins": 1.86.0
-  oxlint-tsgolint: 7.0.2003
+  oxlint: 1.96.0
+  "@oxlint/plugins": 1.96.0
+  "@cloudflare/oxlint-config": 0.2.0
   picomatch: 2.3.1
   yaml: 2.9.1
   "@codemirror/lang-javascript": 6.2.5
   "@codemirror/language": 6.12.4
   "@iconify/vue": 5.0.3
-  portless: 0.15.6
+  portless: 0.18.1
+  "@marimo-team/marimo-export": 0.3.0
+  "@fontsource/rubik": 5.3.0
+  "@fontsource/fira-mono": 5.3.0
+  "@anomaly/tear": 0.3.0
 
 overrides:
+  # The vendored host protocol pins the effect release marimo builds with.
+  # Studio and the protocol share one effect so their schemas and services
+  # are the same values.
+  effect: "catalog:"
   nanoid: 3.3.19
   postcss: 8.5.28
   undici: 8.11.2
@@ -81,3 +93,91 @@ trustPolicy: no-downgrade
 onlyBuiltDependencies: []
 minimumReleaseAgeExclude:
   - "@marimo-team/*"
+  - "@cloudflare/oxlint-config@0.2.0"
+  - "@nkzw/eslint-plugin@3.0.0"
+  - "@nkzw/oxlint-config@4.1.0"
+  - "tla@0.0.10"
+  - "@anomaly/tear@0.3.0"
+  - "@anomaly/tear-cli-darwin-arm64@0.3.0"
+  - "@anomaly/tear-cli-darwin-x64@0.3.0"
+  - "@anomaly/tear-cli-linux-arm64@0.3.0"
+  - "@anomaly/tear-cli-linux-x64@0.3.0"
+  - "@anomaly/tear-cli-win32-arm64@0.3.0"
+  - "@anomaly/tear-cli-win32-x64@0.3.0"
+  # The Effect 4.2, TypeScript 7, and @effect/tsgo toolchain. @effect/tsgo
+  # supports these exact vite-plus, tsrs, and Oxlint releases.
+  - "@effect/atom-react@4.2.1"
+  - "@effect/platform-node-shared@4.2.1"
+  - "@effect/vitest@4.2.1"
+  - "@effect/tsgo-darwin-arm64@0.76.2"
+  - "@effect/tsgo-darwin-x64@0.76.2"
+  - "@effect/tsgo-linux-arm64@0.76.2"
+  - "@effect/tsgo-linux-arm@0.76.2"
+  - "@effect/tsgo-linux-x64@0.76.2"
+  - "@effect/tsgo-win32-arm64@0.76.2"
+  - "@effect/tsgo-win32-x64@0.76.2"
+  - "@effect/tsgo@0.76.2"
+  - "@oxc-project/runtime@0.161.0"
+  - "@oxc-project/types@0.161.0"
+  - "@oxfmt/binding-android-arm-eabi@0.81.0"
+  - "@oxfmt/binding-android-arm64@0.81.0"
+  - "@oxfmt/binding-darwin-arm64@0.81.0"
+  - "@oxfmt/binding-darwin-x64@0.81.0"
+  - "@oxfmt/binding-freebsd-x64@0.81.0"
+  - "@oxfmt/binding-linux-arm-gnueabihf@0.81.0"
+  - "@oxfmt/binding-linux-arm-musleabihf@0.81.0"
+  - "@oxfmt/binding-linux-arm64-gnu@0.81.0"
+  - "@oxfmt/binding-linux-arm64-musl@0.81.0"
+  - "@oxfmt/binding-linux-ppc64-gnu@0.81.0"
+  - "@oxfmt/binding-linux-riscv64-gnu@0.81.0"
+  - "@oxfmt/binding-linux-riscv64-musl@0.81.0"
+  - "@oxfmt/binding-linux-s390x-gnu@0.81.0"
+  - "@oxfmt/binding-linux-x64-gnu@0.81.0"
+  - "@oxfmt/binding-linux-x64-musl@0.81.0"
+  - "@oxfmt/binding-openharmony-arm64@0.81.0"
+  - "@oxfmt/binding-win32-arm64-msvc@0.81.0"
+  - "@oxfmt/binding-win32-ia32-msvc@0.81.0"
+  - "@oxfmt/binding-win32-x64-msvc@0.81.0"
+  - "@oxlint/binding-android-arm-eabi@1.96.0"
+  - "@oxlint/binding-android-arm64@1.96.0"
+  - "@oxlint/binding-darwin-arm64@1.96.0"
+  - "@oxlint/binding-darwin-x64@1.96.0"
+  - "@oxlint/binding-freebsd-x64@1.96.0"
+  - "@oxlint/binding-linux-arm-gnueabihf@1.96.0"
+  - "@oxlint/binding-linux-arm-musleabihf@1.96.0"
+  - "@oxlint/binding-linux-arm64-gnu@1.96.0"
+  - "@oxlint/binding-linux-arm64-musl@1.96.0"
+  - "@oxlint/binding-linux-ppc64-gnu@1.96.0"
+  - "@oxlint/binding-linux-riscv64-gnu@1.96.0"
+  - "@oxlint/binding-linux-riscv64-musl@1.96.0"
+  - "@oxlint/binding-linux-s390x-gnu@1.96.0"
+  - "@oxlint/binding-linux-x64-gnu@1.96.0"
+  - "@oxlint/binding-linux-x64-musl@1.96.0"
+  - "@oxlint/binding-openharmony-arm64@1.96.0"
+  - "@oxlint/binding-win32-arm64-msvc@1.96.0"
+  - "@oxlint/binding-win32-ia32-msvc@1.96.0"
+  - "@oxlint/binding-win32-x64-msvc@1.96.0"
+  - "@oxlint/plugins@1.96.0"
+  - "@tsrs/darwin-arm64@7.1.0-beta.tsrs7"
+  - "@tsrs/darwin-x64@7.1.0-beta.tsrs7"
+  - "@tsrs/linux-arm64-gnu@7.1.0-beta.tsrs7"
+  - "@tsrs/linux-arm64-musl@7.1.0-beta.tsrs7"
+  - "@tsrs/linux-x64-gnu@7.1.0-beta.tsrs7"
+  - "@tsrs/linux-x64-musl@7.1.0-beta.tsrs7"
+  - "@tsrs/win32-arm64@7.1.0-beta.tsrs7"
+  - "@tsrs/win32-x64@7.1.0-beta.tsrs7"
+  - "@voidzero-dev/vite-plus-core@8.4.0"
+  - "@voidzero-dev/vite-plus-darwin-arm64@1.9.0"
+  - "@voidzero-dev/vite-plus-darwin-x64@1.9.0"
+  - "@voidzero-dev/vite-plus-linux-arm64-gnu@1.9.0"
+  - "@voidzero-dev/vite-plus-linux-arm64-musl@1.9.0"
+  - "@voidzero-dev/vite-plus-linux-x64-gnu@1.9.0"
+  - "@voidzero-dev/vite-plus-linux-x64-musl@1.9.0"
+  - "@voidzero-dev/vite-plus-win32-arm64-msvc@1.9.0"
+  - "@voidzero-dev/vite-plus-win32-x64-msvc@1.9.0"
+  - "effect@4.2.1"
+  - "oxfmt@0.81.0"
+  - "oxlint@1.96.0"
+  - "tsrs@7.1.0-beta.tsrs7"
+  - "vite-plus@1.9.0"
+  - "ws@8.23.1"

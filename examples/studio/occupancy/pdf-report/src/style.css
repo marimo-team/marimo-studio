@@ -107,7 +107,7 @@ a {
   background: var(--canvas);
 }
 
-.scope-readout span {
+.scope-readout span:not([hidden]) {
   display: block;
   margin: 0;
   color: var(--fog);
@@ -155,18 +155,14 @@ a {
   font-size: 0.75rem;
   font-weight: 600;
   text-decoration: none;
-  transition: background-color 140ms ease, transform 120ms ease-out;
 }
 
 .download-report:hover {
   background: #1c343b;
 }
 
-.download-report:active {
-  transform: scale(0.98);
-}
 
-.download-report.is-disabled {
+.download-report[aria-disabled="true"] {
   cursor: progress;
   border-color: var(--rule);
   background: var(--canvas);
@@ -332,68 +328,110 @@ a {
   }
 }
 
-@media (max-width: 44rem) {
-  .workbench-header {
-    padding: 0.65rem 1rem;
+@media (max-width: 40rem) {
+  html, body, #app-shell {
+    height: auto;
   }
-
-  .document-spec {
+  body {
+    overflow: auto;
+  }
+  .report-workbench {
+    display: block;
+    min-height: 100dvh;
+  }
+  .workbench-header, .scope-strip, .report-summary {
+    padding-inline: clamp(16px, 4.5vw, 20px);
+  }
+  .workbench-header {
+    gap: 0.75rem;
+    padding-block: max(1rem, env(safe-area-inset-top)) 1rem;
+  }
+  .download-report {
+    min-width: 7.5rem;
+    justify-content: center;
+    font-size: 0.875rem;
+    white-space: nowrap;
+  }
+  .document-spec, .scope-readout {
     display: none;
   }
-
-  .download-report {
-    min-height: 2.75rem;
-    white-space: nowrap;
-  }
-
   .scope-strip {
+    padding-block: 0.375rem;
+  }
+  .scope-strip marimo-cell {
+    display: grid;
+    align-items: center;
+    min-height: 3.25rem;
+    --marimo-cell-skeleton-height: 44px;
+  }
+  .report-summary {
+    padding-bottom: max(2rem, env(safe-area-inset-bottom));
+    font-size: 1rem;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+  .report-summary section {
+    padding-block: 1.25rem;
+    border-bottom: 1px solid var(--rule);
+  }
+  .report-summary h2 {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .report-summary p, .report-summary caption {
+    margin: 0.25rem 0 0;
+    color: var(--slate);
+  }
+  .room-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.75rem;
-    padding-block: 0.5rem;
+    margin: 1rem 0 0;
   }
-
-  .scope-readout {
-    min-width: 6.75rem;
+  .room-metrics div {
+    padding: 0.65rem 0.75rem;
+    border-left: 3px solid var(--ink);
+    background: var(--mist);
   }
-}
-
-@media (max-width: 30rem) {
-  .scope-strip {
-    align-items: stretch;
-    flex-direction: column;
+  .room-metrics div:first-child {
+    border-color: var(--orange);
   }
-
-  .scope-readout {
+  .room-metrics dt {
+    color: var(--slate);
+    font-size: 0.875rem;
+  }
+  .room-metrics dd {
+    margin: 0;
+    font-weight: 600;
+    font-size: 1.6rem;
+  }
+  .report-summary table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .report-summary caption {
+    text-align: left;
+    padding-bottom: 0.75rem;
+  }
+  .report-summary :is(td, th) {
+    padding-block: 0.55rem;
+    text-align: right;
+    border-bottom: 1px solid var(--rule);
+  }
+  .report-summary th {
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  .report-summary th:first-child {
     text-align: left;
   }
-
-  marimo-dropdown::part(label) {
-    white-space: nowrap;
-  }
-
-  marimo-dropdown::part(control) {
-    min-height: 2.75rem;
+  .report-summary small {
+    color: var(--slate);
+    font: inherit;
   }
 }
-
-@media (max-width: 22rem) {
-  .workbench-header {
-    gap: 0.5rem;
-  }
-
-  .workbench-title h1 {
-    font-size: 1.05rem;
-  }
-
-  .download-report {
-    padding-inline: 0.7rem;
-    font-size: 0.7rem;
-  }
-
-  .scope-strip marimo-cell {
-    font-size: 0.8rem;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .loading-sheet i {
     animation: none;

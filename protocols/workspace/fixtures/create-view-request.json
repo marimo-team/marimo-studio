@@ -1,0 +1,10 @@
+{
+  "name": "draft",
+  "starter": "vanilla:default",
+  "title": "Draft",
+  "settings": {
+    "dark": true,
+    "heading": "Q4"
+  },
+  "default": false
+}

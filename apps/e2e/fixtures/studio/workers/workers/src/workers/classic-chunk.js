@@ -1,1 +1,0 @@
-self.classicChunk = "classic chunk";

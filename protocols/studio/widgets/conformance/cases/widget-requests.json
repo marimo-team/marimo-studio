@@ -1,0 +1,211 @@
+[
+  {
+    "name": "set values",
+    "valid": true,
+    "body": {
+      "kind": "set_values",
+      "values": {
+        "Xref-0": 55
+      }
+    },
+    "schema": "WidgetRequest"
+  },
+  {
+    "name": "no values",
+    "valid": true,
+    "body": {
+      "kind": "set_values",
+      "values": {}
+    },
+    "schema": "WidgetRequest"
+  },
+  {
+    "name": "model update",
+    "valid": true,
+    "body": {
+      "kind": "model",
+      "model_id": "d7126adc6dbb490cb53b788920263f90",
+      "message": {
+        "kind": "update",
+        "state": {
+          "count": 3
+        },
+        "buffer_paths": []
+      },
+      "buffers": []
+    },
+    "schema": "WidgetRequest"
+  },
+  {
+    "name": "model update with a buffer",
+    "valid": true,
+    "body": {
+      "kind": "model",
+      "model_id": "d7126adc6dbb490cb53b788920263f90",
+      "message": {
+        "kind": "update",
+        "state": {
+          "data": null
+        },
+        "buffer_paths": [["data"]]
+      },
+      "buffers": ["AAEC"]
+    },
+    "schema": "WidgetRequest"
+  },
+  {
+    "name": "custom model message",
+    "valid": true,
+    "body": {
+      "kind": "model",
+      "model_id": "d7126adc6dbb490cb53b788920263f90",
+      "message": {
+        "kind": "custom",
+        "content": null
+      },
+      "buffers": []
+    },
+    "schema": "WidgetRequest"
+  },
+  {
+    "name": "invoke",
+    "valid": true,
+    "body": {
+      "kind": "invoke",
+      "namespace": "Hstk-0",
+      "name": "search",
+      "args": {
+        "query": "b"
+      }
+    },
+    "schema": "WidgetRequest"
+  },
+  {
+    "name": "future field",
+    "valid": false,
+    "body": {
+      "kind": "set_values",
+      "values": {},
+      "future": true
+    },
+    "schema": "WidgetRequest"
+  },
+  {
+    "name": "future field in a model message",
+    "valid": false,
+    "body": {
+      "kind": "model",
+      "model_id": "d7126adc6dbb490cb53b788920263f90",
+      "message": {
+        "kind": "update",
+        "state": {
+          "count": 3
+        },
+        "buffer_paths": [],
+        "future": true
+      },
+      "buffers": []
+    },
+    "schema": "WidgetRequest"
+  },
+  {
+    "name": "unknown kind",
+    "valid": false,
+    "body": {
+      "kind": "reset"
+    },
+    "schema": "WidgetRequest"
+  },
+  {
+    "name": "missing kind",
+    "valid": false,
+    "body": {
+      "values": {}
+    },
+    "schema": "WidgetRequest"
+  },
+  {
+    "name": "empty model id",
+    "valid": false,
+    "body": {
+      "kind": "model",
+      "model_id": "",
+      "message": {
+        "kind": "update",
+        "state": {
+          "count": 3
+        },
+        "buffer_paths": []
+      },
+      "buffers": []
+    },
+    "schema": "WidgetRequest"
+  },
+  {
+    "name": "model message without buffers",
+    "valid": false,
+    "body": {
+      "kind": "model",
+      "model_id": "d7126adc6dbb490cb53b788920263f90",
+      "message": {
+        "kind": "update",
+        "state": {
+          "count": 3
+        },
+        "buffer_paths": []
+      }
+    },
+    "schema": "WidgetRequest"
+  },
+  {
+    "name": "update without buffer paths",
+    "valid": false,
+    "body": {
+      "kind": "model",
+      "model_id": "d7126adc6dbb490cb53b788920263f90",
+      "message": {
+        "kind": "update",
+        "state": {}
+      },
+      "buffers": []
+    },
+    "schema": "WidgetRequest"
+  },
+  {
+    "name": "negative buffer path index",
+    "valid": false,
+    "body": {
+      "kind": "model",
+      "model_id": "d7126adc6dbb490cb53b788920263f90",
+      "message": {
+        "kind": "update",
+        "state": {},
+        "buffer_paths": [["rows", -1]]
+      },
+      "buffers": ["AA=="]
+    },
+    "schema": "WidgetRequest"
+  },
+  {
+    "name": "caller id on invoke",
+    "valid": false,
+    "body": {
+      "kind": "invoke",
+      "call": "call-1",
+      "namespace": "Hstk-0",
+      "name": "search",
+      "args": {}
+    },
+    "schema": "WidgetRequest"
+  },
+  {
+    "name": "invoke without a name",
+    "valid": false,
+    "body": {
+      "kind": "invoke",
+      "namespace": "Hstk-0",
+      "args": {}
+    },
+    "schema": "WidgetRequest"
+  }
+]

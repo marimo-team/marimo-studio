@@ -1,0 +1,11 @@
+{
+  "type": "urn:marimo-studio:problem:not-acceptable",
+  "title": "Not acceptable",
+  "status": 406,
+  "detail": "builtins:dict has no representation as application/json. The item at /rows/0/total is a fractions:Fraction with no data rule. Fix: rules.data(\"fractions:Fraction\", lambda value: {...}).",
+  "path": "/rows/0/total",
+  "value_type": "fractions:Fraction",
+  "accept": ["application/json"],
+  "available": ["*/*"],
+  "fix": "rules.data(\"fractions:Fraction\", lambda value: {...})"
+}

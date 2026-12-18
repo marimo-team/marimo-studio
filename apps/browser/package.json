@@ -4,24 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm check:upstream && vp build && vp build --config vite.zero-python.config.ts && node scripts/merge-entry-closures.ts && node scripts/merge-build-sources.ts",
-    "check:upstream": "pnpm --filter @marimo-studio/marimo-frontend check:upstream",
+    "build": "vp build",
     "test": "vp test"
   },
   "dependencies": {
-    "@marimo-studio/marimo-frontend": "workspace:*",
     "@marimo-studio/presentation": "workspace:*",
-    "@marimo-studio/runtime": "workspace:*",
-    "@marimo-studio/studio": "workspace:*",
-    "@marimo-team/marimo-export": "catalog:",
-    "@uwdata/flechette": "catalog:",
-    "lz4js": "0.2.0",
-    "zod": "catalog:"
+    "@marimo-studio/studio": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "jsdom": "catalog:",
-    "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   }

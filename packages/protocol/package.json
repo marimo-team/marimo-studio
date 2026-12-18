@@ -4,39 +4,29 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./runtime-status": "./src/runtime-status.ts",
-    "./development-events": "./src/development-events.ts",
-    "./errors": "./src/errors.ts",
-    "./event-socket": "./src/event-socket.ts",
-    "./frame-bridge": "./src/frame-bridge.ts",
-    "./host-session": "./src/host-session.ts",
-    "./json": "./src/json.ts",
-    "./output-read": "./src/output-read.ts",
-    "./preview-messages": "./src/preview-messages.ts",
-    "./projections": "./src/projections.ts",
-    "./provider-catalog": "./src/provider-catalog.ts",
-    "./query": "./src/query.ts",
-    "./render": "./src/render.ts",
-    "./runtime-config": "./src/runtime-config.ts",
-    "./runtime-config-stream": "./src/runtime-config-stream.ts",
-    "./runtime-progress": "./src/runtime-progress.ts",
-    "./runtime-selection": "./src/runtime-selection.ts",
-    "./source-documents": "./src/source-documents.ts",
-    "./source-events": "./src/source-events.ts",
-    "./studio-bootstrap": "./src/studio-bootstrap.ts",
-    "./studio-host": "./src/studio-host.ts",
-    "./url": "./src/url.ts",
-    "./value-read": "./src/value-read.ts",
-    "./view-project": "./src/view-project.ts",
-    "./views": "./src/views.ts"
+    "./Browser": "./src/Browser.ts",
+    "./Client": "./src/Client.ts",
+    "./Diagnostic": "./src/Diagnostic.ts",
+    "./Entry": "./src/Entry.ts",
+    "./Operations": "./src/Operations.ts",
+    "./Render": "./src/Render.ts",
+    "./Studio": "./src/Studio.ts",
+    "./experimental/Lens": "./src/experimental/Lens.ts",
+    "./experimental/ValueNames": "./src/experimental/ValueNames.ts",
+    "./experimental/Values": "./src/experimental/Values.ts",
+    "./experimental/Widgets": "./src/experimental/Widgets.ts",
+    "./Workspace": "./src/Workspace.ts",
+    "./View": "./src/View.ts"
   },
   "scripts": {
     "test": "vp test"
   },
   "dependencies": {
-    "zod": "catalog:"
+    "@marimo-team/host-protocol": "file:../../vendor/host-protocol",
+    "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   }

@@ -2,21 +2,44 @@
   "name": "marimo-studio-workspace",
   "private": true,
   "type": "module",
+  "scripts": {
+    "bootstrap": "pnpm install --frozen-lockfile --filter @marimo-studio/scripts && node scripts/setup.ts",
+    "build": "pnpm --filter @marimo-studio/outputs build && pnpm --filter @marimo-studio/browser build && pnpm --filter @marimo-studio/hosts build && node scripts/package.ts assets",
+    "format": "node scripts/check.ts format",
+    "lint": "node scripts/check.ts lint",
+    "typecheck": "node scripts/check.ts typecheck",
+    "test": "pnpm test:python && pnpm test:frontend",
+    "test:python": "node scripts/test-python.ts --parallel",
+    "test:frontend": "vp run --filter \"@marimo-studio/*\" test --maxWorkers=2",
+    "test:tear": "pixi run vp run --filter \"@marimo-studio/*\" test:tear",
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "e2e": "pnpm build && pnpm --filter @marimo-studio/e2e e2e",
+    "docs:build": "pnpm build && pnpm --filter @marimo-studio/docs build",
+    "docs:dev": "pnpm --filter @marimo-studio/docs dev",
+    "docs:preview": "pnpm --filter @marimo-studio/docs preview",
+    "package": "pnpm build && node scripts/package.ts build && node scripts/package.ts verify",
+    "protocol:generate": "node scripts/protocol.ts generate"
+  },
   "devDependencies": {
+    "@cloudflare/oxlint-config": "catalog:",
+    "@effect/tsgo": "catalog:",
     "@oxlint/plugins": "catalog:",
     "@types/node": "catalog:",
     "@types/picomatch": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "picomatch": "catalog:",
     "portless": "catalog:",
     "typescript": "catalog:",
-    "vite": "npm:@voidzero-dev/vite-plus-core@1.0.0",
+    "vite": "catalog:",
     "vite-plus": "catalog:",
     "yaml": "catalog:"
   },
   "engines": {
     "node": "^26.15.1"
   },
-  "packageManager": "pnpm@11.28.2+sha512.755ce2fe3c05bfd7bb412b42aff3c5c55cd38c529c6eca810475497ae36746c571e4b6e1814e6e7e4b97d7ee864b8a0e44673c3b297a50e0ac28771c5ce15d27"
+  "packageManager": "pnpm@11.28.2+sha512.755ce2fe3c05bfd7bb412b42aff3c5c55cd38c529c6eca810475497ae36746c571e4b6e1814e6e7e4b97d7ee864b8a0e44673c3b297a50e0ac28771c5ce15d27",
+  "marimo": {
+    "version": "0.26.0",
+    "revision": "36cee2261f84000f8a50617f93fc049d81af5cd8"
+  }
 }

@@ -1,8 +1,11 @@
+import type { AddressInfo } from "node:net";
+
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { onTestFinished, test } from "vite-plus/test";
 
 interface PullRequest {
@@ -29,9 +32,17 @@ interface WorkflowRun {
   readonly html_url: string;
 }
 
-const resolver = join(import.meta.dirname, "resolve.sh");
-const selector = join(import.meta.dirname, "select.ts");
-const gate = join(import.meta.dirname, "../../../scripts/check-workflow-results.sh");
+/** What the fake GitHub API answers. A missing route answers 500. */
+interface GitHub {
+  readonly pulls?: ReadonlyArray<PullRequest>;
+  readonly headPulls?: ReadonlyArray<PullRequest>;
+  readonly baseRuns?: ReadonlyArray<WorkflowRun>;
+  readonly runs?: ReadonlyArray<WorkflowRun>;
+  readonly artifacts?: ReadonlyArray<string>;
+}
+
+const resolver = join(import.meta.dirname, "resolve.ts");
+const repository = "marimo-team/marimo-studio";
 const mergedTree = "a".repeat(40);
 const headSha = "b".repeat(40);
 
@@ -44,7 +55,7 @@ const pull = (overrides: Partial<PullRequest> = {}): PullRequest => ({
     label: "marimo-team:topic",
     ref: "topic",
     sha: headSha,
-    repo: { full_name: "marimo-team/marimo-studio" },
+    repo: { full_name: repository },
   },
   ...overrides,
 });
@@ -56,198 +67,186 @@ const workflowRun = (overrides: Partial<WorkflowRun> = {}): WorkflowRun => ({
   created_at: "2026-09-05T00:00:00Z",
   run_attempt: 1,
   head_branch: "topic",
-  head_repository: { full_name: "marimo-team/marimo-studio" },
+  head_repository: { full_name: repository },
   html_url: "https://example.test/run/91",
   ...overrides,
 });
 
-const fakeCommand = async (directory: string, name: string, source: string) => {
-  const path = join(directory, name);
-  await writeFile(path, source, "utf8");
-  await chmod(path, 0o755);
+const merged: GitHub = {
+  pulls: [pull()],
+  headPulls: [pull()],
+  baseRuns: [workflowRun({ head_branch: "main" })],
+  runs: [workflowRun()],
+  artifacts: [`pr-validation-tree-${mergedTree}`],
 };
 
-const runResolver = async (overrides: NodeJS.ProcessEnv = {}) => {
-  const directory = await mkdtemp(join(tmpdir(), "pr-validation-test-"));
-  onTestFinished(() => rm(directory, { force: true, recursive: true }));
-  const output = join(directory, "output");
-  const summary = join(directory, "summary");
-  await fakeCommand(
-    directory,
-    "gh",
-    `#!/usr/bin/env node
-const args = process.argv.slice(2).join(" ");
-if (process.env.FAIL_API && args.includes(process.env.FAIL_API)) process.exit(1);
-let value;
-if (args.includes("/commits/") && args.endsWith("/pulls")) value = process.env.PULLS_JSON;
-else if (args.includes("/pulls") && args.includes("state=all")) value = process.env.HEAD_PULLS_JSON;
-else if (args.includes("/actions/workflows/") && args.includes("event=push")) value = process.env.BASE_RUNS_JSON;
-else if (args.includes("/actions/workflows/")) value = process.env.RUNS_JSON;
-else if (args.includes("/actions/runs/") && args.endsWith("/artifacts")) value = process.env.ARTIFACTS_JSON;
-else if (args.includes("/actions/artifacts/") && args.endsWith("/zip")) value = "archive";
-else process.exit(2);
-process.stdout.write(value ?? "");
-`,
-  );
-  await fakeCommand(
-    directory,
-    "git",
-    `#!/usr/bin/env node
-process.stdout.write(process.env.MERGED_TREE + "\\n");
-`,
-  );
-  await fakeCommand(
-    directory,
-    "unzip",
-    `#!/usr/bin/env node
-process.stdout.write(process.env.TESTED_TREE + "\\n");
-`,
-  );
+type Body =
+  | ReadonlyArray<PullRequest>
+  | { readonly workflow_runs: ReadonlyArray<WorkflowRun> }
+  | { readonly artifacts: ReadonlyArray<{ readonly name: string; readonly expired: boolean }> };
 
-  const selectedPull = pull();
-  const environment = {
-    ...process.env,
-    PATH: `${directory}:${process.env.PATH}`,
-    // A pull request run sets GITHUB_BASE_REF to its base branch, which a push
-    // leaves unset. Cases that need a base ref set it themselves.
-    GITHUB_BASE_REF: "",
-    GITHUB_EVENT_NAME: "push",
-    VALIDATION_BASE_SHA: "e".repeat(40),
-    GITHUB_OUTPUT: output,
-    GITHUB_REF: "refs/heads/main",
-    GITHUB_REF_NAME: "main",
-    GITHUB_REPOSITORY: "marimo-team/marimo-studio",
-    GITHUB_SHA: selectedPull.merge_commit_sha,
-    GITHUB_STEP_SUMMARY: summary,
-    VALIDATION_WORKFLOW: "e2e.yml",
-    PULLS_JSON: JSON.stringify([selectedPull]),
-    HEAD_PULLS_JSON: JSON.stringify([selectedPull]),
-    RUNS_JSON: JSON.stringify({ workflow_runs: [workflowRun()] }),
-    BASE_RUNS_JSON: JSON.stringify({
-      workflow_runs: [workflowRun({ head_branch: "main" })],
-    }),
-    ARTIFACTS_JSON: JSON.stringify({
-      artifacts: [{ id: 12, name: "pr-validation-tree", expired: false, size_in_bytes: 41 }],
-    }),
-    MERGED_TREE: mergedTree,
-    TESTED_TREE: mergedTree,
-    ...overrides,
-  };
-  const result = spawnSync("bash", [resolver], { encoding: "utf8", env: environment });
-  const validation = await readFile(output, "utf8");
-  const explanation = await readFile(summary, "utf8");
-  const selectedOutput = join(directory, "selected");
-  const selected = spawnSync(process.execPath, [selector], {
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      GITHUB_OUTPUT: selectedOutput,
-      VALIDATION_MODE: validation.trim().split("=")[1],
-      VALIDATION_FILTERS: JSON.stringify(["python", "browser"]),
-      PATH_FILTERS_JSON: JSON.stringify({ python: "false", browser: "false" }),
-    },
+/** The body the fake GitHub API answers for `url`, or `undefined` for a 500. */
+const answer = (github: GitHub, url: URL): Body | undefined => {
+  const route = url.pathname.replace(`/repos/${repository}/`, "");
+  if (route.startsWith("commits/") && route.endsWith("/pulls")) {
+    return github.pulls;
+  }
+  if (route === "pulls") {
+    return github.headPulls;
+  }
+  if (route.startsWith("actions/workflows/")) {
+    const runs = url.searchParams.get("event") === "push" ? github.baseRuns : github.runs;
+    return runs && { workflow_runs: runs };
+  }
+  if (route.endsWith("/artifacts")) {
+    return (
+      github.artifacts && {
+        artifacts: github.artifacts
+          .filter((name) => name === url.searchParams.get("name"))
+          .map((name) => ({ name, expired: false })),
+      }
+    );
+  }
+  return undefined;
+};
+
+/** Serve `github` on a port the operating system picks. */
+const serve = async (github: GitHub) => {
+  const server = createServer((request, response) => {
+    const body = answer(github, new URL(request.url ?? "/", "http://localhost"));
+    response.writeHead(body === undefined ? 500 : 200, { "content-type": "application/json" });
+    response.end(JSON.stringify(body ?? {}));
   });
-  assert.equal(selected.status, 0, selected.stderr);
-  const requirements = Object.fromEntries(
-    (await readFile(selectedOutput, "utf8"))
-      .trim()
-      .split("\n")
-      .map((line): [string, string] => {
-        const [name, required] = line.split("=");
-        return [name, required];
+  await new Promise<void>((listening) => {
+    server.listen(0, "127.0.0.1", listening);
+  });
+  onTestFinished(
+    () =>
+      new Promise<void>((closed) => {
+        server.close(() => closed());
       }),
   );
-  const check = (results: Readonly<Record<string, string>>) =>
-    spawnSync(
-      "bash",
-      [
-        gate,
-        "changes",
-        "true",
-        "success",
-        ...Object.entries(requirements).flatMap(([name, required]) => [
-          name,
-          required,
-          results[name],
-        ]),
-      ],
-      { encoding: "utf8" },
-    ).status;
-  assert.equal(result.status, 0, result.stderr);
-  return { check, explanation, requirements, validation };
+  // SAFETY: a server listening on a TCP host and port reports an AddressInfo.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 };
 
-test("reuses a successful run whose tested tree matches main", async () => {
-  const result = await runResolver();
-  assert.equal(result.validation, "mode=reuse\n");
-  assert.match(result.explanation, /passed e2e\.yml for Git tree/);
+/** The step outputs and summary that one resolver run records. */
+interface Resolved {
+  readonly mode: string | undefined;
+  readonly tree: string | undefined;
+  readonly treeFile: string | undefined;
+  readonly explanation: string;
+}
+
+const resolve = async (github: GitHub, environment: NodeJS.ProcessEnv = {}): Promise<Resolved> => {
+  const directory = await mkdtemp(join(tmpdir(), "pr-validation-test-"));
+  onTestFinished(() => rm(directory, { force: true, recursive: true }));
+  // `git rev-parse <revision>^{tree}` answers the tree of the checkout.
+  await writeFile(join(directory, "git"), '#!/bin/sh\necho "$GIT_TREE"\n');
+  await chmod(join(directory, "git"), 0o755);
+  const output = join(directory, "output");
+  const summary = join(directory, "summary");
+  await writeFile(output, "");
+  await writeFile(summary, "");
+  const api = await serve(github);
+  const status = await new Promise<number | null>((exited) => {
+    spawn(process.execPath, [resolver], {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        PATH: `${directory}${delimiter}${process.env.PATH}`,
+        GIT_TREE: mergedTree,
+        GH_TOKEN: "token",
+        // A pull request run sets GITHUB_BASE_REF to its base branch, which a
+        // push leaves unset. Cases that need a base ref set it themselves.
+        GITHUB_BASE_REF: "",
+        GITHUB_EVENT_NAME: "push",
+        GITHUB_OUTPUT: output,
+        GITHUB_REF: "refs/heads/main",
+        GITHUB_REF_NAME: "main",
+        GITHUB_REPOSITORY: repository,
+        GITHUB_SHA: pull().merge_commit_sha,
+        GITHUB_STEP_SUMMARY: summary,
+        RUNNER_TEMP: directory,
+        VALIDATION_BASE_SHA: "e".repeat(40),
+        VALIDATION_WORKFLOW: "platforms.yml",
+        GITHUB_API_URL: api,
+        ...environment,
+      },
+    }).on("exit", exited);
+  });
+  assert.equal(status, 0);
+  const outputs = new Map(
+    (await readFile(output, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => {
+        const separator = line.indexOf("=");
+        return [line.slice(0, separator), line.slice(separator + 1)] as const;
+      }),
+  );
+  return {
+    mode: outputs.get("mode"),
+    tree: outputs.get("tree"),
+    treeFile: outputs.get("tree-file"),
+    explanation: await readFile(summary, "utf8"),
+  };
+};
+
+const pullRequest = { GITHUB_EVENT_NAME: "pull_request", GITHUB_BASE_REF: "main" };
+
+test("a main push reuses the run whose tested tree matches the merged tree", async () => {
+  const result = await resolve(merged);
+  assert.equal(result.mode, "reuse");
+  assert.match(result.explanation, /passed platforms\.yml for Git tree/);
 });
 
-test("pull requests validate changed files against a successful base", async () => {
-  const result = await runResolver({ GITHUB_EVENT_NAME: "pull_request", GITHUB_BASE_REF: "main" });
-  assert.equal(result.validation, "mode=changed\n");
+test("a pull request validates its changed files and records its tested tree", async () => {
+  const result = await resolve(merged, pullRequest);
+  assert.equal(result.mode, "changed");
+  assert.equal(result.tree, mergedTree);
+  assert.equal((await readFile(result.treeFile ?? "", "utf8")).trim(), mergedTree);
   assert.match(result.explanation, /comparison base passed/);
 });
 
-test("a different tested tree falls back to main validation", async () => {
-  const result = await runResolver({ TESTED_TREE: "d".repeat(40) });
-  assert.equal(result.validation, "mode=changed\n");
+test("a main push whose pull request tested another tree validates its changed files", async () => {
+  const result = await resolve({ ...merged, artifacts: [`pr-validation-tree-${"d".repeat(40)}`] });
+  assert.equal(result.mode, "changed");
   assert.match(result.explanation, /tested a different Git tree/);
 });
 
-test("a failed latest run falls back to main validation", async () => {
-  const result = await runResolver({
-    RUNS_JSON: JSON.stringify({ workflow_runs: [workflowRun({ conclusion: "failure" })] }),
-  });
-  assert.equal(result.validation, "mode=changed\n");
-  assert.match(result.explanation, /no successful e2e\.yml run/);
+test("a failed pull request run validates the changed files after merge", async () => {
+  const result = await resolve({ ...merged, runs: [workflowRun({ conclusion: "failure" })] });
+  assert.equal(result.mode, "changed");
+  assert.match(result.explanation, /no successful platforms\.yml run/);
 });
 
-test("a failed previous main run forces complete validation", async () => {
-  const result = await runResolver({
-    BASE_RUNS_JSON: JSON.stringify({
-      workflow_runs: [workflowRun({ head_branch: "main", conclusion: "failure" })],
-    }),
-  });
-  assert.equal(result.validation, "mode=full\n");
-  assert.deepEqual(result.requirements, { python: "true", browser: "true" });
-  assert.equal(result.check({ python: "success", browser: "success" }), 0);
-  assert.notEqual(result.check({ python: "skipped", browser: "skipped" }), 0);
-  assert.notEqual(result.check({ python: "failure", browser: "success" }), 0);
-  assert.match(result.explanation, /comparison base has no successful e2e\.yml run/);
+test("a failed base run requires complete validation", async () => {
+  const failed = [workflowRun({ head_branch: "main", conclusion: "failure" })];
+  const result = await resolve({ ...merged, baseRuns: failed });
+  assert.equal(result.mode, "full");
+  assert.match(result.explanation, /comparison base has no successful platforms\.yml run/);
 });
 
-test("an unavailable base requires every contract for an unrelated pull request", async () => {
-  const result = await runResolver({
-    GITHUB_EVENT_NAME: "pull_request",
-    GITHUB_BASE_REF: "main",
-    FAIL_API: "event=push",
-  });
-  assert.equal(result.validation, "mode=full\n");
-  assert.notEqual(result.check({ python: "skipped", browser: "skipped" }), 0);
+test("an unreadable base requires complete validation", async () => {
+  const result = await resolve({ ...merged, baseRuns: undefined }, pullRequest);
+  assert.equal(result.mode, "full");
+  assert.equal(result.tree, mergedTree);
 });
 
-test("a validated base permits unchanged contracts to be skipped", async () => {
-  const result = await runResolver({ GITHUB_EVENT_NAME: "pull_request", GITHUB_BASE_REF: "main" });
-  assert.deepEqual(result.requirements, { python: "false", browser: "false" });
-  assert.equal(result.check({ python: "skipped", browser: "skipped" }), 0);
+test("workflows that publish artifacts validate changes after a successful base", async () => {
+  const result = await resolve(merged, { VALIDATION_REUSE: "false" });
+  assert.equal(result.mode, "changed");
 });
 
-test("artifact-producing workflows validate changes after a successful base", async () => {
-  const result = await runResolver({ VALIDATION_REUSE: "false" });
-  assert.equal(result.validation, "mode=changed\n");
-});
-
-test("duplicate head ownership falls back to main validation", async () => {
-  const selected = pull();
-  const result = await runResolver({
-    HEAD_PULLS_JSON: JSON.stringify([selected, pull({ number: 8 })]),
-  });
-  assert.equal(result.validation, "mode=changed\n");
+test("a head commit that several pull requests share validates after merge", async () => {
+  const result = await resolve({ ...merged, headPulls: [pull(), pull({ number: 8 })] });
+  assert.equal(result.mode, "changed");
   assert.match(result.explanation, /does not uniquely own its head commit/);
 });
 
-test("fork pull requests fall back to main validation", async () => {
+test("a fork pull request validates after merge", async () => {
   const fork = pull({
     head: {
       label: "contributor:topic",
@@ -256,52 +255,35 @@ test("fork pull requests fall back to main validation", async () => {
       repo: { full_name: "contributor/marimo-studio" },
     },
   });
-  const result = await runResolver({ PULLS_JSON: JSON.stringify([fork]) });
-  assert.equal(result.validation, "mode=changed\n");
+  const result = await resolve({ ...merged, pulls: [fork] });
+  assert.equal(result.mode, "changed");
   assert.match(result.explanation, /comes from another repository/);
 });
 
-test("missing artifacts fall back to main validation", async () => {
-  const result = await runResolver({ ARTIFACTS_JSON: JSON.stringify({ artifacts: [] }) });
-  assert.equal(result.validation, "mode=changed\n");
-  assert.match(result.explanation, /no unique tested-tree artifact/);
-});
-
-test("GitHub API failures fall back to main validation", async () => {
-  const result = await runResolver({ FAIL_API: "event=pull_request" });
-  assert.equal(result.validation, "mode=changed\n");
+test("unreadable pull request evidence validates after merge", async () => {
+  const result = await resolve({ ...merged, runs: undefined });
+  assert.equal(result.mode, "changed");
   assert.match(result.explanation, /workflow evidence could not be read/);
 });
 
-test("a running base keeps changed-file validation when the workflow allows it", async () => {
-  const running = JSON.stringify({
-    workflow_runs: [workflowRun({ head_branch: "main", status: "in_progress", conclusion: null })],
-  });
-  const pending = await runResolver({
-    GITHUB_EVENT_NAME: "pull_request",
-    GITHUB_BASE_REF: "main",
-    BASE_RUNS_JSON: running,
-    VALIDATION_PENDING: "changed",
-  });
-  assert.equal(pending.validation, "mode=changed\n");
-  assert.match(pending.explanation, /still running e2e\.yml/);
+test("a running base validates changed files only when the workflow allows it", async () => {
+  const running = [workflowRun({ head_branch: "main", status: "in_progress", conclusion: null })];
+  const pending = await resolve(
+    { ...merged, baseRuns: running },
+    { ...pullRequest, VALIDATION_PENDING: "changed" },
+  );
+  assert.equal(pending.mode, "changed");
+  assert.match(pending.explanation, /still running platforms\.yml/);
 
-  const strict = await runResolver({
-    GITHUB_EVENT_NAME: "pull_request",
-    GITHUB_BASE_REF: "main",
-    BASE_RUNS_JSON: running,
-  });
-  assert.equal(strict.validation, "mode=full\n");
+  const strict = await resolve({ ...merged, baseRuns: running }, pullRequest);
+  assert.equal(strict.mode, "full");
 });
 
-test("a failed base still requires complete validation when pending bases are allowed", async () => {
-  const result = await runResolver({
-    GITHUB_EVENT_NAME: "pull_request",
-    GITHUB_BASE_REF: "main",
-    VALIDATION_PENDING: "changed",
-    BASE_RUNS_JSON: JSON.stringify({
-      workflow_runs: [workflowRun({ head_branch: "main", conclusion: "failure" })],
-    }),
-  });
-  assert.equal(result.validation, "mode=full\n");
+test("a failed base requires complete validation even when pending bases are allowed", async () => {
+  const failed = [workflowRun({ head_branch: "main", conclusion: "failure" })];
+  const result = await resolve(
+    { ...merged, baseRuns: failed },
+    { ...pullRequest, VALIDATION_PENDING: "changed" },
+  );
+  assert.equal(result.mode, "full");
 });

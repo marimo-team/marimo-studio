@@ -1,15 +1,15 @@
 """Keep immutable artifact revisions alive for every active reader.
 
 A lease promises that an artifact revision will remain available until its
-reader finishes. Browser responses, presentation snapshots, static exports,
-and retained page history may therefore keep an older revision after a new
-build publishes. That promise also applies across Studio processes, so pruning
+reader finishes. Browser responses, served views, validation snapshots, and
+static exports may therefore keep an older revision after a new build
+publishes. That promise also applies across Studio processes, so pruning
 skips the revision and view removal or rename rejects while readers are active.
 
 Reads verify manifest membership, size, and digest before bytes reach a
-consumer. The lease lets server delivery report a damaged revision and mark
+consumer. The lease lets the gateway report a damaged revision and mark
 matching publications stale for a rebuild. Studio keeps a revision while a
-build profile, browser, presentation, or export still uses it, then removes it
+build profile, browser, served view, or export still uses it, then removes it
 after the final lease closes.
 """
 
@@ -21,7 +21,7 @@ import os
 import re
 import tempfile
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -42,6 +42,7 @@ from marimo_studio._artifacts.paths import (
 )
 from marimo_studio._artifacts.records import ArtifactFile, ViewArtifact, ViewBuildState
 from marimo_studio._artifacts.repository import (
+    read_artifact_revision,
     read_profile_state,
     read_published_artifact,
     revision_root,
@@ -54,7 +55,6 @@ from marimo_studio._workspace.mutation_lock import (
 )
 from marimo_studio._workspace.project_manifest import CatalogProject
 from marimo_studio.errors import ConfigurationError, ViewInUseError
-from marimo_studio.errors._internal import ArtifactIntegrityError
 from marimo_studio.view_providers import (
     BuildProfile,
     ProjectDiagnostic,
@@ -65,6 +65,12 @@ _DIGEST = re.compile(r"[0-9a-f]{64}")
 _PIN = re.compile(r"([1-9][0-9]*)-([0-9a-f]{32})")
 _QUARANTINE = re.compile(r"([0-9a-f]{64})-([0-9a-f]{32})")
 _STREAM_CHUNK_SIZE = 64 * 1024
+
+
+class ArtifactIntegrityError(ConfigurationError):
+    """Published artifact bytes do not match their immutable identity."""
+
+    code = "artifact-integrity-failed"
 
 
 def _integrity_error(path: PurePosixPath) -> ArtifactIntegrityError:
@@ -320,7 +326,7 @@ def prune_artifacts(project: CatalogProject) -> None:
 
 
 @contextmanager
-def artifact_exclusion_guard(project: CatalogProject) -> Iterator[None]:
+def artifact_exclusion_guard(project: CatalogProject) -> Generator[None]:
     """Block new leases and reject a view move while another process owns one."""
     with (
         view_mutation_lock(project.root.parent, project.name),
@@ -592,12 +598,20 @@ class ArtifactLease:
             )
 
     def record_corruption(self, error: ArtifactIntegrityError) -> None:
-        """Mark publications that need rebuilding after integrity failure."""
+        """Mark the publications of a damaged revision stale.
+
+        A read can fail on bytes that a build has since repaired, so the
+        revision is verified again first. Only a ``published`` receipt turns
+        ``stale``. A ``building`` receipt belongs to the build that holds the
+        build lock, and a ``failed`` or ``stale`` receipt already asks for a
+        rebuild and keeps its own diagnostics.
+        """
+        revision = self.artifact.artifact_revision
         with self._lock:
             if self._owner is None:
                 return
             with artifact_lock(self.project, create=False) as acquired:
-                if not acquired:
+                if not acquired or _revision_intact(self.project, revision):
                     return
                 for profile in ("development", "production"):
                     try:
@@ -606,9 +620,9 @@ class ArtifactLease:
                         continue
                     if (
                         state is None
+                        or state.build.phase != "published"
                         or state.published is None
-                        or state.published.artifact_revision
-                        != self.artifact.artifact_revision
+                        or state.published.artifact_revision != revision
                     ):
                         continue
                     diagnostic = ProjectDiagnostic(
@@ -644,14 +658,6 @@ class ArtifactLease:
             raise ArtifactIntegrityError(
                 "Artifact file tree does not match its manifest"
             )
-
-    def verify_membership(self) -> None:
-        """Require the physical file tree to match the artifact manifest paths."""
-        with self._lock:
-            if self._owner is None:
-                raise RuntimeError("Artifact lease is closed")
-            self._ensure_live_locked()
-            self._verify_membership_locked()
 
     def verify(self) -> None:
         """Verify membership, sizes, and digests for the leased artifact tree."""
@@ -725,6 +731,13 @@ class LeasedArtifactFile:
             self.stream.close()
         finally:
             self.lease.close()
+
+
+def _revision_intact(project: CatalogProject, artifact_revision: str) -> bool:
+    try:
+        return read_artifact_revision(project, artifact_revision) is not None
+    except (OSError, ConfigurationError):
+        return False
 
 
 def lease_artifact_locked(
