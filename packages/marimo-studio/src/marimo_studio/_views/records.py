@@ -337,7 +337,7 @@ class ViewInspection:
             "freshness": self.freshness,
             "build": self.build.to_dict() if self.build is not None else None,
             "root": str(self.root),
-            "generation": self.generation,
+            "view_generation": self.generation,
             "catalog_generation": self.catalog_generation,
             "project_revision": self.project_revision,
             "published_project_revision": self.published_project_revision,

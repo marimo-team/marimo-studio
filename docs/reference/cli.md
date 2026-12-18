@@ -649,7 +649,7 @@ dashboard
   latest attempt published
 ```
 
-With `--json`, the output also includes `files`, `generation`,
+With `--json`, the output also includes `files`, `view_generation`,
 `catalog_generation`, and `publication_hold`.
 
 **Errors:** `view-not-found`, `configuration-error`.
@@ -707,7 +707,7 @@ document revision, catalog generation, and view generation still match.
 | `--view-generation GENERATION`    | Required | 64-character lowercase hex view generation from `view read --json`    |
 | `--from FILE\|-`                  | Required | Replacement UTF-8 file path, or `-` to read from standard input       |
 | `--target PATH`                   | Optional | Notebook, project directory, or `pyproject.toml`                      |
-| `--json`                          | Flag     | Writes the updated document record to stdout                          |
+| `--json`                          | Flag     | Writes `path`, the new `revision`, `catalog_generation`, and `view_generation` to stdout, ready for the next write |
 
 Replace the three abbreviated identifiers with the full values returned by
 [`view read --json`](#view-read).
