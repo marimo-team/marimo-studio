@@ -8,9 +8,17 @@ from typing import Any
 import pytest
 from click.testing import CliRunner
 
+from marimo_studio._cli.environment import SANDBOX_ENV
 from marimo_studio._cli.main import cli
 from marimo_studio._filesystem.files import FileTree, Snapshot
 from marimo_studio.errors import ConfigurationError
+
+
+@pytest.fixture(autouse=True)
+def in_notebook_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the checks in this interpreter, as inside the notebook's script
+    environment Studio re-enters."""
+    monkeypatch.setenv(SANDBOX_ENV, "1")
 
 
 @pytest.fixture
@@ -462,3 +470,56 @@ def test_dependency_doctor_flags_pixi_git_sources_for_verification(
         issue for issue in report["issues"] if issue["code"] == "unverified-source"
     )
     assert "click" in unverified["message"]
+
+
+def test_dependency_doctor_checks_a_script_notebook_in_its_script_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notebook = tmp_path / "analysis.py"
+    notebook.write_text(
+        '# /// script\n# dependencies = ["marimo"]\n# ///\nimport marimo\n'
+    )
+    monkeypatch.delenv(SANDBOX_ENV)
+    entered: list[Path] = []
+
+    def run_in_environment(target: Any, _arguments: list[str]) -> int:
+        entered.append(target.notebook)
+        return 0
+
+    monkeypatch.setattr(
+        "marimo_studio._cli.commands.doctor.run_in_environment", run_in_environment
+    )
+
+    result = CliRunner().invoke(
+        cli, ["doctor", "--dependencies", "--target", str(notebook), "--json"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert entered == [notebook.resolve()]
+
+
+def test_dependency_doctor_names_the_environment_it_checked(tmp_path: Path) -> None:
+    script = tmp_path / "script.py"
+    script.write_text(
+        '# /// script\n# dependencies = ["absent-studio-fixture"]\n# ///\n'
+        "import absent_module_for_studio_test\n"
+    )
+    plain = tmp_path / "plain.py"
+    plain.write_text("import absent_module_for_studio_test\n")
+
+    reports = [
+        json.loads(
+            CliRunner()
+            .invoke(cli, ["doctor", "--dependencies", "--target", str(path), "--json"])
+            .stdout
+        )
+        for path in (script, plain)
+    ]
+
+    assert [report["environment"] for report in reports] == ["script", "current"]
+    hints = [
+        {issue["code"]: issue.get("hint") for issue in report["issues"]}
+        for report in reports
+    ]
+    assert "PEP 723 dependencies" in hints[0]["missing-import"]
+    assert "environment that runs marimo" in hints[1]["missing-import"]

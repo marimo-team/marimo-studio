@@ -40,7 +40,7 @@ def export(
     path: Path,
     output: Path,
     force: bool,
-    command: tuple[str, ...],
+    command: tuple[str, ...] | None,
     marimo_arguments: tuple[str, ...],
     json_output: bool,
 ) -> None:
@@ -57,7 +57,7 @@ def export(
             target,
             output,
             force=force,
-            command=command,
+            command=command or ("marimo",),
             arguments=marimo_arguments,
         )
     )

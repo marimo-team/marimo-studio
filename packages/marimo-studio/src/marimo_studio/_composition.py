@@ -730,8 +730,10 @@ async def _open_session(http: httpx.AsyncClient, link: str) -> None:
 def _missing_program(program: str) -> ConfigurationError:
     return _hinted(
         f"{program!r} is not on PATH.",
-        "Pass --marimo the full command that runs marimo with the notebook's "
-        'packages, such as --marimo "uv run --with marimo --with pandas marimo".',
+        "List marimo and the notebook's packages in its PEP 723 script block, "
+        "and Studio starts marimo in that environment with uv. Or pass --marimo "
+        'the command that runs marimo, such as --marimo "uv run --with marimo '
+        '--with pandas marimo".',
     )
 
 

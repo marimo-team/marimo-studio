@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import sys
 from functools import partial
 from pathlib import Path
 
@@ -10,10 +12,19 @@ import click
 
 from marimo_studio._cli.catalog_output import render_provider
 from marimo_studio._cli.dependencies import diagnose_dependencies
-from marimo_studio._cli.diagnostics import json_option
+from marimo_studio._cli.diagnostics import json_option, run_in_environment
+from marimo_studio._cli.environment import (
+    SANDBOX_ENV,
+    script_dependencies,
+    script_environment_required,
+)
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.output import echo_json
-from marimo_studio._cli.targets import resolve_notebook, resolve_tools_notebook
+from marimo_studio._cli.targets import (
+    resolve_environment_target,
+    resolve_notebook,
+    resolve_tools_notebook,
+)
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._views.provider_diagnostics import diagnose_providers
 
@@ -41,19 +52,41 @@ def doctor(
     """Check frontend integrations and starting points.
 
     Name a PROVIDER to check one provider. Pass --dependencies instead to
-    compare a notebook's declared and installed dependencies.
+    compare a notebook's declared and installed dependencies. For a notebook
+    whose PEP 723 script block lists dependencies, Studio checks the
+    environment uv builds from that block, which runs the notebook's kernel.
+    Otherwise it checks the Python that runs Studio.
     """
     if dependencies:
         if provider is not None:
             raise click.UsageError("PROVIDER cannot be combined with --dependencies.")
-        result = diagnose_dependencies(resolve_notebook(target))
+        notebook = resolve_notebook(target)
+        environment = resolve_environment_target(target, notebook)
+        if script_environment_required(environment):
+            raise click.exceptions.Exit(run_in_environment(environment, sys.argv[1:]))
+        script = (
+            os.environ.get(SANDBOX_ENV) == "1"
+            and script_dependencies(notebook) is not None
+        )
+        result = diagnose_dependencies(
+            notebook, environment="script" if script else "current"
+        )
         if json_output:
             echo_json(result.to_dict())
         else:
+            click.echo(
+                "Environment: "
+                + (
+                    "the notebook's PEP 723 script environment"
+                    if script
+                    else "the Python that runs Studio"
+                )
+            )
             click.echo(f"Python: {result.python}")
             click.echo(f"Project: {result.project or 'standalone notebook'}")
             for issue in result.issues:
-                click.echo(f"{issue.code}: {issue.message}")
+                hint = f" {issue.hint}" if issue.hint else ""
+                click.echo(f"{issue.code}: {issue.message}.{hint}")
             if result.ok:
                 click.echo("Dependency declarations and runtime imports agree.")
         if not result.ok:

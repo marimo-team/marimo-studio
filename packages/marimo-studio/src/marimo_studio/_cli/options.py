@@ -61,8 +61,10 @@ runtime_timeout_option = click.option(
 
 
 def _marimo_command(
-    _context: click.Context, _parameter: click.Parameter, value: str
-) -> tuple[str, ...]:
+    _context: click.Context, _parameter: click.Parameter, value: str | None
+) -> tuple[str, ...] | None:
+    if value is None:
+        return None
     try:
         command = tuple(shlex.split(value))
     except ValueError as error:
@@ -75,10 +77,12 @@ def _marimo_command(
 marimo_option = click.option(
     "--marimo",
     "command",
-    default="marimo",
-    show_default=True,
     callback=_marimo_command,
-    help="The command that runs marimo, as one shell-style string.",
+    help=(
+        "The command that runs marimo, as one shell-style string. Defaults to "
+        "marimo in the environment the notebook's PEP 723 script block "
+        "declares when it lists marimo, and to `marimo` on PATH otherwise."
+    ),
 )
 
 

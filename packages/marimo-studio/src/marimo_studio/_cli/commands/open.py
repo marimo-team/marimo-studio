@@ -11,6 +11,7 @@ import click
 
 from marimo_studio import _composition
 from marimo_studio._cli.diagnostics import diagnostics, json_option
+from marimo_studio._cli.environment import marimo_command
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.options import MarimoCommand, attach_option, marimo_option
 from marimo_studio._cli.output import echo_json, render_served, render_site
@@ -54,7 +55,7 @@ def open_(
     bindings: tuple[tuple[str, str, str], ...],
     decisions: tuple[tuple[str, str, str], ...],
     attach: tuple[str, str] | None,
-    command: tuple[str, ...],
+    command: tuple[str, ...] | None,
     marimo_arguments: tuple[str, ...],
     json_output: bool,
 ) -> None:
@@ -100,7 +101,7 @@ def open_(
         anyio.run(
             _serve_site,
             target,
-            command,
+            command or ("marimo",),
             marimo_arguments,
             bound,
             "json" if json_output else "text",
@@ -111,7 +112,7 @@ def open_(
     anyio.run(
         _serve,
         target,
-        command,
+        marimo_command(command, target),
         marimo_arguments,
         "json" if json_output else "text",
         attach,
