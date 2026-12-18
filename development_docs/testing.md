@@ -90,21 +90,22 @@ Each worker starts `marimo-studio open` on `apps/e2e/fixtures/notebook.py`
 with the pinned marimo and reads its links from `--json`. Proxies and static
 servers listen on port 0.
 
-| Spec                                        | Covers                                                                             |
-| ------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `cells.spec.ts`                             | Cell outputs, reruns, errors, duplicate and missing hosts                          |
-| `values.spec.ts`                            | Selectors, declared values, JSON, Arrow, accept lists, readiness, undeclared names |
-| `outputs.spec.ts`                           | marimo's renderer, read-only outputs, relative URLs                                |
-| `controls.spec.ts`                          | Sliders, anywidget, table search, across pages and reloads                         |
-| `page-api.spec.ts`                          | `connect`, `run`, refused operations                                               |
-| `reconnect.spec.ts`                         | Resume by cursor                                                                   |
-| `renders.spec.ts`                           | Typst PDFs, rerenders, regions                                                     |
-| `shell.spec.ts`                             | Views, Source saves, conflicts, failed builds, view creation, layouts              |
-| `origins.spec.ts`                           | Per-view origin isolation                                                          |
-| `export.spec.ts`, `states.spec.ts`          | Exported folders from a static server, recorded state swaps                        |
-| `in-browser.spec.ts`                        | Pyodide outputs, values, controls, and `run()`                                     |
-| `serve-keep.spec.ts`, `serve-strip.spec.ts` | `serve` behind a proxy with and without a path prefix                              |
-| `providers.spec.ts`                         | Each built-in provider's default starter on every host                             |
+| Spec                                            | Covers                                                                                                                                                   |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cells.spec.ts`                                 | Cell outputs, reruns, errors, duplicate and missing hosts                                                                                                |
+| `values.spec.ts`                                | Selectors, declared values, JSON, Arrow, accept lists, readiness, undeclared names                                                                       |
+| `outputs.spec.ts`                               | marimo's renderer, read-only outputs, relative URLs                                                                                                      |
+| `controls.spec.ts`                              | Sliders, anywidget, table search, across pages and reloads                                                                                               |
+| `page-api.spec.ts`                              | `connect`, `run`, refused operations                                                                                                                     |
+| `reconnect.spec.ts`                             | Resume by cursor                                                                                                                                         |
+| `renders.spec.ts`                               | Typst PDFs, rerenders, regions                                                                                                                           |
+| `shell.spec.ts`                                 | Views, Source saves, conflicts, failed builds, view creation, layouts                                                                                    |
+| `origins.spec.ts`                               | Per-view origin isolation                                                                                                                                |
+| `export.spec.ts`, `states.spec.ts`              | Exported folders from a static server, recorded state swaps                                                                                              |
+| `in-browser.spec.ts`                            | Pyodide outputs, values, controls, and `run()`                                                                                                           |
+| `serve-keep.spec.ts`, `serve-strip.spec.ts`     | `serve` behind a proxy with and without a path prefix                                                                                                    |
+| `proxied-keep.spec.ts`, `proxied-strip.spec.ts` | Studio in `marimo edit` behind a proxy that drops cookies and rewrites `Origin` and `Host`, below a kept and a stripped prefix, framed by another origin |
+| `providers.spec.ts`                             | Each built-in provider's default starter on every host                                                                                                   |
 
 `providers.spec.ts` creates one view per built-in provider on
 `apps/e2e/fixtures-starters/notebook.py` and checks it through `open`, a

@@ -189,7 +189,10 @@ const transport = (source: string | null, recorded: Recording | null) => {
     );
   }
   const base = source === null ? viewRoot() : sourceRoot(source);
-  return Session.layer({ baseUrl: new URL("api/marimo/v1/", base) });
+  return Session.layer({
+    baseUrl: new URL("api/marimo/v1/", base),
+    headers: Entry.headersOf(document.documentElement),
+  });
 };
 
 const sourceRoot = (source: string): URL => new URL(`sources/${source}/`, viewRoot());
@@ -300,7 +303,12 @@ let stream: ManagedRuntime.ManagedRuntime<
 const viewStream = () =>
   (stream ??= ManagedRuntime.make(
     ViewStream.layer.pipe(
-      Layer.provide(Session.layer({ baseUrl: viewRoot() })),
+      Layer.provide(
+        Session.layer({
+          baseUrl: viewRoot(),
+          headers: Entry.headersOf(document.documentElement),
+        }),
+      ),
       Layer.provideMerge(Layer.succeed(AtomRegistry.AtomRegistry, AtomRegistry.make())),
     ),
   ));

@@ -392,11 +392,11 @@ export const ViewLaunch = Schema.Struct({
   view: ViewName,
   url: Schema.String.annotateKey({
     description:
-      "The launch page on the view's own origin, with a one-time key in\nits fragment, such as\n`http://127.0.0.1:53124/_studio/open?view=report#key=…`.\n",
+      "The launch page on the view's own origin, with a one-time key in\nits fragment, such as\n`http://127.0.0.1:53124/_studio/open?view=report#key=…`, or, when\nStudio serves on the origin of marimo's editor, the view's page below a\npath token, relative to the shell's document, such as\n`../../v/<token>/report/`.\n",
   }),
 }).annotate({
   description:
-    "A link that opens a view in a frame or a tab. The launch page\nredeems the key for the view session, which the view's page and its\nStudio API take, and then shows the view.\n",
+    "A link that opens a view in a frame or a tab. The launch page\nredeems the key for the view session, which the view's page and its\nStudio API take, and then shows the view. A link below a path token\nopens the view directly.\n",
   identifier: "ViewLaunch",
 });
 

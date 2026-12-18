@@ -271,8 +271,9 @@ recording workflow.
 
 ## Environment variables
 
-| Variable                  | Effect                                                                               |
-| ------------------------- | ------------------------------------------------------------------------------------ |
-| `MARIMO_STUDIO_STATE_DIR` | Build state directory for every notebook the process opens                           |
-| `MARIMO_STUDIO_CACHE_DIR` | Absolute path to the per-user provider cache (mode `0700` on POSIX)                  |
-| `XDG_STATE_HOME`          | Base directory for marimo and Studio host discovery records under `marimo/hosts-v1/` |
+| Variable                  | Effect                                                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `MARIMO_STUDIO_STATE_DIR` | Build state directory for every notebook the process opens                                                                 |
+| `MARIMO_STUDIO_ORIGINS`   | Where Studio serves its pages inside `marimo edit`: `loopback` or `editor` ([layouts](../guide/hosted-editors.md#layouts)) |
+| `MARIMO_STUDIO_CACHE_DIR` | Absolute path to the per-user provider cache (mode `0700` on POSIX)                                                        |
+| `XDG_STATE_HOME`          | Base directory for marimo and Studio host discovery records under `marimo/hosts-v1/`                                       |

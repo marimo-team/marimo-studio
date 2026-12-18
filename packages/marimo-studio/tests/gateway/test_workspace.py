@@ -207,8 +207,8 @@ async def test_the_shell_document_loads_studio_s_assets(studio: Studio) -> None:
         script = await http.get("/assets/studio.js")
 
     assert response.status_code == 200
-    assert '<script type="module" src="/assets/studio.js">' in response.text
-    assert 'href="/assets/studio.css"' in response.text
+    assert '<script type="module" src="assets/studio.js">' in response.text
+    assert 'href="assets/studio.css"' in response.text
     assert '<div id="marimo-studio-root">' in response.text
     assert script.text == "export {};"
 

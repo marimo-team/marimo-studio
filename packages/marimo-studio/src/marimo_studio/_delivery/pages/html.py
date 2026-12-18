@@ -72,6 +72,8 @@ RUNTIME_URL = f"{ASSETS_PATH}/{RUNTIME_ENTRY}"
 REVISION_ATTRIBUTE = "data-marimo-studio-revision"
 ROOT_ATTRIBUTE = "data-marimo-studio-root"
 VALUES_ATTRIBUTE = "data-marimo-studio-values"
+HEADERS_ATTRIBUTE = "data-marimo-studio-headers"
+NO_HEADERS: Mapping[str, str] = MappingProxyType({})
 NO_VARIABLES: Mapping[str, str] = MappingProxyType({})
 
 EXPORT_ROOT = "_marimo-studio"
@@ -147,13 +149,14 @@ def runtime_document(
     root: str,
     browser: str | None = None,
     variables: Mapping[str, str] = NO_VARIABLES,
+    headers: Mapping[str, str] = NO_HEADERS,
 ) -> str:
     """Insert the runtime tags right after the document's `<head>` tag, and
     name `revision` and the view's `root` on its `<html>` tag, with the URL
     of the `browser` host's configuration when the notebook runs in the
-    browser, and the variable each declared value reads, from `variables`.
-    `root` and `browser` are relative to the document, and `root` ends in
-    `/`.
+    browser, the variable each declared value reads, from `variables`, and
+    the `headers` every request of the page carries. `root` and `browser`
+    are relative to the document, and `root` ends in `/`.
 
     Raises `ViewProjectError` when the document has no `<head>`.
     """
@@ -161,6 +164,8 @@ def runtime_document(
     if browser is not None:
         attributes[BROWSER_ATTRIBUTE] = browser
     attributes.update(_variables(variables))
+    if headers:
+        attributes[HEADERS_ATTRIBUTE] = json.dumps(dict(headers), separators=(",", ":"))
     # The view's root sits one directory below the gateway's.
     return _inserted(document, runtime_tags(f"{root}..{RUNTIME_URL}"), attributes)
 

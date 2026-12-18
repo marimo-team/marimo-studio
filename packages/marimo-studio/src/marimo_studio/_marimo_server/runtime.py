@@ -5,8 +5,8 @@ starts. `EditorStudio` waits for the record of its own process, then
 composes Studio for each notebook a page of marimo's editor asks for. A
 page asks with a page key that `issue` drew for it when marimo served the
 page, and `exchange` answers that key with where Studio stands for the
-page's notebook: `Opening`, `Opened` with a link that opens the Studio shell
-once, `Unavailable` with the reason, or `Absent` for a page that shows no
+page's notebook: `Opening`, `Opened` with a link that opens the Studio shell,
+`Unavailable` with the reason, or `Absent` for a page that shows no
 notebook, such as the file list of a folder. An exchange that answers
 `Opened` or `Absent` spends the key.
 """
@@ -26,6 +26,7 @@ import msgspec
 from marimo_export.host import HostRecord
 
 from marimo_studio._composition import Attached
+from marimo_studio._gateway.mounted import Mounted
 from marimo_studio._marimo_server.registry import (
     Closed,
     Compositions,
@@ -47,7 +48,8 @@ class Opening(msgspec.Struct, frozen=True, tag="starting", tag_field="state"):
 
 
 class Opened(msgspec.Struct, frozen=True, tag="ready", tag_field="state"):
-    """`shell` opens the Studio shell once."""
+    """`shell` opens the Studio shell: once, on a loopback origin, or
+    relative to the exchange's URL on marimo's origin."""
 
     shell: str
 
@@ -148,6 +150,15 @@ class EditorStudio:
         while len(self._pages) > PAGE_LIMIT:
             self._pages.popitem(last=False)
         return key
+
+    def mounted(self, below: str) -> Mounted | None:
+        """The Studio served on marimo's origin whose token `below`, a raw
+        path below `/_studio/`, names, or None when no Studio that serves
+        now holds it."""
+        for attached in self._compositions.ready():
+            if attached.mounted is not None and attached.mounted.serves(below):
+                return attached.mounted
+        return None
 
     async def exchange(self, key: str, at: str, wait: float) -> Answer | None:
         """Where Studio stands for the notebook of the page with `key`, or

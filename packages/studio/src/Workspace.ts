@@ -105,11 +105,17 @@ export class Service extends Context.Service<Service, Interface>()(
   "@marimo-studio/studio/Workspace/Service",
 ) {}
 
-/** The path of a starter's preview image on the Studio origin. */
+/**
+ * The workspace API's path relative to the shell's document, which works at
+ * the root of the Studio origin and below a path token on another origin.
+ */
+export const API_PATH = `${Api.BASE_PATH.slice(1)}/`;
+
+/** The URL of a starter's preview image, relative to the shell's document. */
 export const starterPreviewPath = (starter: typeof Api.Starter.Type): string | null =>
   starter.preview === null
     ? null
-    : `${Api.BASE_PATH}/starters/${encodeURIComponent(starter.id)}/preview?etag=${encodeURIComponent(starter.preview)}`;
+    : `${API_PATH}starters/${encodeURIComponent(starter.id)}/preview?etag=${encodeURIComponent(starter.preview)}`;
 
 // A document may have no further stream updates after a lost read. Launch
 // links are single use, so each attempt must request a fresh key.
