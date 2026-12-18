@@ -127,14 +127,16 @@ preview frames through the workspace operation `view.launch`.
 | Word       | Operations                                             |
 | ---------- | ------------------------------------------------------ |
 | `values`   | `studio.value.read`                                    |
-| `controls` | `studio.widget.send`, `studio.widget.read`             |
+| `controls` | `studio.widget.send`                                   |
 | `run`      | Runtime start, run, interrupt, cancel, and input reply |
 | `edit`     | Notebook edit and save                                 |
 | `execute`  | `runtime.execute`                                      |
 | `code`     | None: the notebook stream carries cell source          |
 
-Every view also receives the stream operations, and a grant that holds both
-widget operations also holds `studio.lens.read`, the notebook's Lens dock.
+Every view also holds `VIEW_BASE`: the stream operations and
+`studio.widget.read`, since the streams already carry every cell's output and
+a control renders at the value the runtime holds. A grant with `controls`
+also holds `studio.lens.read`, the notebook's Lens dock.
 `grant_for` in `_delivery/published.py` builds a view's `Grant` from its artifact. `ViewOrigin` can cap
 it with an operation set: export grants only reads, plus `studio.widget.send`
 when the view records states, and `serve` withholds `edit` and `execute`. The host surface

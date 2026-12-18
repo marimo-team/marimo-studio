@@ -258,7 +258,8 @@ accept = ["application/json"]
 | `code`     | Receive cell source and tracebacks, live and in an export          |
 
 Starters grant `["run", "controls", "values"]`. Without `controls`, marimo
-controls render read-only and Lens does not appear. An empty `capabilities`
+controls render disabled at the value the runtime holds, and Lens stays
+hidden. An empty `capabilities`
 list makes a read-only view.
 
 A page receives the output, console, and error of the cells its

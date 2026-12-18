@@ -157,6 +157,7 @@ through `_host`.
 | Attached hosts advertise no widget operations | `gateway/test_widgets.py`                                                                         |
 | Emulation stays off other clients' streams    | `gateway/test_frames.py`, `gateway/test_widgets_live.py`, `gateway/test_live.py`                  |
 | Views with `controls` reach the Lens dock     | `gateway/test_lens.py`                                                                            |
+| Every view reads widget state                 | `host/test_host_domain.py`, `gateway/test_widgets.py`                                             |
 | A read says whether marimo-lens imports       | `gateway/test_lens.py`, `gateway/test_lens_live.py`                                               |
 | The Lens program raises no `ImportError`      | `capabilities/test_lens.py`                                                                       |
 | A live Lens read answers and stays private    | `gateway/test_lens_live.py`                                                                       |
