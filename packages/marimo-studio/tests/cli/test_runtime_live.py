@@ -342,3 +342,19 @@ async def test_runtime_commands_run_beside_open_attached_to_marimo_edit(
     assert (validated, report["ok"], inspected) == (0, True, 0)
     assert _ran_summary(result)
     assert host.released()
+
+
+@pytest.mark.anyio
+async def test_a_second_open_attaches_to_the_host_the_first_started(
+    tmp_path: Path,
+) -> None:
+    host = Host(tmp_path, views=("good",))
+
+    with anyio.fail_after(DEADLINE):
+        async with host.opened() as first, host.opened() as second:
+            pass
+
+    assert first["notebook"] is not None
+    assert (second["notebook"], second["controls"]) == (None, False)
+    assert second["controls_reason"]["code"] == "attached-host"
+    assert host.released()
