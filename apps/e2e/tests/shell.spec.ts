@@ -458,3 +458,17 @@ test("a view page opened on its own reloads when its view publishes", async ({ s
     await view.close();
   });
 });
+
+test("a used Studio link tells another browser how to open Studio", async ({ studio, browser }) => {
+  const other = await browser.newContext();
+  const page = await other.newPage();
+  await page.goto(studio.link);
+  const status = page.locator("#status");
+  await expect(status).toContainText("This link was already used.");
+  await expect(status).toContainText(`go to ${studio.shellOrigin}/ in that browser`);
+  await expect(status).toContainText("run it again to print a new link");
+  await other.close();
+  const shell = await studio.shell();
+  await expect(shell.locator('html[data-marimo-studio-state="ready"]')).toBeAttached();
+  await shell.close();
+});

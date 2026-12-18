@@ -59,6 +59,8 @@ export interface Studio {
   readonly origin: (name: string) => string;
   /** The gateway's Studio origin, which serves the shell. */
   readonly shellOrigin: string;
+  /** The Studio link `marimo-studio open` printed, which `context` redeemed. */
+  readonly link: string;
   /** The directory of view `name`, in the worker's copy of the fixtures. */
   readonly viewDirectory: (name: string) => string;
   /** A context whose pages hold the gateway's browser session. */
@@ -338,6 +340,7 @@ export const test = base.extend<{ studio: Studio }, { worker: Studio }>({
         await use({
           origin,
           shellOrigin: studio.origins.studio,
+          link: studio.studio,
           viewDirectory: (name) => join(workspace, "studio", "notebook", name),
           context,
           url,
