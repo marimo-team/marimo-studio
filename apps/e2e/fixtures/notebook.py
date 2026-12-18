@@ -185,5 +185,28 @@ def sketch():
     return (bars,)
 
 
+
+@app.cell
+def kinds(mo):
+    import datetime as _datetime
+
+    mo.vstack(
+        [
+            mo.ui.slider(0, 100, value=20, label="Kind slider"),
+            mo.ui.range_slider(0, 100, value=[10, 30], label="Kind span"),
+            mo.ui.number(0, 100, value=5, label="Kind number"),
+            mo.ui.dropdown(["All", "East"], value="All", label="Kind dropdown"),
+            mo.ui.multiselect(["a", "b"], value=["a"], label="Kind tags"),
+            mo.ui.radio(["fast", "slow"], value="fast", label="Kind mode"),
+            mo.ui.checkbox(value=False, label="Kind check"),
+            mo.ui.switch(value=False, label="Kind toggle"),
+            mo.ui.text(value="hello", label="Kind note"),
+            mo.ui.date(value=_datetime.date(2026, 1, 1), label="Kind day"),
+            mo.ui.button(label="Kind press"),
+        ]
+    )
+    return
+
+
 if __name__ == "__main__":
     app.run()
