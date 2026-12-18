@@ -91,7 +91,7 @@ prefer versioned imports when the same source must rebuild consistently.
 
 ## Work within the HTML project
 
-- Keep the document structure and projection hosts in `index.html`.
+- Keep the document structure and hosts in `index.html`.
 - Keep styles and browser behavior inline for a compact page, or reference CSS
   through `<link rel="stylesheet">` and JavaScript through `<script src>`
   directly from `index.html`. Studio copies these exact `.css`, `.js`, and
@@ -112,7 +112,7 @@ prefer versioned imports when the same source must rebuild consistently.
   the remote module with its attributes, then use
   `export { value as default }` to preserve a default re-export. Enumerate named
   exports or choose a graph-building provider for a wildcard re-export.
-- Keep projection hosts inside `#app-shell`.
+- Keep hosts inside `#app-shell`.
 - Inline project-owned images and fonts with the document. External HTTP URLs
   and `data:` URLs remain available.
 - Use browser APIs for focused interaction. Choose the React or Svelte starter
@@ -120,12 +120,12 @@ prefer versioned imports when the same source must rebuild consistently.
   browser assets.
 
 Studio publishes the entry document and its declared local sources after
-validating the HTML and projection hosts. Treat the built artifact as the
+validating the HTML and hosts. Treat the built artifact as the
 acceptance boundary for the page.
 
 ## Link custom results to notebook inputs
 
-Keep projection hosts explicit in authored source. Custom regions need every
+Keep hosts explicit in authored source. Custom regions need every
 kernel input, a readable label, and a rendering-source reference such as
 `{"path":"index.html"}`. Keep these attributes on authored elements outside
 native output subtrees. Follow the installed Studio skill's
