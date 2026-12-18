@@ -16,6 +16,7 @@ from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.options import (
     MarimoCommand,
     marimo_option,
+    studio_option,
     target_option,
     view_name_argument,
 )
@@ -43,6 +44,7 @@ def _bootstrap_provider_environment(target: Path | None, notebook: Path) -> None
     default="development",
     show_default=True,
 )
+@studio_option
 @json_option
 def build(
     view_name: str,
@@ -95,6 +97,7 @@ def build(
     help="Fail when recording one state takes longer.",
 )
 @marimo_option
+@studio_option
 @json_option
 def export(
     view_name: str,

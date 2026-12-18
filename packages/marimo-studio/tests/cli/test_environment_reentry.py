@@ -14,6 +14,7 @@ from typing import Any, TextIO, cast
 
 import psutil
 import pytest
+import tomlkit
 
 import marimo_studio._cli.environment as environment_module
 from marimo_studio._cli.environment import (
@@ -34,6 +35,7 @@ from marimo_studio._providers.host.registry import ProviderRegistry
 from marimo_studio._views.create import prepare_view
 from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.installation import InvokingDistribution
+from marimo_studio._workspace.metadata import _replace_metadata, read_notebook_metadata
 from marimo_studio.view_providers import ProviderAvailability
 
 from ..provider_test_support import (
@@ -237,6 +239,43 @@ def test_installed_wheel_reentry_installs_the_invoking_wheel(
     assert ("--with", f"marimo-export @ {export.as_uri()}") in pairwise(command)
     assert "--with-editable" not in command
     assert command[command.index("--") + 1 :] == ["python", "-V"]
+
+
+def test_reentry_keeps_the_invoking_wheels_a_notebook_declares_studio_by(
+    notebook_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prepare_view(notebook_path)
+    wheel = tmp_path / f"marimo_studio-{version('marimo-studio')}-py3-none-any.whl"
+    wheel.write_bytes(b"")
+    export = tmp_path / "marimo_export-0.2.2-py3-none-any.whl"
+    # `view create` run by a Studio installed from a wheel declares that wheel.
+    document = read_notebook_metadata(notebook_path) or tomlkit.document()
+    document["dependencies"] = [f"marimo-studio @ {wheel.as_uri()}"]
+    notebook_path.write_text(
+        _replace_metadata(notebook_path.read_text(), notebook_path, document)
+    )
+    installed = {
+        "marimo-studio": InvokingDistribution(
+            "marimo-studio", version("marimo-studio"), url=wheel.as_uri()
+        ),
+        "marimo-export": InvokingDistribution(
+            "marimo-export", "0.2.2", url=export.as_uri()
+        ),
+    }
+    monkeypatch.setattr(environment_module, "package_source_root", lambda: None)
+    monkeypatch.setattr(
+        environment_module, "invoking_studio", lambda: installed["marimo-studio"]
+    )
+    monkeypatch.setattr(environment_module, "invoking_distribution", installed.get)
+    monkeypatch.setattr(environment_module.shutil, "which", lambda _: "/usr/bin/uv")
+
+    command = environment_command(load_studio(notebook_path), ["python", "-V"])
+
+    pairs = list(pairwise(command))
+    assert ("--with", f"marimo-studio @ {wheel.as_uri()}") in pairs
+    assert ("--with", f"marimo-export @ {export.as_uri()}") in pairs
 
 
 # Stands in for the CLI that uv runs in the notebook's environment. It

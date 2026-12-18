@@ -6,6 +6,7 @@ import asyncio
 import os
 import sys
 from functools import partial
+from importlib.metadata import version
 from pathlib import Path
 
 import click
@@ -15,10 +16,14 @@ from marimo_studio._cli.dependencies import diagnose_dependencies
 from marimo_studio._cli.diagnostics import json_option, run_in_environment
 from marimo_studio._cli.environment import (
     SANDBOX_ENV,
+    StudioRun,
+    display_path,
     script_dependencies,
     script_environment_required,
+    studio_run,
 )
 from marimo_studio._cli.help import ColoredCommand
+from marimo_studio._cli.options import studio_option
 from marimo_studio._cli.output import echo_json
 from marimo_studio._cli.targets import (
     resolve_environment_target,
@@ -27,6 +32,8 @@ from marimo_studio._cli.targets import (
 )
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._views.provider_diagnostics import diagnose_providers
+from marimo_studio._workspace.installation import InvokingDistribution, invoking_studio
+from marimo_studio.errors import MarimoStudioError
 
 
 @click.command("doctor", cls=ColoredCommand)
@@ -45,6 +52,7 @@ from marimo_studio._views.provider_diagnostics import diagnose_providers
         "current Studio configuration with --dependencies."
     ),
 )
+@studio_option
 @json_option
 def doctor(
     provider: str | None, dependencies: bool, target: Path | None, json_output: bool
@@ -96,11 +104,13 @@ def doctor(
     report = asyncio.run(
         run_provider_operation(partial(diagnose_providers, provider, notebook))
     )
+    run = _studio_run(target)
     if json_output:
-        echo_json(report.to_dict())
+        echo_json({**report.to_dict(), "studio": run.to_dict()})
     else:
         for record in report.providers:
             render_provider(record.to_dict())
+        _render_studio(run)
     if provider is not None and not all(
         record.loaded
         and record.availability is not None
@@ -108,3 +118,36 @@ def doctor(
         for record in report.providers
     ):
         raise click.exceptions.Exit(1)
+
+
+def _studio_run(target: Path | None) -> StudioRun:
+    """Decide which Studio runs commands for the target, or for the current
+    configuration when it names one."""
+    try:
+        notebook = resolve_notebook(target)
+        return studio_run(resolve_environment_target(target, notebook))
+    except MarimoStudioError:
+        if target is not None:
+            raise
+    invoked = invoking_studio() or InvokingDistribution(
+        "marimo-studio", version("marimo-studio")
+    )
+    return StudioRun(invoked, None, "installed")
+
+
+def _render_studio(run: StudioRun) -> None:
+    click.echo("Studio")
+    invoked = run.to_dict()["invoked"]
+    assert isinstance(invoked, dict)
+    source = f" from {invoked['source']}" if "source" in invoked else ""
+    click.echo(f"  invoked   marimo-studio {invoked['version']}{source}")
+    declared = run.declaration
+    click.echo(
+        "  declared  "
+        + (
+            "nothing"
+            if declared is None
+            else f"{display_path(declared.path)}: {declared.entry}"
+        )
+    )
+    click.echo(f"  runs      {run.explanation()}")

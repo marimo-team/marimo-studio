@@ -172,6 +172,11 @@ class DependencyError(ConfigurationError):
     code = "dependency-error"
     exit_code = 7
 
+    def __init__(self, message: str, *, hint: str | None = None) -> None:
+        super().__init__(message)
+        if hint is not None:
+            self.public_hint = hint
+
 
 class SourceNotFoundError(MarimoStudioError):
     """A requested authored view file is unavailable."""

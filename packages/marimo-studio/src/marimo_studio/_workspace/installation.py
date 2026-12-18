@@ -98,6 +98,14 @@ def distribution_source(
     return InvokingDistribution(name, version, url=url + fragment)
 
 
+def file_url_path(url: str) -> Path | None:
+    """Return the local path of a `file:` URL, or `None` for another scheme."""
+    parsed = urlparse(url.partition("#")[0])
+    if parsed.scheme != "file":
+        return None
+    return _local_path(parsed.netloc, parsed.path)
+
+
 def _local_path(authority: str, path: str) -> Path | None:
     # A network share keeps its host in the URL authority.
     share = authority not in ("", "localhost")

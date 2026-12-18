@@ -10,6 +10,7 @@ from collections.abc import Generator, Mapping
 from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field
 from io import StringIO
+from pathlib import Path
 from threading import Lock
 from typing import TYPE_CHECKING, TextIO
 
@@ -20,8 +21,14 @@ from marimo_studio._cli.environment import (
     _RESULT_CHANNEL_ENV,
     SANDBOX_ENV,
     EnvironmentTarget,
+    StudioRun,
+    choice_hint,
+    display_path,
+    identity,
     run_in_notebook_environment,
+    shell_command,
 )
+from marimo_studio._workspace.installation import InvokingDistribution
 from marimo_studio.errors import DependencyError
 
 if TYPE_CHECKING:
@@ -64,6 +71,9 @@ class DiagnosticStream:
     error_count: int = 0
     result_stream: TextIO | None = None
     diagnostic_stream: TextIO | None = None
+    studio: dict[str, object] | None = None
+    """The declared Studio that runs a re-entered command, which each error
+    it reports names in `details.studio`."""
     _owned_streams: tuple[TextIO, ...] = field(default=(), repr=False)
     _write_lock: Lock = field(default_factory=Lock, repr=False)
 
@@ -175,6 +185,12 @@ class DiagnosticStream:
     def _relay_event(self, event: dict[str, object]) -> None:
         if event.get("event") == "diagnostic" and event["severity"] == "error":
             self.error_count += 1
+            if self.studio is not None:
+                details = event.get("details")
+                event["details"] = {
+                    **(details if isinstance(details, dict) else {}),
+                    "studio": self.studio,
+                }
         self._write(event)
 
     def _relay_plain(self, output: _PlainOutput) -> None:
@@ -430,6 +446,119 @@ def capture_command_output(
                 stream.diagnostic_stream = configured_diagnostics
 
 
+def _forwarded(args: list[str]) -> list[str]:
+    """Drop `--studio` from the arguments a re-entered Studio receives, since
+    a declared Studio can predate the option."""
+    forwarded: list[str] = []
+    skip = False
+    for index, argument in enumerate(args):
+        if argument == "--":
+            forwarded.extend(args[index:])
+            break
+        if skip:
+            skip = False
+        elif argument == "--studio":
+            skip = True
+        elif not argument.startswith("--studio="):
+            forwarded.append(argument)
+    return forwarded
+
+
+def _source(distribution: InvokingDistribution) -> str | None:
+    if distribution.editable is not None:
+        return str(distribution.editable)
+    return distribution.url
+
+
+def _label(distribution: InvokingDistribution, other: InvokingDistribution) -> str:
+    """Name a Studio by version, adding its source when the versions match."""
+    source = _source(distribution)
+    if distribution.version == other.version and source is not None:
+        return f"{distribution.version} from {source}"
+    return distribution.version
+
+
+def _align_command(run: StudioRun) -> str | None:
+    """Return the uv command that declares the invoked Studio in place of the
+    entry that decided this run."""
+    declaration, invoked = run.declaration, run.invoked
+    if declaration is None or invoked.editable is not None:
+        return None
+    requirement = (
+        f"marimo-studio @ {invoked.url}"
+        if invoked.url is not None
+        else f"marimo-studio=={invoked.version}"
+    )
+    path = display_path(declaration.path)
+    scope = (
+        ["--project", str(declaration.path.parent)]
+        if declaration.path.name == "pyproject.toml"
+        and declaration.path.parent.resolve() != Path.cwd().resolve()
+        else []
+        if declaration.path.name == "pyproject.toml"
+        else ["--script", path]
+    )
+    add = shell_command(["uv", "add", *scope, requirement])
+    if invoked.url is None and declaration.entry.endswith("[tool.uv.sources]"):
+        # A version leaves the source in place, so the source goes first.
+        return shell_command(["uv", "remove", *scope, "marimo-studio"]) + f" && {add}"
+    return add
+
+
+def _announce(stream: DiagnosticStream, run: StudioRun, notebook: Path) -> None:
+    """Say which Studio runs the command before it starts."""
+    invoked = run.invoked
+    details: dict[str, object] = {"invoked": identity(invoked)}
+    if run.switches and run.runs is not None and run.declaration is not None:
+        runs = run.runs
+        message = (
+            f"marimo-studio {_label(runs, invoked)} runs this command instead of "
+            f"the invoked {_label(invoked, runs)}, because "
+            f"{run.declaration.describe()}."
+        )
+        hint = choice_hint(invoked)
+        align = _align_command(run)
+        if align is not None:
+            hint += f" To declare the invoked Studio, run `{align}`."
+        details["runs"] = identity(runs)
+        details["declared_by"] = {
+            "path": str(run.declaration.path),
+            "entry": run.declaration.entry,
+        }
+        details["hint"] = hint
+        stream.studio = {
+            "version": runs.version,
+            "declared_by": str(run.declaration.path),
+        }
+        if not stream.emit(
+            code="studio-environment",
+            message=message,
+            severity="info",
+            details=details,
+        ):
+            click.echo(f"{message}\n{hint}", err=True)
+        return
+    details["runs"] = identity(invoked)
+    if run.adds:
+        details["adds"] = list(run.adds)
+        message = (
+            f"marimo-studio {invoked.version} runs this command through uv, "
+            f"which adds {', '.join(run.adds)}."
+        )
+    else:
+        message = (
+            f"marimo-studio {invoked.version} runs this command in the "
+            f"environment uv prepares for {notebook.name}."
+        )
+    if not stream.emit(
+        code="studio-environment",
+        message=message,
+        severity="info",
+        details=details,
+    ):
+        click.echo(message, err=True)
+
+
 def run_in_environment(target: EnvironmentTarget, args: list[str]) -> int:
     """Run the current CLI command in the notebook's uv environment."""
     stream = diagnostics()
@@ -437,7 +566,7 @@ def run_in_environment(target: EnvironmentTarget, args: list[str]) -> int:
     machine_result = stream.format == "jsonl"
     completed = run_in_notebook_environment(
         target,
-        args,
+        _forwarded(args),
         capture_result=machine_result,
         diagnostic_stream=(
             stream.relay_trusted_stream
@@ -445,7 +574,23 @@ def run_in_environment(target: EnvironmentTarget, args: list[str]) -> int:
             else stream.relay_activity_stream
         ),
         process_stream=stream.relay_process_stream,
+        announce=lambda run: _announce(stream, run, target.notebook),
     )
+    run = completed.studio
+    if (
+        completed.returncode
+        and run is not None
+        and run.switches
+        and run.runs is not None
+        and run.declaration is not None
+        and stream.format != "jsonl"
+    ):
+        click.echo(
+            f"marimo-studio {run.runs.version}, which "
+            f"{display_path(run.declaration.path)} declares, reported the error "
+            f"above. {choice_hint(run.invoked)}",
+            err=True,
+        )
     if machine_result and completed.result.strip():
         try:
             json.loads(completed.result)
@@ -466,5 +611,6 @@ def run_in_environment(target: EnvironmentTarget, args: list[str]) -> int:
             message="Notebook environment exited before the command completed",
             severity="error",
             exit_code=exit_code,
+            details=None if stream.studio is None else {"studio": stream.studio},
         )
     return exit_code

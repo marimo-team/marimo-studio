@@ -19,6 +19,7 @@ from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.input import read_source_input
 from marimo_studio._cli.options import (
     owner_generation_type,
+    studio_option,
     target_option,
     view_name_argument,
 )
@@ -64,6 +65,7 @@ def _manifest_unreadable(notebook: Path, view_name: str) -> bool:
 @click.command("inspect", cls=ColoredCommand)
 @view_name_argument
 @target_option
+@studio_option
 @json_option
 def inspect(
     view_name: str,
@@ -97,6 +99,7 @@ def inspect(
 @view_name_argument
 @click.argument("path")
 @target_option
+@studio_option
 @json_option
 def read(
     view_name: str,
@@ -159,6 +162,7 @@ def read(
     metavar="FILE|-",
     help="Read replacement UTF-8 content from a file or standard input.",
 )
+@studio_option
 @json_option
 def write(
     view_name: str,

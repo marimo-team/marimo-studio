@@ -44,7 +44,9 @@ Studio rejects unknown fields with `configuration-error`. Paths resolve from
 the file holding the table, must stay relative, and cannot start with `~`.
 
 [`view create`](cli.md#view-create) adds the block if needed and records
-the installed Studio version in `dependencies`. It adds the
+the invoked Studio in `dependencies`, as an exact version or, for a Studio
+installed from a URL, as that URL. That entry decides
+[which Studio runs](cli.md#which-studio-runs) later commands. It adds the
 `deno` extra for React, Svelte, and Notebook Kit views and the `typst` extra
 for Typst views. Third-party providers record their exact version in both
 `dependencies` and `provider_dependencies`.

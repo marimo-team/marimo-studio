@@ -22,6 +22,7 @@ from marimo_studio._cli.options import (
     attach_option,
     marimo_option,
     runtime_timeout_option,
+    studio_option,
     target_option,
 )
 from marimo_studio._cli.output import echo_json, render_validation
@@ -48,6 +49,7 @@ from marimo_studio._views.validation.records import ValidationLevel
 @runtime_timeout_option
 @marimo_option
 @attach_option
+@studio_option
 @json_option
 def validate(
     view_name: str | None,
