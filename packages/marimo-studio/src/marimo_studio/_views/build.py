@@ -5,12 +5,13 @@ declared inputs into an immutable snapshot, and runs the provider with bounded
 commands and cancellation. Provider output stays in staging until artifact
 validation succeeds.
 
-Immediately before publication, Studio confirms that the live source still
-matches the snapshot that was built. Matching published output may be reused
-after the same check. A failed, cancelled, or superseded build records its
-diagnostics while preserving the last successful publication when one exists.
-This service backs direct builds, live development, validation, serving, and
-static export.
+The snapshot is the build's authority. A build publishes the snapshot it
+built, and its receipt names that snapshot's revision, so a change to the
+live project during the build leaves the publication whole and starts the
+next build. Published output whose revision matches the snapshot is reused.
+A failed or cancelled build records its diagnostics while preserving the
+last successful publication when one exists. This service backs direct
+builds, live development, validation, serving, and static export.
 """
 
 from __future__ import annotations
@@ -26,8 +27,6 @@ from typing import Protocol
 
 from marimo_studio._artifacts.codec import receipt_diagnostics
 from marimo_studio._artifacts.inputs import (
-    BuildInputState,
-    build_input_state,
     project_revision_snapshot,
     snapshot_revision,
 )
@@ -47,6 +46,7 @@ from marimo_studio._artifacts.publication import (
 )
 from marimo_studio._artifacts.records import ArtifactSource
 from marimo_studio._artifacts.retention import ArtifactLease
+from marimo_studio._filesystem.errors import ConcurrentChangeError
 from marimo_studio._host.values import NO_VALUES
 from marimo_studio._processes.cancellation import (
     ProviderOperationControl,
@@ -105,6 +105,9 @@ from marimo_studio.view_providers import (
     ViewProject,
 )
 from marimo_studio.view_providers._artifact_sites import render_sites
+
+PROJECT_CHANGING = "project-changing"
+"""The code of a build that found no moment when the project stood still."""
 
 
 class BuildProvider(Renderer, Protocol):
@@ -241,106 +244,27 @@ def _inspect_snapshot(
     )
 
 
-def _project_stability_failure(
-    project: CatalogProject,
-    inspection: ProjectInspection,
-    expected_state: BuildInputState,
-) -> ProjectDiagnostic | None:
-    try:
-        actual_state = build_input_state(
-            project,
-            inspection,
-            observed=expected_state,
-        )
-    except Exception as error:
-        return ProjectDiagnostic(
-            code="project-stability-check-failed",
-            severity="error",
-            message=f"View project stability check failed: {error}",
-        )
-    if actual_state != expected_state:
-        return ProjectDiagnostic(
-            code="project-changed-during-build",
-            severity="error",
-            message=(
-                "View project changed while its artifact was built. Build it again."
-            ),
-        )
-    return None
-
-
-def _capture_commit_state(
-    project: CatalogProject,
-    profile: BuildProfile,
-    inspection: ProjectInspection,
-    expected_revision: str,
-    started: float,
-    provider: BuildProvider,
-) -> BuildInputState:
-    """Hash live inputs outside the mutation lock and retain cheap identities."""
-    try:
-        captured = project_revision_snapshot(
-            project,
-            inspection,
-            provider.provenance(),
-        )
-    except Exception as error:
-        record_build_failure(
-            project,
-            profile,
-            (
-                ProjectDiagnostic(
-                    code="project-stability-check-failed",
-                    severity="error",
-                    message=f"View project stability check failed: {error}",
-                ),
-            ),
-            started,
-            expected_revision,
-        )
-    if captured.revision != expected_revision:
-        record_build_failure(
-            project,
-            profile,
-            (
-                ProjectDiagnostic(
-                    code="project-changed-during-build",
-                    severity="error",
-                    message=(
-                        "View project changed while its artifact was built. "
-                        "Build it again."
-                    ),
-                ),
-            ),
-            started,
-            expected_revision,
-        )
-    return captured.state
-
-
 @contextmanager
-def _stable_artifact_commit(
+def _artifact_commit(
     project: CatalogProject,
     profile: BuildProfile,
-    inspection: ProjectInspection,
-    expected_revision: str,
-    expected_state: BuildInputState,
+    revision: str,
     started: float,
     expected_generation: str | None,
     *,
     build_started: bool,
 ) -> Generator[Callable[[], ProjectDiagnostic | None]]:
-    """Keep Studio source writes out of the final identity and receipt transaction."""
+    """Hold source writes and view renames out of the publication transaction.
+
+    The artifact holds the snapshot at `revision`, so a later change to the
+    live project leaves it whole. That change starts the next build.
+    """
     with view_mutation_lock(project.root.parent, project.name):
         _require_build_generation(project, expected_generation)
 
         def confirm_current() -> ProjectDiagnostic | None:
             _require_build_generation(project, expected_generation)
-            return _project_stability_failure(
-                project,
-                inspection,
-                expected_state,
-            )
+            return None
 
         try:
             yield confirm_current
@@ -354,7 +278,7 @@ def _stable_artifact_commit(
                 profile,
                 (rejection.diagnostic,),
                 started,
-                expected_revision,
+                revision,
             )
 
 
@@ -493,20 +417,10 @@ def _publish_locked(
         and preparation.current.project_revision == input_id
         and preparation.current_snapshot is not None
     ):
-        commit_state = _capture_commit_state(
+        with _artifact_commit(
             project,
             profile,
-            discovered,
             input_id,
-            started,
-            provider,
-        )
-        with _stable_artifact_commit(
-            project,
-            profile,
-            discovered,
-            input_id,
-            commit_state,
             started,
             expected_generation,
             build_started=False,
@@ -567,20 +481,10 @@ def _publish_locked(
                 and preparation.current.project_revision == revision
                 and preparation.current_snapshot is not None
             ):
-                commit_state = _capture_commit_state(
+                with _artifact_commit(
                     project,
                     profile,
-                    discovered,
                     revision,
-                    started,
-                    provider,
-                )
-                with _stable_artifact_commit(
-                    project,
-                    profile,
-                    discovered,
-                    revision,
-                    commit_state,
                     started,
                     expected_generation,
                     build_started=False,
@@ -768,20 +672,10 @@ def _publish_locked(
                     )
                 ),
             )
-            commit_state = _capture_commit_state(
+            with _artifact_commit(
                 project,
                 profile,
-                discovered,
                 revision,
-                started,
-                provider,
-            )
-            with _stable_artifact_commit(
-                project,
-                profile,
-                discovered,
-                revision,
-                commit_state,
                 started,
                 expected_generation,
                 build_started=True,
@@ -810,6 +704,24 @@ def _publish_locked(
             return published
     except (ViewProjectError, ProcessCleanupError):
         raise
+    except ConcurrentChangeError as error:
+        record_build_failure(
+            project,
+            profile,
+            (
+                ProjectDiagnostic(
+                    code=PROJECT_CHANGING,
+                    severity="error",
+                    message=(
+                        f"View project {project.name!r} kept changing while "
+                        f"Studio copied it: {error}"
+                    ),
+                    hint="Build the view again once the writes stop.",
+                ),
+            ),
+            started,
+            input_id,
+        )
     except (OSError, ConfigurationError) as error:
         record_build_failure(
             project,

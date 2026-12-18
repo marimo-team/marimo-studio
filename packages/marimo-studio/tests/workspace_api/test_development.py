@@ -13,15 +13,19 @@ import threading
 from collections.abc import AsyncIterator, Callable
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 import anyio
 import pytest
 
+import marimo_studio._artifacts.publication as publication_module
 from marimo_studio._artifacts.retention import (
     ArtifactLease,
     artifact_exclusion_guard,
 )
+from marimo_studio._filesystem.errors import ConcurrentChangeError
 from marimo_studio._protocol import workspace
+from marimo_studio._providers.host.registry import provider_registry
 from marimo_studio._views.build import publish_view
 from marimo_studio._views.create import prepare_view
 from marimo_studio._views.publication_hold import (
@@ -36,7 +40,7 @@ from marimo_studio._workspace_api.changes import ProjectWatchPlan
 from marimo_studio._workspace_api.development import Development
 from marimo_studio._workspace_api.port import Published
 from marimo_studio._workspace_api.watcher import Watcher
-from marimo_studio.view_providers import BuildProfile
+from marimo_studio.view_providers import BuildProfile, BuildRequest, BuildResult
 
 from ..app_helpers import created_one_view
 from .support import Event, build_completed, opening, until
@@ -237,6 +241,83 @@ async def test_changes_during_a_build_run_it_again_as_one_build(
     (completed,) = development.builds()
     assert isinstance(completed.state, workspace.BuildCompleted)
     assert isinstance(completed.state.outcome, workspace.BuildSucceeded)
+
+
+def _served_text(development: Development) -> str:
+    served = development.served("dashboard")
+    assert isinstance(served, Published)
+    return (served.artifact.root / "index.html").read_text(encoding="utf-8")
+
+
+def _outcomes(events: list[Event]) -> list[str]:
+    return [
+        event.data["build"]["state"]["outcome"]["kind"]
+        for event in events
+        if event.event == "build"
+        and event.data["build"]["state"]["status"] != "running"
+    ]
+
+
+async def test_a_change_during_a_build_publishes_the_earlier_state_then_the_later(
+    development: Development,
+    notebook_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    index = entry(notebook_path)
+    provider = provider_registry().get(
+        load_studio(notebook_path).views["dashboard"].provider
+    )
+    build = provider.build
+    changes: list[str] = []
+
+    def change_while_building(request: BuildRequest) -> BuildResult:
+        report = build(request)
+        if not changes:
+            changes.append("second-edit")
+            edit(index, "<p>second-edit</p>")
+        return report
+
+    monkeypatch.setattr(provider, "build", change_while_building)
+    async with development.feed.subscribe(None, development.snapshot) as stream:
+        opening(stream)
+        edit(index, "<p>first-edit</p>")
+        await development.refresh()
+        first = await until(stream, build_completed("dashboard"))
+        earlier = await anyio.to_thread.run_sync(_served_text, development)
+        await development.refresh()
+        second = await until(stream, build_completed("dashboard"))
+        later = await anyio.to_thread.run_sync(_served_text, development)
+
+    assert "first-edit" in earlier and "second-edit" not in earlier
+    assert "second-edit" in later
+    assert _outcomes([*first, *second]) == ["succeeded", "succeeded"]
+
+
+async def test_a_build_that_finds_the_project_changing_builds_again(
+    development: Development,
+    notebook_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    snapshot = publication_module.snapshot_project
+    attempts = 0
+
+    def changing(*args: Any, **kwargs: Any) -> Any:
+        nonlocal attempts
+        attempts += 1
+        if attempts <= publication_module.CAPTURE_ATTEMPTS:
+            raise ConcurrentChangeError("index.html changed while it was read")
+        return snapshot(*args, **kwargs)
+
+    monkeypatch.setattr(publication_module, "snapshot_project", changing)
+    async with development.feed.subscribe(None, development.snapshot) as stream:
+        opening(stream)
+        edit(entry(notebook_path), "<p>settled</p>")
+        await development.refresh()
+        events = await until(stream, build_completed("dashboard"))
+
+    assert attempts == publication_module.CAPTURE_ATTEMPTS + 1
+    assert _outcomes(events) == ["succeeded"]
+    assert "settled" in await anyio.to_thread.run_sync(_served_text, development)
 
 
 async def test_a_build_cancelled_by_a_failed_commit_leaves_no_running_build(
