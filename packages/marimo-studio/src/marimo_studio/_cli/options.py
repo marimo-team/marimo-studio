@@ -82,6 +82,18 @@ marimo_option = click.option(
 )
 
 
+attach_option = click.option(
+    "--attach",
+    "attach",
+    nargs=2,
+    metavar="HOST_ID NOTEBOOK_ID",
+    help=(
+        "Use this running notebook instead of selecting one by path. "
+        "`marimo-studio site targets` lists them."
+    ),
+)
+
+
 class MarimoCommand(ColoredCommand):
     """A command that may start `marimo edit`. It passes the arguments after
     `--` to its callback as `marimo_arguments`, for `marimo edit`.

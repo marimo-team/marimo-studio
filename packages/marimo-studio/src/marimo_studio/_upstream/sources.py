@@ -71,12 +71,7 @@ async def inspect_sources(
 ) -> workspace.SourceList:
     found = await probe(environment, hosts)
     try:
-        available = tuple(
-            target
-            for catalog in found.catalogs
-            if catalog.name != "Marimo Studio"
-            for target in catalog.targets
-        )
+        available = tuple(target for target in found.targets if not target.gateway)
         results: dict[str | None, workspace.NotebookSource] = {}
         used: set[Target] = set()
 

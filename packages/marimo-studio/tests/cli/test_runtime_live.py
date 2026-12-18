@@ -6,8 +6,11 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sysconfig
+from collections.abc import AsyncGenerator, Iterable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -84,10 +87,11 @@ class Host:
     """A notebook with one view per entry of `VIEWS`, and the state and
     temporary directories every command it runs uses."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, views: Iterable[str] = VIEWS) -> None:
         self.notebook = root / "report.py"
         self.notebook.write_text(NOTEBOOK, encoding="utf-8")
-        for name, shell in VIEWS.items():
+        for name in views:
+            shell = VIEWS[name]
             prepare_view(self.notebook, name)
             template = load_studio(self.notebook).views[name].root / "index.html"
             template.write_text(
@@ -113,16 +117,45 @@ class Host:
             ],
             capture_output=True,
             text=True,
-            env={
-                **environment(self.state),
-                "TMPDIR": str(self.temporary),
-                SANDBOX_ENV: "1",
-            },
+            env=self.environment,
             check=False,
             timeout=DEADLINE,
         )
         events = [json.loads(line) for line in completed.stderr.splitlines()]
         return completed.returncode, json.loads(completed.stdout or "{}"), events
+
+    @property
+    def environment(self) -> dict[str, str]:
+        return {
+            **environment(self.state),
+            "TMPDIR": str(self.temporary),
+            SANDBOX_ENV: "1",
+        }
+
+    @asynccontextmanager
+    async def opened(self) -> AsyncGenerator[dict[str, Any]]:
+        """Run `marimo-studio open` on the notebook and yield its result
+        once it serves. Leaving the context interrupts it."""
+        arguments = [STUDIO, "open", str(self.notebook), "--marimo", shlex.join(MARIMO)]
+        async with await anyio.open_process(
+            [*arguments, "--json"], env=self.environment
+        ) as process:
+            try:
+                assert process.stdout is not None
+                output = b""
+                async for chunk in process.stdout:
+                    output += chunk
+                    try:
+                        served = json.loads(output)
+                    except json.JSONDecodeError:
+                        continue
+                    yield served
+                    break
+                else:
+                    raise AssertionError(f"open exited before it served: {output!r}")
+            finally:
+                process.send_signal(signal.SIGINT)
+                await process.wait()
 
     def released(self) -> bool:
         """Whether nothing a command started remains: no process, no host
@@ -256,4 +289,56 @@ async def test_validation_reads_the_results_of_a_notebook_open_in_marimo(
         for message in runs
         if isinstance(message.run.origin, protocol.RunCellsOrigin)
     ] == [opened.id]
+    assert host.released()
+
+
+def _checked(host: Host) -> tuple[int, dict[str, Any], int, dict[str, Any]]:
+    validated, report, _ = host.run("validate", "good", "--level", "runtime")
+    inspected, result, _ = host.run("notebook", "inspect", "--runtime")
+    return validated, report, inspected, result
+
+
+def _ran_summary(result: dict[str, Any]) -> bool:
+    runs = {cell["name"]: cell["runtime"] for cell in result["cells"]}
+    return runs["summary"]["outcome"] == "succeeded"
+
+
+@pytest.mark.anyio
+async def test_runtime_commands_run_beside_studio_s_own_open(tmp_path: Path) -> None:
+    host = Host(tmp_path, views=("good",))
+
+    with anyio.fail_after(DEADLINE):
+        async with host.opened():
+            validated, report, inspected, result = await anyio.to_thread.run_sync(
+                _checked, host
+            )
+
+    assert (validated, report["ok"], inspected) == (0, True, 0)
+    assert _ran_summary(result)
+    assert host.released()
+
+
+@pytest.mark.anyio
+async def test_runtime_commands_run_beside_open_attached_to_marimo_edit(
+    tmp_path: Path,
+) -> None:
+    host = Host(tmp_path, views=("good",))
+
+    with anyio.fail_after(DEADLINE):
+        async with (
+            start_upstream(
+                host.notebook,
+                command=MARIMO,
+                environment=environment(host.state),
+                copy=False,
+            ),
+            host.opened() as served,
+        ):
+            validated, report, inspected, result = await anyio.to_thread.run_sync(
+                _checked, host
+            )
+
+    assert served["notebook"] is None
+    assert (validated, report["ok"], inspected) == (0, True, 0)
+    assert _ran_summary(result)
     assert host.released()

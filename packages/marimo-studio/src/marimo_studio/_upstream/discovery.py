@@ -9,6 +9,11 @@ processes, so they are skipped and never removed.
 `DiscoveryLocator` reads every trusted host's catalog before selecting, so
 a path several hosts serve is ambiguous instead of a race. `targets.py`
 builds its list and attach selection on the same probe.
+
+A Studio gateway publishes a record named `GATEWAY_NAME` whose catalog
+relays its upstream host's notebooks under the same paths. Its targets are
+marked `gateway`, and selection by path passes over them, so a notebook
+that Studio relays has one candidate: the host that runs it.
 """
 
 from __future__ import annotations
@@ -41,6 +46,7 @@ from marimo_studio._upstream.port import (
 
 PROBE_TIMEOUT = 5.0
 GATEWAY_NAME = "Marimo Studio"
+"""The name of the discovery record a Studio gateway publishes."""
 
 
 def select(
@@ -54,8 +60,9 @@ def select(
 
     Pass `notebook` to select by its file, or both `host_id` and
     `notebook_id` to select by identity. A path selects only when exactly one
-    listed notebook has that file. An explicit id must name a host in
-    `available` and a notebook in that host's listing.
+    listed notebook has that file, leaving out notebooks a Studio gateway
+    relays. An explicit id must name a host in `available` and a notebook in
+    that host's listing, and may name a gateway.
 
     Raises `MissingTarget` when no host or no notebook at the path is listed,
     `UnexpectedTarget` when the selector is incomplete, mixes path with ids,
@@ -122,14 +129,9 @@ def _at_path(target: Target, notebook: Path) -> bool:
 
 def _path_message(notebook: Path, matches: Sequence[Target]) -> str:
     choices = ", ".join(
-        f"host_id={target.host_id!r} notebook_id={target.notebook_id!r} ({target.name})"
-        for target in matches
+        f"host {target.host_id} notebook {target.notebook_id}" for target in matches
     )
-    return (
-        f"{notebook} matches {len(matches)} discovered notebooks: {choices}. "
-        "Pass host_id and notebook_id to attach one. "
-        "`marimo-studio site targets` lists every target."
-    )
+    return f"{len(matches)} running marimo hosts serve {notebook}: {choices}."
 
 
 def catalog_targets(

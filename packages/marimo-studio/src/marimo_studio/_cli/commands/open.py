@@ -12,7 +12,7 @@ import click
 from marimo_studio import _composition
 from marimo_studio._cli.diagnostics import diagnostics, json_option
 from marimo_studio._cli.help import ColoredCommand
-from marimo_studio._cli.options import MarimoCommand, marimo_option
+from marimo_studio._cli.options import MarimoCommand, attach_option, marimo_option
 from marimo_studio._cli.output import echo_json, render_served, render_site
 from marimo_studio._cli.signals import until_signal
 from marimo_studio._composition import HostStoppedError, compose_host
@@ -46,12 +46,14 @@ ATTACHED_CONTROLS_HINT = (
     metavar="NAME DECISION OPTION",
     help="Start a source's runtime on its host, answering the host's question.",
 )
+@attach_option
 @marimo_option
 @json_option
 def open_(
     notebook: Path,
     bindings: tuple[tuple[str, str, str], ...],
     decisions: tuple[tuple[str, str, str], ...],
+    attach: tuple[str, str] | None,
     command: tuple[str, ...],
     marimo_arguments: tuple[str, ...],
     json_output: bool,
@@ -59,7 +61,8 @@ def open_(
     """Open Studio and the views of NOTEBOOK.
 
     Studio attaches to a running marimo host serving NOTEBOOK or starts
-    `marimo edit`. Open the printed Studio link to work on the views.
+    `marimo edit`. When several running hosts serve NOTEBOOK, --attach
+    selects one. Open the printed Studio link to work on the views.
     Press Ctrl+C to stop Studio.
 
     When NOTEBOOK is a studio.toml site, each page opens on an authoring
@@ -74,6 +77,11 @@ def open_(
     if (bindings or decisions) and not site:
         raise click.UsageError(
             "--bind and --decide select a source of a studio.toml site."
+        )
+    if attach is not None and site:
+        raise click.UsageError(
+            "--attach selects a notebook's host. Select a site source with "
+            "--bind NAME HOST_ID NOTEBOOK_ID."
         )
     bound: dict[str, tuple[str, str]] = {}
     for name, host_id, notebook_id in bindings:
@@ -106,6 +114,7 @@ def open_(
         command,
         marimo_arguments,
         "json" if json_output else "text",
+        attach,
     )
 
 
@@ -224,13 +233,18 @@ async def _serve(
     command: tuple[str, ...],
     arguments: tuple[str, ...],
     output: Literal["text", "demo", "json"],
+    attach: tuple[str, str] | None = None,
 ) -> None:
     stream = diagnostics()
     stopped = False
     async with (
         until_signal() as interrupt,
         compose_host(
-            notebook, command=command, arguments=arguments, serve=serving
+            notebook,
+            command=command,
+            arguments=arguments,
+            serve=serving,
+            target=attach,
         ) as assembly,
     ):
         await anyio.to_thread.run_sync(assembly.record.write)

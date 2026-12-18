@@ -266,6 +266,7 @@ def test_site_targets_lists_only_public_notebook_identities(
         return (
             Target("host-1", "notebook-1", "Theory", path),
             Target("hub", "project:notebook", "Scratch", None),
+            Target("studio", "notebook-1", "Theory", path, gateway=True),
         ), {"archive": "unauthorized"}
 
     monkeypatch.setattr(_composition, "site_targets", site_targets)
@@ -286,12 +287,21 @@ def test_site_targets_lists_only_public_notebook_identities(
                     "notebook_id": "notebook-1",
                     "name": "Theory",
                     "path": str(path),
+                    "gateway": False,
                 },
                 {
                     "host_id": "hub",
                     "notebook_id": "project:notebook",
                     "name": "Scratch",
                     "path": None,
+                    "gateway": False,
+                },
+                {
+                    "host_id": "studio",
+                    "notebook_id": "notebook-1",
+                    "name": "Theory",
+                    "path": str(path),
+                    "gateway": True,
                 },
             ],
             "refused": [{"host_id": "archive", "status": "unauthorized"}],
@@ -300,6 +310,7 @@ def test_site_targets_lists_only_public_notebook_identities(
     else:
         assert f"Theory host-1 notebook-1 {path}" in result.output
         assert "Scratch hub project:notebook" in result.output
+        assert f"Theory studio notebook-1 {path} (Studio gateway)" in result.output
         assert "Host 'archive' refused Studio's bearer token" in result.stderr
 
 

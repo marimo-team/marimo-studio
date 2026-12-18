@@ -50,6 +50,17 @@ that list `--target`, use that option to select the Studio configuration.
 | `--marimo TEXT` | `marimo`        | Shell-style command string that starts marimo, such as `"uv run --no-project --with marimo>=0.26.0 marimo"`. Accepted by `open`, `serve`, `validate`, `notebook inspect`, and `view export`        |
 | `-h`, `--help`  |                 | Prints command help and exits with status 0                                                                                                                                                        |
 
+`open`, `validate --level runtime`, and `notebook inspect --runtime` reach a
+marimo host the same way. Studio reads marimo's discovery records and
+attaches to the one running host whose catalog lists the notebook file. A
+record that a running `marimo-studio open` publishes for its own gateway
+relays that host's notebook, so Studio passes over it when it selects by
+path, and `site targets` marks it as a gateway. When no running host serves
+the notebook, Studio starts one with `--marimo`. When several do, the
+command fails with `configuration-error` and a hint for each candidate.
+Select one with `--attach HOST_ID NOTEBOOK_ID`, using the IDs that
+[`site targets`](#site) lists. `--attach` never starts a host.
+
 When Studio starts a marimo host with `--marimo`, it appends
 `edit NOTEBOOK --headless --skip-update-check` followed by any arguments after
 `--`, and runs the command in the notebook's directory. Give paths inside
@@ -121,12 +132,16 @@ refuses appears on standard error with its status, `unauthorized`,
       "host_id": "hub",
       "notebook_id": "proj-vy3520knwts9dkne:nb-ts5q3espzb61mewp",
       "name": "Coin flips",
-      "path": null
+      "path": null,
+      "gateway": false
     }
   ],
   "refused": []
 }
 ```
+
+`gateway` is `true` for a notebook that a running `marimo-studio open`
+relays from the host that runs it. Bind the host that runs the notebook.
 
 Each `--bind` selects a running notebook for a source in this invocation.
 `HOST_ID` is a local host's ID or a configured host's name. Studio starts
@@ -149,9 +164,10 @@ host serving `NOTEBOOK` stops.
 
 | Argument / Option | Type / Default | Behavior                                                           |
 | ----------------- | -------------- | ------------------------------------------------------------------ |
-| `NOTEBOOK`        | Required path  | Existing notebook file or directory                                |
-| `--marimo TEXT`   | `marimo`       | Command that starts marimo when no running host serves `NOTEBOOK`  |
-| `--json`          | Flag           | Prints origins, launch URLs, API URL, and host record path as JSON |
+| `NOTEBOOK`                       | Required path  | Existing notebook file or directory                                  |
+| `--marimo TEXT`                  | `marimo`       | Command that starts marimo when no running host serves `NOTEBOOK`    |
+| `--attach HOST_ID NOTEBOOK_ID`   | Optional       | Attach to this running notebook (see [Shared options](#shared-options)) |
+| `--json`                         | Flag           | Prints origins, launch URLs, API URL, and host record path as JSON   |
 
 Studio attaches to a running [marimo host](glossary.md#marimo-host) serving
 `NOTEBOOK` through marimo's discovery records, or starts one with `--marimo`.
@@ -378,6 +394,7 @@ Validates every configured view of the target notebook, or only `VIEW`.
 | `--level static\|runtime` | `static`                  | Check saved source, or also check every host against a notebook run |
 | `--runtime-timeout FLOAT` | `60.0` (`0 < x <= 300.0`) | Seconds the notebook run and its value reads may take               |
 | `--marimo TEXT`           | `marimo`                  | Command that starts marimo for `--level runtime`                    |
+| `--attach HOST_ID NOTEBOOK_ID` | Optional             | Check this running notebook (see [Shared options](#shared-options)) |
 | `--json`                  | Flag                      | Writes the validation report to stdout and issues to stderr         |
 
 Use `--level static` to check cell names and variable definitions in the
@@ -457,6 +474,7 @@ Lists saved cells of the target notebook with index, kind (`output` or
 | `--runtime`                    | Flag                      | Add latest execution status and bound variables from a marimo host |
 | `--runtime-timeout FLOAT`      | `60.0` (`0 < x <= 300.0`) | Seconds the runtime inspection may take                            |
 | `--marimo TEXT`                | `marimo`                  | Command that starts marimo when `--runtime` finds no running host  |
+| `--attach HOST_ID NOTEBOOK_ID` | Optional                  | Read this running notebook (see [Shared options](#shared-options)) |
 | `--json`                       | Flag                      | Writes the `InspectionResult` document to stdout                   |
 
 Add `--runtime` to see which cells ran and which variables the kernel

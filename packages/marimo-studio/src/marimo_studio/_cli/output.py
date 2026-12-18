@@ -112,8 +112,10 @@ def render_site_targets(
         echo("No running notebooks found. Start a local marimo host and try again.")
     for target in targets:
         location = f" {target.path}" if target.path is not None else ""
+        relay = " (Studio gateway)" if target.gateway else ""
         echo(
-            f"{light_blue(target.name)} {target.host_id} {target.notebook_id}{location}"
+            f"{light_blue(target.name)} {target.host_id} {target.notebook_id}"
+            f"{location}{relay}"
         )
     for host_id, status in (refused or {}).items():
         echo(f"{red(status)} {refusal(host_id, status)}", err=True)
