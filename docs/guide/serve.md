@@ -36,6 +36,10 @@ publish edits. By default the link works on your machine. Review
 [security](#security) and [reverse proxy setup](#behind-a-reverse-proxy)
 before giving other people access.
 
+`serve` runs the Studio you start, so start the one the project pins, as
+[Export in CI with a pinned Studio](export.md#export-in-ci) shows for an
+export.
+
 For a [site](sites.md), pass the directory containing `studio.toml` to
 `serve`. Studio records shared results before opening the site. A private
 kernel starts when the reader first requests that notebook. Pages in the

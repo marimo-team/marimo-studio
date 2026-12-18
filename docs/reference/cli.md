@@ -141,7 +141,8 @@ message prints. `uv add` writes the requirement, and the
 for a uv project, which also updates `uv.lock`.
 
 `view read` and `view write` on `view.toml` stay in the invoked Studio so a
-broken manifest can be repaired directly.
+broken manifest can be repaired directly. To pin Studio for an export in CI,
+see [Export in CI with a pinned Studio](../guide/export.md#export-in-ci).
 
 ## `demo` {#demo}
 
