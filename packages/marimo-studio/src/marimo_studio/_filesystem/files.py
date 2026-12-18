@@ -34,7 +34,11 @@ from marimo_studio._filesystem._entry import (
     open_directory_without_links,
     retry_while_shared,
 )
-from marimo_studio._filesystem._publish import move_aside, publish_entry
+from marimo_studio._filesystem._publish import (
+    exchange_entries,
+    move_aside,
+    publish_entry,
+)
 from marimo_studio._filesystem.budgets import FileBudget
 from marimo_studio._filesystem.errors import (
     ConcurrentChangeError,
@@ -809,6 +813,16 @@ class FileTree:
             _sync(target)
             if moved.path.parent != target.path.parent:
                 _sync(moved)
+
+    def exchange(self, first: Path, second: Path) -> bool:
+        """Swap two entries in one rename. Return False if unavailable."""
+        with self._locate(first) as left, self._locate(second) as right:
+            if not exchange_entries(left, right):
+                return False
+            _sync(left)
+            if left.path.parent != right.path.parent:
+                _sync(right)
+            return True
 
     def publish(self, source: Path, destination: Path) -> None:
         """Rename ``source`` to ``destination`` while the destination stays absent.

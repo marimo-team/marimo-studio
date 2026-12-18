@@ -186,3 +186,27 @@ def test_manifest_rejects_invalid_shapes(
 
     with pytest.raises(ConfigurationError, match=message):
         load_standalone_project(root)
+
+
+@pytest.mark.parametrize(
+    ("declaration", "message"),
+    [
+        ("[sources]\n", "non-empty TOML table"),
+        ('[sources."Lab_A"]\ncapabilities = []\n', "Invalid notebook source"),
+        ("[sources.lab]\n", r"sources\.lab\.capabilities is required"),
+        (
+            "capabilities = []\n[sources.lab]\ncapabilities = []\n",
+            "Put each declaration in its source table",
+        ),
+    ],
+)
+def test_named_source_tables_are_unambiguous(
+    tmp_path: Path, declaration: str, message: str
+) -> None:
+    root = _manifest(
+        tmp_path,
+        'schema = 2\nprovider = "marimo-studio/vanilla"\n' + declaration,
+    )
+
+    with pytest.raises(ConfigurationError, match=message):
+        load_standalone_project(root)

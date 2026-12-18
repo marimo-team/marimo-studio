@@ -13,13 +13,15 @@ declare module "react" {
   interface HTMLAttributes<T> {
     "data-marimo-allow"?: "*";
     "mo-value"?: string;
+    "mo-source"?: string;
   }
 
   namespace JSX {
     interface IntrinsicElements {
-      "marimo-cell": _MarimoHostAttributes & { name: string };
+      "marimo-cell": _MarimoHostAttributes & { name: string; source?: string };
       "marimo-output": _MarimoHostAttributes & {
         value: string;
+        source?: string;
         accept?: string;
       };
     }

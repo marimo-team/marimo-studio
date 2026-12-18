@@ -27,8 +27,8 @@ def test_notebook_html_cells_and_template_declare_source_located_mounts(
 <notebook>
   <title>Unicode 🌍</title>
   <script id="1" type="text/html" output="host">
-    <span hidden mo-value=" total "></span>
-    <marimo-cell name="controls"></marimo-cell>
+    <span hidden mo-value=" total " mo-source="theory"></span>
+    <marimo-cell name="controls" source="lab"></marimo-cell>
     <marimo-output value="${selected}" data-marimo-allow="*"></marimo-output>
     <marimo-cell name="${ready ? 'metric' : 'controls'}"></marimo-cell>
     <marimo-cell name=${
@@ -53,6 +53,7 @@ def test_notebook_html_cells_and_template_declare_source_located_mounts(
     )
     inspection = inspect_provider(provider, view)
     assert inspection.diagnostics == ()
+    assert [site.notebook for site in inspection.sites[:2]] == ["theory", "lab"]
     assert inspection.sites[-1].source.path == PurePosixPath("src/page.tmpl")
     assert inspection.sites[-1].targets == ("summary",)
     assert [

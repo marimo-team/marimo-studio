@@ -1,23 +1,7 @@
 /**
- * The page's composition root: the adapters a view page runs on, the shared
- * notebook connection, host claims, and presentation readiness.
- *
- * A view is served at `/<view>/`, below any path prefix, and its Studio API
- * at `api/marimo/v1` below that root, which the entry document names in
- * `data-marimo-studio-root`. The session layer reaches it with the browser's
- * session cookie. An exported view's entry document names its recording in
- * `data-marimo-studio-snapshot` instead, and the snapshot layer answers the
- * API from it. A view whose notebook runs in the browser names its
- * configuration in `data-marimo-studio-browser`, and the browser layer
- * answers the API from a worker that runs the notebook. Plain text, images,
- * and JSON render with the static renderer, other output with marimo's
- * renderer, which loads on first use. Controls
- * reach the runtime when the view's grant includes both widget operations,
- * and render read-only otherwise. In an exported view of several states,
- * the recorded controls switch the page between states, in one step. While
- * the notebook lists `studio.lens.read`, as it does for an authoring page
- * under `marimo-studio open`, the page mounts the notebook's Lens dock after
- * its content.
+ * The page's composition root. A notebook source owns its connection,
+ * recording, renderer, and host claims. The page combines their readiness
+ * and follows its own view revision stream.
  *
  * @module
  */
@@ -28,14 +12,14 @@ import * as Session from "@marimo-studio/hosts/Session";
 import * as Notebook from "@marimo-studio/notebook/Notebook";
 import * as OutputRenderer from "@marimo-studio/notebook/OutputRenderer";
 import * as Widgets from "@marimo-studio/notebook/Widgets";
-import * as Marimo from "@marimo-studio/outputs/Marimo";
 import * as Routed from "@marimo-studio/outputs/Routed";
 import * as Static from "@marimo-studio/outputs/Static";
 import * as Entry from "@marimo-studio/protocol/Entry";
-import { Effect, Layer, ManagedRuntime, Option, Schema, Stream } from "effect";
+import { Effect, Layer, ManagedRuntime, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { AsyncResult, AtomRegistry } from "effect/reactivity";
+import { AtomRegistry } from "effect/reactivity";
 
+import type { SelectSource, SourceRuntime, SourceSelection } from "./Sources.ts";
 import type { Declared } from "./values/Target.ts";
 
 import { Claims } from "./cells/Claims.ts";
@@ -54,49 +38,42 @@ export const viewRoot = (): URL => {
   return new URL(root, location.href);
 };
 
-// The notebook record carries the operations the view's grant allows, so the
-// widgets adapter is chosen once the notebook stream is ready. A notebook that
-// never connects keeps controls read-only.
-const widgets = Layer.unwrap(
-  Effect.gen(function* () {
-    const notebook = yield* Notebook.Service;
-    const registry = yield* AtomRegistry.AtomRegistry;
-    const settled = yield* AtomRegistry.toStream(registry, notebook.state).pipe(
-      Stream.filter(
-        (result) =>
-          AsyncResult.isSuccess(result) || (AsyncResult.isFailure(result) && !result.waiting),
-      ),
-      Stream.runHead,
-    );
-    const record = Option.getOrUndefined(settled);
-    if (record === undefined || !AsyncResult.isSuccess(record) || record.value.notebook === null) {
-      return Widgets.unavailable;
-    }
-    // An exported view sends values to its recorded controls alone.
-    const recording = recordingOf(document);
-    const controls =
-      recording === null
-        ? undefined
-        : yield* Effect.promise(() =>
-            recorded(recording).then(
-              (page) => (page.controls.size > 0 ? page.controls : undefined),
-              // A recording that fails to load leaves the widgets without controls.
-              () => undefined,
-            ),
-          );
-    return Widgets.layer(record.value.notebook, controls);
-  }),
+const widgets = (recorded: Recording | null) =>
+  recorded === null
+    ? Widgets.layer()
+    : Layer.unwrap(
+        Effect.promise(() =>
+          recorded().then(
+            (page) => Widgets.layer(page.controls),
+            () => Widgets.unavailable,
+          ),
+        ),
+      );
+
+const outputs = (recorded: Recording | null, assetBase: URL | undefined) =>
+  Layer.effect(
+    OutputRenderer.Service,
+    Effect.gen(function* () {
+      const Marimo = yield* Effect.promise(() => import("@marimo-studio/outputs/Marimo"));
+      return Routed.make({
+        static: yield* Static.make,
+        marimo: yield* assetBase === undefined
+          ? Marimo.make()
+          : Marimo.make({ isolated: true, assetBase }),
+      });
+    }),
+  ).pipe(Layer.provide(widgets(recorded)));
+
+const ValueNames = Schema.Record(Schema.String, Schema.String);
+const decodeDeclared = Schema.decodeUnknownOption(Schema.fromJsonString(ValueNames));
+const decodeSources = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
-
-const outputs = Layer.effect(
-  OutputRenderer.Service,
-  Effect.gen(function* () {
-    return Routed.make({ static: yield* Static.make, marimo: yield* Marimo.make() });
+const decodeSource = Schema.decodeUnknownOption(
+  Schema.Struct({
+    snapshot: Schema.optionalKey(Schema.String),
+    values: Schema.optionalKey(ValueNames),
   }),
-).pipe(Layer.provide(widgets));
-
-const decodeDeclared = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
 );
 
 /**
@@ -141,9 +118,6 @@ const SWAPPING_ATTRIBUTE = "data-marimo-studio-swapping";
  */
 const UNRECORDED_ATTRIBUTE = "data-marimo-studio-unrecorded";
 
-const SWAPPING_STYLE = `html[${SWAPPING_ATTRIBUTE}]::view-transition-group(*),
-html[${SWAPPING_ATTRIBUTE}]::view-transition-old(*),
-html[${SWAPPING_ATTRIBUTE}]::view-transition-new(*) { animation: none; }`;
 let activeSwap: ViewTransition | undefined;
 
 /**
@@ -152,20 +126,19 @@ let activeSwap: ViewTransition | undefined;
  * host shows the new state and the page is ready again. A browser without
  * view transitions commits at once.
  */
-const swap = (apply: () => boolean): Promise<void> => {
-  const change = () => (apply() ? readiness.entered() : Promise.resolve());
+const swap = (source: string | null, apply: () => boolean): Promise<void> => {
+  const change = () => (apply() ? readiness.entered(source) : Promise.resolve());
   const root = document.documentElement;
   if (!("startViewTransition" in document)) {
     return change();
   }
-  if (document.head.querySelector(`style[title="marimo-studio-swapping"]`) === null) {
-    const style = document.createElement("style");
-    style.title = "marimo-studio-swapping";
-    style.textContent = SWAPPING_STYLE;
-    document.head.append(style);
-  }
   root.setAttribute(SWAPPING_ATTRIBUTE, "");
-  const transition = document.startViewTransition(change);
+  const transition = document.startViewTransition(async () => {
+    await change();
+    // The transition overlay intercepts taps even after the results are ready.
+    // Release it before the browser starts its crossfade.
+    transition.skipTransition();
+  });
   activeSwap = transition;
   const finished = () => {
     if (activeSwap !== transition) {
@@ -174,56 +147,146 @@ const swap = (apply: () => boolean): Promise<void> => {
     activeSwap = undefined;
     root.removeAttribute(SWAPPING_ATTRIBUTE);
   };
-  // A transition the browser skips or times out still applied the switch.
-  // A newer swap skips this one, which rejects `ready` with an AbortError.
+  // Skipping the animation rejects `ready` even when the update succeeded.
   transition.ready.catch(() => {});
   return transition.finished.then(finished, finished);
 };
 
-let snapshotPage: Promise<SnapshotHost.Recorded> | null = null;
+type Recording = () => Promise<SnapshotHost.Recorded>;
 
-/** An exported view's recording, loaded once for the page. */
-const recorded = (recording: URL): Promise<SnapshotHost.Recorded> =>
-  (snapshotPage ??= loadSnapshot()
-    .then((Snapshot) => Snapshot.open({ recording, swap }))
-    .then((page) => {
-      page.subscribe((shown) =>
-        document.documentElement.toggleAttribute(UNRECORDED_ATTRIBUTE, shown.missing),
-      );
-      return page;
-    }));
+const missingStates = new Set<string | null>();
+
+/** A recording owns its playback state even when its connection closes. */
+const recordingFor = (source: string | null, recording: URL): Recording => {
+  let opened: Promise<SnapshotHost.Recorded> | undefined;
+  return () =>
+    (opened ??= loadSnapshot()
+      .then((Snapshot) => Snapshot.open({ recording, swap: (apply) => swap(source, apply) }))
+      .then((page) => {
+        page.subscribe(({ missing }) => {
+          if (missing) {
+            missingStates.add(source);
+          } else {
+            missingStates.delete(source);
+          }
+          document.documentElement.toggleAttribute(UNRECORDED_ATTRIBUTE, missingStates.size > 0);
+        });
+        return page;
+      }));
+};
 
 // Most pages run on the server host. Only an exported view loads the
 // snapshot host, and only a page whose notebook runs in it the browser host.
-const transport = () => {
-  const recording = recordingOf(document);
-  if (recording !== null) {
-    return loaded(loadSnapshot, (Snapshot) => Snapshot.layer(recorded(recording)));
+const transport = (source: string | null, recorded: Recording | null) => {
+  if (recorded !== null) {
+    return loaded(loadSnapshot, (Snapshot) => Snapshot.layer(recorded()));
   }
-  const configuration = configurationOf(document);
+  const configuration = source === null ? configurationOf(document) : null;
   if (configuration !== null) {
     return loaded(
       () => import("@marimo-studio/hosts/Browser"),
       (Browser) => Browser.layer({ configuration }),
     );
   }
-  return Session.layer({ baseUrl: new URL("api/marimo/v1/", viewRoot()) });
+  const base = source === null ? viewRoot() : sourceRoot(source);
+  return Session.layer({ baseUrl: new URL("api/marimo/v1/", base) });
 };
 
+const sourceRoot = (source: string): URL => new URL(`sources/${source}/`, viewRoot());
+
 export const readiness = new Readiness(document.documentElement);
-export const connection = new Connection({
-  adapters: () =>
-    outputs.pipe(
-      Layer.provideMerge(Notebook.layer),
-      Layer.provide(transport().pipe(Layer.provideMerge(SecureRandom.layerWebCrypto))),
-      Layer.provideMerge(AtomRegistry.layer),
-    ),
-  readiness,
-  dock: document.body,
+const makeSource = (
+  name: string | null,
+  declared: Declared,
+  recorded: Recording | null,
+  assetBase?: URL,
+): SourceRuntime => ({
+  name,
+  declared,
+  cellClaims: new Claims(),
+  outputClaims: new Claims(),
+  connection: new Connection({
+    adapters: () =>
+      outputs(recorded, assetBase).pipe(
+        Layer.provideMerge(Notebook.layer),
+        Layer.provide(
+          transport(name, recorded).pipe(Layer.provideMerge(SecureRandom.layerWebCrypto)),
+        ),
+        Layer.provideMerge(AtomRegistry.layer),
+      ),
+    readiness,
+    source: name,
+    dock: name === null ? document.body : null,
+  }),
 });
-export const declared = declaredOf(document);
-export const claims = new Claims();
-export const outputClaims = new Claims();
+
+const implicitSnapshot = recordingOf(document);
+const implicitRecording = implicitSnapshot === null ? null : recordingFor(null, implicitSnapshot);
+const sourceAttribute = document.documentElement.getAttribute(Entry.SOURCES);
+
+const sources = new Map<string | null, SourceSelection>();
+if (sourceAttribute === null) {
+  sources.set(null, { source: makeSource(null, declaredOf(document), implicitRecording) });
+} else {
+  const metadata = Option.getOrElse(decodeSources(sourceAttribute), () => ({}));
+  for (const [name, entry] of Object.entries(metadata)) {
+    const decoded = decodeSource(entry);
+    if (Option.isNone(decoded) || !/^[a-z][a-z0-9-]*$/.test(name)) {
+      sources.set(name, invalidSource(name));
+      continue;
+    }
+    const { values, snapshot } = decoded.value;
+    try {
+      const assetBase =
+        snapshot === undefined ? sourceRoot(name) : new URL(snapshot, document.baseURI);
+      const recorded = snapshot === undefined ? null : recordingFor(name, assetBase);
+      sources.set(name, {
+        source: makeSource(name, new Map(Object.entries(values ?? {})), recorded, assetBase),
+      });
+    } catch {
+      sources.set(name, invalidSource(name));
+    }
+  }
+}
+
+function invalidSource(name: string | null): SourceSelection {
+  return {
+    failure: {
+      code: "invalid-source",
+      message:
+        name === null
+          ? "The page declares no notebook sources."
+          : `The page has invalid metadata for notebook source ${JSON.stringify(name)}.`,
+    },
+  };
+}
+
+export const selectSource: SelectSource = (requested) => {
+  if (sources.size === 0) {
+    return invalidSource(null);
+  }
+  if (requested !== null) {
+    // The build trims a host's source name when it inspects the page.
+    const name = requested.trim();
+    return (
+      sources.get(name) ?? {
+        failure: {
+          code: "unknown-source",
+          message: `The page has no notebook source named ${JSON.stringify(name)}.`,
+        },
+      }
+    );
+  }
+  if (sources.size === 1) {
+    return sources.values().next().value ?? invalidSource(null);
+  }
+  return {
+    failure: {
+      code: "source-required",
+      message: `Choose a notebook source: ${Array.from(sources.keys()).join(", ")}.`,
+    },
+  };
+};
 
 let stream: ManagedRuntime.ManagedRuntime<
   ViewStream.Service | AtomRegistry.AtomRegistry,
@@ -251,16 +314,15 @@ let records: RenderRecords.Records | null = null;
  * runs its notebook in the browser.
  */
 export const renders: RenderRecords.Records | null =
-  configurationOf(document) !== null
+  sourceAttribute !== null || configurationOf(document) !== null
     ? null
     : {
         subscribe: (listener) => {
           if (records === null) {
-            const recording = recordingOf(document);
             records =
-              recording === null
+              implicitRecording === null
                 ? RenderRecords.live(viewRoot(), viewStream())
-                : RenderRecords.recorded(recorded(recording), new URL(document.baseURI));
+                : RenderRecords.recorded(implicitRecording(), new URL(document.baseURI));
           }
           return records.subscribe(listener);
         },

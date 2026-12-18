@@ -99,7 +99,7 @@ Every view also receives the stream operations, and a grant that holds both
 widget operations also holds `studio.lens.read`, the notebook's Lens dock.
 `grant_for` in `_delivery/published.py` builds a view's `Grant` from its artifact. `ViewOrigin` can cap
 it with an operation set: export grants only reads, plus `studio.widget.send`
-when the view records states, and `serve` removes `edit`. The host surface
+when the view records states, and `serve` withholds `edit` and `execute`. The host surface
 grants every operation the gateway serves.
 
 `Access` in `protocol/grants.py` decides each request in order:
@@ -154,15 +154,16 @@ alone.
 `protocol/relay.py` relays one upstream stream to one client, and `protocol/frames.py` decides
 each frame:
 
-| Frame                                                      | Decision                                                                                                                                                       |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `host`, `project`, `notebook` records                      | Rewritten one for one: `operations` narrowed to the client's grant while every other member keeps its raw bytes                                                |
-| A frame whose `request_id` carries Studio's private prefix | Dropped                                                                                                                                                        |
-| An `attachment` of Studio's own streams, and its removal   | Dropped (`OwnAttachments` tracks ids shared across relays so `attachment.removed` drops for every client)                                                      |
-| A `marimo` event with a widget notification                | Rewritten one for one to a `custom` event of type `studio.widget-message`, for clients that reach widget operations (`function-call-result` sets `request_id`) |
-| Any other `marimo` event                                   | Dropped                                                                                                                                                        |
-| Another notebook's records, on a view surface              | Dropped                                                                                                                                                        |
-| `ready`, `reset`, and everything else                      | Forwarded untouched with its upstream `id`                                                                                                                     |
+| Frame                                                                            | Decision                                                                                                                                                       |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host`, `project`, `notebook` records                                            | Rewritten one for one: `operations` narrowed to the client's grant while every other member keeps its raw bytes                                                |
+| A frame whose `request_id` carries Studio's private prefix                       | Dropped                                                                                                                                                        |
+| An `attachment` of Studio's own streams, and its removal                         | Dropped (`OwnAttachments` tracks ids shared across relays so `attachment.removed` drops for every client)                                                      |
+| A `marimo` event with a widget notification                                      | Rewritten one for one to a `custom` event of type `studio.widget-message`, for clients that reach widget operations (`function-call-result` sets `request_id`) |
+| Any other `marimo` event                                                         | Dropped                                                                                                                                                        |
+| Another notebook's records, on a view surface                                    | Dropped                                                                                                                                                        |
+| Unrelated projects and unrecognized catalog records on a notebook-scoped surface | Dropped                                                                                                                                                        |
+| `ready`, `reset`, and everything else                                            | Forwarded untouched with its upstream `id`                                                                                                                     |
 
 The relay adds only `: ping` comments. A client that asks for the `marimo`
 kind gets `400`. The relay holds no buffer: it reads upstream only as fast as

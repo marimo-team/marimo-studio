@@ -13,7 +13,7 @@ import shutil
 import sys
 import xml.etree.ElementTree as ElementTree
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator, MutableMapping
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -26,6 +26,7 @@ import pytest
 
 from marimo_studio import _composition
 from marimo_studio._composition import Assembly, compose_host
+from marimo_studio._delivery.asgi_client import client_for
 from marimo_studio._gateway.startup import Ran
 from marimo_studio._host.keys import RequestKey, new_key
 from marimo_studio._protocol import protocol
@@ -103,6 +104,64 @@ def workspace(root: Path) -> Path:
     directory.mkdir()
     (directory / "small.py").write_text(SMALL, encoding="utf-8")
     return directory
+
+
+async def test_widget_emulation_requires_a_notebook_file(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    async with AsyncExitStack() as stack:
+        host, _ = await stack.enter_async_context(
+            start_upstream(
+                workspace(tmp_path),
+                command=MARIMO,
+                environment=environment(state),
+                copy=False,
+            )
+        )
+        assert isinstance(host, MarimoHost)
+        editor = await stack.enter_async_context(
+            host.client.response(
+                "GET",
+                "/sse",
+                params={"file": "__new__", "session_id": uuid4().hex},
+                editor=True,
+            )
+        )
+        with anyio.fail_after(30):
+            assert (await anext(stream_frames(editor))).event != "close"
+
+        token = uuid4().hex
+        headers = {"Authorization": f"Bearer {token}"}
+        offered, capabilities = await _composition._capabilities(stack, host)
+        gateway = _composition._gateway(host, offered, capabilities, token, 49245, None)
+        stack.push_async_callback(gateway.aclose)
+        async with client_for(gateway, port=gateway.origin.port) as (http, _):
+            async with http.stream(
+                "GET",
+                "/api/marimo/v1/events",
+                headers=headers,
+                params={"kinds": "notebook"},
+            ) as response:
+                with anyio.fail_after(30):
+                    frames = await support.until_ready(stream_frames(response))
+            notebooks = {
+                book.path: book
+                for frame in frames
+                if frame.event == "notebook"
+                for book in [frame.decode(protocol.NotebookMessage).notebook]
+            }
+            saved, untitled = notebooks["small.py"], notebooks[None]
+            assert "studio.widget.read" in saved.operations
+            assert "studio.widget.read" not in untitled.operations
+            assert "studio.value.read" in untitled.operations
+            denied = await http.get(
+                f"/api/marimo/v1/notebooks/{untitled.id}/runtime/studio/widgets",
+                headers=headers,
+            )
+
+    assert isinstance(
+        msgspec.json.decode(denied.content, type=protocol.Problem),
+        protocol.ForbiddenProblem,
+    )
 
 
 @dataclass(frozen=True)

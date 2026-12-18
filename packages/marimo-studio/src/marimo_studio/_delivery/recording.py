@@ -41,13 +41,15 @@ import math
 import time
 from collections.abc import (
     AsyncGenerator,
+    AsyncIterator,
     Callable,
+    Collection,
     Iterable,
     Mapping,
     Sequence,
 )
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -58,11 +60,12 @@ import httpx
 import msgspec
 from marimo_export import RecordingPlan
 from marimo_export.errors import MarimoExportError
-from marimo_export.host import HostClient, HostError
+from marimo_export.host import HostClient, HostError, HostEvent
 from marimo_export.recorder import ExtensionContext, record
 from marimo_export.recording import Extension, Recording, RecordingError
 
-from marimo_studio._artifacts.records import view_values
+from marimo_studio._artifacts.records import ViewArtifact, view_values
+from marimo_studio._delivery.published import grant_for
 from marimo_studio._host.adapter import StudioAdapter
 from marimo_studio._host.values import Values
 from marimo_studio._protocol import protocol
@@ -103,11 +106,93 @@ class Recorded:
 
 @dataclass(frozen=True)
 class Snapshot:
-    """The authenticated view clients and render service for one recording."""
+    """The authenticated view clients and render service for one recording.
+
+    `plan` is the recording plan of a named source, which a site loads apart
+    from another source's plan. A single-view export loads its plan from the
+    view project and leaves this as None.
+    """
 
     host: HostClient
     http: httpx.AsyncClient
     renders: Renders | None
+    plan: RecordingPlan | None = None
+
+
+class SourceRecordingHost(HostClient):
+    """Supply recorder events with dependency metadata and publication-safe errors."""
+
+    @asynccontextmanager
+    async def events(
+        self,
+        notebook_id: str,
+        *,
+        kinds: Collection[str] = (),
+        cursor: str | None = None,
+        run_id: str | None = None,
+        headers: Mapping[str, str] | None = None,
+        max_event_bytes: int = 40 * 1024 * 1024,
+    ) -> AsyncGenerator[AsyncIterator[HostEvent]]:
+        async with super().events(
+            notebook_id,
+            kinds=kinds,
+            cursor=cursor,
+            run_id=run_id,
+            headers=headers,
+            max_event_bytes=max_event_bytes,
+        ) as events:
+            yield _publication_events(events)
+
+
+async def _publication_events(
+    events: AsyncIterator[HostEvent],
+) -> AsyncIterator[HostEvent]:
+    async for event in events:
+        kind = event.kind
+        if kind == "input":
+            continue
+        if kind == "variable":
+            variable = event.data[kind]
+            event = replace(event, data={kind: {**variable, "preview": None}})
+        elif kind == "document":
+            document = event.data[kind]
+            event = replace(event, data={kind: {**document, "app_config": {}}})
+        elif kind == "execution":
+            execution = event.data[kind]
+            state = execution["state"]
+            outcome = state.get("outcome")
+            if outcome is not None and outcome["kind"] == "failed":
+                # Exceptions can contain source, absolute paths, and argument values.
+                error = {
+                    "kind": "internal",
+                    "message": "Cell execution failed during recording.",
+                    "name": None,
+                    "range": None,
+                    "related": [],
+                    "severity": "error",
+                    "source": None,
+                    "traceback": None,
+                }
+                state = {**state, "outcome": {"kind": "failed", "error": error}}
+                event = replace(event, data={kind: {**execution, "state": state}})
+        elif kind in {"run", "runtime"}:
+            work = event.data[kind]
+            state = work["state"]
+            outcome = state.get("outcome")
+            if outcome is not None and outcome["kind"] == "failed":
+                state = {**state, "outcome": {"kind": "failed", "message": None}}
+                event = replace(event, data={kind: {**work, "state": state}})
+        elif kind in {"output", "console"}:
+            display = event.data[kind]
+            if kind == "console":
+                display = display["content"]
+            media = display.get("media")
+            if (
+                media is not None
+                and media["mimetype"] == "application/vnd.marimo+traceback"
+            ):
+                continue
+        yield event
 
 
 Progress = Callable[[int, str, float], None]
@@ -164,6 +249,7 @@ async def record_view(
     renders: Sequence[PurePosixPath] = (),
     rendering: Renders | None = None,
     progress: Progress | None = None,
+    source: str | None = None,
 ) -> Recorded:
     """Record view `view` into the new directory `destination`.
 
@@ -171,7 +257,8 @@ async def record_view(
     `reads` holds the values the view declares, each recorded under its
     name. `cells` names the cells whose outputs the page shows, None for all.
     `renders` are the sources of the renders the view declares, which
-    `rendering` renders.
+    `rendering` renders. `source` names a site source, which keeps cell code
+    private and requires scoped widget state.
 
     Raises `ExportError` when the catalog does not list one notebook, a
     render has no results or fails, or the recorder refuses the view's
@@ -184,6 +271,8 @@ async def record_view(
             details={"code": "render-results-unavailable"},
         )
     root = f"/{quote(view, safe='')}"
+    if source is not None:
+        root += f"/sources/{quote(source, safe='')}"
     catalog = await host.snapshot(kinds=("notebook",))
     notebooks = [
         event.data["notebook"]["id"] for event in catalog if event.kind == "notebook"
@@ -201,6 +290,13 @@ async def record_view(
 
     async def extend(context: ExtensionContext) -> dict[str, Extension]:
         nonlocal started, done
+        widgets = context.state.widgets
+        if source is not None and widgets is not None and widgets.models:
+            raise ExportError(
+                f"Page {view!r} cannot record widget models for source {source!r}",
+                hint=f"Set widgets: false in states.{source}.yaml if the page "
+                "does not need widget state.",
+            )
         failures[_key(context.inputs)] = _failed(context)
         for name, spec in specs.items():
             unavailable = context.state.read_problems.get(name)
@@ -248,7 +344,7 @@ async def record_view(
                 outputs=outputs,
                 limits=plan.limits,
                 widgets=plan.widgets,
-                include_code=plan.include_code,
+                include_code=source is None and plan.include_code,
                 record_read_problems=True,
                 extensions={VALUES: Extension(data={"names": list(specs)}, media={})},
                 extend_state=extend,
@@ -263,6 +359,45 @@ async def record_view(
         except (MarimoExportError, RecordingError) as error:
             raise ExportError(f"Studio could not record {view}: {error}") from error
     return Recorded(recording, (*read_warnings, *_warnings(recording, failures)))
+
+
+async def record_source(
+    artifact: ViewArtifact,
+    view: str,
+    source: str,
+    snapshot: Snapshot,
+    destination: Path,
+) -> Recorded:
+    """Record one named source of view `view` into `destination`.
+
+    The source's recording sits below `view/sources/<source>/`, so its
+    requests, virtual files, and render media resolve within that source.
+    Reads and cell outputs come from the source's own grant and hosts.
+    A cell host must name its allowed cells so the recording can scope its
+    outputs. Cell source is private.
+    """
+    grant = grant_for(artifact, source)
+    sites = tuple(site for site in artifact.sites if site.notebook == source)
+    reads = reads_of(sites, grant.values)
+    cells = cells_of(sites)
+    if cells is None:
+        raise ExportError(
+            f"Page {view!r} has a cell host for source {source!r} "
+            'with data-marimo-allow="*"',
+            hint="Name the cells the host may show before recording the source.",
+        )
+    return await record_view(
+        snapshot.host,
+        snapshot.http,
+        view,
+        destination,
+        reads=reads,
+        cells=cells,
+        plan=snapshot.plan,
+        renders=() if artifact.template is None else artifact.template.renders,
+        rendering=snapshot.renders,
+        source=source,
+    )
 
 
 async def _cell_ids(

@@ -9,9 +9,9 @@
  * messages it follows feed marimo's registries, so a control shows the
  * runtime's value whenever it mounts. A value the page just sent stays shown
  * until a read reports it, the runtime sends a newer one, or `CONFIRM_WAIT`
- * passes. When `Widgets` is not enabled, controls still respond locally, show
- * as disabled, and report `aria-disabled`. When it reaches some controls
- * alone, every other control shows so too.
+ * passes. While their requests cannot reach the runtime, controls show as
+ * disabled, report `aria-disabled`, and ignore pointer and keyboard input.
+ * They stay focusable, so assistive technology still reads their state.
  *
  * Theme the output with `--marimo-cell-*` custom properties on the host or
  * any ancestor. marimo's light or dark theme follows the page: a `dark` or
@@ -30,7 +30,9 @@ import type * as Bundle from "./internal/bundle.ts";
 import type { LoadError } from "./internal/load.ts";
 import type { Receipt } from "./internal/WidgetUpdates.ts";
 
-import { load } from "./internal/load.ts";
+import { scopedMedia, scopedNotification } from "./internal/assetUrls.ts";
+import * as Frame from "./internal/frame.ts";
+import { load, loadIn } from "./internal/load.ts";
 import { WidgetUpdates } from "./internal/WidgetUpdates.ts";
 
 /**
@@ -41,6 +43,21 @@ export const CONFIRM_WAIT = "10 seconds";
 
 /** Set on a mount's container while controls cannot reach a runtime. */
 export const CONTROLS_UNAVAILABLE_ATTRIBUTE = "data-marimo-controls-unavailable";
+
+/**
+ * The input a disabled control ignores. `Tab` keeps moving focus, and a
+ * pointer or wheel still scrolls the page.
+ */
+const REFUSED_INPUT = [
+  "beforeinput",
+  "click",
+  "dblclick",
+  "drop",
+  "keydown",
+  "mousedown",
+  "paste",
+  "pointerdown",
+];
 
 /** Marks a mount's container, the one host in the sheet that is a block. */
 const OUTPUT_ATTRIBUTE = "data-marimo-output";
@@ -93,7 +110,6 @@ const FRAME = `
 .output > .markdown > :first-child { margin-block-start: 0; }
 .output > .markdown > :last-child { margin-block-end: 0; }
 :is(marimo-ui-element, img, video, .vega-embed, .js-plotly-plot) { max-width: 100%; }
-:host([${CONTROLS_UNAVAILABLE_ATTRIBUTE}]) marimo-ui-element,
 marimo-ui-element[${CONTROLS_UNAVAILABLE_ATTRIBUTE}] {
   cursor: not-allowed;
   opacity: 0.6;
@@ -115,14 +131,19 @@ marimo-ui-element[${CONTROLS_UNAVAILABLE_ATTRIBUTE}] {
 }
 `;
 
-let frame: CSSStyleSheet | undefined;
-const frameSheet = () => {
-  if (frame === undefined) {
-    frame = new CSSStyleSheet();
-    frame.replaceSync(FRAME);
-  }
-  return frame;
-};
+const styleFrame = (document: Document) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const element = document.createElement("style");
+      element.title = "marimo-studio-frame";
+      element.textContent = FRAME;
+      document.head.append(element);
+      const sheet = new (document.defaultView ?? window).CSSStyleSheet();
+      sheet.replaceSync(FRAME);
+      return { element, sheet };
+    }),
+    ({ element }) => Effect.sync(() => element.remove()),
+  );
 
 const same = (left: OutputRenderer.Media, right: OutputRenderer.Media) =>
   left.mimetype === right.mimetype &&
@@ -130,54 +151,85 @@ const same = (left: OutputRenderer.Media, right: OutputRenderer.Media) =>
   left.metadata?.width === right.metadata?.width &&
   left.metadata?.height === right.metadata?.height;
 
-const markUnavailable = (root: ShadowRoot, reached: ReadonlySet<string> | null) => {
-  for (const control of root.querySelectorAll("marimo-ui-element:not([aria-disabled])")) {
-    if (reached?.has(control.getAttribute("object-id") ?? "")) {
-      continue;
-    }
-    control.setAttribute("role", "group");
-    control.setAttribute("aria-disabled", "true");
-    control.setAttribute(CONTROLS_UNAVAILABLE_ATTRIBUTE, "");
-  }
-};
-
 /** Whether `copy` holds the same rules as `sheet`, as marimo copies them. */
 const copies = (copy: CSSStyleSheet, sheet: CSSStyleSheet) =>
   copy.cssRules.length === sheet.cssRules.length &&
   copy.cssRules[0]?.cssText === sheet.cssRules[0]?.cssText;
 
 /**
- * Give every marimo plugin root under `root` the `sheets` it lacks, now and as
- * plugins mount. marimo's plugins copy the document's stylesheets when they
- * are constructed, and WebKit can leave `document.styleSheets` stale while a
- * page stylesheet is still loading, so an early plugin may miss Studio's.
+ * Follow controls and styles through marimo's plugin shadow roots. WebKit
+ * can leave `document.styleSheets` stale while a stylesheet is loading, so
+ * an early plugin may miss Studio's sheet when it copies the document's.
  */
-const styleNested = (root: ShadowRoot, sheets: ReadonlyArray<CSSStyleSheet>) => {
+const followOutput = (root: ShadowRoot, container: HTMLElement) => {
+  const Element = root.ownerDocument.defaultView?.Element ?? window.Element;
+  const sheets = root.adoptedStyleSheets;
   const seen = new WeakSet<ShadowRoot>();
-  const style = (element: Element) => {
+  const marked = new WeakMap<EventTarget, ReadonlyArray<string>>();
+  let writes: Widgets.Writes = null;
+  const mark = (control: Element) => {
+    const plugin = control.firstElementChild?.localName;
+    const id = control.getAttribute("object-id") ?? "";
+    // These plugins wrap content, which can include links and other controls.
+    const passive = plugin === undefined || plugin === "marimo-lazy" || plugin === "marimo-routes";
+    const allowed =
+      writes !== null &&
+      (writes.controls === null || (plugin !== "marimo-anywidget" && writes.controls.has(id)));
+    const owned = marked.get(control);
+    if (passive || allowed) {
+      if (owned !== undefined) {
+        for (const attribute of owned) {
+          control.removeAttribute(attribute);
+        }
+        marked.delete(control);
+      }
+    } else if (owned === undefined) {
+      const attributes = Object.entries({
+        role: "group",
+        "aria-disabled": "true",
+        [CONTROLS_UNAVAILABLE_ATTRIBUTE]: "",
+      }).filter(([name]) => !control.hasAttribute(name));
+      for (const [name, value] of attributes) {
+        control.setAttribute(name, value);
+      }
+      marked.set(
+        control,
+        attributes.map(([name]) => name),
+      );
+    }
+  };
+  const visitElement = (element: Element) => {
+    if (element.localName === "marimo-ui-element") {
+      mark(element);
+    }
     const nested = element.shadowRoot;
-    if (nested === null || seen.has(nested) || !element.localName.startsWith("marimo-")) {
+    if (nested === null || !element.localName.startsWith("marimo-")) {
       return;
     }
-    seen.add(nested);
-    const adopted = nested.adoptedStyleSheets;
-    const missing = sheets.filter((sheet) => !adopted.some((copy) => copies(copy, sheet)));
-    if (missing.length > 0) {
-      nested.adoptedStyleSheets = [...missing, ...adopted];
+    if (!seen.has(nested)) {
+      seen.add(nested);
+      const adopted = nested.adoptedStyleSheets ?? [];
+      const missing = sheets.filter((sheet) => !adopted.some((copy) => copies(copy, sheet)));
+      if (missing.length > 0) {
+        nested.adoptedStyleSheets = [...missing, ...adopted];
+      }
+      observe(nested);
     }
-    observer.observe(nested, { childList: true, subtree: true });
     visit(nested);
   };
   const visit = (node: ParentNode) => {
     if (node instanceof Element) {
-      style(node);
+      visitElement(node);
     }
     for (const element of node.querySelectorAll("*")) {
-      style(element);
+      visitElement(element);
     }
   };
   const observer = new MutationObserver((records) => {
     for (const record of records) {
+      if (record.target instanceof Element && record.target.localName === "marimo-ui-element") {
+        mark(record.target);
+      }
       for (const added of record.addedNodes) {
         if (added instanceof Element) {
           visit(added);
@@ -185,123 +237,270 @@ const styleNested = (root: ShadowRoot, sheets: ReadonlyArray<CSSStyleSheet>) => 
       }
     }
   });
-  observer.observe(root, { childList: true, subtree: true });
-  visit(root);
-  return observer;
+  const observe = (root: ShadowRoot) =>
+    observer.observe(root, { childList: true, subtree: true, attributeFilter: ["object-id"] });
+  observe(root);
+  // Composed input from a plugin's shadow root passes this root in the
+  // capture phase, before any listener inside the control.
+  const refuse = (event: Event) => {
+    if (event.type === "keydown" && "key" in event && event.key === "Tab") {
+      return;
+    }
+    if (event.composedPath().some((node) => marked.has(node))) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+  for (const type of REFUSED_INPUT) {
+    root.addEventListener(type, refuse, { capture: true });
+  }
+  return {
+    access: (access: Widgets.Writes) => {
+      writes = access;
+      container.toggleAttribute(CONTROLS_UNAVAILABLE_ATTRIBUTE, writes === null);
+      visit(root);
+    },
+    disconnect: () => {
+      observer.disconnect();
+      for (const type of REFUSED_INPUT) {
+        root.removeEventListener(type, refuse, { capture: true });
+      }
+    },
+  };
 };
 
 /** The runtime the registries follow, and the edits the page sent to it. */
 interface Followed {
+  readonly phase: "following" | "paused";
   readonly runtimeId: string | null;
   readonly updates: WidgetUpdates;
 }
 
-/** The document-level resources a loaded bundle holds until the scope closes. */
-const prepare = Effect.fnUntraced(function* (
-  loading: Effect.Effect<Bundle.Loaded, LoadError, Scope.Scope>,
+/** Follow one runtime and keep the renderers attached to it in sync. */
+const follow = Effect.fnUntraced(function* (
   widgets: Widgets.Interface,
   random: SecureRandom.SecureRandom["Service"],
+  assetBase: URL | null,
 ) {
-  const loaded = yield* loading;
   const scope = yield* Effect.scope;
   // Closing the scope interrupts the sends marimo's plugins started.
   const run = yield* FiberSet.makeRuntimePromise();
-  yield* Effect.acquireRelease(
-    Effect.sync(() => {
-      const element = document.createElement("style");
-      element.title = "marimo-studio-frame";
-      element.textContent = FRAME;
-      document.head.append(element);
-      return element;
-    }),
-    (element) => Effect.sync(() => element.remove()),
-  );
-
   const lock = yield* Semaphore.make(1);
-  let followed: Followed = { runtimeId: null, updates: new WidgetUpdates() };
-  const apply = (notifications: ReadonlyArray<Bundle.Notification>) =>
+  const sessions = new Set<Bundle.Session>();
+  const listeners = new Set<(writes: Widgets.Writes) => void>();
+  let access: Widgets.Writes = null;
+  let writes: Widgets.Writes = null;
+  let followed: Followed = { phase: "following", runtimeId: null, updates: new WidgetUpdates() };
+  const reportWrites = () => {
+    const next = followed.phase === "paused" ? null : access;
+    if (next !== writes) {
+      writes = next;
+      for (const listener of listeners) {
+        listener(writes);
+      }
+    }
+  };
+  const apply = (session: Bundle.Session, notifications: ReadonlyArray<Bundle.Notification>) =>
     Effect.forEach(
       notifications,
       (notification) =>
-        Effect.promise(() => session.apply(notification)).pipe(
-          Effect.catchCause((cause) => Effect.logWarning("A widget message did not apply.", cause)),
+        Effect.suspend(() =>
+          sessions.has(session)
+            ? Effect.promise(() =>
+                session.apply(
+                  assetBase === null ? notification : scopedNotification(notification, assetBase),
+                ),
+              )
+            : Effect.void,
+        ).pipe(
+          Effect.catchCause((cause) =>
+            sessions.has(session)
+              ? Effect.logWarning("A widget message did not apply.", cause)
+              : Effect.void,
+          ),
         ),
       // Widget messages apply in the order the kernel sent them.
       { concurrency: 1, discard: true },
     );
+  const broadcast = (notifications: ReadonlyArray<Bundle.Notification>, origin?: Bundle.Session) =>
+    Effect.forEach(
+      [...sessions],
+      (session) => (session === origin ? Effect.void : apply(session, notifications)),
+      { concurrency: "unbounded", discard: true },
+    );
+  const closeWrites = () => {
+    for (const session of sessions) {
+      session.rejectCalls();
+    }
+    return broadcast(followed.updates.cancel());
+  };
   const settle = (local: WidgetUpdates, release: () => ReadonlyArray<Bundle.Notification>) =>
     lock.withPermit(
-      Effect.suspend(() => (followed.updates === local ? apply(release()) : Effect.void)),
+      Effect.suspend(() => (followed.updates === local ? broadcast(release()) : Effect.void)),
     );
-  const send = (request: Bundle.Request, key: string) =>
-    Effect.suspend(() => {
-      const local = followed.updates;
-      const receipt: Receipt | null = local.begin(request, key);
-      return widgets.send(request, key).pipe(
+  const send = (
+    session: Bundle.Session,
+    request: Bundle.Request,
+    key: string,
+    access: Widgets.Writes,
+    local: WidgetUpdates,
+    previous: Bundle.ControlValues | undefined,
+  ) =>
+    Effect.gen(function* () {
+      const { receipt, submit } = yield* lock.withPermit(
+        Effect.gen(function* () {
+          if (!sessions.has(session)) {
+            return yield* Effect.interrupt;
+          }
+          if (access !== writes || local !== followed.updates || !Widgets.allows(access, request)) {
+            return yield* Widgets.WidgetsError.make({
+              reason: "unavailable",
+              message: "Controls are not available on this page.",
+            });
+          }
+          const receipt: Receipt | null = local.begin(request, key, previous);
+          const submit = widgets.send(request, key, access);
+          if (assetBase !== null) {
+            yield* broadcast(local.preview(request), session);
+          }
+          return { receipt, submit };
+        }),
+      );
+      yield* submit.pipe(
         Effect.tapError(() => (receipt === null ? Effect.void : settle(local, receipt.reject))),
         Effect.tap(() =>
           receipt === null
             ? Effect.void
             : Effect.forkIn(Effect.delay(settle(local, receipt.expire), CONFIRM_WAIT), scope),
         ),
-        Effect.asVoid,
       );
     });
-
-  const session: Bundle.Session = yield* Effect.acquireRelease(
-    Effect.sync(() =>
-      loaded.bundle.connect({
-        // A failed send rejects with its error, which marimo's plugins catch.
-        send: (request, key) =>
-          run(
-            Effect.flatMap(key === undefined ? random.uuidV4() : Effect.succeed(key), (key) =>
-              send(request, key),
-            ),
-          ),
-      }),
-    ),
-    (session) => Effect.sync(() => session.disconnect()),
-  );
 
   yield* Effect.forkScoped(
     Stream.runForEach(widgets.messages, (event) =>
       lock.withPermit(
         Effect.suspend(() => {
-          if (event._tag === "Synced") {
-            if (event.state.runtime_id !== followed.runtimeId) {
-              if (followed.runtimeId !== null) {
-                session.clear();
-              }
-              followed = { runtimeId: event.state.runtime_id, updates: new WidgetUpdates() };
+          switch (event._tag) {
+            case "Access": {
+              const previous = writes;
+              access = event.writes;
+              reportWrites();
+              return previous !== null && previous !== writes ? closeWrites() : Effect.void;
             }
-            return apply(followed.updates.sync(event.state));
+            case "Reset":
+              followed = { ...followed, phase: "paused" };
+              reportWrites();
+              return closeWrites();
+            case "Synced": {
+              const refresh =
+                followed.phase === "paused" ||
+                (followed.runtimeId !== null && event.state.runtime_id !== followed.runtimeId);
+              if (refresh) {
+                followed = { ...followed, phase: "paused" };
+                reportWrites();
+                for (const session of sessions) {
+                  session.clear();
+                }
+              }
+              const updates = refresh ? new WidgetUpdates() : followed.updates;
+              followed = { phase: "following", runtimeId: event.state.runtime_id, updates };
+              return broadcast(updates.sync(event.state)).pipe(
+                Effect.andThen(
+                  Effect.sync(() => {
+                    if (refresh) {
+                      for (const session of sessions) {
+                        session.refresh();
+                      }
+                    }
+                    reportWrites();
+                  }),
+                ),
+              );
+            }
+            case "Message": {
+              if (
+                followed.phase === "paused" ||
+                (followed.runtimeId !== null && event.runtimeId !== followed.runtimeId)
+              ) {
+                return Effect.void;
+              }
+              if (event.requestId !== null) {
+                for (const session of sessions) {
+                  session.resolve(event.requestId, event.message);
+                }
+                return Effect.void;
+              }
+              if (followed.runtimeId === null) {
+                return Effect.void;
+              }
+              const change = followed.updates.receive(event.message);
+              return change === null ? Effect.void : broadcast([change]);
+            }
           }
-          const call = event.requestId;
-          if (call !== null) {
-            return Effect.sync(() => session.resolve(call, event.message));
-          }
-          if (event.runtimeId !== followed.runtimeId) {
-            return Effect.void;
-          }
-          const change = followed.updates.receive(event.message);
-          return change === null ? Effect.void : apply([change]);
         }),
       ),
     ),
+    { startImmediately: true },
   );
-  return loaded;
+  const attach = (bundle: Bundle.Bundle, themeDocument?: Document) =>
+    lock.withPermit(
+      Effect.gen(function* () {
+        if (scope.state._tag === "Closed") {
+          return yield* Effect.interrupt;
+        }
+        const session: Bundle.Session = yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            const session = bundle.connect({
+              themeDocument,
+              // A failed send rejects with its error, which marimo's plugins catch.
+              send: (request, key, previous) => {
+                const access = writes;
+                const local = followed.updates;
+                return run(
+                  Effect.flatMap(key === undefined ? random.uuidV4() : Effect.succeed(key), (key) =>
+                    send(session, request, key, access, local, previous),
+                  ),
+                );
+              },
+            });
+            sessions.add(session);
+            return session;
+          }),
+          (session) =>
+            Effect.sync(() => {
+              sessions.delete(session);
+              session.disconnect();
+            }),
+        );
+        yield* apply(session, followed.updates.visible());
+      }),
+    );
+  return {
+    attach,
+    watch: (listener: (writes: Widgets.Writes) => void) => {
+      listeners.add(listener);
+      listener(writes);
+      return () => listeners.delete(listener);
+    },
+  };
 });
 
+interface Isolated {
+  readonly isolated: true;
+  readonly assetBase: URL;
+}
+
 /**
- * The adapter over `loading`, which acquires the bundle on the first mount and
- * defaults to the bundle served beside the page runtime. Its resources last
- * until the scope that ran `make` closes.
+ * Use `make()` for a page with one notebook. Use `make({ isolated: true,
+ * assetBase })` per notebook on a multi-notebook page.
  *
- * marimo's registries and request client are page globals: a page shows one
- * notebook, so one adapter per page owns them.
+ * `assetBase` is the same-origin source directory, with a trailing slash.
+ * Each native output gets a browser frame so its event handlers and custom
+ * elements share a document. Frames share the source's widget state and use
+ * its request channel. The adapter releases them when its scope closes.
  */
 export const make = Effect.fnUntraced(function* (
-  loading: Effect.Effect<Bundle.Loaded, LoadError, Scope.Scope> = load,
+  options: Isolated | Effect.Effect<Bundle.Loaded, LoadError, Scope.Scope> = load,
 ): Effect.fn.Return<
   OutputRenderer.Interface,
   never,
@@ -310,6 +509,7 @@ export const make = Effect.fnUntraced(function* (
   const widgets = yield* Widgets.Service;
   const random = yield* SecureRandom.SecureRandom;
   const scope = yield* Effect.scope;
+  const isolated = "isolated" in options;
   // The first mount's run can stop partway, when every mount waiting on it
   // leaves. Its resources live in a scope of their own that closes then, so
   // the next mount's run starts from none.
@@ -317,7 +517,18 @@ export const make = Effect.fnUntraced(function* (
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const resources = yield* Scope.fork(scope);
-        return yield* restore(prepare(loading, widgets, random)).pipe(
+        return yield* restore(
+          Effect.gen(function* () {
+            if (isolated) {
+              return { channel: yield* follow(widgets, random, options.assetBase) } as const;
+            }
+            const loaded = yield* options;
+            const { sheet: frame } = yield* styleFrame(document);
+            const channel = yield* follow(widgets, random, null);
+            yield* channel.attach(loaded.bundle);
+            return { ...loaded, channel, frame } as const;
+          }),
+        ).pipe(
           Scope.provide(resources),
           Effect.onExit((exit) =>
             Exit.isFailure(exit) ? Scope.close(resources, exit) : Effect.void,
@@ -327,54 +538,85 @@ export const make = Effect.fnUntraced(function* (
     ),
   );
 
+  const mount = (element: HTMLElement, media: Bundle.Media) =>
+    Effect.gen(function* () {
+      const preparedRenderer = yield* Effect.orDie(prepared);
+      const embedded = isolated
+        ? yield* Effect.orDie(Frame.open(element, options.assetBase))
+        : null;
+      const document = embedded?.document ?? element.ownerDocument;
+      const loaded =
+        "frame" in preparedRenderer
+          ? preparedRenderer
+          : yield* Effect.orDie(loadIn(document, true));
+      const frame =
+        "frame" in preparedRenderer ? preparedRenderer.frame : (yield* styleFrame(document)).sheet;
+      if (!("frame" in preparedRenderer)) {
+        yield* preparedRenderer.channel.attach(loaded.bundle, element.ownerDocument);
+      }
+      const target = embedded?.document.body ?? element;
+      const container = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const container = document.createElement("div");
+          container.setAttribute(OUTPUT_ATTRIBUTE, "");
+          target.append(container);
+          return container;
+        }),
+        (container) => Effect.sync(() => container.remove()),
+      );
+      const root = container.attachShadow({ mode: "open" });
+      root.adoptedStyleSheets = [loaded.sheet, frame];
+      if (embedded !== null) {
+        yield* Effect.acquireRelease(
+          Effect.sync(() => Frame.followLayout(embedded.frame, container, element)),
+          (stop) => Effect.sync(() => stop?.()),
+        );
+      }
+      const withinSource = (media: Bundle.Media) =>
+        isolated ? scopedMedia(media, document) : media;
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const output = followOutput(root, container);
+          const stop = preparedRenderer.channel.watch(output.access);
+          return () => {
+            stop();
+            output.disconnect();
+          };
+        }),
+        (stop) => Effect.sync(stop),
+      );
+      const view = yield* Effect.acquireRelease(
+        Effect.sync(() => loaded.bundle.render(root, withinSource(media))),
+        (view) => Effect.sync(() => view.unmount()),
+      );
+      let shown = media;
+      return {
+        replace: (next: Bundle.Media) =>
+          Effect.sync(() => {
+            if (same(shown, next)) {
+              return;
+            }
+            shown = next;
+            view.update(withinSource(next));
+          }),
+      };
+    });
   return OutputRenderer.Service.of({
     mount: (element, media) =>
-      Effect.gen(function* () {
-        const { bundle, sheet } = yield* Effect.orDie(prepared);
-        const container = yield* Effect.acquireRelease(
-          Effect.sync(() => {
-            const container = document.createElement("div");
-            container.setAttribute(OUTPUT_ATTRIBUTE, "");
-            element.append(container);
-            return container;
-          }),
-          (container) => Effect.sync(() => container.remove()),
-        );
-        const root = container.attachShadow({ mode: "open" });
-        root.adoptedStyleSheets = [sheet, frameSheet()];
-        if (!widgets.enabled || widgets.controls !== null) {
-          const reached = widgets.enabled ? widgets.controls : null;
-          if (reached === null) {
-            container.setAttribute(CONTROLS_UNAVAILABLE_ATTRIBUTE, "");
-          }
-          yield* Effect.acquireRelease(
-            Effect.sync(() => {
-              const observer = new MutationObserver(() => markUnavailable(root, reached));
-              observer.observe(root, { childList: true, subtree: true });
-              return observer;
-            }),
-            (observer) => Effect.sync(() => observer.disconnect()),
-          );
-        }
-        yield* Effect.acquireRelease(
-          Effect.sync(() => styleNested(root, root.adoptedStyleSheets)),
-          (observer) => Effect.sync(() => observer.disconnect()),
-        );
-        const view = yield* Effect.acquireRelease(
-          Effect.sync(() => bundle.render(root, media)),
-          (view) => Effect.sync(() => view.unmount()),
-        );
-        let shown = media;
-        return {
-          replace: (next) =>
-            Effect.sync(() => {
-              if (same(shown, next)) {
-                return;
-              }
-              shown = next;
-              view.update(next);
-            }),
-        };
-      }),
+      isolated
+        ? Effect.gen(function* () {
+            if (scope.state._tag === "Closed") {
+              return yield* Effect.interrupt;
+            }
+            const lifetime = yield* Scope.fork(scope);
+            yield* Effect.addFinalizer((exit) => Scope.close(lifetime, exit));
+            return yield* mount(element, media).pipe(
+              Scope.provide(lifetime),
+              Effect.onExit((exit) =>
+                Exit.isFailure(exit) ? Scope.close(lifetime, exit) : Effect.void,
+              ),
+            );
+          })
+        : mount(element, media),
   });
 });

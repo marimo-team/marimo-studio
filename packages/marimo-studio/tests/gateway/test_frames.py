@@ -29,7 +29,13 @@ EVERYTHING = Grant(
 )
 RUN_ONLY = Grant(frozenset({Operation("runtime.run")}))
 WIDGETS = ("studio.widget.read", "studio.widget.send")
-OFFERED = ("notebook.edit", "notebook.create", "runtime.run", "runtime.start")
+OFFERED = (
+    "notebook.edit",
+    "notebook.create",
+    "runtime.run",
+    "runtime.start",
+    "runtime.execute",
+)
 POSITIONS = pytest.mark.parametrize(
     "cursor", [None, "5327cfde-20"], ids=["snapshot", "live"]
 )
@@ -102,7 +108,7 @@ def test_operations_the_gateway_does_not_serve_are_dropped() -> None:
 
 def test_capability_operations_join_host_and_notebook_records() -> None:
     host = Frame.of("host", b'{"host":{"operations":["runtime.run"]}}')
-    notebook = notebook_frame(None, ["runtime.run"])
+    notebook = notebook_frame(None, ["runtime.run", "runtime.execute"])
 
     relayed = [
         relay(frame, access(extended=("studio.value.read",)))

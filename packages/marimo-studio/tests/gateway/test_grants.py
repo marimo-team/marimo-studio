@@ -62,9 +62,11 @@ def test_a_studio_operation_without_its_capability_is_unsupported() -> None:
     assert isinstance(checked, protocol.UnsupportedOperationProblem)
 
 
-def test_a_composed_capability_serves_its_operation() -> None:
+def test_a_composed_capability_can_emulate_its_operation() -> None:
     checked = access(
-        (), grant("studio.value.read"), extended=("studio.value.read",)
+        ("runtime.execute",),
+        grant("studio.value.read"),
+        extended=("studio.value.read",),
     ).check(Operation("studio.value.read"))
 
     assert checked is None

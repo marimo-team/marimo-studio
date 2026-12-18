@@ -16,7 +16,7 @@ from marimo_studio.view_providers._records import (
     SourceLocation,
 )
 from marimo_studio.view_providers._targets import validate_projection_target
-from marimo_studio.view_providers._validation import parse_accept
+from marimo_studio.view_providers._validation import parse_accept, source_alias
 
 _USAGE_HINT = (
     'Use <marimo-cell name="..."> for a complete cell display, '
@@ -31,7 +31,7 @@ _TARGETS: dict[ProjectionKind, tuple[str, str, str]] = {
     "output": ("value", "<marimo-output>", "value"),
     "value": ("mo-value", "mo-value", "selector"),
 }
-_RENDER_CONFLICTS = ("value", "accept", "data-marimo-allow")
+_RENDER_CONFLICTS = ("value", "accept", "data-marimo-allow", "source", "mo-source")
 
 
 def _text(attributes: Mapping[str, str | None], name: str) -> str | None:
@@ -149,6 +149,25 @@ def built_host_site(
             'Add data-marimo-allow="*" to a projection host whose selector page '
             "JavaScript changes at runtime.",
         )
+    alias_attribute, misplaced = (
+        ("mo-source", "source") if kind == "value" else ("source", "mo-source")
+    )
+    if misplaced in attributes:
+        return problem(
+            "projection-source-invalid",
+            f"{subject} takes {alias_attribute}, not {misplaced}.",
+            f'Name the notebook with {alias_attribute}="lab".',
+        )
+    alias = _text(attributes, alias_attribute)
+    if alias is not None:
+        try:
+            alias = source_alias(alias.strip())
+        except ValueError as error:
+            return problem(
+                "projection-source-invalid",
+                str(error),
+                f'Name the notebook with {alias_attribute}="lab".',
+            )
     try:
         accept = parse_accept(kind, _text(attributes, "accept"))
     except ValueError as error:
@@ -158,7 +177,12 @@ def built_host_site(
             'List image types, such as accept="image/svg+xml image/png".',
         )
     return ProjectionSite(
-        kind, "*" if allow == "*" else (target,), source, offset, accept
+        kind,
+        "*" if allow == "*" else (target,),
+        source,
+        offset,
+        accept,
+        alias,
     )
 
 

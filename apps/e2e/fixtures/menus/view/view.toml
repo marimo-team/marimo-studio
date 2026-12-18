@@ -1,0 +1,5 @@
+schema = 2
+provider = "marimo-studio/vanilla"
+
+[sources.menus]
+capabilities = ["controls"]

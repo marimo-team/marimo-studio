@@ -271,7 +271,10 @@ class ProjectionSite:
     inserts the runtime site attribute in the build snapshot. An output site
     with ``accept`` shows the value in the first of those media types it
     supports, such as ``("image/svg+xml",)`` for a crisp figure. Without
-    ``accept``, the site shows marimo's native output.
+    ``accept``, the site shows marimo's native output. ``notebook`` names the
+    source the host selects in ``view.toml``. With ``None``, Studio uses the
+    view's implicit notebook or its sole named source. A view with several
+    named sources requires an explicit alias.
     """
 
     kind: ProjectionKind
@@ -279,6 +282,7 @@ class ProjectionSite:
     source: SourceLocation
     offset: int
     accept: tuple[str, ...] = ()
+    notebook: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -287,18 +291,28 @@ class ProjectionSite:
             "source": self.source.to_dict(),
             "offset": self.offset,
             "accept": list(self.accept),
+            "notebook": self.notebook,
         }
 
 
 @dataclass(frozen=True)
 class RenderValue:
-    """Locate one notebook value that a render reads as JSON."""
+    """Locate one notebook value that a render reads as JSON.
+
+    ``notebook`` names the ``view.toml`` source that supplies the value, and is
+    ``None`` for a standalone view's implicit notebook.
+    """
 
     target: str
     source: SourceLocation
+    notebook: str | None = None
 
     def to_dict(self) -> dict[str, object]:
-        return {"target": self.target, "source": self.source.to_dict()}
+        return {
+            "target": self.target,
+            "source": self.source.to_dict(),
+            "notebook": self.notebook,
+        }
 
 
 @dataclass(frozen=True)
@@ -309,17 +323,21 @@ class RenderOutput:
     preference, such as ``("application/pdf", "image/svg+xml", "image/png")``.
     Studio represents the value in the first type it supports, so a matplotlib
     figure arrives as a vector image with the notebook's settings unchanged.
+    ``notebook`` names the ``view.toml`` source that supplies the output, and
+    is ``None`` for a standalone view's implicit notebook.
     """
 
     target: str
     source: SourceLocation
     accept: tuple[str, ...]
+    notebook: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         return {
             "target": self.target,
             "source": self.source.to_dict(),
             "accept": list(self.accept),
+            "notebook": self.notebook,
         }
 
 
@@ -330,18 +348,22 @@ class RenderCell:
     ``target`` is the cell's name. ``accept`` lists the media types the render
     can place, in order of preference. Studio passes the cell's output as marimo
     rendered it, in the first listed type the output carries, so a cell that
-    shows a matplotlib figure arrives as a PNG image.
+    shows a matplotlib figure arrives as a PNG image. ``notebook`` names the
+    ``view.toml`` source that supplies the cell, and is ``None`` for a
+    standalone view's implicit notebook.
     """
 
     target: str
     source: SourceLocation
     accept: tuple[str, ...]
+    notebook: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         return {
             "target": self.target,
             "source": self.source.to_dict(),
             "accept": list(self.accept),
+            "notebook": self.notebook,
         }
 
 
@@ -405,7 +427,7 @@ class ProjectInspection:
 
     def to_dict(self) -> dict[str, object]:
         return {
-            "schema": 4,
+            "schema": 5,
             "documents": [item.to_dict() for item in self.documents],
             "inputs": [item.to_dict() for item in self.inputs],
             "sites": [item.to_dict() for item in self.sites],

@@ -9,11 +9,18 @@ from pathlib import Path
 
 import pytest
 from marimo_export import ReadSpec, Rules, StateSpace, Transform
-from marimo_export.host import HostCapabilities, HostClient, HostError, HostEvent
+from marimo_export.host import (
+    HostCapabilities,
+    HostClient,
+    HostError,
+    HostEvent,
+    Revision,
+)
 from marimo_export.host.experimental import (
     DeniedDriver,
     MarimoWidgetDriver,
     PythonScratchValueReader,
+    require_driver,
     resolve_drivers,
 )
 from marimo_export.recorder import record
@@ -43,13 +50,14 @@ async def drivers_for(
     offered: Collection[str],
     permitted: Collection[str],
     name: str | None = "marimo",
+    version: str | None = None,
 ):
     async def capabilities(client: HostClient, notebook_id: str) -> HostCapabilities:
         assert notebook_id == NOTEBOOK
         return HostCapabilities(frozenset(offered), frozenset(permitted))
 
     async def snapshot(client: HostClient, *_args: object, **_kwargs: object):
-        return ()
+        return (HostEvent("runtime", {"runtime": {"marimo_version": version}}),)
 
     monkeypatch.setattr(HostClient, "capabilities", capabilities)
     monkeypatch.setattr(HostClient, "snapshot", snapshot)
@@ -63,6 +71,18 @@ async def drivers_for(
             adapters=(StudioAdapter(),),
             include_entry_points=False,
         )
+
+
+@pytest.mark.parametrize("name", ["mori-sql", None])
+async def test_engine_version_does_not_enable_python_reads(
+    monkeypatch: pytest.MonkeyPatch, name: str | None
+) -> None:
+    drivers = await drivers_for(
+        monkeypatch, offered=NATIVE, permitted=NATIVE, name=name, version="v1.4.1"
+    )
+    with pytest.raises(HostError) as raised:
+        require_driver(drivers.values, "read values")
+    assert raised.value.code == "unsupported-operation"
 
 
 async def test_permitted_studio_operations_bind_studio_drivers(
@@ -261,6 +281,18 @@ async def reads_through(
         monkeypatch.setattr(client, "request", fake_request)
         await reader_of(client).read(NOTEBOOK, "v-1", **read)
     return requested
+
+
+async def test_native_read_sends_the_observed_revision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    [(_, query)] = await reads_through(
+        monkeypatch,
+        StudioValueReader,
+        variable_name="price",
+        revision=Revision("e-1", 0),
+    )
+    assert query == {"execution_id": "e-1", "update": "0"}
 
 
 async def test_a_value_reader_asks_for_a_declared_read_by_its_name(

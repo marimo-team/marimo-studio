@@ -15,6 +15,7 @@ from marimo_studio._cli.environment import (
 from marimo_studio._cli.print import echo, green, light_blue, red, yellow
 from marimo_studio._delivery.export import ExportResult
 from marimo_studio._notebook.records import CellRun, InspectionResult
+from marimo_studio._upstream.port import Target
 from marimo_studio._views.overview import StudioOverview
 from marimo_studio._views.records import (
     ViewCatalog,
@@ -83,6 +84,35 @@ def render_served(
     echo(f"{green('Serving')} the Studio API at {api}")
     echo(f"  {light_blue('record')} {record}")
     echo("Press Ctrl+C to stop.", err=True)
+
+
+def render_site(url: str, views: Sequence[tuple[str, str]]) -> None:
+    """Write the default site page and each page's launch link."""
+    echo(f"{green('Open')} {url}")
+    for name, address in views:
+        echo(f"  {light_blue('page')} {name} {address}")
+    echo("Press Ctrl+C to stop.", err=True)
+
+
+def render_site_export(site: Path, output: Path) -> None:
+    """Write where the site's exported pages were published."""
+    echo(f"{green('Exported')} {site} to {output}")
+    echo(
+        "Serve the folder over HTTP to open it, for example with "
+        f"`python -m http.server --directory {output}`."
+    )
+
+
+def render_site_targets(targets: Sequence[Target]) -> None:
+    """Write attachable notebooks without host credentials."""
+    if not targets:
+        echo("No running notebooks found. Start a local marimo host and try again.")
+        return
+    for target in targets:
+        location = f" {target.path}" if target.path is not None else ""
+        echo(
+            f"{light_blue(target.name)} {target.host_id} {target.notebook_id}{location}"
+        )
 
 
 def render_readers(

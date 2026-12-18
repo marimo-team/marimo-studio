@@ -7,10 +7,7 @@ import { Data } from "effect";
  * The host follows its target. When the target's record first appears, and
  * whenever its id or revision changes, `transition` asks for a read of it.
  * While a read is on its way the host is `loading`, or `stale` when it shows
- * an earlier value, which it keeps. A read answered at an older revision
- * than it asked for is read again, up to `RETRIES` times. One answered at a
- * newer revision waits for the record that names it. An error clears what
- * the host shows.
+ * an earlier value, which it keeps. An error clears what the host shows.
  *
  * `P` is what a read delivers: a decoded value, or media to render.
  *
@@ -23,8 +20,10 @@ import type { Key, Target } from "./Target.ts";
 
 import { sameKey } from "./Target.ts";
 
-/** How often a read that answered an older revision is read again. */
-export const RETRIES = 3;
+/** One in-flight read. Its identity distinguishes separate bindings to the same key. */
+export interface Reading {
+  readonly key: Key;
+}
 
 /** What the host shows: the read it came from and how to tell it apart. */
 export interface Shown {
@@ -41,16 +40,15 @@ export interface State {
   /** Whether the host has reached `ready` before. */
   readonly readied: boolean;
   /** The read on its way, which is for the bound key. */
-  readonly reading: { readonly key: Key; readonly attempts: number } | null;
+  readonly reading: Reading | null;
   /** Why the host shows an error: its target, or the read of `key`. */
   readonly failed: { readonly key: Key | null; readonly failure: Problem } | null;
 }
 
-/** A read's answer: the revision it was read at, and what it delivers. */
+/** A read's answer after its variable and revision have been verified. */
 export type Answer<P> =
   | {
       readonly ok: true;
-      readonly revision: { readonly executionId: string; readonly update: number };
       readonly fingerprint: string;
       readonly mimetype: string | null;
       readonly payload: P;
@@ -60,8 +58,8 @@ export type Answer<P> =
 export type Message<P> = Data.TaggedEnum<{
   /** The target was observed in a new notebook state. */
   Observed: { readonly target: Target };
-  /** The read of `key` at `attempt` answered. */
-  Answered: { readonly key: Key; readonly attempt: number; readonly answer: Answer<P> };
+  /** The read answered. */
+  Answered: { readonly read: Reading; readonly answer: Answer<P> };
   /** The host's selector changed, so it starts over with its new target. */
   Retargeted: {};
   /** The host left the document, which emptied it. */
@@ -73,11 +71,8 @@ interface MessageDefinition extends Data.TaggedEnum.WithGenerics<1> {
 export const Message = Data.taggedEnum<MessageDefinition>();
 
 export type Effect<P> = Data.TaggedEnum<{
-  /**
-   * Start the read of `key`, in place of the one on its way. `attempt` counts
-   * the reads of `key` before it that answered an older revision.
-   */
-  Read: { readonly key: Key; readonly attempt: number };
+  /** Start `read` in place of the one on its way. */
+  Read: { readonly read: Reading };
   /** Stop the read on its way. */
   Cancel: {};
   /** Show `payload` in place of what the host shows. */
@@ -189,8 +184,9 @@ const observed = <P>(state: State, target: Target): Step<P> => {
     ) {
       // The read of this record failed, and it has not changed since.
     } else {
-      effects.push(Effect.Read({ key, attempt: 0 }));
-      next = { ...next, reading: { key, attempts: 0 }, failed: null };
+      const read = { key };
+      effects.push(Effect.Read({ read }));
+      next = { ...next, reading: read, failed: null };
     }
     return settle(state, next, effects);
   }
@@ -206,39 +202,20 @@ const observed = <P>(state: State, target: Target): Step<P> => {
   return settle(state, next, effects);
 };
 
-const answered = <P>(state: State, key: Key, attempt: number, answer: Answer<P>): Step<P> => {
+const answered = <P>(state: State, read: Reading, answer: Answer<P>): Step<P> => {
   const { reading, target } = state;
   // An answer to a read the host replaced or stopped since is stale.
-  if (
-    reading === null ||
-    !sameKey(reading.key, key) ||
-    reading.attempts !== attempt ||
-    target.kind !== "bound"
-  ) {
+  if (reading !== read || target.kind !== "bound") {
     return { state, effects: [] };
   }
   const effects: Array<Effect<P>> = [];
-  const fail = (failure: Problem) =>
-    settle(state, cleared({ ...state, reading: null, failed: { key, failure } }, effects), effects);
+  const { key } = read;
   if (!answer.ok) {
-    return fail(answer.failure);
-  }
-  const { revision } = answer;
-  if (revision.executionId === key.executionId && revision.update > key.update) {
-    // The host read a later update than this record names. Its record is on
-    // the way, and a read of it follows.
-    return { state, effects };
-  }
-  if (revision.executionId !== key.executionId || revision.update < key.update) {
-    if (reading.attempts >= RETRIES) {
-      return fail({
-        code: "value-changed",
-        message: "The value kept changing while Studio read it.",
-      });
-    }
-    const next = reading.attempts + 1;
-    effects.push(Effect.Read({ key, attempt: next }));
-    return { state: { ...state, reading: { key, attempts: next } }, effects };
+    return settle(
+      state,
+      cleared({ ...state, reading: null, failed: { key, failure: answer.failure } }, effects),
+      effects,
+    );
   }
   const shown: Shown = {
     key,
@@ -270,7 +247,7 @@ export function transition<P>(state: State, message: Message<P>): Step<P> {
     case "Observed":
       return observed(state, message.target);
     case "Answered":
-      return answered(state, message.key, message.attempt, message.answer);
+      return answered(state, message.read, message.answer);
     case "Retargeted":
     case "Released": {
       const effects: Array<Effect<P>> = state.reading === null ? [] : [Effect.Cancel()];

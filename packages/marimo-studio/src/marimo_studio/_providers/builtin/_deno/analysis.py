@@ -159,6 +159,11 @@ def analyze_sources(
             )
         raw_targets = raw.get("targets")
         raw_accept = raw.get("accept")
+        notebook = raw.get("notebook")
+        if notebook is not None and not isinstance(notebook, str):
+            return _analysis_failure(
+                "Provider analyzer returned an invalid notebook source"
+            )
         try:
             accept = parse_accept(kind, raw_accept)
         except (TypeError, ValueError) as error:
@@ -185,6 +190,7 @@ def analyze_sources(
             source=SourceLocation(path, line, column),
             offset=offset,
             accept=accept,
+            notebook=notebook,
         )
         sites.append(site)
     return SourceAnalysis(tuple(sites), diagnostics)

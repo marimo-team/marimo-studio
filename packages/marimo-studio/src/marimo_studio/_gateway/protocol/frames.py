@@ -15,23 +15,28 @@ relayed stream. A client sees only the events of Studio's contract:
   other `marimo` event is dropped.
 - On a surface limited to one notebook, `notebook`, `runtime`, and
   `attachment` records of other notebooks are dropped, and so is the removal
-  of another notebook.
+  of another notebook. A view's catalog stream is stricter: a `CatalogScope`
+  admits only the host, the opened notebook, its project, and its runtimes and
+  attachments, with their known removals.
 - `host`, `project`, and `notebook` records are rewritten with the
   `operations` the client reaches. Every other member keeps its bytes.
 - Every other frame, `ready` and `reset` included, is forwarded untouched.
 
-Apart from the removal of Studio's own attachments, each decision depends on
-the frame alone, so it is the same in a snapshot, live, and in a replay. A
-frame the gateway cannot read for these checks is dropped, so an unreadable
-record never reaches a client with operations it may not use.
+Each scoped catalog tracks ownership for id-only removals. A frame the
+gateway cannot read for these checks is dropped.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import msgspec
 
-from marimo_studio._gateway.protocol.grants import Access
-from marimo_studio._host import operations
+from marimo_studio._gateway.protocol.grants import (
+    WIDGETS,
+    Access,
+    NotebookPermissions,
+)
 from marimo_studio._host.keys import is_own
 from marimo_studio._upstream.port import Frame
 
@@ -61,17 +66,40 @@ class _Envelope(msgspec.Struct):
     request_id: str | None = None
 
 
-class _Removed(msgspec.Struct):
+class _Id(msgspec.Struct):
     id: str
 
 
 class _Attachment(msgspec.Struct):
     id: str
     identity: str | None = None
+    notebook_id: str | None = None
 
 
 class _AttachmentMessage(msgspec.Struct):
     attachment: _Attachment
+
+
+class _ProjectMessage(msgspec.Struct):
+    project: _Id
+
+
+class _NotebookRecord(msgspec.Struct):
+    id: str
+    project_id: str
+
+
+class _NotebookMessage(msgspec.Struct):
+    notebook: _NotebookRecord
+
+
+class _RuntimeRecord(msgspec.Struct):
+    id: str
+    notebook_id: str
+
+
+class _RuntimeMessage(msgspec.Struct):
+    runtime: _RuntimeRecord
 
 
 class _Notification(msgspec.Struct):
@@ -127,16 +155,99 @@ class OwnAttachments:
         return attachment_id in self._removed
 
 
+class CatalogScope:
+    """The records one view's catalog stream may show, for one relayed stream.
+
+    A catalog read seeds the project and the child records of the opened
+    notebook before the stream starts, because marimo writes every project
+    before any notebook. An id-only removal is admitted only when an earlier
+    record in scope established its ownership. A `reset` re-reads the catalog,
+    since the snapshot that follows it also writes projects before notebooks.
+    """
+
+    def __init__(self, notebook: str, frames: Iterable[Frame] = ()) -> None:
+        self.notebook = notebook
+        self.project: str | None = None
+        self.runtimes: set[str] = set()
+        self.attachments: set[str] = set()
+        for frame in frames:
+            self.admit(frame)
+
+    def admit(self, frame: Frame) -> bool:
+        """Update ownership and decide whether this catalog may show the frame."""
+        try:
+            if frame.event == "reset":
+                self.project = None
+                self.runtimes.clear()
+                self.attachments.clear()
+                return True
+            if frame.event in {"ready", "host"}:
+                return True
+            if frame.event == "project":
+                return frame.decode(_ProjectMessage).project.id == self.project
+            if frame.event == "notebook":
+                notebook = frame.decode(_NotebookMessage).notebook
+                if notebook.id != self.notebook:
+                    return False
+                self.project = notebook.project_id
+                return True
+            if frame.event == "runtime":
+                runtime = frame.decode(_RuntimeMessage).runtime
+                if runtime.notebook_id != self.notebook:
+                    return False
+                self.runtimes.add(runtime.id)
+                return True
+            if frame.event == "attachment":
+                attachment = frame.decode(_AttachmentMessage).attachment
+                if attachment.notebook_id != self.notebook or (
+                    attachment.identity is not None and is_own(attachment.identity)
+                ):
+                    return False
+                self.attachments.add(attachment.id)
+                return True
+            if frame.event not in {
+                "project.removed",
+                "notebook.removed",
+                "runtime.removed",
+                "attachment.removed",
+            }:
+                return False
+            removed = msgspec.json.decode(frame.data, type=_Id).id
+            if frame.event == "notebook.removed":
+                if removed != self.notebook:
+                    return False
+                self.project = None
+                self.runtimes.clear()
+                self.attachments.clear()
+                return True
+            if frame.event == "project.removed":
+                if removed != self.project:
+                    return False
+                self.project = None
+                return True
+            known = (
+                self.runtimes if frame.event == "runtime.removed" else self.attachments
+            )
+            if removed not in known:
+                return False
+            known.discard(removed)
+            return True
+        except msgspec.DecodeError:
+            return False
+
+
 def relay(
     frame: Frame,
     access: Access,
     notebook: str | None = None,
     own: OwnAttachments | None = None,
+    catalog: CatalogScope | None = None,
 ) -> Frame | None:
     """The frame to send downstream in place of `frame`, or None to drop it.
 
     `notebook`, when given, is the only notebook the client may see. `own`
-    collects the ids of Studio's own attachments across relays.
+    collects the ids of Studio's own attachments across relays. `catalog`,
+    when given, limits a view's catalog stream to its known records.
     """
     if frame.event == "marimo":
         translated = _widget_message(frame)
@@ -169,22 +280,33 @@ def relay(
             return None
     elif frame.event == "attachment.removed" and own is not None:
         try:
-            removed = msgspec.json.decode(frame.data, type=_Removed)
+            removed = msgspec.json.decode(frame.data, type=_Id)
         except msgspec.DecodeError:
             return None
         if own.removed(removed.id):
             return None
-    if notebook is not None and not _shows(frame, notebook):
+    if catalog is not None:
+        if not catalog.admit(frame):
+            return None
+    elif notebook is not None and not _shows(frame, notebook):
         return None
     if frame.event in NARROWED:
         return _narrowed(frame, access)
     return frame
 
 
-def follows_widgets(access: Access) -> bool:
+def follows_widgets(
+    access: Access, notebook: NotebookPermissions | None = None
+) -> bool:
     """Whether a client with `access` receives widget messages."""
-    return access.check(operations.WIDGET_READ) is None or (
-        access.check(operations.WIDGET_SEND) is None
+    return any(access.check(widget, notebook) is None for widget in WIDGETS)
+
+
+def is_widget_message(frame: Frame) -> bool:
+    """Whether a relayed frame carries a widget message."""
+    return (
+        frame.event == "custom"
+        and frame.decode(_CustomMessage).custom.type == WIDGET_MESSAGE
     )
 
 
@@ -219,7 +341,7 @@ def _widget_message(frame: Frame) -> Frame | None:
 def _shows(frame: Frame, notebook: str) -> bool:
     try:
         if frame.event == "notebook.removed":
-            return msgspec.json.decode(frame.data, type=_Removed).id == notebook
+            return msgspec.json.decode(frame.data, type=_Id).id == notebook
         member = _NOTEBOOK_OF.get(frame.event)
         if member is None:
             return True
@@ -237,10 +359,15 @@ def _narrowed(frame: Frame, access: Access) -> Frame | None:
         message = msgspec.json.decode(frame.data, type=dict[str, msgspec.Raw])
         record = msgspec.json.decode(message[frame.event], type=dict[str, msgspec.Raw])
         advertised = msgspec.json.decode(record["operations"], type=tuple[str, ...])
+        notebook = (
+            msgspec.json.decode(message["notebook"], type=NotebookPermissions)
+            if frame.event == "notebook"
+            else None
+        )
     except (msgspec.DecodeError, KeyError):
         return None
     record["operations"] = msgspec.Raw(
-        msgspec.json.encode(access.narrow(frame.event, advertised))
+        msgspec.json.encode(access.narrow(frame.event, advertised, notebook))
     )
     message[frame.event] = msgspec.Raw(msgspec.json.encode(record))
     return Frame.of(frame.event, msgspec.json.encode(message), frame.id)

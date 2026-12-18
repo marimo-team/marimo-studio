@@ -17,17 +17,24 @@ from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote
 
+import anyio
 import httpx
 import msgspec
 import pytest
-from marimo_export.host import HostClient
-from marimo_export.recording import MediaInfo, MediaValue, ReadInfo, Revision
+from marimo_export.host import (
+    HostCapabilities,
+    HostClient,
+    HostEvent,
+    Revision,
+    ValueMedia,
+    ValueRead,
+)
+from marimo_export.host.experimental import PythonScratchValueReader
 
 from marimo_studio._artifacts.retention import ArtifactLease
 from marimo_studio._capabilities.media import routes as media_routes
 from marimo_studio._capabilities.media.held import HeldMedia
 from marimo_studio._capabilities.media.routes import handles, output_files
-from marimo_studio._capabilities.values import client as value_client
 from marimo_studio._capabilities.values.client import ClientValueReader
 from marimo_studio._capabilities.values.routes import routes as value_routes
 from marimo_studio._delivery.asgi_client import client_for
@@ -38,7 +45,7 @@ from marimo_studio._host.grant import Grant, ViewCapability
 from marimo_studio._host.keys import new_key
 from marimo_studio._host.values import Values
 from marimo_studio._protocol import protocol
-from marimo_studio._upstream.port import Credentials, Frame, FrameReader
+from marimo_studio._upstream.port import Frame, FrameReader
 from marimo_studio._views.build import publish_view
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
@@ -48,7 +55,7 @@ from ..capabilities.values_support import (
     Kit,
 )
 from ..helpers import load_standalone_project
-from ..upstream.support import FakeHost, until_ready
+from ..upstream.support import Credentials, FakeHost, until_ready
 from ..workspace_api.fakes import StaticViews
 from .asgi_support import composed_gateway, redeem
 
@@ -184,7 +191,7 @@ def gateway_for(
     capabilities = [
         Capability(
             {**value_routes(setup.reader, media), **handles(media, setup.fake)},
-            output_files(setup.fake),
+            output_files(setup.fake.files()),
         ),
     ]
     assets = tmp_path / "assets"
@@ -233,13 +240,18 @@ def json_of(answer: protocol.ValueAnswer) -> object:
 # Composition
 
 
-@pytest.mark.parametrize("operation", ["runtime.execute", "studio.value.read"])
+@pytest.mark.parametrize(
+    ("name", "operation"),
+    [("marimo", "runtime.execute"), ("custom", "studio.value.read")],
+)
 async def test_gateway_advertises_supported_value_reads(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, operation: str
 ) -> None:
     async with (
         FakeHost(tmp_path, operations=(operation,)) as fake,
-        composed_gateway(fake, monkeypatch, token=TOKEN, port=PORT) as gateway,
+        composed_gateway(
+            fake, monkeypatch, token=TOKEN, port=PORT, name=name
+        ) as gateway,
         client_for(gateway, port=PORT) as (http, _),
         http.stream(
             "GET", f"{API}/events", headers=BEARER, params={"kinds": "host"}
@@ -257,21 +269,25 @@ async def test_a_private_gateway_passes_a_raised_read_budget_to_the_host(
     variable = setup.kit.variables["chart"]
     budgets = []
 
-    async def read(client, notebook, spec, *, rules=(), max_bytes=0, **options):
-        budgets.append(max_bytes)
-        info = ReadInfo(
-            spec.variable,
-            variable.id,
-            spec.pointer,
-            None,
-            spec.accept,
-            "image/png",
-            Revision(variable.revision.execution_id, variable.revision.update),
-            MediaInfo("image/png", 3),
-        )
-        return info, MediaValue("image/png", 3, b"png")
+    expected = Revision(variable.revision.execution_id, variable.revision.update)
 
-    monkeypatch.setattr(value_client, "read", read)
+    async def snapshot(*args, **kwargs):
+        return (HostEvent("variable", {"variable": msgspec.to_builtins(variable)}),)
+
+    async def capabilities(*args):
+        execute = frozenset({"runtime.execute"})
+        return HostCapabilities(execute, execute)
+
+    async def read(self, notebook, variable_id, *, revision, max_bytes, **options):
+        assert variable_id == variable.id and revision == expected
+        budgets.append(max_bytes)
+        return ValueRead(
+            variable_id, revision, ValueMedia("image/png", "cG5n"), "image/png"
+        )
+
+    monkeypatch.setattr(HostClient, "snapshot", snapshot)
+    monkeypatch.setattr(HostClient, "capabilities", capabilities)
+    monkeypatch.setattr(PythonScratchValueReader, "read", read)
     async with composed_gateway(
         setup.fake, monkeypatch, token=TOKEN, port=PORT, value_bytes=limit
     ) as gateway:
@@ -292,12 +308,17 @@ async def test_a_private_gateway_passes_a_raised_read_budget_to_the_host(
         assert budgets == [limit]
 
 
+@pytest.mark.parametrize(
+    ("name", "operation"), [("marimo", "runtime.run"), ("custom", "runtime.execute")]
+)
 async def test_a_gateway_without_values_advertises_no_read(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, operation: str
 ) -> None:
     async with (
-        FakeHost(tmp_path, operations=("runtime.run",)) as fake,
-        composed_gateway(fake, monkeypatch, token=TOKEN, port=PORT) as gateway,
+        FakeHost(tmp_path, operations=(operation,)) as fake,
+        composed_gateway(
+            fake, monkeypatch, token=TOKEN, port=PORT, name=name
+        ) as gateway,
         client_for(gateway, port=PORT) as (http, _),
         http.stream(
             "GET", f"{API}/events", headers=BEARER, params={"kinds": "host"}
@@ -357,6 +378,46 @@ async def frames(response: httpx.Response) -> AsyncIterator[Frame]:
 
 
 # Reads
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "execution_id=e",
+        "update=0",
+        "execution_id=&update=1",
+        "execution_id=e&update=0&update=1",
+        "execution_id=e&execution_id=f&update=0",
+        "execution_id=e&update=-1",
+        "execution_id=e&update=01",
+        "execution_id=e&update=9007199254740992",
+        "execution_id=e&update=1.0",
+    ],
+)
+async def test_malformed_revision_is_rejected_before_reading(
+    query: str, setup: Setup, views: dict[str, ArtifactLease], tmp_path: Path
+) -> None:
+    async with browser(gateway_for(setup, views, tmp_path)) as http:
+        response = await http.get(
+            setup.value_path("metrics.total", "report") + "?" + query, headers=PAGE
+        )
+    assert isinstance(problem_of(response), protocol.InvalidRequestProblem)
+    assert setup.reader.reads == []
+
+
+async def test_a_view_can_require_the_revision_it_displayed(
+    setup: Setup, views: dict[str, ArtifactLease], tmp_path: Path
+) -> None:
+    revision = setup.kit.variables["metrics"].revision
+    params = {"execution_id": revision.execution_id, "update": str(revision.update)}
+    path = setup.value_path("metrics.total", "report")
+    async with browser(gateway_for(setup, views, tmp_path)) as http:
+        answer = value_of(await http.get(path, headers=PAGE, params=params))
+        assert answer.revision == revision
+        setup.rebind("metrics")
+        stale = await http.get(path, headers=PAGE, params=params)
+        assert isinstance(problem_of(stale), protocol.ConflictProblem)
+        assert value_of(await http.get(path, headers=PAGE)).revision != revision
 
 
 async def test_the_host_surface_reads_any_selector(
@@ -497,6 +558,44 @@ async def test_a_value_that_lists_accept_answers_only_those_types(
     assert refused.json()["available"] == ["application/json"]
     assert json_of(value_of(narrowed)) == 42
     assert [spec.accept for _, spec, _ in setup.reader.reads] == [("application/json",)]
+
+
+async def test_a_view_catalog_tracks_its_project_and_child_records_across_reset(
+    setup: Setup, views: dict[str, ArtifactLease], tmp_path: Path
+) -> None:
+    async with (
+        browser(gateway_for(setup, views, tmp_path)) as http,
+        http.stream("GET", f"/report{API}/events", headers=PAGE) as stream,
+    ):
+        events = frames(stream)
+        opening = await until_ready(events)
+        project = next(frame for frame in opening if frame.event == "project")
+        notebook = setup.kit.notebook_id
+
+        def emit(event: str, data: dict[str, object]) -> Frame:
+            return setup.fake.publish(None, event, msgspec.json.encode(data))
+
+        emit("extension.guide", {"text": "private"})
+        emit("project", {"project": {"id": "other", "operations": []}})
+        emit("runtime", {"runtime": {"id": "sibling", "notebook_id": "other"}})
+        emit("runtime.removed", {"id": "sibling"})
+        runtime = emit("runtime", {"runtime": {"id": "ours", "notebook_id": notebook}})
+        removed = emit("runtime.removed", {"id": "ours"})
+        emit("runtime.removed", {"id": "ours"})
+        attached = emit(
+            "attachment", {"attachment": {"id": "a", "notebook_id": notebook}}
+        )
+        reset = emit("reset", {})
+        emit("attachment.removed", {"id": "a"})
+        current = setup.fake.publish(None, "project", project.data)
+        gone = emit("notebook.removed", {"id": notebook})
+        setup.fake.publish(None, "project", project.data)
+        ready = emit("ready", {})
+
+        with anyio.fail_after(5):
+            for expected in (runtime, removed, attached, reset, current, gone, ready):
+                observed = await anext(events)
+                assert (observed.event, observed.id) == (expected.event, expected.id)
 
 
 async def test_a_view_learns_the_read_operation_from_its_notebook_record(

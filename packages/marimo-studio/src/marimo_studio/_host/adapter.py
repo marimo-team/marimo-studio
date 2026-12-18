@@ -43,6 +43,7 @@ from marimo_export.host.experimental import (
     DeniedDriver,
     HostDrivers,
     MarimoWidgetDriver,
+    UnsupportedDriver,
     check_reads,
     deny_operation,
     validate_widget_request,
@@ -86,12 +87,13 @@ def _check_inline_size(mimetype: str, data: str, max_bytes: int) -> None:
 
 
 def _path(operation: operations.Operation, **parameters: str) -> str:
-    return operations.route_path(
-        operation, **{name: quote(value, safe="") for name, value in parameters.items()}
-    ).removeprefix("/")
+    return operations.route_path(operation, **parameters).removeprefix("/")
 
 
-def _require(capabilities: HostCapabilities, operation: operations.Operation) -> None:
+def require_operation(
+    capabilities: HostCapabilities, operation: operations.Operation
+) -> None:
+    """Require an offered operation and the notebook's permission to use it."""
     if operation in capabilities.permitted:
         return
     if operation in capabilities.offered:
@@ -245,6 +247,10 @@ class StudioValueReader:
         self._check_rules(rules)
         name = self._name(variable_name, pointer, transform, accepted)
         params = {"accept": ",".join(accepted)} if accepted else {}
+        if revision is not None:
+            params.update(
+                execution_id=revision.execution_id, update=str(revision.update)
+            )
         try:
             row = await self.client.request(
                 "GET",
@@ -342,8 +348,7 @@ class StudioWidgetChannel:
     An operation the notebook does not permit raises `forbidden`, and one the
     host does not offer raises `unsupported-operation`. The host keeps a
     receipt per `Idempotency-Key`, so a retried key returns the first answer.
-    Its route takes no runtime precondition: a caller that names `runtime_id`
-    compares it with the runtime the answer names.
+    Pass the observed runtime ID to the host so it can reject a stale edit.
     """
 
     def __init__(self, client: HostClient, capabilities: HostCapabilities) -> None:
@@ -351,7 +356,7 @@ class StudioWidgetChannel:
         self.capabilities = capabilities
 
     async def read(self, notebook_id: str) -> WidgetState:
-        _require(self.capabilities, operations.WIDGET_READ)
+        require_operation(self.capabilities, operations.WIDGET_READ)
         try:
             with anyio.fail_after(self.client.timeout):
                 row = await self.client.request(
@@ -372,12 +377,13 @@ class StudioWidgetChannel:
         runtime_id: str | None = None,
         submitted: Callable[[], None] | None = None,
     ) -> dict[str, Any]:
-        _require(self.capabilities, operations.WIDGET_SEND)
+        require_operation(self.capabilities, operations.WIDGET_SEND)
         validate_widget_request(request)
         try:
             answer = await self.client.request(
                 "POST",
                 _path(operations.WIDGET_SEND, notebook_id=notebook_id),
+                params={"runtime_id": runtime_id} if runtime_id is not None else None,
                 body=request,
                 key=key,
             )
@@ -398,6 +404,21 @@ class StudioWidgetChannel:
         return answer
 
 
+def read_backend(
+    client: HostClient, offered: frozenset[str], operation: operations.Operation
+) -> operations.Operation | None:
+    """Choose the backend before applying a particular notebook's permissions."""
+    if operation in offered:
+        return operation
+    if (
+        operation in (operations.VALUE_READ, operations.LENS_READ)
+        and client.name == "marimo"
+        and operations.RUNTIME_EXECUTE in offered
+    ):
+        return operations.RUNTIME_EXECUTE
+    return None
+
+
 class StudioAdapter:
     """Bind Studio's value and widget operations ahead of marimo's own.
 
@@ -415,11 +436,14 @@ class StudioAdapter:
         client = context.client
         offered = context.capabilities.offered
         permitted = context.capabilities.permitted
-        values: StudioValueReader | DeniedDriver | None = None
-        if operations.VALUE_READ in permitted:
+        backend = read_backend(client, offered, operations.VALUE_READ)
+        values: StudioValueReader | DeniedDriver | UnsupportedDriver | None = None
+        if backend is None:
+            values = UnsupportedDriver(operations.VALUE_READ)
+        elif backend not in permitted:
+            values = DeniedDriver(backend)
+        elif backend == operations.VALUE_READ:
             values = StudioValueReader(client, self._values)
-        elif operations.VALUE_READ in offered:
-            values = DeniedDriver(operations.VALUE_READ)
         inputs: MarimoWidgetDriver | DeniedDriver | None = None
         if operations.WIDGET_READ in permitted:
             channel = StudioWidgetChannel(client, context.capabilities)

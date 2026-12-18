@@ -38,6 +38,8 @@ PARITY = (
 )
 # Commands that serve the Studio API until interrupted, not authoring steps.
 SERVING = frozenset({("demo",), ("open",), ("serve",)})
+# Site operations compose notebooks, which the Python authoring API doesn't.
+SITE = frozenset({("site", "export"), ("site", "targets")})
 
 
 def _leaf_paths(
@@ -56,7 +58,9 @@ def _leaf_paths(
 def test_python_and_cli_authoring_operations_stay_in_parity() -> None:
     for owner, member, _path in PARITY:
         assert callable(getattr(owner, member))
-    assert _leaf_paths(cli) - SERVING == {path for _owner, _member, path in PARITY}
+    assert _leaf_paths(cli) - SERVING - SITE == {
+        path for _owner, _member, path in PARITY
+    }
 
 
 def test_authoring_has_resolvable_annotations() -> None:
@@ -213,10 +217,17 @@ def test_view_provider_hooks_keep_their_parameters() -> None:
 
 # Providers construct these records positionally, so field order is public.
 _RECORD_FIELDS = {
-    providers.ProjectionSite: ("kind", "targets", "source", "offset", "accept"),
-    providers.RenderOutput: ("target", "source", "accept"),
-    providers.RenderValue: ("target", "source"),
-    providers.RenderCell: ("target", "source", "accept"),
+    providers.ProjectionSite: (
+        "kind",
+        "targets",
+        "source",
+        "offset",
+        "accept",
+        "notebook",
+    ),
+    providers.RenderOutput: ("target", "source", "accept", "notebook"),
+    providers.RenderValue: ("target", "source", "notebook"),
+    providers.RenderCell: ("target", "source", "accept", "notebook"),
     providers.ProjectInspection: (
         "documents",
         "inputs",

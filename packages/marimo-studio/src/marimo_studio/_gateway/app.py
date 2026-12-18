@@ -50,7 +50,7 @@ from marimo_studio._gateway.protocol.api import Upstream, answer
 from marimo_studio._gateway.protocol.relay import PING_INTERVAL
 from marimo_studio._gateway.protocol.surface import HOST, Surface
 from marimo_studio._gateway.session import Sessions, send_launch
-from marimo_studio._gateway.viewing import InBrowser, Target, ViewOrigin
+from marimo_studio._gateway.viewing import Claim, InBrowser, Target, ViewOrigin
 from marimo_studio._host.capability import Capability, Receive, Scope, Send, header
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.operations import API_BASE
@@ -178,9 +178,9 @@ class Gateway:
         app = LoopbackView(
             name,
             port,
-            site=self._site,
+            ancestors=self._site.ancestors,
             pages=self._pages,
-            upstream=self._upstream,
+            claim=lambda _: nullcontext(self._upstream),
             closed=self._views.discard,
             elsewhere=elsewhere,
         )
@@ -242,18 +242,18 @@ class LoopbackView:
         name: str,
         port: int,
         *,
-        site: ViewSite,
+        ancestors: Callable[[str], tuple[str, ...]],
         pages: ViewOrigin,
-        upstream: Upstream,
+        claim: Claim,
         closed: Callable[[LoopbackView], None],
         elsewhere: Elsewhere | None,
     ) -> None:
         self.name = name
         self.origin = Origin(port)
         self.sessions = Sessions()
-        self._site = site
+        self._ancestors = ancestors
         self._pages = pages
-        self._upstream = upstream
+        self._claim = claim
         self._closed = closed
         self._elsewhere = elsewhere
         self._intake = Intake()
@@ -276,10 +276,10 @@ class LoopbackView:
 
     async def _answer(self, scope: Scope, receive: Receive, send: Send) -> None:
         name = loopback_name(scope)
-        framing = self._site.ancestors(name)
+        framing = self._ancestors(name)
         ancestors = " ".join(framing) or "'self'"
         raw = bytes(scope.get("raw_path") or scope["path"].encode()).decode("latin-1")
-        target = Target.of(raw)
+        target = Target.of(raw, named=self._pages.site is not None)
         opening = raw == OPEN_PATH
         reading = scope["method"] in _READS
         refused = self.origin.refusal(
@@ -293,7 +293,7 @@ class LoopbackView:
         if opening:
             if (
                 _launched_view(scope) != self.name
-                or self._site.views.served(self.name) is None
+                or self._pages.views.served(self.name) is None
             ):
                 await pages.send_page(send, 404, pages.NOT_FOUND, ancestors=ancestors)
                 return
@@ -337,7 +337,7 @@ class LoopbackView:
             receive,
             send,
             target,
-            claim=lambda: nullcontext(self._upstream),
+            claim=self._claim,
             framing=framing,
         )
 

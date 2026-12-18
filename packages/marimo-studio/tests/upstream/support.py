@@ -33,6 +33,7 @@ from collections.abc import (
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from enum import Enum
 from pathlib import Path
 from typing import TypeVar, cast
 from urllib.parse import parse_qs
@@ -55,7 +56,6 @@ from marimo_studio._protocol import protocol
 from marimo_studio._protocol.protocol_events import Body, record
 from marimo_studio._upstream.marimo import follow, notebook_at
 from marimo_studio._upstream.port import (
-    Credentials,
     Forward,
     Frame,
     Reply,
@@ -144,6 +144,13 @@ async def _raw(frames: AsyncIterator[Frame]) -> AsyncIterator[bytes]:
 
 async def _once(body: bytes) -> AsyncIterator[bytes]:
     yield body
+
+
+class Credentials(Enum):
+    """Which secrets a test host's connection holds."""
+
+    BEARER = "bearer"
+    EDITOR = "editor"
 
 
 class FakeHost:
@@ -260,6 +267,32 @@ class FakeHost:
             ),
         )
         return notebook_id
+
+    def permit(
+        self, notebook_id: protocol.NotebookId, operations: Collection[str]
+    ) -> Frame:
+        """Replace a notebook's operations and publish its updated record."""
+        notebook = self._notebook(notebook_id)
+        notebook.record = msgspec.structs.replace(
+            notebook.record, operations=tuple(operations)
+        )
+        return self._publish(
+            frozenset({None, notebook_id}),
+            "notebook",
+            msgspec.json.encode(record(notebook.record, time=_now()).data),
+            None,
+        )
+
+    def move(self, notebook_id: protocol.NotebookId, path: str | None) -> Frame:
+        """Give a notebook a new path, or none, and publish its updated record."""
+        notebook = self._notebook(notebook_id)
+        notebook.record = msgspec.structs.replace(notebook.record, path=path)
+        return self._publish(
+            frozenset({None, notebook_id}),
+            "notebook",
+            msgspec.json.encode(record(notebook.record, time=_now()).data),
+            None,
+        )
 
     def script_cell(
         self,
@@ -428,15 +461,10 @@ class FakeHost:
                 _raw(frames),
             )
 
-    async def read_output_file(
-        self, name: str, *, max_bytes: int
-    ) -> tuple[str, bytes] | None:
-        return self._file(self.output_files.get(name), max_bytes)
-
-    async def read_public_file(
-        self, notebook_id: protocol.NotebookId, path: str, *, max_bytes: int
-    ) -> tuple[str, bytes] | None:
-        return self._file(self.public_files.get((notebook_id, path)), max_bytes)
+    def files(self) -> FakeFiles:
+        """A `NotebookFiles` reading the scripted `output_files` and
+        `public_files` of this host."""
+        return FakeFiles(self)
 
     def _file(
         self, output: tuple[str, bytes] | None, max_bytes: int
@@ -930,6 +958,25 @@ class FakeHost:
         ]
 
 
+class FakeFiles:
+    """A `NotebookFiles` over a `FakeHost`'s scripted files."""
+
+    def __init__(self, host: FakeHost) -> None:
+        self._host = host
+
+    async def read_output_file(
+        self, name: str, *, max_bytes: int
+    ) -> tuple[str, bytes] | None:
+        return self._host._file(self._host.output_files.get(name), max_bytes)
+
+    async def read_public_file(
+        self, notebook_id: protocol.NotebookId, path: str, *, max_bytes: int
+    ) -> tuple[str, bytes] | None:
+        return self._host._file(
+            self._host.public_files.get((notebook_id, path)), max_bytes
+        )
+
+
 def _delivers(subscriber: _Subscriber, entry: _Entry) -> bool:
     return (
         subscriber.stream in entry.streams
@@ -1249,15 +1296,6 @@ class UpstreamHostContract:
 
         assert status == 200
 
-    async def test_a_bearer_connection_refuses_output_files(
-        self, upstream: UpstreamHost
-    ) -> None:
-        if upstream.credentials is not Credentials.BEARER:
-            pytest.skip("The connection holds the access token")
-
-        with pytest.raises(Unsupported):
-            await upstream.read_output_file("0-empty.txt", max_bytes=1)
-
     async def test_calls_after_close_raise_closed(self, upstream: UpstreamHost) -> None:
         await upstream.aclose()
 
@@ -1310,7 +1348,7 @@ class UpstreamHostContract:
 
 
 class ManualClock:
-    """A `Clock` for `ProcessPerReader` that moves only when `advance`
+    """A `Clock` for `RuntimePool` that moves only when `advance`
     moves it."""
 
     def __init__(self) -> None:

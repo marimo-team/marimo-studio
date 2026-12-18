@@ -11,8 +11,9 @@ from pathlib import Path
 import anyio
 import pytest
 from marimo_export import ReadSpec, Rules, Transform
-from marimo_export.recording import MediaValue, ReadInfo
+from marimo_export.recording import MediaValue
 
+from marimo_studio._capabilities.values.port import ReadInfo
 from marimo_studio._host.values import Declared, Values
 from marimo_studio._protocol import protocol, workspace
 from marimo_studio._renders.capture import Reads, Unsettled, capture, signature
@@ -44,8 +45,11 @@ class Interrupted:
         spec: ReadSpec,
         *,
         rules: Sequence[Rules] = (),
+        revision: protocol.Revision | None = None,
     ) -> tuple[ReadInfo, MediaValue]:
-        answer = await self._reader.read(notebook_id, spec, rules=rules)
+        answer = await self._reader.read(
+            notebook_id, spec, rules=rules, revision=revision
+        )
         during, self._during = self._during, None
         if during is not None:
             await during()

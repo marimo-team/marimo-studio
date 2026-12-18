@@ -162,6 +162,11 @@ const bytesOf = (read: { readonly body: Json }) =>
   });
 
 const total = value("total", { accept: "application/json" });
+const pinnedTotal = value("total", {
+  accept: "application/json",
+  execution_id: "e-7",
+  update: "0",
+});
 
 /** The next state `page` switches to. */
 const next = (page: Snapshot.Recorded) =>
@@ -240,6 +245,30 @@ it.effect("answers a read without accept with the recorded answer", () =>
     });
   }).pipe(against()),
 );
+
+it.effect("checks the requested revision before fetching recorded media", () => {
+  const { requested, recorded } = loaded();
+  return Effect.gen(function* () {
+    for (const query of [
+      "execution_id=e-7",
+      "update=0",
+      "execution_id=e-7&update=00",
+      "execution_id=e-7&update=0&update=0",
+    ]) {
+      const reply = yield* HttpClient.get(`/${API}/studio/values/total?${query}`);
+      expect(reply.status).toBe(400);
+      expect(yield* reply.json).toMatchObject({ type: "urn:marimo:problem:invalid-request" });
+    }
+    expect(yield* value("total", { execution_id: "e-7", update: "1" })).toMatchObject({
+      status: 409,
+      body: { type: "urn:marimo:problem:conflict" },
+    });
+    expect(requested).not.toContain(WEEKLY_TOTAL);
+    const read = yield* pinnedTotal;
+    expect(read.status).toBe(200);
+    expect(yield* bytesOf(read)).toBe("42");
+  }).pipe(against(recorded));
+});
 
 it.effect("answers a read in types the recording lacks not-acceptable with the type it holds", () =>
   Effect.gen(function* () {
@@ -344,9 +373,19 @@ it.effect("replays a recorded problem in the types it was recorded in", () => {
     }),
   ]);
   return Effect.gen(function* () {
-    expect(yield* value("order-counts", { accept: "application/json" })).toEqual({
+    expect(
+      yield* value("order-counts", {
+        accept: "application/json",
+        execution_id: "e-7",
+        update: "0",
+      }),
+    ).toEqual({
       status: 406,
       body: expected,
+    });
+    expect(yield* value("order-counts", { execution_id: "e-7", update: "1" })).toMatchObject({
+      status: 409,
+      body: { type: "urn:marimo:problem:conflict" },
     });
     expect(yield* value("order-counts")).toEqual({ status: 406, body: expected });
     expect(yield* value("order-counts", { accept: "*/*" })).toMatchObject({
@@ -355,6 +394,18 @@ it.effect("replays a recorded problem in the types it was recorded in", () => {
     });
   }).pipe(against(loaded(files).recorded));
 });
+
+it.effect("refuses an edit for a different recorded runtime", () =>
+  Effect.gen(function* () {
+    const response = yield* HttpClient.execute(
+      HttpClientRequest.post(`/${API}/runtime/studio/widgets/send?runtime_id=previous`).pipe(
+        HttpClientRequest.setHeader("idempotency-key", "edit"),
+        HttpClientRequest.bodyJsonUnsafe({ kind: "set_values", values: { "c1-0": 14 } }),
+      ),
+    );
+    expect(response.status).toBe(409);
+  }).pipe(against()),
+);
 
 it.effect("answers the recorded widget state", () =>
   Effect.gen(function* () {
@@ -565,7 +616,7 @@ it.effect("runs the source's notebook stream once for each stream a client opens
   Effect.gen(function* () {
     const source = Snapshot.fromRecorded(loaded().recorded);
     const runs = yield* Ref.make(0);
-    const http = Snapshot.make({
+    const http = yield* Snapshot.make({
       ...source,
       notebook: Stream.unwrap(
         Effect.as(
@@ -979,6 +1030,27 @@ it.effect("a read never pairs a later state's revision with an earlier state's b
   }).pipe(against(host.recorded));
 });
 
+it.effect("a pinned read conflicts when a state switch commits while its bytes load", () => {
+  const host = held();
+  return Effect.gen(function* () {
+    const page = yield* Effect.promise(() => host.recorded);
+    const switching = page.set({ "c1-0": 14 });
+    const commit = yield* Effect.promise(() => host.swap());
+    const bytes = host.hold(WEEKLY_TOTAL);
+    const read = yield* Effect.forkChild(pinnedTotal);
+    yield* Effect.promise(() => bytes.requested);
+
+    expect(commit()).toBe(true);
+    yield* Effect.promise(() => switching);
+    bytes.release();
+
+    expect(yield* Fiber.join(read)).toMatchObject({
+      status: 409,
+      body: { type: "urn:marimo:problem:conflict" },
+    });
+  }).pipe(against(host.recorded));
+});
+
 /**
  * The page's controls, the page's swaps, and value reads interleave. Each
  * step is one caller action between two awaits of the snapshot host.
@@ -1117,7 +1189,7 @@ it.effect("shares a pending widget send and its accepted response", () =>
     const source = Snapshot.fromRecorded(loaded().recorded);
     const pending = yield* Queue.unbounded<Deferred.Deferred<boolean>>();
     let sent = 0;
-    const http = Snapshot.make({
+    const http = yield* Snapshot.make({
       ...source,
       send: () =>
         Effect.gen(function* () {

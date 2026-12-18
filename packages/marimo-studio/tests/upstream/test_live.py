@@ -13,12 +13,13 @@ import httpx
 import pytest
 from marimo_export.host import HostRecord
 
+from marimo_studio._capabilities.media.client import ClientFiles
 from marimo_studio._host.keys import new_key
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.connection import open_upstream, start_upstream
 from marimo_studio._upstream.discovery import DiscoveryLocator, read_records
 from marimo_studio._upstream.marimo import MarimoHost
-from marimo_studio._upstream.port import Credentials, Forward, UpstreamHost
+from marimo_studio._upstream.port import Forward, UpstreamHost
 
 from ..live_support import (
     MARIMO,
@@ -123,11 +124,12 @@ class TestLiveMarimoHost(UpstreamHostContract):
 async def test_a_managed_host_is_found_by_its_record(live: Live) -> None:
     async with live.managed() as (host, _ids):
         records = read_records(live.records)
-        credentials = host.credentials
+        assert isinstance(host, MarimoHost)
+        editor_access = host.client.editor_access
         served = await host.resolve(live.notebook)
 
     assert len(records) == 1
-    assert credentials is Credentials.EDITOR
+    assert editor_access
     assert served is not None
 
 
@@ -176,7 +178,8 @@ async def test_directory_host_reads_the_selected_notebooks_public_file(
         for notebook in reports:
             notebook_id = await host.resolve(notebook)
             assert notebook_id is not None
-            result = await host.read_public_file(
+            assert isinstance(host, MarimoHost)
+            result = await ClientFiles(host.client).read_public_file(
                 notebook_id, "public/style.css", max_bytes=64
             )
             content = f".{notebook.parent.name} {{ color: red }}".encode()
@@ -189,13 +192,14 @@ async def test_discovery_attaches_to_a_running_host(live: Live) -> None:
         DiscoveryLocator(live.records).locate(live.notebook) as attached,
     ):
         assert attached is not None
-        credentials = attached.credentials
+        assert isinstance(attached, MarimoHost)
+        editor_access = attached.client.editor_access
         ids = (
             await attached.resolve(live.notebook),
             await started.resolve(live.notebook),
         )
 
-    assert credentials is Credentials.BEARER
+    assert not editor_access
     assert ids[0] is not None
     assert ids[0] == ids[1]
 
@@ -233,9 +237,10 @@ async def test_open_upstream_starts_a_host_when_none_serves_the_notebook(
     async with open_upstream(
         live.notebook, command=MARIMO, environment=live.environment
     ) as upstream:
-        credentials = upstream.credentials
+        assert isinstance(upstream, MarimoHost)
+        editor_access = upstream.client.editor_access
 
-    assert credentials is Credentials.EDITOR
+    assert editor_access
 
 
 async def test_open_upstream_attaches_to_a_host_that_serves_the_notebook(
@@ -247,6 +252,7 @@ async def test_open_upstream_attaches_to_a_host_that_serves_the_notebook(
             live.notebook, command=MARIMO, environment=live.environment
         ) as upstream,
     ):
-        credentials = upstream.credentials
+        assert isinstance(upstream, MarimoHost)
+        editor_access = upstream.client.editor_access
 
-    assert credentials is Credentials.BEARER
+    assert not editor_access

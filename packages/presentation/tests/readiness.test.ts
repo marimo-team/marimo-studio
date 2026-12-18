@@ -185,4 +185,39 @@ describe("Readiness", () => {
       "duplicate-cell-host",
     ]);
   });
+
+  test("a source settles its recorded update even when another source has failed", async () => {
+    const root = document.createElement("html");
+    const readiness = new Readiness(root);
+    const host = document.createElement("marimo-cell");
+    const theory = readiness.connect("theory");
+    const lab = readiness.connect("lab");
+
+    theory("live");
+    readiness.report(host, { ...cell("ready"), source: "theory" });
+    await settle();
+    expect(readiness.state).toBe("connecting");
+
+    lab("failed", {
+      code: "not-found",
+      message: "Missing recording",
+      severity: "error",
+      scope: "runtime",
+    });
+    const switched = readiness.entered("theory");
+    theory("reconnecting");
+    readiness.report(host, { ...cell("stale"), source: "theory" });
+    await settle();
+    theory("live");
+    readiness.report(host, { ...cell("ready"), source: "theory" });
+    await switched;
+
+    expect(readiness.state).toBe("error");
+    expect(readiness.diagnostics()).toMatchObject([
+      { scope: "runtime", source: "lab", code: "not-found" },
+    ]);
+    lab("closed");
+    await readiness.ready();
+    expect(readiness.state).toBe("ready");
+  });
 });

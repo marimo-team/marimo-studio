@@ -13,7 +13,9 @@ from marimo_studio._providers.host.registry import ProviderRegistry
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._workspace.project_manifest import (
     CatalogProject,
+    ViewSource,
     encode_view_manifest,
+    load_view_project,
 )
 from marimo_studio.errors import ConfigurationError, ViewProjectError
 from marimo_studio.view_providers import (
@@ -129,6 +131,19 @@ def _failure_codes(project: CatalogProject) -> list[str]:
     state = read_profile_state(project, "development")
     assert state is not None
     return [item.code for item in state.build.diagnostics]
+
+
+def test_a_named_source_view_requires_page_hosts_for_notebook_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(tmp_path, monkeypatch, CardProvider())
+    project.manifest.write_text(
+        encode_view_manifest(project.provider, (), sources={"lab": ViewSource(())}),
+        encoding="utf-8",
+    )
+    project = load_view_project(project.root, locations=project.locations)
+
+    assert _failure_codes(project) == ["render-source-unavailable"]
 
 
 def test_a_build_publishes_the_page_and_keeps_the_template_private(

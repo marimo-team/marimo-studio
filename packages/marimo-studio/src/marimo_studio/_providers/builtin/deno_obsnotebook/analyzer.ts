@@ -5,9 +5,12 @@ import {
   projectionAcceptDynamic,
   projectionAttributeMissing,
   projectionKindConflict,
+  projectionSourceAttribute,
+  projectionSourceInvalid,
   projectionTargetUnbounded,
   projectionWildcardInvalid,
   RENDER_HOST_UNAVAILABLE,
+  validProjectionSource,
 } from "../_deno/analyzers/projection-diagnostics.ts";
 import {
   bounded,
@@ -46,6 +49,7 @@ type Site = {
   column: number;
   offset: number;
   accept?: string;
+  notebook?: string;
 };
 
 function evaluateTarget(expression: Expression): StaticResult {
@@ -160,6 +164,21 @@ for (const path of paths) {
         : "value";
       const attribute =
         { cell: "name", output: "value", value: "mo-value" }[kind];
+      const alias = projectionSourceAttribute(kind);
+      const notebook = attrs.get(alias)?.trim();
+      const aliasRange = attributeValueRange(source, node, alias);
+      if (
+        attrs.has(alias === "source" ? "mo-source" : "source") ||
+        !validProjectionSource(notebook) ||
+        (aliasRange &&
+          source.expressions.some((expression) =>
+            contains(aliasRange, expression)
+          ))
+      ) {
+        const { code, ...copy } = projectionSourceInvalid(kind);
+        report(offset, code, copy);
+        continue;
+      }
       const target = attrs.get(attribute)?.trim();
       const acceptValue = attrs.get("accept");
       // Parsing sees expressions masked, so locate them in the original text.
@@ -216,6 +235,7 @@ for (const path of paths) {
         targets,
         offset: encoder.encode(text.slice(0, offset + 1 + tag.length)).length,
         ...(acceptValue === undefined ? {} : { accept: acceptValue }),
+        ...(notebook === undefined ? {} : { notebook }),
       });
     }
   }

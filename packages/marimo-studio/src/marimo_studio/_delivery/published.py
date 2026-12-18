@@ -12,6 +12,7 @@ from marimo_studio._artifacts.retention import ArtifactLease
 from marimo_studio._host.grant import Grant
 from marimo_studio._protocol import workspace
 from marimo_studio._workspace.models import StudioWorkspace
+from marimo_studio._workspace.site import Site
 from marimo_studio._workspace_api.feed import Feed
 from marimo_studio._workspace_api.port import Published, Served
 from marimo_studio._workspace_api.records import view_record
@@ -26,7 +27,7 @@ class PublishedViews:
     """
 
     def __init__(
-        self, studio: StudioWorkspace, leases: Mapping[str, ArtifactLease]
+        self, studio: StudioWorkspace | Site, leases: Mapping[str, ArtifactLease]
     ) -> None:
         self._studio = studio
         self._leases = dict(leases)
@@ -49,7 +50,17 @@ class PublishedViews:
         return view_record(self._studio, name, lease.artifact.artifact_revision)
 
 
-def grant_for(artifact: ViewArtifact) -> Grant:
-    """What a page showing `artifact` may do: the operations of its manifest's
-    capability words, and the values its `view.toml` and hosts declare."""
-    return Grant.for_view(artifact.capabilities, artifact.values)
+def grant_for(artifact: ViewArtifact, source: str | None = None) -> Grant:
+    """Return the capabilities and values for the selected notebook source."""
+    if source is None:
+        return Grant.for_view(artifact.capabilities, artifact.values)
+    try:
+        declaration = artifact.sources[source]
+    except KeyError:
+        raise KeyError(
+            f"Artifact {artifact.artifact_revision} has no source {source!r}"
+        ) from None
+    return Grant.for_view(
+        declaration.capabilities,
+        artifact.source_values(source),
+    )

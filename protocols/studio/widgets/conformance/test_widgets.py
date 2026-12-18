@@ -94,6 +94,7 @@ def test_send_is_an_idempotent_mutation_answered_with_the_runtime() -> None:
     } == {
         ("path", "notebook_id", True),
         ("header", "idempotency-key", True),
+        ("query", "runtime_id", False),
     }
     assert send["requestBody"]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/WidgetRequest"

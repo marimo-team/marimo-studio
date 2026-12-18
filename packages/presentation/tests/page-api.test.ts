@@ -212,12 +212,10 @@ describe("Notebook.run()", () => {
 });
 
 describe("Notebook.value()", () => {
-  const withMetrics = async () => {
+  const withMetrics = async (operations: ReadonlyArray<string> = reading) => {
     const pending = connect();
     await host.connected();
-    await host.send(
-      ...snapshot({ operations: reading, records: [variable("v1", "e1", "metrics")] }),
-    );
+    await host.send(...snapshot({ operations, records: [variable("v1", "e1", "metrics")] }));
     return pending;
   };
 
@@ -234,7 +232,11 @@ describe("Notebook.value()", () => {
       value: 42,
       revision: { executionId: "e1", update: 0 },
     });
-    expect(request).toEqual({ name: "metrics.total", accept: "application/json" });
+    expect(request).toEqual({
+      name: "metrics.total",
+      accept: "application/json",
+      revision: { execution_id: "e1", update: 0 },
+    });
     notebook.close();
   });
 
@@ -274,11 +276,70 @@ describe("Notebook.value()", () => {
     notebook.close();
   });
 
+  test("rejects a revision conflict at the current binding", async () => {
+    const notebook = await withMetrics();
+    try {
+      const value = notebook.value("metrics.total");
+      await Promise.all([
+        host.read({ kind: "reject", problem: Problems.ConflictProblem.make() }),
+        expect(value).rejects.toMatchObject({ code: "value-changed" }),
+      ]);
+    } finally {
+      notebook.close();
+    }
+  });
+
+  test("reads the replacement binding when a read races a rebind", async () => {
+    const notebook = await withMetrics();
+    try {
+      const value = notebook.value("metrics.total");
+      const old = await host.valueRead();
+      await host.send(variable("v1", "e1", "metrics", 1));
+      const replacement = await host.valueRead();
+      expect(replacement.revision).toEqual({ execution_id: "e1", update: 1 });
+      await old.reply({
+        kind: "media",
+        revision: { execution_id: "e1", update: 0 },
+        media: { mimetype: "application/json", data: "42" },
+      });
+      await replacement.reply({
+        kind: "media",
+        revision: { execution_id: "e1", update: 1 },
+        media: { mimetype: "application/json", data: "43" },
+      });
+      await expect(value).resolves.toEqual({
+        value: 43,
+        revision: { executionId: "e1", update: 1 },
+      });
+    } finally {
+      notebook.close();
+    }
+  });
+
   test("rejects a name no cell binds", async () => {
     const notebook = await withMetrics();
 
     await expect(notebook.value("nothing")).rejects.toMatchObject({ code: "value-missing" });
     notebook.close();
+  });
+
+  test("rejects a bound value when its source does not offer value reads", async () => {
+    const notebook = await withMetrics([]);
+    try {
+      await expect(notebook.value("metrics.total")).rejects.toMatchObject({
+        code: "value-unavailable",
+      });
+    } finally {
+      notebook.close();
+    }
+  });
+
+  test("closing the page notebook rejects its pending read", async () => {
+    const notebook = await withMetrics();
+    const value = notebook.value("metrics.total");
+    await host.valueRead();
+    notebook.close();
+    await expect(value).rejects.toMatchObject({ code: "closed" });
   });
 
   test("rejects with the signal's reason when aborted before the host answers", async () => {

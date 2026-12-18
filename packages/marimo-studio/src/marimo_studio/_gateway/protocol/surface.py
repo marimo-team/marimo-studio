@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from marimo_studio._gateway.protocol import frames
 from marimo_studio._gateway.protocol.frames import OwnAttachments
-from marimo_studio._gateway.protocol.grants import Access
+from marimo_studio._gateway.protocol.grants import WIDGETS, Access
 from marimo_studio._upstream.port import Frame
 
 HOST = "host"
@@ -36,11 +36,19 @@ class Surface:
     def sees(self, notebook_id: str) -> bool:
         return self.notebook is None or notebook_id == self.notebook
 
-    def decide(self, frame: Frame) -> Frame | None:
-        """The frame a client of this surface receives in place of `frame`."""
-        return frames.relay(frame, self.access, self.notebook, self.own)
+    def decide(
+        self, frame: Frame, catalog: frames.CatalogScope | None = None
+    ) -> Frame | None:
+        """The frame a client of this surface receives in place of `frame`.
+
+        `catalog` is the per-stream scope of a view's catalog route.
+        """
+        return frames.relay(frame, self.access, self.notebook, self.own, catalog)
 
     @property
-    def follows_widgets(self) -> bool:
-        """Whether the client receives widget messages."""
-        return frames.follows_widgets(self.access)
+    def translates_widgets(self) -> bool:
+        """Whether a widget operation may need marimo's raw notifications."""
+        return any(
+            self.access.check(operation) is None
+            for operation in WIDGETS - self.access.offered
+        )

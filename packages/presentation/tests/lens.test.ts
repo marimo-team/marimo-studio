@@ -2,7 +2,7 @@ import { describe, it } from "@effect/vitest";
 import * as S from "@marimo-team/host-protocol/Schemas";
 import { Schema } from "effect";
 
-import type { Key, Target } from "../src/values/Target.ts";
+import type { Target } from "../src/values/Target.ts";
 
 import * as Cells from "../src/cells/Lifecycle.ts";
 import * as Lens from "../src/Lens.ts";
@@ -82,7 +82,7 @@ const target = (command: ValueCommand): Target => {
 /** What a value model has seen of the lifecycle's effects. */
 interface Seen {
   /** The read on its way. */
-  reading: { readonly key: Key; readonly attempt: number } | null;
+  reading: Values.Reading | null;
   /** The variable whose binding holds the value the host shows. */
   shown: number | null;
 }
@@ -97,7 +97,7 @@ const valueModel = (commands: ReadonlyArray<ValueCommand>): boolean => {
     state = step.state;
     for (const effect of step.effects) {
       if (effect._tag === "Read") {
-        seen.reading = effect;
+        seen.reading = effect.read;
       } else if (effect._tag === "Cancel") {
         seen.reading = null;
       } else if (effect._tag === "Show") {
@@ -114,16 +114,14 @@ const valueModel = (commands: ReadonlyArray<ValueCommand>): boolean => {
       if (reading === null) {
         continue;
       }
-      const { key, attempt } = reading;
+      const { key } = reading;
       seen.reading = null;
       apply({
         _tag: "Answered",
-        key,
-        attempt,
+        read: reading,
         answer: command.ok
           ? {
               ok: true,
-              revision: { executionId: key.executionId, update: key.update },
               fingerprint: `${key.executionId}@${key.update}`,
               mimetype: null,
               payload: Number(key.executionId.slice(1)),

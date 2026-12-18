@@ -8,6 +8,7 @@ body, and both handlers answer with the channel's records.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from urllib.parse import parse_qs
 
 import msgspec
 
@@ -52,7 +53,18 @@ def routes(channel: WidgetChannel) -> Mapping[Route, Handler]:
             request = msgspec.json.decode(body, type=protocol.WidgetRequest)
         except (msgspec.DecodeError, msgspec.ValidationError) as error:
             raise Invalid(f"The request is not a WidgetRequest: {error}") from error
-        runtime = await channel.send(notebook_id, request, RequestKey(key))
+        query = parse_qs(
+            scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True
+        )
+        ids = query.get("runtime_id", [])
+        if len(ids) > 1 or ids == [""]:
+            raise Invalid("Supply one nonempty runtime_id.")
+        runtime = await channel.send(
+            notebook_id,
+            request,
+            RequestKey(key),
+            runtime_id=protocol.RuntimeId(ids[0]) if ids else None,
+        )
         await _answer(send, 202, msgspec.json.encode(runtime))
 
     async def read(

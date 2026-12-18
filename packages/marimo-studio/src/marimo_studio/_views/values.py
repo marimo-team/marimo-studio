@@ -1,12 +1,12 @@
 """The values and rules a view project's `view.toml` declares.
 
-`load_values` reads `[values.NAME]` entries and `rules` with the sources of
-the files they name, as a build publishes them. `_host.values` describes the
-entries.
+`load_values` loads `[values.NAME]` entries and `rules` for the implicit
+notebook or one named source, including the Python files they reference.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 from marimo_studio._host.values import (
@@ -16,12 +16,11 @@ from marimo_studio._host.values import (
     load_declarations,
 )
 from marimo_studio._providers.host._shapes import MANIFEST_PATH
-from marimo_studio._workspace.toml import read_toml
 from marimo_studio.errors import ViewProjectError
 from marimo_studio.view_providers import ProjectDiagnostic, SourceLocation
 
 VALUES_HINT = (
-    "Fix the [values] entries and rules in view.toml, then build the view again."
+    "Fix the value and rule declarations in view.toml, then build the view again."
 )
 
 
@@ -48,10 +47,12 @@ class ValuesError(ViewProjectError):
         )
 
 
-def load_values(root: Path) -> Values:
-    """The values and rules the `view.toml` of the view project at `root`
-    declares. Raises `ValuesError` for an entry a read cannot use."""
+def load_values(
+    root: Path, declaration: Mapping[str, object], *, notebook: str | None = None
+) -> Values:
+    """Load declarations and the files they reference in the view directory."""
     try:
-        return load_declarations(root, read_toml(root / MANIFEST_PATH.name))
+        return load_declarations(root, declaration)
     except DeclarationError as error:
-        raise ValuesError(str(error)) from None
+        prefix = "" if notebook is None else f"sources.{notebook}."
+        raise ValuesError(f"{prefix}{error}") from None

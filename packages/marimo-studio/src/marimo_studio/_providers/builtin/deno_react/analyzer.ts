@@ -13,10 +13,13 @@ import {
   projectionAttributeDuplicate,
   projectionAttributeMissing,
   projectionKindConflict,
+  projectionSourceAttribute,
+  projectionSourceInvalid,
   projectionTargetUnbounded,
   projectionUsageHint,
   projectionWildcardInvalid,
   RENDER_HOST_UNAVAILABLE,
+  validProjectionSource,
 } from "../_deno/analyzers/projection-diagnostics.ts";
 import { TypeScriptModules } from "../_deno/analyzers/typescript-modules.ts";
 import {
@@ -42,6 +45,7 @@ type Site = {
   readonly column: number;
   readonly offset: number;
   readonly accept?: string;
+  readonly notebook?: string;
 };
 
 const [root, ...files] = Deno.args;
@@ -205,6 +209,33 @@ const reportTarget = (
   attributeName: string,
 ): void => {
   const point = sourcePoint(source, opening);
+  const properties = opening.attributes.properties;
+  const alias = projectionSourceAttribute(kind);
+  const aliases = attributes(opening, alias);
+  const misplaced = attributes(
+    opening,
+    alias === "source" ? "mo-source" : "source",
+  );
+  const aliasAttribute = aliases[0];
+  const notebook = aliasAttribute === undefined
+    ? undefined
+    : literal(aliasAttribute);
+  if (
+    misplaced.length || aliases.length > 1 ||
+    !validProjectionSource(notebook) ||
+    (aliasAttribute &&
+      properties.slice(properties.indexOf(aliasAttribute) + 1).some(
+        ts.isJsxSpreadAttribute,
+      ))
+  ) {
+    diagnostics.push({
+      ...projectionSourceInvalid(kind),
+      severity: "error",
+      path,
+      ...point,
+    });
+    return;
+  }
   const accept = acceptOf(opening);
   if (accept === null) {
     diagnostics.push({
@@ -246,7 +277,6 @@ const reportTarget = (
     return;
   }
   const targetAttribute = matches[0];
-  const properties = opening.attributes.properties;
   const spreadCanProvideTarget = properties.some(ts.isJsxSpreadAttribute);
   if (targetAttribute === undefined && spreadCanProvideTarget) {
     if (!allowsWildcard) {
@@ -267,6 +297,7 @@ const reportTarget = (
       ...point,
       offset: openingOffset(source, opening),
       ...(accept === undefined ? {} : { accept }),
+      ...(notebook === undefined ? {} : { notebook }),
     });
     return;
   }
@@ -364,6 +395,7 @@ const reportTarget = (
     ...point,
     offset: openingOffset(source, opening),
     ...(accept === undefined ? {} : { accept }),
+    ...(notebook === undefined ? {} : { notebook }),
   });
 };
 

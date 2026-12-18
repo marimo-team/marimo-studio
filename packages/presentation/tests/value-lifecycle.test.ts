@@ -15,20 +15,26 @@ const bound = (update: number, variableId = "v1"): Target => ({
   key: key(update, variableId),
   cellId: "c1",
 });
-const answer = (update: number, fingerprint = "42"): Lifecycle.Answer<string> => ({
+const answer = (fingerprint = "42"): Lifecycle.Answer<string> => ({
   ok: true,
-  revision: { executionId: "e1", update },
   fingerprint,
   mimetype: null,
   payload: fingerprint,
 });
 
 /** Fold `messages` from the initial state, keeping each step. */
-const run = (...messages: Array<Lifecycle.Message<string>>) => {
+const run = (
+  ...messages: Array<
+    Lifecycle.Message<string> | ((state: Lifecycle.State) => Lifecycle.Message<string>)
+  >
+) => {
   let state = Lifecycle.initial;
   const steps: Array<Lifecycle.Step<string>> = [];
   for (const message of messages) {
-    const step = Lifecycle.transition(state, message);
+    const step = Lifecycle.transition(
+      state,
+      typeof message === "function" ? message(state) : message,
+    );
     steps.push(step);
     state = step.state;
   }
@@ -37,8 +43,14 @@ const run = (...messages: Array<Lifecycle.Message<string>>) => {
 
 const observed = (target: Target): Lifecycle.Message<string> =>
   Lifecycle.Message.Observed({ target });
-const answered = (update: number, reply = answer(update), attempt = 0): Lifecycle.Message<string> =>
-  Lifecycle.Message.Answered({ key: key(update), attempt, answer: reply });
+const answered =
+  (reply = answer()) =>
+  (state: Lifecycle.State): Lifecycle.Message<string> => {
+    if (state.reading === null) {
+      throw new Error("The host has no pending read.");
+    }
+    return Lifecycle.Message.Answered({ read: state.reading, answer: reply });
+  };
 const tags = (effects: ReadonlyArray<Lifecycle.Effect<string>>) =>
   effects.map((effect) => effect._tag);
 
@@ -50,12 +62,12 @@ describe("value host lifecycle", () => {
   test("reads its record when it first appears and loads until the answer", () => {
     const { state, last } = run(observed(bound(0)));
 
-    expect(last).toEqual([{ _tag: "Read", key: key(0), attempt: 0 }]);
+    expect(last).toEqual([{ _tag: "Read", read: { key: key(0) } }]);
     expect(Lifecycle.phase(state)).toBe("loading");
   });
 
   test("shows the answer and reaches ready for the first time", () => {
-    const { state, last } = run(observed(bound(0)), answered(0));
+    const { state, last } = run(observed(bound(0)), answered());
 
     expect(tags(last)).toEqual(["Show", "Ready"]);
     expect(last[1]).toMatchObject({ first: true, entering: true, changed: true });
@@ -63,21 +75,21 @@ describe("value host lifecycle", () => {
   });
 
   test("an unchanged state reads nothing", () => {
-    const { last } = run(observed(bound(0)), answered(0), observed(bound(0)));
+    const { last } = run(observed(bound(0)), answered(), observed(bound(0)));
 
     expect(last).toEqual([]);
   });
 
   test("a new revision reads again and is stale over the value it shows", () => {
-    const { state, last } = run(observed(bound(0)), answered(0), observed(bound(1)));
+    const { state, last } = run(observed(bound(0)), answered(), observed(bound(1)));
 
-    expect(last).toEqual([{ _tag: "Read", key: key(1), attempt: 0 }]);
+    expect(last).toEqual([{ _tag: "Read", read: { key: key(1) } }]);
     expect(Lifecycle.phase(state)).toBe("stale");
     expect(state.shown?.fingerprint).toBe("42");
   });
 
   test("a rerun that removes the record is stale while its run is pending", () => {
-    const { state, last } = run(observed(bound(0)), answered(0), observed({ kind: "pending" }));
+    const { state, last } = run(observed(bound(0)), answered(), observed({ kind: "pending" }));
 
     expect(last).toEqual([]);
     expect(Lifecycle.phase(state)).toBe("stale");
@@ -86,9 +98,9 @@ describe("value host lifecycle", () => {
   test("a new record shows its value and reports it changed", () => {
     const { last } = run(
       observed(bound(0)),
-      answered(0),
+      answered(),
       observed(bound(1)),
-      answered(1, answer(1, "43")),
+      answered(answer("43")),
     );
 
     expect(tags(last)).toEqual(["Show", "Ready"]);
@@ -96,58 +108,26 @@ describe("value host lifecycle", () => {
   });
 
   test("an equal value after a rerun reaches ready without showing it again", () => {
-    const { last } = run(observed(bound(0)), answered(0), observed(bound(1)), answered(1));
+    const { last } = run(observed(bound(0)), answered(), observed(bound(1)), answered());
 
     expect(tags(last)).toEqual(["Ready"]);
     expect(last[0]).toMatchObject({ entering: true, changed: false });
   });
 
-  test("an answer at an older revision than its record is read again", () => {
-    const { state, last } = run(observed(bound(1)), answered(1, answer(0)));
+  test("discards a pending answer after rebinding, even when the key matches again", () => {
+    const first = run(observed(bound(0))).state;
+    const late = answered(answer("discarded"))(first);
+    const replaced = Lifecycle.transition(first, observed(bound(1))).state;
+    const rebound = Lifecycle.transition(replaced, observed(bound(0))).state;
+    const { state, effects } = Lifecycle.transition(rebound, late);
 
-    expect(last).toEqual([{ _tag: "Read", key: key(1), attempt: 1 }]);
+    expect(effects).toEqual([]);
     expect(Lifecycle.phase(state)).toBe("loading");
-  });
-
-  test("a value that keeps answering older revisions fails after the retries", () => {
-    const stale = Array.from({ length: Lifecycle.RETRIES + 1 }, (_, attempt) =>
-      answered(1, answer(0), attempt),
-    );
-    const { state, last } = run(observed(bound(1)), ...stale);
-
-    expect(last).toEqual([
-      { _tag: "Failed", failure: expect.objectContaining({ code: "value-changed" }) },
-    ]);
-    expect(Lifecycle.phase(state)).toBe("error");
-  });
-
-  test("an answer at a newer revision waits for the record that names it", () => {
-    const { state, last } = run(observed(bound(0)), answered(0, answer(1)));
-
-    expect(last).toEqual([]);
-    expect(Lifecycle.phase(state)).toBe("loading");
-  });
-
-  test("the answer to an attempt the host read again since is discarded", () => {
-    const { state, last } = run(
-      observed(bound(1)),
-      answered(1, answer(0), 0),
-      answered(1, answer(1), 0),
-    );
-
-    expect(last).toEqual([]);
-    expect(Lifecycle.phase(state)).toBe("loading");
-  });
-
-  test("the answer to a read that a newer record replaced is discarded", () => {
-    const { state, last } = run(observed(bound(0)), observed(bound(1)), answered(0));
-
-    expect(last).toEqual([]);
     expect(state.shown).toBeNull();
   });
 
   test("a removed record with nothing running is missing and empties the host", () => {
-    const { state, last } = run(observed(bound(0)), answered(0), observed({ kind: "missing" }));
+    const { state, last } = run(observed(bound(0)), answered(), observed({ kind: "missing" }));
 
     expect(last).toEqual([{ _tag: "Clear" }]);
     expect(Lifecycle.phase(state)).toBe("missing");
@@ -157,9 +137,9 @@ describe("value host lifecycle", () => {
     const failure = { code: "value-not-found", message: "/x selects nothing" };
     const { state, steps } = run(
       observed(bound(0)),
-      answered(0),
+      answered(),
       observed(bound(1)),
-      answered(1, { ok: false, failure }),
+      answered({ ok: false, failure }),
       observed(bound(1)),
     );
 
@@ -173,16 +153,19 @@ describe("value host lifecycle", () => {
     const failure = { code: "value-not-found", message: "/x selects nothing" };
     const { state, last } = run(
       observed(bound(0)),
-      answered(0, { ok: false, failure }),
+      answered({ ok: false, failure }),
       observed(bound(1)),
     );
 
-    expect(last).toEqual([{ _tag: "Read", key: key(1), attempt: 0 }]);
+    expect(last).toEqual([{ _tag: "Read", read: { key: key(1) } }]);
     expect(Lifecycle.phase(state)).toBe("loading");
   });
 
   test("an unavailable target is an error", () => {
-    const failure = { code: "forbidden", message: "This view may not read notebook values." };
+    const failure = {
+      code: "value-unavailable",
+      message: "Notebook value reads are unavailable for this source.",
+    };
     const { state, last } = run(observed({ kind: "unavailable", failure }));
 
     expect(last).toEqual([{ _tag: "Failed", failure }]);
@@ -192,7 +175,7 @@ describe("value host lifecycle", () => {
   test("retargeting cancels the read on its way and starts over", () => {
     const { state, last } = run(
       observed(bound(0)),
-      answered(0),
+      answered(),
       observed(bound(1)),
       Lifecycle.Message.Retargeted(),
     );
@@ -204,10 +187,10 @@ describe("value host lifecycle", () => {
   test("a released host that returns reads again and reports an update", () => {
     const { state, last } = run(
       observed(bound(0)),
-      answered(0),
+      answered(),
       Lifecycle.Message.Released(),
       observed(bound(0)),
-      answered(0),
+      answered(),
     );
 
     expect(tags(last)).toEqual(["Show", "Ready"]);

@@ -30,7 +30,7 @@ defines the message formats. The [examples](fixtures/) show complete messages.
 ## Sending to the runtime
 
 ```http
-POST /notebooks/{notebook_id}/runtime/studio/widgets/send
+POST /notebooks/{notebook_id}/runtime/studio/widgets/send?runtime_id=rt-1
 Authorization: Bearer <token>
 Idempotency-Key: 6f1c2b
 Content-Type: application/json
@@ -39,6 +39,11 @@ Content-Type: application/json
   "message": { "kind": "update", "state": { "count": 3 }, "buffer_paths": [] },
   "buffers": [] }
 ```
+
+A page sends the runtime ID it observed as the `runtime_id` query parameter.
+The host checks it before submission. A different runtime gives `409 conflict`
+and receives no edit. Omit the parameter to address the current runtime.
+An empty or repeated ID gives `400 invalid-request`.
 
 - `set_values` gives controls new values, keyed by element id. The runtime
   reruns the cells that read them as a run with origin `runtime`.

@@ -3,7 +3,7 @@ from html.parser import HTMLParser
 
 import pytest
 
-from marimo_studio._delivery.pages.html import runtime_document
+from marimo_studio._delivery.pages.html import runtime_document, site_document
 from marimo_studio.errors import ViewProjectError
 
 REVISION = "sha256:5d2e0c11"
@@ -172,3 +172,28 @@ def test_a_view_that_declares_no_values_names_none() -> None:
 
     assert root is not None
     assert "data-marimo-studio-values" not in root
+
+
+def test_exported_site_loads_the_runtime_and_escapes_navigation_labels() -> None:
+    class Course:
+        title = "A & B"
+
+        def __init__(self) -> None:
+            self.pages = {"lesson": "<script>alert(1)</script>"}
+
+    sources = {"lab": {"snapshot": "./sources/lab/"}}
+    document = site_document(
+        "<html><head></head><body></body></html>",
+        site=Course(),
+        page="lesson",
+        root="./",
+        sources=sources,
+    )
+    (mapping, imports), (module, _), (_, notice) = scripts_of(document)
+    assert mapping["type"] == "importmap"
+    assert module["type"] == "module"
+    assert module["src"] == json.loads(imports)["imports"]["marimo-studio"]
+    assert "file:" in notice
+    root = root_of(document)
+    assert root is not None
+    assert json.loads(root["data-marimo-studio-sources"] or "") == sources

@@ -23,16 +23,16 @@ import * as OutputRenderer from "@marimo-studio/notebook/OutputRenderer";
 import { Effect, Exit, Queue, Scope } from "effect";
 import { AtomRegistry } from "effect/reactivity";
 
-import type { Connection } from "../Connection.ts";
+import type { Problem } from "../problems.ts";
 import type { Readiness } from "../Readiness.ts";
+import type { SelectSource } from "../Sources.ts";
 import type { Claims } from "./Claims.ts";
 
 import { dispatchHost } from "../Readiness.ts";
 import * as Lifecycle from "./Lifecycle.ts";
 
 export interface Dependencies {
-  readonly connection: Connection;
-  readonly claims: Claims;
+  readonly selectSource: SelectSource;
   readonly readiness: Readiness;
 }
 
@@ -156,14 +156,15 @@ const makeParts = Effect.fnUntraced(function* (host: HTMLElement) {
         if (outputMount === null && consoleScope === null && errorScope === null) {
           host.replaceChildren();
         }
-        yield* showOutput(shown.media);
-        yield* showConsole(shown.console);
-        yield* showFailure(shown.failure);
+        // A native renderer needs a connected iframe before it can mount.
         arrange([
           ...(shown.media === null ? [] : [output]),
           ...(shown.console.length === 0 ? [] : [logs]),
           ...(shown.failure === null ? [] : [error]),
         ]);
+        yield* showOutput(shown.media);
+        yield* showConsole(shown.console);
+        yield* showFailure(shown.failure);
       }),
     clear,
   };
@@ -213,19 +214,23 @@ const follow = Effect.fnUntraced(function* (options: {
 
 /** The `<marimo-cell>` element class over `dependencies`. */
 export function define(dependencies: Dependencies): CustomElementConstructor {
-  const { connection, claims, readiness } = dependencies;
+  const { selectSource, readiness } = dependencies;
 
   return class MarimoCellElement extends HTMLElement {
-    static observedAttributes = ["name"];
+    static observedAttributes = ["name", "source"];
 
     #state: Lifecycle.HostState = Lifecycle.initial;
     #release: (() => void) | null = null;
+    #connected = false;
+    #source: string | null = null;
 
     connectedCallback(): void {
+      this.#connected = true;
       this.#start();
     }
 
     disconnectedCallback(): void {
+      this.#connected = false;
       this.#stop();
       Effect.runSync(this.#apply(Lifecycle.Message.Released(), null));
       readiness.forget(this);
@@ -236,7 +241,7 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
       previous: string | null,
       next: string | null,
     ): void {
-      if (previous === next || this.#release === null) {
+      if (previous === next || !this.#connected) {
         return;
       }
       this.#stop();
@@ -245,6 +250,15 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
     }
 
     #start(): void {
+      const sourceName = this.getAttribute("source");
+      const selected = selectSource(sourceName);
+      if ("failure" in selected) {
+        this.#source = sourceName;
+        this.#unavailable(selected.failure);
+        return;
+      }
+      const { connection, cellClaims: claims, name: source } = selected.source;
+      this.#source = source;
       const name = this.getAttribute("name");
       const lease = connection.hold();
       const unclaim = name === null || name === "" ? () => {} : claims.claim(name, this);
@@ -261,17 +275,20 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
           apply: (observation, parts) =>
             this.#apply(Lifecycle.Message.Observed({ observation }), parts),
         }),
-        (problem) =>
-          Effect.runSync(
-            this.#apply(
-              Lifecycle.Message.Observed({
-                observation: Lifecycle.Observation.Unavailable({
-                  failure: { ...problem, traceback: null },
-                }),
-              }),
-              null,
-            ),
-          ),
+        (problem) => this.#unavailable(problem),
+      );
+    }
+
+    #unavailable(problem: Problem): void {
+      Effect.runSync(
+        this.#apply(
+          Lifecycle.Message.Observed({
+            observation: Lifecycle.Observation.Unavailable({
+              failure: { ...problem, traceback: null },
+            }),
+          }),
+          null,
+        ),
       );
     }
 
@@ -294,7 +311,19 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
             return Effect.void;
           }
           if (parts === null) {
-            return Effect.sync(() => this.replaceChildren());
+            return Effect.sync(() => {
+              if (effect._tag !== "Render" || effect.shown.failure === null) {
+                this.replaceChildren();
+                return;
+              }
+              const error = this.ownerDocument.createElement("div");
+              error.setAttribute("data-marimo-cell-error", "");
+              error.setAttribute("role", "alert");
+              const message = this.ownerDocument.createElement("p");
+              message.textContent = effect.shown.failure.message;
+              error.append(message);
+              this.replaceChildren(error);
+            });
           }
           return effect._tag === "Render" ? parts.render(effect.shown) : parts.clear;
         },
@@ -321,6 +350,7 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
         phase: Lifecycle.phase(this.#state),
         failure: this.#state._tag === "Failed" ? this.#state.failure : null,
         scope: "cell",
+        source: this.#source,
         target: name ?? undefined,
         lens: { source: Lifecycle.source(this.#state), label: name ?? "" },
       });

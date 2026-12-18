@@ -134,7 +134,10 @@ async def capture(results: Results, reader: ValueReader, reads: Reads) -> Inputs
             return None
         try:
             info, value = await reader.read(
-                notebook_id, spec, rules=reads.declared.rules
+                notebook_id,
+                spec,
+                rules=reads.declared.rules,
+                revision=variable.revision,
             )
         except NotFound:
             absent.append(target)
@@ -149,10 +152,7 @@ async def capture(results: Results, reader: ValueReader, reads: Reads) -> Inputs
         except (Conflict, Uncertain) as error:
             # A runtime that went away, or a value that kept changing.
             raise Unsettled from error
-        revisions[info.variable_id] = protocol.Revision(
-            execution_id=protocol.ExecutionId(info.revision.execution_id),
-            update=info.revision.update,
-        )
+        revisions[info.variable_id] = info.revision
         return value
 
     for site in reads.values:

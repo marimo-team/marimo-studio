@@ -48,6 +48,7 @@ from marimo_studio._workspace.project_manifest import (
     VIEW_MANIFEST_DOCUMENT,
     CatalogProject,
 )
+from marimo_studio._workspace.site import Site, load_site
 from marimo_studio._workspace_api.changes import ProjectWatchPlan, SourceChangeProducer
 from marimo_studio._workspace_api.feed import Change, Feed, Record, Removed
 from marimo_studio._workspace_api.port import Published, Served, Unpublished
@@ -139,7 +140,7 @@ class Development:
         self.feed = feed or Feed()
         self._watching = watching
         self._settle = settle
-        self._studio: StudioWorkspace | None = None
+        self._studio: StudioWorkspace | Site | None = None
         self._workspace: workspace.Workspace | None = None
         self._views: dict[str, _View] = {}
         self._retiring: set[str] = set()
@@ -162,9 +163,10 @@ class Development:
         try:
             self._stack.push_async_callback(self._release)
             self._studio = await anyio.to_thread.run_sync(_discover, self.notebook)
-            self._workspace = await anyio.to_thread.run_sync(
-                workspace_of, self.notebook, self._studio, self.editor
-            )
+            if self._studio is None or isinstance(self._studio, StudioWorkspace):
+                self._workspace = await anyio.to_thread.run_sync(
+                    workspace_of, self.notebook, self._studio, self.editor
+                )
             tasks = await self._stack.enter_async_context(anyio.create_task_group())
             self._stack.callback(tasks.cancel_scope.cancel)
             self._tasks = tasks
@@ -312,13 +314,18 @@ class Development:
     async def _reload(self) -> None:
         try:
             studio = await anyio.to_thread.run_sync(_discover, self.notebook)
+            if isinstance(self._studio, Site) and isinstance(studio, Site):
+                self._studio.validate_reload(studio)
         except ConfigurationError as error:
             _LOGGER.warning("Studio keeps the last valid view catalog: %s", error)
             return
         before = {name: self._view_record(view) for name, view in self._views.items()}
-        record = await anyio.to_thread.run_sync(
-            workspace_of, self.notebook, studio, self.editor
-        )
+        if isinstance(studio, Site):
+            record = None
+        else:
+            record = await anyio.to_thread.run_sync(
+                workspace_of, self.notebook, studio, self.editor
+            )
         names = set() if studio is None else set(studio.views) - self._retiring
         # Every view the loop keeps belongs to the catalog it now holds.
         self._studio = studio
@@ -326,7 +333,7 @@ class Development:
             self._views.pop(name) for name in tuple(self._views) if name not in names
         ]
         changes: list[Change] = []
-        if record != self._workspace:
+        if record is not None and record != self._workspace:
             self._workspace = record
             changes.append(record)
         changes += [Removed("view", view.name) for view in dropped]
@@ -618,7 +625,9 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _discover(notebook: Path) -> StudioWorkspace | None:
+def _discover(notebook: Path) -> StudioWorkspace | Site | None:
+    if notebook.name == "studio.toml":
+        return load_site(notebook)
     try:
         return discover_studio(notebook)
     except WorkspaceInitializationError:

@@ -5,11 +5,11 @@ import * as Fake from "@marimo-studio/hosts/testing/Fake";
 import * as Overlay from "@marimo-studio/protocol/experimental/Widgets";
 import * as Problems from "@marimo-team/host-protocol/Problems";
 import * as S from "@marimo-team/host-protocol/Schemas";
-import { Effect, Fiber, Layer, Queue, Schema, Stream } from "effect";
+import { Context, Effect, Fiber, Layer, PubSub, Queue, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { AtomRegistry } from "effect/reactivity";
 import { TestClock } from "effect/testing";
-import { expect } from "vite-plus/test";
+import { assert, expect } from "vite-plus/test";
 
 import * as Notebook from "../src/Notebook.ts";
 import * as Widgets from "../src/Widgets.ts";
@@ -39,6 +39,11 @@ const runtime = (id: string) => ({
 });
 
 const ready = (id: string) => ({ event: "ready", id, data: {} });
+
+const record = (operations: ReadonlyArray<string> = notebook.operations) => ({
+  event: "notebook",
+  data: { notebook: { ...notebook, operations } },
+});
 
 const run = (status: "running" | "completed") => ({
   event: "run",
@@ -91,7 +96,6 @@ const decodeState = Schema.decodeUnknownSync(Overlay.WidgetState);
 
 const LIMIT = Widgets.REPLAY_LIMIT;
 const decodeRuntimeId = Schema.decodeUnknownSync(S.RuntimeId);
-const decodeNotebook = Schema.decodeUnknownSync(S.Notebook);
 
 const synced = (runtimeId: string, slider: number) =>
   Widgets.Event.Synced({ state: decodeState(state(runtimeId, slider)) });
@@ -100,35 +104,42 @@ const message = (runtimeId: string, body: Schema.Json, requestId: string | null 
   Widgets.Event.Message({ runtimeId: decodeRuntimeId(runtimeId), requestId, message: body });
 
 /** `widgets` over the fake host, with the notebook they follow. */
-const fresh = (widgets = Widgets.layer(decodeNotebook(notebook))) =>
+const fresh = (widgets = Widgets.layer()) =>
   widgets.pipe(
     Layer.provideMerge(Notebook.layer),
     Layer.provideMerge(Fake.layer(notebook)),
     Layer.provide(Layer.merge(AtomRegistry.layer, SecureRandom.layerWebCrypto)),
   );
 
+const updates = (widgets: Widgets.Interface) =>
+  widgets.messages.pipe(
+    Stream.filter((event) => event._tag !== "Access" && event._tag !== "Reset"),
+    Stream.toQueue({ capacity: "unbounded" }),
+  );
+
 /** Subscribe, connect, and answer the first read with `state("rt-1", 55)`. */
-const hydrated = Effect.gen(function* () {
-  const widgets = yield* Widgets.Service;
-  const host = yield* Fake.Service;
-  const events = yield* widgets.messages.pipe(Stream.toQueue({ capacity: "unbounded" }));
-  yield* host.connected;
-  yield* host.send(runtime("rt-1"), ready("1"));
-  const read = yield* host.widgetRead;
-  yield* read.reply({ kind: "state", state: state("rt-1", 55) });
-  // oxlint-disable-next-line vitest/no-standalone-expect -- each test yields this setup.
-  expect(yield* Queue.take(events)).toStrictEqual(synced("rt-1", 55));
-  return { widgets, host, events };
-});
+const hydrate = (operations?: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const widgets = yield* Widgets.Service;
+    const host = yield* Fake.Service;
+    const events = yield* updates(widgets);
+    yield* host.connected;
+    yield* host.send(record(operations), runtime("rt-1"), ready("1"));
+    const read = yield* host.widgetRead;
+    yield* read.reply({ kind: "state", state: state("rt-1", 55) });
+    expect(yield* Queue.take(events)).toStrictEqual(synced("rt-1", 55));
+    return { widgets, host, events };
+  });
+const hydrated = hydrate();
 
 layer(fresh(), { buildPerTest: true })("Widgets.layer with both widget operations", (it) => {
   it.effect("publishes the read, then messages in the order the stream delivers them", () =>
     Effect.gen(function* () {
       const widgets = yield* Widgets.Service;
       const host = yield* Fake.Service;
-      const events = yield* widgets.messages.pipe(Stream.toQueue({ capacity: "unbounded" }));
+      const events = yield* updates(widgets);
       yield* host.connected;
-      yield* host.send(runtime("rt-1"), ready("1"));
+      yield* host.send(record(), runtime("rt-1"), ready("1"));
       const read = yield* host.widgetRead;
       yield* host.send(custom("2", update(4)));
       yield* read.reply({ kind: "state", state: state("rt-1", 55) });
@@ -146,9 +157,9 @@ layer(fresh(), { buildPerTest: true })("Widgets.layer with both widget operation
     Effect.gen(function* () {
       const widgets = yield* Widgets.Service;
       const host = yield* Fake.Service;
-      const events = yield* widgets.messages.pipe(Stream.toQueue({ capacity: "unbounded" }));
+      const events = yield* updates(widgets);
       yield* host.connected;
-      yield* host.send(runtime("rt-1"), custom("1", update(2)), ready("2"));
+      yield* host.send(record(), runtime("rt-1"), custom("1", update(2)), ready("2"));
       const read = yield* host.widgetRead;
       yield* read.reply({ kind: "state", state: state("rt-1", 55) });
       yield* host.send(custom("3", update(4)));
@@ -165,7 +176,7 @@ layer(fresh(), { buildPerTest: true })("Widgets.layer with both widget operation
       const { widgets, host, events } = yield* hydrated;
       yield* host.send(custom("2", update(4)));
       yield* Queue.take(events);
-      const late = yield* widgets.messages.pipe(Stream.toQueue({ capacity: "unbounded" }));
+      const late = yield* updates(widgets);
 
       expect(yield* Queue.takeN(late, 2)).toStrictEqual([
         synced("rt-1", 55),
@@ -183,7 +194,7 @@ layer(fresh(), { buildPerTest: true })("Widgets.layer with both widget operation
       const read = yield* host.widgetRead;
       yield* read.reply({ kind: "state", state: state("rt-2", 3) });
       expect(yield* Queue.take(events)).toStrictEqual(synced("rt-2", 3));
-      const late = yield* widgets.messages.pipe(Stream.toQueue({ capacity: "unbounded" }));
+      const late = yield* updates(widgets);
 
       expect(yield* Queue.take(late)).toStrictEqual(synced("rt-2", 3));
       expect(yield* Queue.size(late)).toBe(0);
@@ -193,7 +204,7 @@ layer(fresh(), { buildPerTest: true })("Widgets.layer with both widget operation
   it.effect("reads the state again after a stream reset", () =>
     Effect.gen(function* () {
       const { host, events } = yield* hydrated;
-      yield* host.send({ event: "reset", data: {} }, runtime("rt-1"), ready("9"));
+      yield* host.send({ event: "reset", data: {} }, record(), runtime("rt-1"), ready("9"));
       const read = yield* host.widgetRead;
       yield* read.reply({ kind: "state", state: state("rt-1", 60) });
 
@@ -204,8 +215,8 @@ layer(fresh(), { buildPerTest: true })("Widgets.layer with both widget operation
   it.effect("forgets a runtime that the snapshot after a reset no longer lists", () =>
     Effect.gen(function* () {
       const { widgets, host } = yield* hydrated;
-      yield* host.send({ event: "reset", data: {} }, ready("9"));
-      const late = yield* widgets.messages.pipe(Stream.toQueue({ capacity: "unbounded" }));
+      yield* host.send({ event: "reset", data: {} }, record(), ready("9"));
+      const late = yield* updates(widgets);
       yield* settle;
 
       expect(yield* Queue.size(late)).toBe(0);
@@ -219,15 +230,15 @@ layer(fresh(), { buildPerTest: true })("Widgets.layer with both widget operation
       const read = yield* host.widgetRead;
       // The read answers between the reset's snapshot and its `ready`, and
       // the connection ends there, so the next one has no cursor.
-      yield* host.send({ event: "reset", data: {} }, runtime("rt-1"));
+      yield* host.send({ event: "reset", data: {} }, record(), runtime("rt-1"));
       yield* settle;
       yield* read.reply({ kind: "state", state: state("rt-1", 60) });
       yield* settle;
       yield* host.drop;
       yield* TestClock.adjust("250 millis");
       expect(yield* host.connected).toBeNull();
-      yield* host.send(ready("9"));
-      const late = yield* widgets.messages.pipe(Stream.toQueue({ capacity: "unbounded" }));
+      yield* host.send(record(), ready("9"));
+      const late = yield* updates(widgets);
       yield* settle;
 
       expect(yield* Queue.size(late)).toBe(0);
@@ -245,6 +256,57 @@ layer(fresh(), { buildPerTest: true })("Widgets.layer with both widget operation
       yield* read.reply({ kind: "state", state: state("rt-1", 60) });
 
       expect(yield* Queue.take(events)).toStrictEqual(synced("rt-1", 60));
+    }),
+  );
+
+  it.effect("suspends sends until replay reaches ready and retires the previous writer", () =>
+    Effect.gen(function* () {
+      const { widgets, host } = yield* hydrated;
+      const applied = yield* (yield* Notebook.Service).subscribe;
+      const access = yield* widgets.messages.pipe(
+        Stream.filter((event) => event._tag === "Access"),
+        Stream.toQueue({ capacity: "unbounded" }),
+      );
+      const previous = yield* Queue.take(access);
+      const request = { kind: "set_values", values: { "Xref-0": 56 } } as const;
+      const retrying = yield* Effect.forkChild(Effect.flip(widgets.send(request, "retrying")));
+      expect((yield* host.answer({ kind: "drop" })).idempotencyKey).toBe("retrying");
+      const queued = yield* Effect.forkChild(Effect.flip(widgets.send(request, "queued")));
+
+      yield* host.drop;
+      yield* settle;
+      expect(yield* Queue.poll(access)).toMatchObject({
+        value: Widgets.Event.Access({ writes: null }),
+      });
+      expect(yield* Effect.flip(widgets.send(request, "disconnected"))).toMatchObject({
+        reason: "unavailable",
+      });
+      expect(yield* Fiber.join(retrying)).toMatchObject({ reason: "unavailable" });
+      expect(yield* Fiber.join(queued)).toMatchObject({ reason: "unavailable" });
+
+      yield* TestClock.adjust("250 millis");
+      expect(yield* host.connected).toBe("1");
+      yield* host.send(runtime("rt-2"));
+      expect(yield* PubSub.take(applied)).toMatchObject({
+        kind: "event",
+        ready: false,
+        event: { event: "runtime" },
+      });
+      expect(yield* Effect.flip(widgets.send(request, "replay"))).toMatchObject({
+        reason: "unavailable",
+      });
+      expect(yield* Queue.size(access)).toBe(0);
+
+      yield* host.send(ready("2"));
+      expect(yield* Queue.take(access)).toEqual(
+        Widgets.Event.Access({ writes: { controls: null } }),
+      );
+      expect(yield* Effect.flip(widgets.send(request, "previous", previous.writes))).toMatchObject({
+        reason: "unavailable",
+      });
+      const sent = yield* Effect.forkChild(widgets.send(request, "current"));
+      expect((yield* host.answer({ kind: "accept" })).idempotencyKey).toBe("current");
+      yield* Fiber.join(sent);
     }),
   );
 
@@ -282,8 +344,7 @@ layer(fresh(), { buildPerTest: true })("Widgets.layer with both widget operation
 
   it.effect("retries an uncertain send with the same key", () =>
     Effect.gen(function* () {
-      const widgets = yield* Widgets.Service;
-      const host = yield* Fake.Service;
+      const { widgets, host } = yield* hydrated;
       const request = { kind: "set_values", values: { "Xref-0": 56 } } as const;
       const sent = yield* Effect.forkChild(widgets.send(request, "key-1"));
       const first = yield* host.answer({ kind: "drop" });
@@ -297,8 +358,7 @@ layer(fresh(), { buildPerTest: true })("Widgets.layer with both widget operation
 
   it.effect("fails a rejected send with the host's problem", () =>
     Effect.gen(function* () {
-      const widgets = yield* Widgets.Service;
-      const host = yield* Fake.Service;
+      const { widgets, host } = yield* hydrated;
       const request = { kind: "set_values", values: { "Xref-0": 56 } } as const;
       const sent = yield* Effect.forkChild(Effect.flip(widgets.send(request, "key-1")));
       yield* host.answer({ kind: "reject", problem: Problems.ConflictProblem.make() });
@@ -309,20 +369,163 @@ layer(fresh(), { buildPerTest: true })("Widgets.layer with both widget operation
 });
 
 describe("Widgets.layer", () => {
+  it.effect("hydrates when it subscribes partway through the notebook snapshot", () =>
+    Effect.gen(function* () {
+      const connected = yield* Layer.build(
+        Notebook.layer.pipe(
+          Layer.provideMerge(Fake.layer(notebook)),
+          Layer.provideMerge(Layer.merge(AtomRegistry.layer, SecureRandom.layerWebCrypto)),
+        ),
+      );
+      const host = Context.get(connected, Fake.Service);
+      const applied = yield* Context.get(connected, Notebook.Service).subscribe;
+      yield* host.connected;
+      yield* host.send(record(), runtime("rt-1"));
+      yield* PubSub.take(applied).pipe(
+        Effect.repeat({ until: (item) => item.kind === "event" && item.event.event === "runtime" }),
+      );
+
+      const layer = yield* Layer.build(
+        Widgets.layer().pipe(Layer.provide(Layer.succeedContext(connected))),
+      );
+      const widgets = Context.get(layer, Widgets.Service);
+      yield* host.send(ready("1"));
+      yield* (yield* host.widgetRead).reply({ kind: "state", state: state("rt-1", 55) });
+      expect(
+        yield* Stream.runHead(widgets.messages.pipe(Stream.filter((e) => e._tag === "Synced"))),
+      ).toMatchObject({ value: synced("rt-1", 55) });
+    }),
+  );
+
+  it.effect("follows widget permissions independently for each notebook source", () =>
+    Effect.gen(function* () {
+      const primary = yield* Layer.build(fresh());
+      const secondary = yield* Layer.build(fresh());
+      const first = Context.get(primary, Fake.Service);
+      const second = Context.get(secondary, Fake.Service);
+      const firstWidgets = Context.get(primary, Widgets.Service);
+      const secondWidgets = Context.get(secondary, Widgets.Service);
+      const firstEvents = yield* firstWidgets.messages.pipe(
+        Stream.toQueue({ capacity: "unbounded" }),
+      );
+      yield* first.connected;
+      yield* second.connected;
+      yield* first.send(record(["studio.widget.read"]), runtime("rt-1"), ready("1"));
+      yield* second.send(record(), runtime("rt-1"), ready("1"));
+      yield* (yield* first.widgetRead).reply({ kind: "state", state: state("rt-1", 55) });
+      yield* (yield* second.widgetRead).reply({ kind: "state", state: state("rt-1", 60) });
+      yield* Queue.takeN(firstEvents, 2);
+
+      const request = { kind: "set_values", values: { "Xref-0": 56 } } as const;
+      expect(yield* Effect.flip(firstWidgets.send(request, "read-only"))).toMatchObject({
+        reason: "unavailable",
+      });
+      yield* first.send(record());
+      expect(yield* Queue.take(firstEvents)).toStrictEqual(
+        Widgets.Event.Access({ writes: { controls: null } }),
+      );
+      const sent = yield* Effect.forkChild(secondWidgets.send(request, "second-source"));
+      expect((yield* second.answer({ kind: "accept" })).idempotencyKey).toBe("second-source");
+      yield* Fiber.join(sent);
+    }),
+  );
+
+  it.effect("discards a revoked read and hydrates when the notebook restores it", () =>
+    Effect.gen(function* () {
+      const { widgets, host } = yield* hydrated;
+      const events = yield* widgets.messages.pipe(Stream.toQueue({ capacity: "unbounded" }));
+      expect(yield* Queue.takeN(events, 2)).toStrictEqual([
+        Widgets.Event.Access({ writes: { controls: null } }),
+        synced("rt-1", 55),
+      ]);
+      yield* host.send(run("completed"));
+      const revoked = yield* host.widgetRead;
+      yield* host.send(record(["studio.widget.send"]));
+      expect(yield* Queue.takeN(events, 2)).toStrictEqual([
+        Widgets.Event.Reset(),
+        Widgets.Event.Access({ writes: null }),
+      ]);
+
+      yield* host.send(custom("2", update(4)), record());
+      const restored = yield* host.widgetRead;
+      yield* revoked.reply({ kind: "state", state: state("rt-1", 60) });
+      yield* restored.reply({ kind: "state", state: state("rt-1", 65) });
+
+      expect(yield* Queue.takeN(events, 2)).toStrictEqual([
+        Widgets.Event.Access({ writes: { controls: null } }),
+        synced("rt-1", 65),
+      ]);
+    }).pipe(Effect.provide(fresh())),
+  );
+
+  it.effect("cancels both an uncertain retry and a queued send when write access ends", () =>
+    Effect.gen(function* () {
+      const { widgets, host } = yield* hydrated;
+      const events = yield* widgets.messages.pipe(Stream.toQueue({ capacity: "unbounded" }));
+      const [previous] = yield* Queue.takeN(events, 2);
+      const request = { kind: "set_values", values: { "Xref-0": 56 } } as const;
+      const first = yield* Effect.forkChild(Effect.flip(widgets.send(request, "first")));
+      expect((yield* host.answer({ kind: "drop" })).idempotencyKey).toBe("first");
+      const queued = yield* Effect.forkChild(Effect.flip(widgets.send(request, "queued")));
+
+      yield* host.send(record(["studio.widget.read"]));
+      expect(yield* Queue.take(events)).toStrictEqual(Widgets.Event.Access({ writes: null }));
+      expect(yield* Fiber.join(first)).toMatchObject({ reason: "unavailable" });
+      expect(yield* Fiber.join(queued)).toMatchObject({ reason: "unavailable" });
+
+      yield* host.send(record());
+      expect(yield* Queue.take(events)).toStrictEqual(
+        Widgets.Event.Access({ writes: { controls: null } }),
+      );
+      assert(previous?._tag === "Access");
+      expect(
+        yield* Effect.flip(widgets.send(request, "old-access", previous.writes)),
+      ).toMatchObject({
+        reason: "unavailable",
+      });
+      yield* TestClock.adjust("1 second");
+      const replacement = yield* Effect.forkChild(widgets.send(request, "replacement"));
+      expect((yield* host.answer({ kind: "accept" })).idempotencyKey).toBe("replacement");
+      yield* Fiber.join(replacement);
+    }).pipe(Effect.provide(fresh())),
+  );
+
+  it.effect("refreshes the recorded control ids after a reset with the same runtime id", () => {
+    const controls = new Set(["Xref-0"]);
+    return Effect.gen(function* () {
+      const { widgets, host } = yield* hydrated;
+      const events = yield* widgets.messages.pipe(Stream.toQueue({ capacity: "unbounded" }));
+      yield* Queue.takeN(events, 2);
+      yield* host.send(run("completed"));
+      const previous = yield* host.widgetRead;
+
+      controls.clear();
+      controls.add("Other-0");
+      yield* host.send({ event: "reset", data: {} }, record(), runtime("rt-1"), ready("9"));
+      const current = yield* host.widgetRead;
+      yield* previous.reply({ kind: "state", state: state("rt-1", 60) });
+      yield* current.reply({ kind: "state", state: state("rt-1", 65) });
+      expect(yield* Queue.takeN(events, 4)).toStrictEqual([
+        Widgets.Event.Access({ writes: null }),
+        Widgets.Event.Reset(),
+        Widgets.Event.Access({ writes: { controls: new Set(["Other-0"]) } }),
+        synced("rt-1", 65),
+      ]);
+    }).pipe(Effect.provide(fresh(Widgets.layer(controls))));
+  });
+
   it.effect("follows the widget state of a notebook that permits only studio.widget.read", () =>
     Effect.gen(function* () {
-      const { widgets } = yield* hydrated;
+      const { widgets } = yield* hydrate(["studio.widget.read"]);
       const sent = yield* Effect.flip(
         widgets.send({ kind: "set_values", values: { "Xref-0": 56 } }, "key-1"),
       );
 
-      expect(widgets.enabled).toBe(false);
+      expect(yield* Stream.runHead(widgets.messages)).toMatchObject({
+        value: Widgets.Event.Access({ writes: null }),
+      });
       expect(sent).toMatchObject({ _tag: "WidgetsError", reason: "unavailable" });
-    }).pipe(
-      Effect.provide(
-        fresh(Widgets.layer(decodeNotebook({ ...notebook, operations: ["studio.widget.read"] }))),
-      ),
-    ),
+    }).pipe(Effect.provide(fresh())),
   );
 
   it.effect("sends values to the controls it is limited to and refuses the rest", () =>
@@ -338,50 +541,46 @@ describe("Widgets.layer", () => {
       const accepted = yield* host.answer({ kind: "accept" });
       yield* Fiber.join(sent);
 
-      expect(widgets.controls).toStrictEqual(new Set(["Xref-0"]));
+      expect(yield* Stream.runHead(widgets.messages)).toMatchObject({
+        value: Widgets.Event.Access({ writes: { controls: new Set(["Xref-0"]) } }),
+      });
       expect(refused).toMatchObject({ _tag: "WidgetsError", reason: "unavailable" });
       expect(accepted.idempotencyKey).toBe("key-2");
-    }).pipe(
-      Effect.provide(
-        fresh(
-          Widgets.layer(
-            decodeNotebook({
-              ...notebook,
-              operations: ["studio.widget.read", "studio.widget.send"],
-            }),
-            new Set(["Xref-0"]),
-          ),
-        ),
-      ),
-    ),
+    }).pipe(Effect.provide(fresh(Widgets.layer(new Set(["Xref-0"]))))),
   );
 
   it.effect("serves a notebook without studio.widget.read with controls unavailable", () =>
     Effect.gen(function* () {
       const widgets = yield* Widgets.Service;
+      const host = yield* Fake.Service;
+      yield* host.connected;
+      yield* host.send(record(["studio.widget.send"]), runtime("rt-1"), ready("1"));
+      yield* settle;
       const sent = yield* Effect.flip(
         widgets.send({ kind: "set_values", values: { "Xref-0": 55 } }, "key-1"),
       );
 
-      expect(widgets.enabled).toBe(false);
-      expect(yield* Stream.runCollect(widgets.messages)).toStrictEqual([]);
+      expect(yield* Stream.runHead(widgets.messages)).toMatchObject({
+        value: Widgets.Event.Access({ writes: null }),
+      });
       expect(sent).toMatchObject({ _tag: "WidgetsError", reason: "unavailable" });
-    }).pipe(
-      Effect.provide(
-        fresh(
-          Widgets.layer(
-            decodeNotebook({ ...notebook, operations: ["runtime.run", "studio.widget.send"] }),
-          ),
-        ),
-      ),
-    ),
+      yield* host.send(record());
+      const read = yield* host.widgetRead;
+      yield* read.reply({ kind: "state", state: state("rt-1", 55) });
+      expect(
+        yield* Stream.runHead(widgets.messages.pipe(Stream.filter((e) => e._tag === "Synced"))),
+      ).toMatchObject({ value: synced("rt-1", 55) });
+    }).pipe(Effect.provide(fresh())),
   );
 });
 
 layer(Widgets.unavailable)("Widgets.unavailable", (it) => {
   it.effect("reports that requests cannot reach a runtime", () =>
     Effect.gen(function* () {
-      expect((yield* Widgets.Service).enabled).toBe(false);
+      const widgets = yield* Widgets.Service;
+      expect(yield* Stream.runHead(widgets.messages)).toMatchObject({
+        value: Widgets.Event.Access({ writes: null }),
+      });
     }),
   );
 
@@ -401,11 +600,13 @@ layer(Widgets.unavailable)("Widgets.unavailable", (it) => {
     }),
   );
 
-  it.effect("has no messages", () =>
+  it.effect("reports unavailable access and ends", () =>
     Effect.gen(function* () {
       const widgets = yield* Widgets.Service;
 
-      expect(yield* Stream.runCollect(widgets.messages)).toStrictEqual([]);
+      expect(yield* Stream.runCollect(widgets.messages)).toStrictEqual([
+        Widgets.Event.Access({ writes: null }),
+      ]);
     }),
   );
 });
@@ -501,6 +702,7 @@ const model = (commands: ReadonlyArray<Command>) =>
             reported = command.listed ? current() : "";
             return yield* host.send(
               { event: "reset", data: {} },
+              record(),
               ...(command.listed ? [runtime(current())] : []),
               ready(id()),
             );
@@ -530,7 +732,7 @@ const model = (commands: ReadonlyArray<Command>) =>
             }
             return yield* settle;
           case "Subscribe": {
-            const queue = yield* widgets.messages.pipe(Stream.toQueue({ capacity: "unbounded" }));
+            const queue = yield* updates(widgets);
             yield* settle;
             const [opening] = yield* Queue.clear(queue);
             if (opening?._tag === "Synced" && opening.state.runtime_id !== reported) {
@@ -555,7 +757,7 @@ const model = (commands: ReadonlyArray<Command>) =>
     }
     yield* step({ _tag: "Run" });
     yield* step({ _tag: "Tick", host: "up" });
-    const late = yield* widgets.messages.pipe(Stream.toQueue({ capacity: "unbounded" }));
+    const late = yield* updates(widgets);
     yield* settle;
     const replay = yield* Queue.clear(late);
     yield* step({ _tag: "Burst", count: 1 });

@@ -118,16 +118,22 @@ interface Pending<A> {
   readonly edits: readonly [Edit<A>, ...Array<Edit<A>>];
   /** A read reported a value no pending edit expects. */
   readonly deferred: boolean;
+  readonly baseline: Option.Option<A>;
 }
 
 class Field<A> {
   #pending: Pending<A> | null = null;
   #confirmed: Option.Option<A> = Option.none();
+  visible: Option.Option<A> = Option.none();
 
-  begin(key: string, expected: A) {
+  begin(key: string, expected: A, baseline?: A) {
+    const pending = this.#pending;
+    const before = Option.orElse(this.visible, () => Option.fromUndefinedOr(baseline));
+    this.visible = Option.some(expected);
     this.#pending = {
-      edits: [...(this.#pending?.edits ?? []), { key, expected }],
+      edits: [...(pending?.edits ?? []), { key, expected }],
       deferred: false,
+      baseline: pending?.baseline ?? before,
     };
   }
 
@@ -138,6 +144,7 @@ class Field<A> {
     const index = pending?.edits.findIndex((edit) => Equal.equals(edit.expected, value)) ?? -1;
     if (pending === null || index === -1) {
       this.#pending = null;
+      this.visible = this.#confirmed;
       return true;
     }
     const [next, ...later] = pending.edits.slice(index + 1);
@@ -151,7 +158,11 @@ class Field<A> {
     const previous = this.#confirmed;
     this.#confirmed = Option.some(value);
     if (pending === null) {
-      return Option.isNone(previous) || !Equal.equals(previous.value, value);
+      const changed = Option.isNone(previous) || !Equal.equals(previous.value, value);
+      if (changed) {
+        this.visible = this.#confirmed;
+      }
+      return changed;
     }
     const [only, ...later] = pending.edits;
     const changed = Option.isNone(previous) || !Equal.equals(previous.value, value);
@@ -173,13 +184,26 @@ class Field<A> {
     if (pending === null || pending.edits.at(-1)?.key !== key) {
       return Option.none();
     }
-    this.#pending = null;
     if (reason === "rejected" || pending.deferred) {
-      return this.#confirmed;
+      return this.cancel();
     }
     // The runtime accepted the edit and no read disagreed: the next read applies as it is.
+    this.#pending = null;
     this.#confirmed = Option.none();
     return Option.none();
+  }
+
+  cancel(): Option.Option<A> {
+    const pending = this.#pending;
+    if (pending === null) {
+      return Option.none();
+    }
+    this.#pending = null;
+    const previous = Option.orElse(this.#confirmed, () => pending.baseline);
+    if (Option.isSome(previous)) {
+      this.visible = previous;
+    }
+    return previous;
   }
 }
 
@@ -206,6 +230,7 @@ const field = <A>(fields: Map<string, Field<A>>, name: string): Field<A> => {
 export class WidgetUpdates {
   readonly #controls = new Map<string, Field<Json>>();
   readonly #models = new Map<string, Map<string, Field<Part>>>();
+  readonly #opened = new Map<string, EsmSpec | undefined>();
 
   #model(id: string): Map<string, Field<Part>> {
     let fields = this.#models.get(id);
@@ -216,15 +241,57 @@ export class WidgetUpdates {
     return fields;
   }
 
+  /** The values and open models a newly mounted renderer should show. */
+  visible(): ReadonlyArray<Notification> {
+    return [
+      ...Array.from(this.#controls).flatMap(([id, field]) =>
+        Option.toArray(Option.map(field.visible, (value) => uiValue(id, value))),
+      ),
+      ...Array.from(this.#opened, ([id, esm]) => {
+        const fields = this.#models.get(id)?.values() ?? [];
+        const visible = Array.from(fields).flatMap((field) => Option.toArray(field.visible));
+        return modelPatch(id, "open", join(visible), esm);
+      }),
+    ];
+  }
+
+  /** Apply a local edit to other renderers following the same runtime. */
+  preview(request: Widgets.Request): ReadonlyArray<Notification> {
+    if (request.kind === "set_values") {
+      return Object.entries(request.values).map(([id, value]) => uiValue(id, value));
+    }
+    if (
+      request.kind === "model" &&
+      request.message.kind === "update" &&
+      this.#opened.has(request.model_id)
+    ) {
+      return [
+        modelPatch(
+          request.model_id,
+          "update",
+          { ...request.message, buffers: request.buffers },
+          undefined,
+        ),
+      ];
+    }
+    return [];
+  }
+
   /** Mark the fields `request` changes as pending under `key`. Null when it changes none. */
-  begin(request: Widgets.Request, key: string): Receipt | null {
+  begin(
+    request: Widgets.Request,
+    key: string,
+    previous?: Readonly<Record<string, Json>>,
+  ): Receipt | null {
     const touched: Array<Release> = [];
     if (request.kind === "set_values") {
       for (const [id, value] of Object.entries(request.values)) {
         const control = field(this.#controls, id);
-        control.begin(key, value);
+        control.begin(key, value, previous?.[id]);
         touched.push((reason) =>
-          Option.map(control.release(key, reason), (confirmed) => uiValue(id, confirmed)),
+          this.#controls.get(id) === control
+            ? Option.map(control.release(key, reason), (confirmed) => uiValue(id, confirmed))
+            : Option.none(),
         );
       }
     } else if (request.kind === "model" && request.message.kind === "update") {
@@ -234,9 +301,11 @@ export class WidgetUpdates {
         const member = field(fields, name);
         member.begin(key, part);
         touched.push((reason) =>
-          Option.map(member.release(key, reason), (confirmed) =>
-            modelPatch(request.model_id, "update", confirmed, undefined),
-          ),
+          this.#models.get(request.model_id) === fields
+            ? Option.map(member.release(key, reason), (confirmed) =>
+                modelPatch(request.model_id, "update", confirmed, undefined),
+              )
+            : Option.none(),
         );
       }
     }
@@ -246,6 +315,21 @@ export class WidgetUpdates {
     const release = (reason: "rejected" | "expired") =>
       touched.flatMap((each) => Option.toArray(each(reason)));
     return { reject: () => release("rejected"), expire: () => release("expired") };
+  }
+
+  /** Restore runtime values when writes stop reaching the runtime. */
+  cancel(): ReadonlyArray<Notification> {
+    return [
+      ...Array.from(this.#controls).flatMap(([id, control]) =>
+        Option.toArray(Option.map(control.cancel(), (value) => uiValue(id, value))),
+      ),
+      ...Array.from(this.#models).flatMap(([id, fields]) => {
+        const restored = Array.from(fields.values()).flatMap((field) =>
+          Option.toArray(field.cancel()),
+        );
+        return restored.length === 0 ? [] : [modelPatch(id, "update", join(restored), undefined)];
+      }),
+    ];
   }
 
   /** The notifications that bring the page to `state`, leaving pending fields as the page shows them. */
@@ -263,7 +347,11 @@ export class WidgetUpdates {
         continue;
       }
       open.add(model.model_id);
-      const known = this.#models.has(model.model_id);
+      const known = this.#opened.has(model.model_id);
+      const esm = model.message.esm_spec;
+      if (!known || esm !== undefined) {
+        this.#opened.set(model.model_id, esm);
+      }
       const fields = this.#model(model.model_id);
       const visible: Array<Part> = [];
       for (const [name, part] of parts(model.message)) {
@@ -283,6 +371,7 @@ export class WidgetUpdates {
         continue;
       }
       this.#models.delete(id);
+      this.#opened.delete(id);
       notifications.push({ op: "model-lifecycle", model_id: id, message: { method: "close" } });
     }
     return notifications;
@@ -310,10 +399,17 @@ export class WidgetUpdates {
         const patch = tracked.message;
         if (patch.method === "close") {
           this.#models.delete(tracked.model_id);
+          this.#opened.delete(tracked.model_id);
           return message;
         }
         if (patch.method === "open") {
           this.#models.delete(tracked.model_id);
+        }
+        if (
+          patch.method === "open" ||
+          (patch.esm_spec !== undefined && this.#opened.has(tracked.model_id))
+        ) {
+          this.#opened.set(tracked.model_id, patch.esm_spec);
         }
         const fields = this.#model(tracked.model_id);
         const visible: Array<Part> = [];
