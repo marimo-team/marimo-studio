@@ -27,6 +27,7 @@ from marimo_studio._host.errors import (
     Invalid,
     NotFound,
     TimedOut,
+    Unauthorized,
     Unreachable,
     Unsupported,
 )
@@ -176,7 +177,11 @@ def _dock(
             error=protocol.Error(kind="exception", name=name)
         ) if name == _NOT_INSTALLED:
             return protocol.LensDock(installed=False, media=None, runtime_id=runtime_id)
-    raise Unreachable("The runtime could not read its Lens")
+    # The host answered, so the failure is the runtime's, never the host's.
+    raise Unreachable(
+        "The runtime could not read its Lens",
+        protocol.InternalProblem(detail="The runtime could not read its Lens"),
+    )
 
 
 def _decode(value: dict[str, Any], kind: type[T]) -> T:
@@ -191,6 +196,8 @@ def _error(error: ClientError) -> HostError:
     notebook without a runtime holds no Lens."""
     message = str(error)
     match error.code:
+        case "unauthorized":
+            return Unauthorized(message)
         case "not-found" | "no-runtime":
             return NotFound(message)
         case "forbidden":

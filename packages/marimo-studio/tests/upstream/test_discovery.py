@@ -21,7 +21,7 @@ import psutil
 import pytest
 from marimo_export.host import HostRecord
 
-from marimo_studio._host.errors import Closed, Rejected
+from marimo_studio._host.errors import Closed, Unauthorized
 from marimo_studio._host.notebooks import HostAddress, NotebookRef
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream import discovery
@@ -958,7 +958,7 @@ class Remote(FakeHost):
 
     async def catalog(self) -> Snapshot:
         if self.token != "good":
-            raise Rejected(protocol.UnauthorizedProblem())
+            raise Unauthorized("The host refused Studio's token")
         return await super().catalog()
 
 
