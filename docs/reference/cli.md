@@ -431,6 +431,11 @@ outputs and values your view requests. Studio attaches to a running marimo
 host for the notebook or starts one with `--marimo`. The command exits
 with status 0 if all checks pass and 1 if any check fails.
 
+Validation checks the page that the current sources build. A view whose
+published development build is stale or missing is built and published
+first, and the static evidence then holds a `view-build:VIEW` check that
+names the revision it published.
+
 **Example:**
 
 ```sh

@@ -310,3 +310,22 @@ def test_runtime_validation_refuses_a_timeout_above_the_limit(
 
     assert result.exit_code == 2
     assert "--runtime-timeout" in result.stderr
+
+
+def test_validation_reports_the_build_it_published_for_a_stale_view(
+    notebook_path: Path,
+) -> None:
+    _project_doubled(notebook_path)
+
+    def builds() -> list[str]:
+        result = CliRunner().invoke(
+            cli, ["validate", "--target", str(notebook_path), "--json"]
+        )
+        assert result.exit_code == 0, result.output
+        checks = json.loads(result.stdout)["evidence"]["static"]["checks"]
+        return [
+            check["name"] for check in checks if check["name"].startswith("view-build:")
+        ]
+
+    assert builds() == ["view-build:dashboard"]
+    assert builds() == []

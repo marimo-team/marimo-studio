@@ -20,6 +20,7 @@ from types import TracebackType
 
 from marimo_studio._artifacts.inputs import project_revision_snapshot
 from marimo_studio._artifacts.records import ViewArtifact
+from marimo_studio._artifacts.repository import read_artifact_state
 from marimo_studio._artifacts.retention import ArtifactLease, lease_published_artifact
 from marimo_studio._filesystem.files import FileTree
 from marimo_studio._filesystem.settle import while_unchanged
@@ -174,6 +175,9 @@ class PresentationSourceSnapshot:
     notebook_source: str
     base_identity: tuple[object, ...]
     build_failures: dict[str, MarimoStudioError] = field(default_factory=dict)
+    built: dict[str, str] = field(default_factory=dict)
+    """Each view this capture built because its published build was stale
+    or missing, with the artifact revision it published."""
 
     @property
     def source_revision(self) -> str:
@@ -240,9 +244,11 @@ def capture_presentations(
     notebook_source, base_identity = _presentation_source(studio)
     leases: dict[str, ArtifactLease] = {}
     build_failures: dict[str, MarimoStudioError] = {}
+    built: dict[str, str] = {}
     try:
         for name in selected:
             project = studio.views[name]
+            published = read_artifact_state(project, profile).artifact
             try:
                 snapshot = prepared.get(name) if prepared is not None else None
                 leases[name] = (
@@ -277,11 +283,16 @@ def capture_presentations(
                     raise
                 leases[name] = retained
                 build_failures[name] = error
+                continue
+            revision = leases[name].artifact.artifact_revision
+            if published is None or published.artifact_revision != revision:
+                built[name] = revision
         return PresentationSourceSnapshot(
             leases=leases,
             notebook_source=notebook_source,
             base_identity=base_identity,
             build_failures=build_failures,
+            built=built,
         )
     except BaseException as error:
         retained = tuple(leases.values())
