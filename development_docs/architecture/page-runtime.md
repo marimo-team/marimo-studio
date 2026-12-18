@@ -57,8 +57,9 @@ releases the lease, which interrupts that work. Every host reports through
 `data-marimo-diagnostic-code`, and the host's Lens marks.
 `Readiness.ts` sets `data-marimo-studio-state` on `<html>` to `connecting`,
 `loading`, `reconnecting`, `ready`, or `error`, fires
-`marimo-studio:runtime-ready`, and hands the connections' diagnostics to the
-notice in `src/Notice.ts`. It also owns the page's diagnostics: a host in
+`marimo-studio:runtime-ready`, and hands its `runtime` diagnostics, those of
+the connections and an export's `state-unrecorded`, to the one notice element
+`src/Notice.ts` fills. It also owns the page's diagnostics: a host in
 `error` reports its failure, a host in `missing` a warning, and
 `src/PageErrors.ts` the errors the page's own scripts leave uncaught, without
 those of the runtime's modules. In a Preview frame, `composition.ts` posts

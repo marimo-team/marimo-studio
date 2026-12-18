@@ -74,16 +74,22 @@ const ViewPreview = ({
 };
 
 /**
- * The view's build and, once it is up to date, how many problems the page
- * on screen in Preview reports.
+ * The view's build, what the notice of the page on screen in Preview says,
+ * and how many other problems that page reports.
  */
 const ViewStatus = ({ view, build }: { view: State.View; build: State.BuildStatus }) => {
   const shell = useShell();
-  const problems = useAtomValue(shell.page(view.name)).length;
-  const page =
-    problems === 0
-      ? ""
-      : `. The page reports ${problems} ${problems === 1 ? "problem" : "problems"}`;
+  const reported = useAtomValue(shell.page(view.name));
+  const notices = reported.filter(({ scope }) => scope === "runtime");
+  const problems = reported.length - notices.length;
+  const page = [
+    ...notices.map(({ message }) => message),
+    ...(problems === 0
+      ? []
+      : [`The page reports ${problems} ${problems === 1 ? "problem" : "problems"}`]),
+  ]
+    .map((part) => `. ${part.replace(/\.$/, "")}`)
+    .join("");
   return (
     <span
       className="studio-visually-hidden"

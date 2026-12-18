@@ -150,26 +150,10 @@ const SWAPPING_ATTRIBUTE = "data-marimo-studio-swapping";
  */
 const UNRECORDED_ATTRIBUTE = "data-marimo-studio-unrecorded";
 
-/**
- * A status line at the end of `<body>` that tells readers the results show
- * the last recorded state. It stays in the document, empty while every
- * control holds a recorded value, so assistive technology announces it.
- */
-const UNRECORDED_NOTICE = "data-marimo-studio-unrecorded-notice";
-const UNRECORDED_TEXT =
-  "This combination of settings was not recorded. The results show the last recorded one.";
-
-let unrecordedNotice: HTMLElement | null = null;
-
+/** The page's notice also tells readers the results show the last recorded state. */
 const showUnrecorded = (unrecorded: boolean) => {
   document.documentElement.toggleAttribute(UNRECORDED_ATTRIBUTE, unrecorded);
-  if (unrecordedNotice === null) {
-    unrecordedNotice = document.createElement("p");
-    unrecordedNotice.setAttribute(UNRECORDED_NOTICE, "");
-    unrecordedNotice.setAttribute("role", "status");
-    document.body.append(unrecordedNotice);
-  }
-  unrecordedNotice.textContent = unrecorded ? UNRECORDED_TEXT : "";
+  readiness.unrecorded(unrecorded);
 };
 
 let activeSwap: ViewTransition | undefined;

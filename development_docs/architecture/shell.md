@@ -63,8 +63,10 @@ checks the sending frame, origin, view and revision before switching.
 Notebook results can continue arriving after the switch.
 
 The page on screen posts its diagnostics after `FRAME_SHOWN`. `PreviewPane`
-keeps those of the shown frame in `Shell.page(view)`, lists them below the
-page, and the toolbar's view status counts them. Choosing a diagnostic's
+keeps those of the shown frame in `Shell.page(view)` and lists them below the
+page, except those with scope `runtime`, which the page's own notice shows
+inside the frame. The toolbar's view status repeats the notice's text and
+counts the listed ones. Choosing a diagnostic's
 location sets `Shell.reveal(view)`, and the Source pane moves its editor's
 cursor there once the document's editor mounts.
 
