@@ -97,7 +97,7 @@ const ViewStatus = ({ view, build }: { view: State.View; build: State.BuildStatu
       role="status"
       aria-label="View status"
     >
-      {buildLabel(build, view.revision !== null)}
+      {buildLabel(build, view.revision !== null, reported.length)}
       {page}
     </span>
   );
