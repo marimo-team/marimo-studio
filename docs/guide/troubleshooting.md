@@ -73,7 +73,10 @@ If Studio attached to an existing editor or you started marimo with
 ## A build fails
 
 Preview keeps the last published revision and overlays the build diagnostic
-with its file and line. Inspect builds from the CLI:
+with its file and line. The page keeps only the capabilities that the
+`view.toml` on disk also names, and none while Studio cannot read that file,
+as [Grants and capabilities](../concepts/grants-and-capabilities.md#how-grants-change-across-modes)
+describes. Inspect builds from the CLI:
 
 ```sh
 # dashboard  View to rebuild

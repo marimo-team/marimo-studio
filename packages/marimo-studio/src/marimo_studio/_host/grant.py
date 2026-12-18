@@ -129,6 +129,15 @@ class Grant:
         """This grant with only the operations `operations` lists."""
         return replace(self, operations=self.operations & operations)
 
+    def naming(self, capabilities: Iterable[ViewCapability]) -> Grant:
+        """This grant, keeping only what `capabilities` also grant a view."""
+        named = Grant.for_view(capabilities)
+        return replace(
+            self,
+            operations=self.operations & named.operations,
+            code=self.code and named.code,
+        )
+
     def reading(self, names: Iterable[str]) -> Grant:
         """This grant, also reading every selector of each variable `names`
         lists, as an input driver reads a control."""

@@ -35,7 +35,7 @@ from marimo_studio._artifacts.retention import ArtifactIntegrityError, ArtifactL
 from marimo_studio._delivery.pages.assets import ASSETS_PATH
 from marimo_studio._delivery.pages.browser import BrowserWheel, configuration
 from marimo_studio._delivery.pages.html import runtime_document, site_document
-from marimo_studio._delivery.published import grant_for
+from marimo_studio._delivery.published import grant_for, served_grant
 from marimo_studio._gateway import pages
 from marimo_studio._gateway.files import (
     Assets,
@@ -387,7 +387,7 @@ class ViewOrigin:
         )
 
     def _grant(self, served: Published, alias: str | None) -> Grant:
-        grant = grant_for(served.artifact, alias).reading(self._controls)
+        grant = served_grant(served, alias).reading(self._controls)
         return grant if self._operations is None else grant.within(self._operations)
 
     @asynccontextmanager
@@ -634,7 +634,7 @@ async def _send_configuration(
                 configuration,
                 view,
                 artifact.artifact_revision,
-                grant_for(artifact),
+                served_grant(served),
                 site.notebook,
                 site.wheel,
                 f"{root}{ASSETS_PATH.removeprefix('/')}/{site.wheel.path.as_posix()}",
