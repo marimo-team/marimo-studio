@@ -152,7 +152,7 @@ class _Reader:
             raise self._error(
                 "the notebook has no marimo cells",
                 f"{self.path.name} has no Marimo cells.",
-                "Add a cell in Marimo, then save the notebook again.",
+                "Add a cell in marimo, then save the notebook again.",
                 None,
             )
         app_config, cells = self._notebook(module.body)
@@ -233,7 +233,7 @@ class _Reader:
             raise self._error(
                 f"line {node.lineno}: the cell is saved as unparsable code",
                 f"The notebook cell at line {node.lineno} contains invalid code.",
-                "Fix the cell in Marimo, then save the notebook again.",
+                "Fix the cell in marimo, then save the notebook again.",
                 node.lineno,
             )
         raise self._parse_error(node.lineno, "expected a cell definition")
@@ -347,7 +347,7 @@ class _Reader:
             raise self._error(
                 f"line {line}: {error.msg}",
                 f"The notebook cell at line {line} contains invalid code.",
-                "Fix the cell in Marimo, then save the notebook again.",
+                "Fix the cell in marimo, then save the notebook again.",
                 line,
             ) from error
         assert isinstance(module, ast.Module)
@@ -380,7 +380,7 @@ class _Reader:
                         f"and {cell.source.span.start_line} both define {name!r}",
                         "More than one notebook cell defines the same name.",
                         (
-                            "Rename or remove the duplicate definition in Marimo, then "
+                            "Rename or remove the duplicate definition in marimo, then "
                             "save the notebook again."
                         ),
                         cell.source.span.start_line,
@@ -403,7 +403,7 @@ class _Reader:
                 f"the cell at line {line} depends on itself through other cells",
                 "Notebook cells depend on each other in a cycle.",
                 (
-                    "Remove one reference from the cycle in Marimo, then save the "
+                    "Remove one reference from the cycle in marimo, then save the "
                     "notebook again."
                 ),
                 line,

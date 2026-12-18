@@ -315,7 +315,7 @@ marimo-studio serve \
 Serving the views to readers at http://127.0.0.1:58026/
   view dashboard http://127.0.0.1:58026/dashboard/
   listening 127.0.0.1:58026
-  sign in the password in ../readers.txt
+  sign in with the password in ../readers.txt
   readers at most 4, each reclaimed after 600 s without a page open
 Press Ctrl+C to stop.
 ```
@@ -923,7 +923,7 @@ marimo-studio view export \
 
 ```text
 Exported dashboard to /home/you/dist/dashboard (370 files, 20,773,546 bytes)
-Serve the folder over HTTP to open it, for example with `python -m http.server --directory /home/you/dist/dashboard`.
+Serve the folder over HTTP to open it, for example with `python -m http.server --bind 127.0.0.1 --directory /home/you/dist/dashboard`.
 ```
 
 With `--json`:
