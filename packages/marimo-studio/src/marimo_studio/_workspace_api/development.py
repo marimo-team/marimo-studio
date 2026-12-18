@@ -40,6 +40,7 @@ from marimo_studio._artifacts.retention import ArtifactLease, lease_published_ar
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._protocol import workspace
 from marimo_studio._views.build import PROJECT_CHANGING, build_view_project_sync
+from marimo_studio._views.project_inspection import resolve_studio
 from marimo_studio._views.publication_hold import read_publication_hold
 from marimo_studio._views.records import DiagnosticsError
 from marimo_studio._views.sources import SOURCE_DOCUMENT_MAX_BYTES
@@ -65,7 +66,11 @@ from marimo_studio._workspace_api.records import (
     workspace_of,
 )
 from marimo_studio.errors import ConfigurationError, MarimoStudioError
-from marimo_studio.view_providers import ProjectDiagnostic, SourceDocument
+from marimo_studio.view_providers import (
+    ProjectDiagnostic,
+    SourceDocument,
+    SourceLocation,
+)
 
 PROFILE = "development"
 SETTLE = 0.05
@@ -106,6 +111,9 @@ class _View:
     """After a build that failed, the capability words `view.toml` on disk
     names for each source, when they withhold one the publication grants."""
     build: workspace.Build | None = None
+    # The published sites' targets that do not resolve in the saved notebook,
+    # which the build record carries after the build's own diagnostics.
+    unresolved: tuple[workspace.Diagnostic, ...] = ()
     pending: bool = False
     scope: anyio.CancelScope | None = None
     settled: anyio.Event = field(default_factory=anyio.Event)
@@ -335,6 +343,8 @@ class Development:
                 if view is not None and "project" in kinds:
                     await self._update_documents(view)
                     await self._build_if_stale(view)
+                    # A notebook change reports a project change too.
+                    await self._resolve(view)
                 del self._owed[name]
             if self._watcher is not None:
                 await self._watcher.replace(self._plan())
@@ -514,6 +524,9 @@ class Development:
                         )
                     )
                 )
+                view.unresolved = await anyio.to_thread.run_sync(
+                    _unresolved, self._studio, view
+                )
                 view.build = workspace.Build(
                     id=build.id,
                     view=build.view,
@@ -521,7 +534,7 @@ class Development:
                     state=workspace.BuildCompleted(
                         completed_at=_now(),
                         outcome=outcome,
-                        diagnostics=diagnostics,
+                        diagnostics=(*diagnostics, *view.unresolved),
                     ),
                 )
                 if self._views.get(view.name) is view:
@@ -533,6 +546,33 @@ class Development:
         finally:
             view.scope = None
             view.settled.set()
+
+    async def _resolve(self, view: _View) -> None:
+        """Bring the build record's unresolved targets up to date with the
+        saved notebook, while no build of the view runs."""
+        build = view.build
+        if view.building or build is None:
+            return
+        state = build.state
+        if not isinstance(state, workspace.BuildCompleted):
+            return
+        unresolved = await anyio.to_thread.run_sync(_unresolved, self._studio, view)
+        if unresolved == view.unresolved or view.build is not build:
+            return
+        own = state.diagnostics[: len(state.diagnostics) - len(view.unresolved)]
+        view.unresolved = unresolved
+        view.build = workspace.Build(
+            id=build.id,
+            view=build.view,
+            started_at=build.started_at,
+            state=workspace.BuildCompleted(
+                completed_at=state.completed_at,
+                outcome=state.outcome,
+                diagnostics=(*own, *unresolved),
+            ),
+        )
+        if self._views.get(view.name) is view:
+            self.feed.publish([view.build])
 
     def _await_hold(self, root: Path) -> None:
         if root in self._holds:
@@ -800,6 +840,42 @@ def _revision(root: Path, path: PurePosixPath) -> str | None:
     except (ConfigurationError, OSError):
         return None
     return f"sha256:{digest}"
+
+
+def _unresolved(
+    studio: StudioWorkspace | Site | None, view: _View
+) -> tuple[workspace.Diagnostic, ...]:
+    """The targets of the sites view `view` serves that do not resolve in the
+    saved notebook, as warnings: the page cannot show them."""
+    if not isinstance(studio, StudioWorkspace) or view.lease is None:
+        return ()
+    try:
+        resolved = resolve_studio(
+            studio,
+            view_name=view.name,
+            published_sites={view.name: view.lease.artifact.sites},
+        )
+    except (MarimoStudioError, OSError) as error:
+        _LOGGER.info("Studio could not resolve view %r: %s", view.name, error)
+        return ()
+    root = view.project.root
+    return tuple(
+        diagnostic_record(
+            ProjectDiagnostic(
+                code=item.code,
+                severity="warning",
+                message=item.message,
+                hint=item.hint,
+                source=SourceLocation(
+                    PurePosixPath(item.source.relative_to(root).as_posix()),
+                    item.line,
+                    item.column,
+                ),
+            )
+        )
+        for item in resolved.diagnostics
+        if item.source.is_relative_to(root)
+    )
 
 
 def _build_sync(project: CatalogProject) -> _Built:
