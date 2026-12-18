@@ -112,9 +112,15 @@ needs it. `Routed.ts` sends plain text, JSON, and images to `Static.ts`.
 current operations and runtime. Reads synchronize widget state. Writes
 enable controls, subject to the active recording's control list. A reset
 or permission change cancels work that belonged to the previous state.
-Edits apply optimistically and
-revert unless a read or runtime message confirms them within ten seconds
-(`packages/outputs/src/internal/WidgetUpdates.ts`).
+`WidgetUpdates` (`packages/outputs/src/internal/WidgetUpdates.ts`) owns what
+a control shows. With no edit pending, it shows what the runtime last
+reported. An edit shows at once and stays while the runtime reports the
+page's pending values, or the value before them. A read of another value
+shows once the host answers the newest send, and `CONFIRM_WAIT` after that
+answer the control shows the last value a read reported since the edit.
+A failed send reverts to the runtime's value.
+[`Controls.tla`](../testing.md#controls) checks that pages setting one
+control converge on the runtime's value.
 
 A served view's page posts `Entry.CONTROLS_SENT` to the window that frames it
 after the host accepts a control value (`announcing` in `composition.ts`).

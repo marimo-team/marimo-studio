@@ -159,9 +159,12 @@ When the view holds `controls` and the gateway offers widget operations, moving
 a control sends `studio.widget.send` through the gateway to marimo. marimo
 reruns dependent cells, and every open view updates with the new results.
 
-The page applies the new control value immediately and holds it for up to 10
-seconds while marimo confirms it. If the notebook rejects the value or the
-request fails, the control reverts to the notebook's value.
+The page applies the new control value immediately and keeps it while marimo
+applies the page's values in order. When another page sets the same control
+at nearly the same time, each page shows the value marimo kept once marimo
+answers its request. When that value matches one the page sent earlier, the
+page shows it 10 seconds after the answer. If the notebook rejects the value
+or the request fails, the control reverts to the notebook's value.
 
 marimo's own editor, in the Notebook pane or around the `marimo edit` dock,
 keeps showing a control at its earlier value after a view moves it, while
