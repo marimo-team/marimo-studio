@@ -126,6 +126,31 @@ export function sourceDocuments(
   ];
 }
 
+/**
+ * `held` after the model of the document at `path` in view `name` changes:
+ * the document's latest record while the model is `pending`, and none once it
+ * settles. A record that left the workspace stays as it was last listed.
+ */
+export function hold(
+  held: ReadonlyMap<string, Document>,
+  state: State,
+  name: string,
+  path: string,
+  pending: boolean,
+): ReadonlyMap<string, Document> {
+  const kept = [...held.values()].find((document) => document.path === path);
+  const listed = documents(state, name).find((document) => document.path === path);
+  const latest = pending ? (listed ?? kept) : undefined;
+  if (latest === kept) {
+    return held;
+  }
+  const next = new Map([...held].filter(([, document]) => document.path !== path));
+  if (latest !== undefined) {
+    next.set(latest.id, latest);
+  }
+  return next;
+}
+
 /** The latest build of view `name`. */
 export const build = (state: State, name: string): Build | undefined =>
   [...state.builds.values()].find((build) => build.view === name);

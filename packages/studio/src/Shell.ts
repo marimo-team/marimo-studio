@@ -98,20 +98,17 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
     /** Keep the document's latest record in `held` while its model is pending. */
     const hold = (registry: AtomRegistry.AtomRegistry, pending: boolean) => {
       const records = registry.get(held(address.view));
-      const kept = [...records.values()].find(({ path }) => path === address.path);
       const current = registry.get(state);
-      const listed = AsyncResult.isSuccess(current)
-        ? State.documents(current.value, address.view).find(({ path }) => path === address.path)
-        : undefined;
-      const latest = pending ? (listed ?? kept) : undefined;
-      if (latest === kept) {
-        return;
+      const next = State.hold(
+        records,
+        AsyncResult.isSuccess(current) ? current.value : State.initial(),
+        address.view,
+        address.path,
+        pending,
+      );
+      if (next !== records) {
+        registry.set(held(address.view), next);
       }
-      const next = new Map([...records].filter(([, { path }]) => path !== address.path));
-      if (latest !== undefined) {
-        next.set(latest.id, latest);
-      }
-      registry.set(held(address.view), next);
     };
     const model: Atom.Atom<AsyncResult.AsyncResult<Document.Interface>> = runtime
       .atom((get) =>

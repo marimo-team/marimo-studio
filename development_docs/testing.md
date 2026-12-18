@@ -4,16 +4,16 @@ Studio's tests assert behavior through the boundary a consumer uses: a port,
 an HTTP route, a stream, a command, a file, a browser page, or an installed
 package. This page maps each suite to what it protects and how to run it.
 
-| Suite                        | Where                                                                    | Run                                              |
-| ---------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------ |
-| Python unit and contract     | `packages/marimo-studio/tests/` except `distribution/`                   | `node scripts/test-python.ts --profile standard` |
-| Protocol conformance         | `packages/marimo-studio/tests/protocol`, `protocols/studio`              | `node scripts/protocol.ts check`                 |
-| Live, on pinned marimo hosts | Tests marked `marimo_host`                                               | `node scripts/test-python.ts --profile live`     |
-| Frontend unit and contract   | `packages/*/tests/`, `apps/browser/tests/`, `apps/e2e/unit/`, `scripts/` | `pnpm test:frontend`                             |
-| TLA+ model checks            | [Live editing, notebook streams, and controls](#model-checks)            | `pnpm --filter @marimo-studio/model-check test`  |
-| Frontend models              | `packages/*/tests/*.system.ts`, `packages/*/tests/*.tear.ts`             | `pnpm test:tear`                                 |
-| Browser acceptance           | `apps/e2e/tests/*.spec.ts`                                               | `pnpm e2e`                                       |
-| Distribution                 | `packages/marimo-studio/tests/distribution/`                             | `pnpm package`                                   |
+| Suite                        | Where                                                                        | Run                                              |
+| ---------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------ |
+| Python unit and contract     | `packages/marimo-studio/tests/` except `distribution/`                       | `node scripts/test-python.ts --profile standard` |
+| Protocol conformance         | `packages/marimo-studio/tests/protocol`, `protocols/studio`                  | `node scripts/protocol.ts check`                 |
+| Live, on pinned marimo hosts | Tests marked `marimo_host`                                                   | `node scripts/test-python.ts --profile live`     |
+| Frontend unit and contract   | `packages/*/tests/`, `apps/browser/tests/`, `apps/e2e/unit/`, `scripts/`     | `pnpm test:frontend`                             |
+| TLA+ model checks            | [Live editing, builds, shown view, grants, streams, controls](#model-checks) | `pnpm --filter @marimo-studio/model-check test`  |
+| Frontend models              | `packages/*/tests/*.system.ts`, `packages/*/tests/*.tear.ts`                 | `pnpm test:tear`                                 |
+| Browser acceptance           | `apps/e2e/tests/*.spec.ts`                                                   | `pnpm e2e`                                       |
+| Distribution                 | `packages/marimo-studio/tests/distribution/`                                 | `pnpm package`                                   |
 
 ## Python profiles
 
@@ -184,11 +184,12 @@ fails with the counterexample it reported.
 ## Model checks
 
 Run the [TLA+](https://lamport.azurewebsites.net/tla/tla.html) models when
-changing how Studio saves edits, replaces a preview, narrows a grant after a
-failed build, follows a notebook stream, or shows a control's value. The
-[tla](https://github.com/aidenybai/tla-ts) checker runs on Node
-and explores every order of actions within each model's bounds.
-`pnpm test:frontend` runs every model in CI.
+changing how Studio saves edits, builds and publishes views, picks the view
+the shell shows, replaces a preview, narrows a grant after a failed build,
+follows a notebook stream, or shows a control's value. The
+[tla](https://github.com/aidenybai/tla-ts) checker runs on Node and explores
+every order of actions within each model's bounds. `pnpm test:frontend`
+runs every model in `tests/model-check/` in CI.
 
 ```console
 pnpm --filter @marimo-studio/model-check test
@@ -208,6 +209,9 @@ that can overlap. Keep each action aligned with its owner.
 | Actions                                                           | Owner                                                                                                                                                   |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Edit`, `Save`, `LoseResponse`, `Acknowledge`, `Refuse`, `Reread` | [Document](../packages/studio/src/Document.ts) keeps the draft while a write or a later read confirms the saved text.                                   |
+| `Reload`                                                          | [SourceEditor](../packages/studio/src/ui/SourceEditor.tsx) takes a version from disk outside its undo history, which keeps the author's edits undoable. |
+| `Withdraw`, `Relist`                                              | [Shell](../packages/studio/src/Shell.ts) keeps the tab of a pending draft whose record left, through `State.hold` and `State.sourceDocuments`.          |
+| `AgentWrite`, `AgentRemove`                                       | A second writer, such as a coding agent, writes, removes, or renames the file.                                                                          |
 | `Commit`                                                          | [Authoring](../packages/marimo-studio/src/marimo_studio/_workspace_api/authoring.py) writes the file and requests a refresh before answering.           |
 | `Build`, `Finish`                                                 | [Development](../packages/marimo-studio/src/marimo_studio/_workspace_api/development.py) coalesces changes and retains the last publication on failure. |
 | `Launch`, `Ready`, `Late`                                         | [Preview](../packages/studio/src/Preview.ts) keeps the visible frame until its current replacement announces itself.                                    |
@@ -220,10 +224,15 @@ pnpm --filter @marimo-studio/model-check model:live-edit
 
 The [test](../tests/model-check/live-edit.test.ts) explores up to seven
 distinct edits with a valid page throughout, an invalid intermediate edit,
-or an invalid final edit. `Converges` requires the last edit to reach disk
-and the preview to show the last successful publication once work settles.
-It assumes one author, finite edits, and services that eventually respond
-or report a lost response. The model treats the autosave delay as a choice
+or an invalid final edit, and three edits with up to two agent actions,
+which reaches a write and a removal interleaved with lost answers,
+conflicts, builds, and frames. `DraftNeverHidden` requires a pending draft
+to keep its tab, and `OwnEditsUndoable` requires every edit the author typed
+to stay undoable. `Converges` requires the last edit to reach disk, or to
+stand as a conflict on screen, and the preview to show the last successful
+publication once work settles. It assumes finite edits and agent actions,
+and services that eventually respond or report a lost response. The replay
+drives an agent's removal as a deletion and as a rename. The model treats the autosave delay as a choice
 of when to start a write. [Document tests](../packages/studio/tests/Document.test.ts)
 cover the clock, undo, and competing disk edits.
 
@@ -233,6 +242,37 @@ revision after each step. Break the relevant guard with a model constant
 and require the specific invariant or progress property to fail. Drive the
 same failure through [the browser](../apps/e2e/tests/shell.spec.ts) when
 the order of network replies or frame loads matters.
+
+### Builds under continuous edits
+
+[`BuildProgress.tla`](../tests/model-check/BuildProgress.tla) models the
+development loop's builds of one view and the startup build of `serve`
+while edits never stop. Booleans stand for "changed since", so unbounded
+edits stay finite. Every source is valid. `FailedMeansInvalid` and
+`ServeSurvivesEdits` hold because a build publishes the snapshot it copied,
+`PublishedWhole` because it builds that snapshot and not the live project,
+and the property `PublishesWhileEditing` requires builds to keep publishing.
+`Mutation = "discardChanged"` discards a build whose sources changed and
+violates the first three, and `"liveInputs"` violates `PublishedWhole`.
+[Build tests](../packages/marimo-studio/tests/artifacts/test_build_lifecycle.py)
+and [development tests](../packages/marimo-studio/tests/workspace_api/test_development.py)
+check the same contracts on the Python owners.
+
+### The view the shell shows
+
+[`ShownView.tla`](../tests/model-check/ShownView.tla) models a person
+picking views while an agent creates and removes views and changes the
+default with the CLI. `ShownFollowsHuman` requires the shell to show the
+view the person looks at while it exists. The
+[test](../tests/model-check/shown-view.test.ts) replays traces through the
+shell's atoms with `packages/studio/tests/atoms.ts`.
+
+Run a module on its own with the checker:
+
+```console
+pnpm --filter @marimo-studio/model-check exec \
+  tla BuildProgress.tla -config BuildProgress.cfg -noTE
+```
 
 ### Grants after a failed build
 
