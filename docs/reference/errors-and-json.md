@@ -113,45 +113,46 @@ with that status and emits `notebook-environment-error`.
 
 ## Command errors
 
-| Code                              | Exit | Condition                                                                                                                |
-| --------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------ |
-| `configuration-error`             | 3    | Invalid configuration, `view.toml`, or file budget                                                                       |
-| `notebook-source-error`           | 3    | Notebook is not readable marimo source (`details.source` gives the line)                                                 |
-| `view-project-error`              | 3    | View project or build breaks the view contract (carries the first diagnostic)                                            |
-| `view-not-found`                  | 3    | View does not exist (`details.available_views` lists existing views)                                                     |
-| `view-project-missing`            | 3    | A view the notebook names has no project folder (`details.path`). Run `view create VIEW` or choose another default       |
-| `view-exists`                     | 3    | A view or directory already uses that name                                                                               |
-| `invalid-view-name`               | 3    | View name breaks [naming rules](limits.md#names-and-files)                                                               |
-| `last-view`                       | 3    | Removing the view would leave zero views                                                                                 |
-| `view-in-use`                     | 3    | Another process holds an artifact lease (`details.processes` lists PIDs)                                                 |
-| `view-rename-error`               | 3    | View directory could not move                                                                                            |
-| `view-deletion-error`             | 3    | View removal failed or left files (`details.recovery` or `details.cleanup` names the path)                               |
-| `view-generation-conflict`        | 3    | View changed since it was read (`transient: true`)                                                                       |
-| `workspace-generation-conflict`   | 3    | View catalog changed since it was read (`transient: true`)                                                               |
-| `workspace-mutation-incomplete`   | 3    | Catalog mutation did not finish cleanly (`details.recovery` names the recovery path)                                     |
-| `workspace-not-initialized`       | 3    | Notebook is configured and needs its first view                                                                          |
-| `publication-held`                | 3    | Active publication hold blocks builds (`details` holds `owner` and `expiry`)                                             |
-| `provider-not-found`              | 3    | No installed provider has that key                                                                                       |
-| `starter-not-found`               | 3    | No installed starter has that ID                                                                                         |
-| `source-not-found`                | 3    | View has no such source document                                                                                         |
-| `source-read-only`                | 3    | Provider marks the document read-only                                                                                    |
-| `source-conflict`                 | 3    | Document changed since it was read (`details.revision` holds the current revision)                                       |
-| `invalid-source-encoding`         | 3    | Document is not valid UTF-8                                                                                              |
-| `invalid-source-content`          | 3    | Content breaks the document's validation rules                                                                           |
-| `source-too-large`                | 3    | Document exceeds 64 MiB                                                                                                  |
-| `runtime-timeout`                 | 3    | Notebook run and reads exceeded `--runtime-timeout`                                                                      |
-| `host-startup-error`              | 3    | Managed marimo host failed to launch or serve its catalog (`details.cause`, optional `host_code`, `host_status`)         |
-| `no-host-record`                  | 3    | `--marimo` published no discovery record within 60 seconds (`details.command`, `cause`)                                  |
-| `host-stopped`                    | 3    | The marimo host `open` serves stopped (`details.notebook`, `started` says whether `open` started it)                     |
-| `export-error`                    | 3    | Export failed (`details.code` refines the cause in [Export codes](#export-codes))                                        |
-| `browser-configuration-too-large` | 3    | Browser export configuration exceeds 16 MiB                                                                              |
-| `artifact-integrity-failed`       | 3    | Published files do not match their recorded digests                                                                      |
-| `prepared-states-invalid`         | 3    | `states.yaml` is invalid or uses view-owned keys                                                                         |
-| `protocol-error`                  | 6    | marimo refused or failed a call, naming the problem's status, title, type, and detail, or a record violates its contract |
-| `dependency-error`                | 7    | Notebook environment could not be prepared                                                                               |
-| `invalid-inspection-request`      | 2    | `notebook inspect` received an invalid `--limit`, `--cell`, or `--context`                                               |
-| `usage-error`                     | 2    | Invalid CLI arguments or options                                                                                         |
-| `interrupted`                     | 130  | Command interrupted by signal                                                                                            |
+| Code                              | Exit | Condition                                                                                                                                      |
+| --------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `configuration-error`             | 3    | Invalid configuration, `view.toml`, or file budget                                                                                             |
+| `notebook-source-error`           | 3    | Notebook is not readable marimo source (`details.source` gives the line)                                                                       |
+| `view-project-error`              | 3    | View project or build breaks the view contract (carries the first diagnostic)                                                                  |
+| `view-not-found`                  | 3    | View does not exist (`details.available_views` lists existing views)                                                                           |
+| `view-project-missing`            | 3    | A view the notebook names has no project folder (`details.path`). Run `view create VIEW` or choose another default                             |
+| `view-exists`                     | 3    | A view or directory already uses that name                                                                                                     |
+| `invalid-view-name`               | 3    | View name breaks [naming rules](limits.md#names-and-files)                                                                                     |
+| `last-view`                       | 3    | Removing the view would leave zero views                                                                                                       |
+| `view-in-use`                     | 3    | Another process holds an artifact lease (`details.processes` lists PIDs)                                                                       |
+| `view-rename-error`               | 3    | View directory could not move                                                                                                                  |
+| `view-deletion-error`             | 3    | View removal failed or left files (`details.recovery` or `details.cleanup` names the path)                                                     |
+| `view-generation-conflict`        | 3    | View changed since it was read (`transient: true`)                                                                                             |
+| `workspace-generation-conflict`   | 3    | View catalog changed since it was read (`transient: true`)                                                                                     |
+| `workspace-mutation-incomplete`   | 3    | Catalog mutation did not finish cleanly (`details.recovery` names the recovery path)                                                           |
+| `workspace-not-initialized`       | 3    | Notebook is configured and needs its first view                                                                                                |
+| `publication-held`                | 3    | Active publication hold blocks builds (`details` holds `owner` and `expiry`)                                                                   |
+| `provider-not-found`              | 3    | No installed provider has that key                                                                                                             |
+| `starter-not-found`               | 3    | No installed starter has that ID                                                                                                               |
+| `source-not-found`                | 3    | View has no such source document                                                                                                               |
+| `source-read-only`                | 3    | Provider marks the document read-only                                                                                                          |
+| `source-conflict`                 | 3    | Document changed since it was read (`details.revision` holds the current revision)                                                             |
+| `invalid-source-encoding`         | 3    | Document is not valid UTF-8                                                                                                                    |
+| `invalid-source-content`          | 3    | Content breaks the document's validation rules                                                                                                 |
+| `source-too-large`                | 3    | Document exceeds 64 MiB                                                                                                                        |
+| `runtime-timeout`                 | 3    | Notebook run and reads exceeded `--runtime-timeout`                                                                                            |
+| `host-startup-error`              | 3    | Managed marimo host failed to launch or serve its catalog (`details.cause`, optional `host_code`, `host_status`)                               |
+| `notebook-unsaved`                | 3    | marimo's editor holds unsaved changes to a notebook whose script header the command would change (`details.hosts`). Save in marimo, then rerun |
+| `no-host-record`                  | 3    | `--marimo` published no discovery record within 60 seconds (`details.command`, `cause`)                                                        |
+| `host-stopped`                    | 3    | The marimo host `open` serves stopped (`details.notebook`, `started` says whether `open` started it)                                           |
+| `export-error`                    | 3    | Export failed (`details.code` refines the cause in [Export codes](#export-codes))                                                              |
+| `browser-configuration-too-large` | 3    | Browser export configuration exceeds 16 MiB                                                                                                    |
+| `artifact-integrity-failed`       | 3    | Published files do not match their recorded digests                                                                                            |
+| `prepared-states-invalid`         | 3    | `states.yaml` is invalid or uses view-owned keys                                                                                               |
+| `protocol-error`                  | 6    | marimo refused or failed a call, naming the problem's status, title, type, and detail, or a record violates its contract                       |
+| `dependency-error`                | 7    | Notebook environment could not be prepared                                                                                                     |
+| `invalid-inspection-request`      | 2    | `notebook inspect` received an invalid `--limit`, `--cell`, or `--context`                                                                     |
+| `usage-error`                     | 2    | Invalid CLI arguments or options                                                                                                               |
+| `interrupted`                     | 130  | Command interrupted by signal                                                                                                                  |
 
 Informational diagnostics: `next-command` suggests a follow-up command,
 `heartbeat` reports ongoing work, and `process-output` relays child process

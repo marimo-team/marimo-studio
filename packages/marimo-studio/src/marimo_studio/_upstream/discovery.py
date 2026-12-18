@@ -79,11 +79,7 @@ def select(
         raise UnexpectedTarget(
             "Pass either a notebook path or host_id and notebook_id, not both."
         )
-    matches = [
-        target
-        for target in available
-        if not target.gateway and _at_path(target, notebook)
-    ]
+    matches = at_path(available, notebook)
     if not matches:
         raise MissingTarget(
             f"No running marimo host serves {notebook}. Start its host or run "
@@ -114,6 +110,16 @@ def _by_identity(available: Sequence[Target], host_id: str, notebook_id: str) ->
             matches,
         )
     return matches[0]
+
+
+def at_path(available: Sequence[Target], notebook: Path) -> list[Target]:
+    """The listed notebooks whose file is `notebook`, leaving out the ones a
+    Studio gateway relays."""
+    return [
+        target
+        for target in available
+        if not target.gateway and _at_path(target, notebook)
+    ]
 
 
 def _at_path(target: Target, notebook: Path) -> bool:
