@@ -245,6 +245,59 @@ describe("<marimo-cell>", () => {
     );
   });
 
+  test("a cell that did not run names the cell that raised and its exception", async () => {
+    const chart = mount("chart");
+    await host.connected();
+    await host.send(
+      ...snapshot().filter((event) => event.event !== "execution" && event.event !== "output"),
+    );
+    await reaches(chart, "missing");
+    await host.send(
+      execution("e3", "c1", {
+        status: "completed",
+        started_at: null,
+        completed_at: "2026-11-23T12:02:00Z",
+        outcome: {
+          kind: "failed",
+          error: {
+            kind: "exception",
+            message: "growth above 12% is not plausible",
+            source: "marimo",
+            severity: "error",
+            range: null,
+            name: "ValueError",
+            traceback: null,
+            related: [],
+          },
+        },
+        depends_on: {},
+      }),
+      {
+        ...execution("e4", "c2", {
+          status: "completed",
+          started_at: null,
+          completed_at: "2026-11-23T12:02:01Z",
+          outcome: {
+            kind: "skipped",
+            reason: "exception",
+            message: "An ancestor raised an exception (ValueError)",
+            related: [
+              { cell_id: "c1", range: null, message: "Raised an exception" },
+              { cell_id: "c2", range: null, message: "Did not run" },
+            ],
+          },
+          depends_on: {},
+        }),
+        id: "c-2",
+      },
+    );
+
+    await reaches(chart, "error");
+    const shown = chart.querySelector("[data-marimo-cell-error]")?.textContent ?? "";
+    expect(shown).toContain("“summary”");
+    expect(shown).toContain("ValueError: growth above 12% is not plausible");
+  });
+
   test("each placement follows the same cell until it leaves the page", async () => {
     const first = mount("summary");
     const second = mount("summary");
