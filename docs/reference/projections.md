@@ -227,7 +227,8 @@ nothing to report.
 On an exported page with recorded states, `<html>` also sets
 `data-marimo-studio-swapping` while switching states and
 `data-marimo-studio-unrecorded` while controls hold values outside the recorded
-states.
+states. While it is set, `<p data-marimo-studio-unrecorded-notice role="status">`
+at the end of `<body>` says the results show the last recorded state.
 
 ## Events {#events}
 

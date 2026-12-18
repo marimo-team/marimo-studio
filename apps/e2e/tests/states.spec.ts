@@ -210,12 +210,14 @@ test("values no state records keep the last display and mark the page", async ({
   await page.keyboard.press("End");
 
   await expect(page.locator("html[data-marimo-studio-unrecorded]")).toBeAttached();
+  await expect(page.getByRole("status").filter({ hasText: "was not recorded" })).toBeVisible();
   await expect(slider(page)).toHaveAttribute("aria-valuenow", "4");
   await expect(page.locator("#picked")).toHaveText("red 1");
 
   await page.keyboard.press("ArrowLeft");
   await shows(page, "red 3");
   await expect(page.locator("html[data-marimo-studio-unrecorded]")).not.toBeAttached();
+  await expect(page.getByText("was not recorded")).toBeHidden();
 });
 
 test("a control the recording plan does not name stays read only", async ({ page, exported }) => {
