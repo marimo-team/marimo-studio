@@ -47,7 +47,9 @@ _DOCUMENTS = (
 
 
 def _humanize(value: str) -> str:
-    return " ".join(value.replace("_", " ").replace("-", " ").split()).title()
+    """Write an identifier in sentence case, keeping the author's capitals."""
+    words = " ".join(value.replace("_", " ").replace("-", " ").split())
+    return words[:1].upper() + words[1:]
 
 
 def _heading_text(source: str) -> str:
