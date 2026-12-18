@@ -96,8 +96,12 @@ the page only when the page's grant is whole. Keep a notebook whose names
 alone are private out of the pages you publish.
 
 When a cell the page shows fails, the page shows the exception's name and
-message, and its traceback only with `code`. The author reads the full
-traceback in marimo's editor. The Studio shell's Preview shows the view
+message, and its traceback only with `code`. A shown cell that did not run
+because another cell raised names that cell and its exception, as in
+`This cell did not run because cell “clean” raised ValueError: bad row.` When
+the page does not show the cell that raised, the note keeps the cell's name
+and the exception's name and leaves out its message. The author reads the
+full traceback in marimo's editor, and the diagnostic Preview lists says so. The Studio shell's Preview shows the view
 under its grant, as readers see it. `notebook.snapshot().cells` in the
 [Page API](../reference/page-api.md) lists every named cell, with output
 and error for the cells the page shows.
