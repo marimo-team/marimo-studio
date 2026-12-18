@@ -43,12 +43,12 @@ marimo-studio [--version] [-h] COMMAND [ARGS]...
 Pass the notebook path as `NOTEBOOK` to `open` and `serve`. For commands
 that list `--target`, use that option to select the Studio configuration.
 
-| Option          | Default         | Behavior                                                                                                                                                                                           |
-| --------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--target PATH` | Auto-discovered | Selects a notebook, project directory, or `pyproject.toml`. Without it, Studio searches the current directory and parents (see [Configuration](configuration.md#where-studio-finds-configuration)) |
-| `--json`        | Off             | Writes the result to stdout as one JSON document and diagnostics to stderr as JSON Lines (see [Errors and JSON](errors-and-json.md))                                                               |
+| Option          | Default         | Behavior                                                                                                                                                                                                   |
+| --------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--target PATH` | Auto-discovered | Selects a notebook, project directory, or `pyproject.toml`. Without it, Studio searches the current directory and parents (see [Configuration](configuration.md#where-studio-finds-configuration))         |
+| `--json`        | Off             | Writes the result to stdout as one JSON document and diagnostics to stderr as JSON Lines (see [Errors and JSON](errors-and-json.md))                                                                       |
 | `--marimo TEXT` | See below       | Shell-style command string that starts marimo, such as `"uv run --no-project --with marimo>=0.26.0 marimo"`. Accepted by `open`, `serve`, `validate`, `notebook inspect`, `view export`, and `site export` |
-| `-h`, `--help`  |                 | Prints command help and exits with status 0                                                                                                                                                        |
+| `-h`, `--help`  |                 | Prints command help and exits with status 0                                                                                                                                                                |
 
 `open`, `validate --level runtime`, and `notebook inspect --runtime` reach a
 marimo host the same way. Studio reads marimo's discovery records and
@@ -171,12 +171,12 @@ Serves the Studio shell, each view of `NOTEBOOK`, and the host API on loopback
 ports until interrupted with <kbd>Ctrl</kbd>+<kbd>C</kbd>, or until the marimo
 host serving `NOTEBOOK` stops.
 
-| Argument / Option | Type / Default | Behavior                                                           |
-| ----------------- | -------------- | ------------------------------------------------------------------ |
-| `NOTEBOOK`                       | Required path  | Existing notebook file or directory                                  |
-| `--marimo TEXT`                  | `marimo`       | Command that starts marimo when no running host serves `NOTEBOOK`    |
-| `--attach HOST_ID NOTEBOOK_ID`   | Optional       | Attach to this running notebook (see [Shared options](#shared-options)) |
-| `--json`                         | Flag           | Prints origins, launch URLs, API URL, and host record path as JSON   |
+| Argument / Option              | Type / Default | Behavior                                                                |
+| ------------------------------ | -------------- | ----------------------------------------------------------------------- |
+| `NOTEBOOK`                     | Required path  | Existing notebook file or directory                                     |
+| `--marimo TEXT`                | `marimo`       | Command that starts marimo when no running host serves `NOTEBOOK`       |
+| `--attach HOST_ID NOTEBOOK_ID` | Optional       | Attach to this running notebook (see [Shared options](#shared-options)) |
+| `--json`                       | Flag           | Prints origins, launch URLs, API URL, and host record path as JSON      |
 
 Studio attaches to a running [marimo host](glossary.md#marimo-host) serving
 `NOTEBOOK` through marimo's discovery records, or starts one with `--marimo`.
@@ -229,6 +229,8 @@ With `--json`:
 ```json
 {
   "api": "http://127.0.0.1:54196/api/marimo/v1",
+  "controls": true,
+  "controls_reason": null,
   "notebook": "http://127.0.0.1:54195/?access_token=...",
   "origins": { "studio": "http://127.0.0.1:54197" },
   "record": "/home/you/.local/state/marimo/hosts-v1/9c6f6591-2568-4f7c-bd84-edb06d05aee6.json",
@@ -242,6 +244,14 @@ With `--json`:
   ]
 }
 ```
+
+`controls` is `false` when the views' controls are read-only, and
+`controls_reason` then says why with a `code` and a `message`:
+`attached-host` when Studio attached to a marimo host it did not start,
+whose discovery record grants no widget access, and `host-without-widgets`
+when the host offers no operation that reads or sends widget state.
+With `--json`, `open` also writes a `warning` diagnostic with the same
+`code` to stderr, and without it prints the message once.
 
 When the marimo host's process stops, `open` reports `host-stopped`, closes
 its origins, removes its discovery records, and exits with status 3. Open
@@ -396,15 +406,15 @@ marimo-studio validate [OPTIONS] [VIEW] [-- MARIMO_ARGS]...
 
 Validates every configured view of the target notebook, or only `VIEW`.
 
-| Argument / Option         | Type / Default            | Behavior                                                            |
-| ------------------------- | ------------------------- | ------------------------------------------------------------------- |
-| `VIEW`                    | Optional view name        | Restrict validation to one view                                     |
-| `--target PATH`           | Auto-discovered           | Notebook, project directory, or `pyproject.toml`                    |
-| `--level static\|runtime` | `static`                  | Check saved source, or also check every host against a notebook run |
-| `--runtime-timeout FLOAT` | `60.0` (`0 < x <= 300.0`) | Seconds the notebook run and its value reads may take               |
-| `--marimo TEXT`           | `marimo`                  | Command that starts marimo for `--level runtime`                    |
-| `--attach HOST_ID NOTEBOOK_ID` | Optional             | Check this running notebook (see [Shared options](#shared-options)) |
-| `--json`                  | Flag                      | Writes the validation report to stdout and issues to stderr         |
+| Argument / Option              | Type / Default            | Behavior                                                            |
+| ------------------------------ | ------------------------- | ------------------------------------------------------------------- |
+| `VIEW`                         | Optional view name        | Restrict validation to one view                                     |
+| `--target PATH`                | Auto-discovered           | Notebook, project directory, or `pyproject.toml`                    |
+| `--level static\|runtime`      | `static`                  | Check saved source, or also check every host against a notebook run |
+| `--runtime-timeout FLOAT`      | `60.0` (`0 < x <= 300.0`) | Seconds the notebook run and its value reads may take               |
+| `--marimo TEXT`                | `marimo`                  | Command that starts marimo for `--level runtime`                    |
+| `--attach HOST_ID NOTEBOOK_ID` | Optional                  | Check this running notebook (see [Shared options](#shared-options)) |
+| `--json`                       | Flag                      | Writes the validation report to stdout and issues to stderr         |
 
 Use `--level static` to check cell names and variable definitions in the
 saved source. Use `--level runtime` to check that the kernel produces the
