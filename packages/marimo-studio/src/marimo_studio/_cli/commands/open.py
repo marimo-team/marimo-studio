@@ -16,17 +16,8 @@ from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.options import MarimoCommand, attach_option, marimo_option
 from marimo_studio._cli.output import echo_json, render_served, render_site
 from marimo_studio._cli.signals import until_signal
-from marimo_studio._composition import HostStoppedError, compose_host
+from marimo_studio._composition import Assembly, HostStoppedError, compose_host
 from marimo_studio._serving import serving
-
-ATTACHED_CONTROLS = (
-    "Controls are read-only and show the value their cell rendered with: "
-    "the attached marimo host gives Studio no editor credential to read or "
-    "change them."
-)
-ATTACHED_CONTROLS_HINT = (
-    "Stop that host and rerun this command to let Studio start marimo."
-)
 
 
 @click.command("open", cls=MarimoCommand)
@@ -249,7 +240,7 @@ async def _serve(
         ) as assembly,
     ):
         await anyio.to_thread.run_sync(assembly.record.write)
-        attached = assembly.notebook is None and not assembly.controls
+        reason = _controls_reason(assembly)
         if output == "demo":
             click.echo(f"Open Studio at {assembly.studio}")
             click.echo("Press Ctrl+C to stop. Your edits stay in studio-demo/.")
@@ -262,22 +253,20 @@ async def _serve(
                     "studio": assembly.studio,
                     "notebook": assembly.notebook,
                     "controls": assembly.controls,
+                    "controls_reason": reason,
                     "views": [
                         {"view": link.view, "origin": link.origin, "url": link.url}
                         for link in assembly.views
                     ],
                 }
             )
-            if attached:
+            if reason is not None:
                 stream.emit(
-                    code="controls-read-only",
-                    message=ATTACHED_CONTROLS,
-                    severity="warning",
-                    details={"hint": ATTACHED_CONTROLS_HINT},
+                    code=reason["code"], message=reason["message"], severity="warning"
                 )
         else:
-            if attached:
-                click.echo(f"{ATTACHED_CONTROLS} {ATTACHED_CONTROLS_HINT}", err=True)
+            if reason is not None:
+                click.echo(reason["message"], err=True)
             render_served(
                 assembly.url,
                 assembly.record.path,
@@ -301,3 +290,25 @@ async def _serve(
             waits.start_soon(interrupted)
     if stopped:
         raise HostStoppedError(notebook, started=assembly.notebook is not None)
+
+
+def _controls_reason(assembly: Assembly) -> dict[str, str] | None:
+    """Why the views' controls are read-only, or None when they are live."""
+    if assembly.controls:
+        return None
+    if assembly.notebook is None:
+        return {
+            "code": "attached-host",
+            "message": (
+                "Controls are read-only: Studio attached to a marimo host it did "
+                "not start, whose discovery record grants no widget access. Stop "
+                "that host and rerun this command to let Studio start marimo."
+            ),
+        }
+    return {
+        "code": "host-without-widgets",
+        "message": (
+            "Controls are read-only: the marimo host offers no operation that "
+            "reads or sends widget state."
+        ),
+    }
