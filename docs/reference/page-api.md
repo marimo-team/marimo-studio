@@ -291,11 +291,11 @@ interface Diagnostic {
 }
 ```
 
-| `scope`                   | Reports                                                                                                                                                                                |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `runtime`                 | A notebook connection that failed                                                                                                                                                      |
-| `cell`, `output`, `value` | A host in `error`, with the host's error code, or a host in `missing` as a `warning` with code `cell-missing`, `output-missing`, or `value-missing`                                    |
-| `page`                    | `page-script-error`: an error a page script raised and did not catch, or a promise it left rejected. `location` names the script's URL, line, and column when the browser reports them |
+| `scope`                   | Reports                                                                                                                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `runtime`                 | The notebook connection or the notebook itself: a connection that is down, `no-runtime`, `controls-unread`, and `state-unrecorded` on an export. The page's [notice](projections.md#notice) shows these |
+| `cell`, `output`, `value` | A host in `error`, with the host's error code, or a host in `missing` as a `warning` with code `cell-missing`, `output-missing`, or `value-missing`                                                     |
+| `page`                    | `page-script-error`: an error a page script raised and did not catch, or a promise it left rejected. `location` names the script's URL, line, and column when the browser reports them                  |
 
 Line numbers in `location` match the view's source file: Studio inserts the
 runtime into a served page without adding lines.

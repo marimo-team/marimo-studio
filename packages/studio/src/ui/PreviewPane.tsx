@@ -330,7 +330,10 @@ const Frames = ({
       ))}
       {status === null && frameUrl !== undefined ? (
         <PageProblems
-          diagnostics={problems.map((problem) => pageDiagnostic(problem, frameUrl, view.name))}
+          diagnostics={problems
+            // The page's own notice shows its `runtime` diagnostics.
+            .filter((problem) => problem.scope !== "runtime")
+            .map((problem) => pageDiagnostic(problem, frameUrl, view.name))}
           onOpen={onOpen}
         />
       ) : null}

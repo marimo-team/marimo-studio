@@ -243,7 +243,7 @@ When the notebook's host stops answering, the page keeps its results, says
 so in a notice at the bottom of the viewport, and picks the notebook up
 again when it answers. To place or style that notice, add an element with
 `data-marimo-studio-notice`, as
-[Connection notice](../reference/projections.md#connection-notice) shows.
+[Notice](../reference/projections.md#notice) shows.
 
 See [Hosts, states, and events](../reference/projections.md) for every state,
 attribute, and event.

@@ -9,7 +9,8 @@
  * connection is lost or failed for good. `marimo-studio:runtime-ready` fires
  * on the document each time the connection becomes live, and
  * `marimo-studio:idle` each time the page becomes `ready`. The diagnostics
- * of the connections go to the page's notice.
+ * with scope `runtime`, those of the connections and of an export whose
+ * controls select no recorded state, go to the page's notice.
  *
  * @module
  */
@@ -99,6 +100,14 @@ export function dispatchHost<Detail extends object>(
 const DIAGNOSTIC_LIMIT = 200;
 const PAGE_ERROR_LIMIT = 20;
 
+/** The notice of an exported page whose controls select no recorded state. */
+const UNRECORDED: Diagnostic = {
+  code: "state-unrecorded",
+  message: "This combination of settings was not recorded. The results show the last recorded one.",
+  severity: "warning",
+  scope: "runtime",
+};
+
 /** What a host in the `missing` phase tells the author, by its kind. */
 const missing = (scope: HostReport["scope"], target: string | undefined): Diagnostic => ({
   code: `${scope}-missing`,
@@ -165,6 +174,7 @@ export class Readiness {
   readonly #entering: Array<() => void> = [];
   readonly #sourceWaiters = new Map<string, Array<{ resolve: () => void; waiting: boolean }>>();
   readonly #pageErrors: Array<Diagnostic> = [];
+  #unrecorded = false;
   readonly #listeners = new Set<(diagnostics: ReadonlyArray<Diagnostic>) => void>();
   #reported = "[]";
   // Pages mount their hosts after the runtime module runs, so the page stays
@@ -273,6 +283,14 @@ export class Readiness {
     this.#schedule();
   }
 
+  /** Say whether an exported page's controls select no recorded state. */
+  unrecorded(unrecorded: boolean): void {
+    if (this.#unrecorded !== unrecorded) {
+      this.#unrecorded = unrecorded;
+      this.#schedule();
+    }
+  }
+
   /**
    * Call `listener` with the page's diagnostics now and each time they
    * change, until the returned function stops it.
@@ -324,10 +342,14 @@ export class Readiness {
     return all.slice(0, DIAGNOSTIC_LIMIT);
   }
 
+  /** The diagnostics with scope `runtime`, which the page's notice shows. */
   #connectionDiagnostics(): ReadonlyArray<Diagnostic> {
-    return [...this.#connections.values()].flatMap(({ diagnostic }) =>
-      diagnostic === null ? [] : [diagnostic],
-    );
+    return [
+      ...[...this.#connections.values()].flatMap(({ diagnostic }) =>
+        diagnostic === null ? [] : [diagnostic],
+      ),
+      ...(this.#unrecorded ? [UNRECORDED] : []),
+    ];
   }
 
   #schedule(): void {

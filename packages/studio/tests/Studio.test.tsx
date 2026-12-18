@@ -547,14 +547,23 @@ describe("builds", () => {
           scope: "page",
           location: { url: `${origin}/report/`, line: 3, column: 7 },
         },
+        {
+          code: "host-unavailable",
+          message: "This page lost its connection to the notebook and is reconnecting.",
+          severity: "warning",
+          scope: "runtime",
+        },
       ],
     });
 
+    // The page's notice shows the lost connection inside the frame, so the
+    // list leaves it out and the status names it once.
     const problems = await screen.findByRole("group", { name: "Page problems" });
     expect(problems).toHaveTextContent("The page reports 2 problems");
     expect(problems).toHaveTextContent("No notebook value for “total_next_halff”.");
+    expect(problems).not.toHaveTextContent("lost its connection");
     expect(screen.getByRole("status", { name: "View status" })).toHaveTextContent(
-      "The page reports 2 problems",
+      "This page lost its connection to the notebook and is reconnecting. The page reports 2 problems",
     );
     fireEvent.click(
       within(problems).getByRole("button", { name: "Open index.html:3:7 in Source" }),

@@ -103,19 +103,18 @@ Without `"controls"`, export fails with `export-error` and `details.code`
 - Controls omitted from `states.yaml` stay disabled.
 - Moving a control to an unrecorded value (such as an unlisted slider step)
   keeps the previous state visible, sets `data-marimo-studio-unrecorded` on
-  `<html>`, and shows a status line in the corner of the page: **This
-  combination of settings was not recorded. The results show the last
-  recorded one.** Export warns about slider gaps with
-  `prepared-states-skip-control-values`.
+  `<html>`, and shows in the page's notice: **This combination of settings
+  was not recorded. The results show the last recorded one.** Export warns
+  about slider gaps with `prepared-states-skip-control-values`.
 
-The status line is a `<p data-marimo-studio-unrecorded-notice role="status">`
-at the end of `<body>`. Its default style has no specificity, so any rule in
-your page restyles it:
+The notice is the page's `[data-marimo-studio-notice]` element, the same one
+that reports a lost connection on a served page. Add your own element with
+that attribute to place it, or restyle the default one, whose style has no
+specificity:
 
 ```css
-[data-marimo-studio-unrecorded-notice] {
+[data-marimo-studio-notice] {
   inset: 0 0 auto;
-  border-radius: 0;
 }
 ```
 
