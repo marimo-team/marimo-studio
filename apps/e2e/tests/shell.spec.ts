@@ -472,3 +472,69 @@ test("a used Studio link tells another browser how to open Studio", async ({ stu
   await expect(shell.locator('html[data-marimo-studio-state="ready"]')).toBeAttached();
   await shell.close();
 });
+
+/**
+ * A page whose content above its text grows once the page has loaded, as
+ * native outputs do when they render after the page is ready.
+ */
+const late = (title: string) =>
+  page(title).replace(
+    '<main id="app-shell">',
+    `<main id="app-shell">
+      <div id="late"></div>
+      <script>
+        setTimeout(() => { document.getElementById("late").style.height = "600px"; }, 400);
+      </script>
+      ${"<p>Paragraph</p>".repeat(200)}`,
+  );
+
+/** Where `position` comes to rest. */
+const settled = async (position: () => Promise<number>) => {
+  let last = Number.NaN;
+  await expect
+    .poll(async () => {
+      const now = await position();
+      const resting = now === last;
+      last = now;
+      return resting;
+    })
+    .toBe(true);
+  return last;
+};
+
+/**
+ * Scroll down, then part of the way back up, with the wheel in 300 pixel
+ * notches, and return where the page rests.
+ */
+const scrollDownThenUp = async (target: Page, position: () => Promise<number>) => {
+  for (let notch = 0; notch < 6; notch += 1) {
+    await target.mouse.wheel(0, 300);
+  }
+  const bottom = await settled(position);
+  for (let notch = 0; notch < 3; notch += 1) {
+    await target.mouse.wheel(0, -300);
+  }
+  const rest = await settled(position);
+  expect(rest).toBeGreaterThan(0);
+  expect(rest).toBeLessThan(bottom);
+  return rest;
+};
+
+test("a view page reloads at the place a person scrolled up to", async ({ studio }) => {
+  await editing(studio, async (file) => {
+    await writeFile(file, late("Article"));
+    const view = await studio.open("shell");
+    const title = view.locator("#title");
+    await expect(title).toHaveText("Article");
+    await expect.poll(() => view.locator("#late").evaluate((late) => late.clientHeight)).toBe(600);
+    const position = () => view.evaluate(() => Math.round(window.scrollY));
+    await title.hover();
+    const rest = await scrollDownThenUp(view, position);
+
+    await writeFile(file, late("Revised article"));
+    await expect(title).toHaveText("Revised article");
+    await expect.poll(() => view.locator("#late").evaluate((late) => late.clientHeight)).toBe(600);
+    expect(await settled(position)).toBe(rest);
+    await view.close();
+  });
+});
