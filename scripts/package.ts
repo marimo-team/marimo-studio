@@ -325,6 +325,32 @@ export const verifyPublished = Effect.fnUntraced(function* (version: string) {
   ]);
 });
 
+const stageCoinLab = Effect.fnUntraced(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const example = path.join(root, "examples/multi-notebook");
+  const destination = path.join(root, "packages/marimo-studio/src/marimo_studio/_static/coin-lab");
+  yield* fs.remove(destination, { recursive: true, force: true });
+  // Local runs also write caches and build products inside the example.
+  for (const file of [
+    "studio.toml",
+    "states.lab.yaml",
+    "theory.py",
+    "lab.py",
+    "coin_math.py",
+    "views/compare/view.toml",
+    "views/compare/index.html",
+    "views/compare/style.css",
+    "views/lesson/view.toml",
+    "views/lesson/index.html",
+    "views/lesson/style.css",
+  ]) {
+    const target = path.join(destination, file.endsWith(".py") ? `${file}.in` : file);
+    yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+    yield* fs.copyFile(path.join(example, file), target);
+  }
+});
+
 const defaultDist = join(root, "dist");
 
 const dist = Argument.Directory("dist", { mustExist: true }).pipe(
@@ -340,6 +366,9 @@ const browser = Argument.Directory("browser", { mustExist: true }).pipe(
 export const command = Command.make("package").pipe(
   Command.withDescription("Build, inspect, and verify the marimo-studio distributions."),
   Command.withSubcommands([
+    Command.make("demo", {}, () => stageCoinLab()).pipe(
+      Command.withDescription("Copy the Coin Lab example into the Python package."),
+    ),
     Command.make("assets", { browser }, ({ browser }) =>
       Assets.check(browser, Assets.budgets),
     ).pipe(

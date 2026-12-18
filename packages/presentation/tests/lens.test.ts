@@ -179,7 +179,7 @@ const message = (command: CellCommand): Cells.Message => {
     case "Unavailable":
       return Cells.Message.Observed({
         observation: Cells.Observation.Unavailable({
-          failure: { code: "duplicate-cell-host", message: "Taken.", traceback: null },
+          failure: { code: "cell-name-missing", message: "Choose a cell name.", traceback: null },
         }),
       });
     case "Pending":

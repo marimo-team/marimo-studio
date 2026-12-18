@@ -3,10 +3,12 @@ providers."""
 
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
+from marimo_studio._filesystem.files import FileTree
 from marimo_studio._protocol import workspace
 from marimo_studio._providers.host.registry import ProviderDiagnostic
 from marimo_studio._views.records import Starter, ViewDocument
@@ -34,10 +36,19 @@ def page_url(name: str) -> str:
 
 
 def workspace_of(
-    notebook: Path, studio: StudioWorkspace | None, editor: str | None
+    notebook: Path, studio: StudioWorkspace | Site | None, editor: str | None
 ) -> workspace.Workspace:
     """The workspace of `notebook`, configured as `studio` says or not at all,
     whose marimo editor `editor` opens."""
+    if isinstance(studio, Site):
+        config = FileTree(studio.root).read(studio.config_path)
+        return workspace.Workspace(
+            notebook=str(studio.config_path),
+            editor=None,
+            etag=workspace.Etag(hashlib.sha256(config.content).hexdigest()),
+            default_view=workspace.ViewName(str(studio.default_view)),
+            view_root=_relative(studio.config_path, studio.view_root),
+        )
     if studio is not None:
         return workspace.Workspace(
             notebook=str(notebook),

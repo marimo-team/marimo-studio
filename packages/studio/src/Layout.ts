@@ -1,16 +1,11 @@
 /**
- * Arrange the shell's surfaces, Notebook, Source, and Preview, as a tree of
+ * Arrange the shell's surfaces, Notebook, Code, and Preview, as a tree of
  * panes and splits, and remember the arrangement in the browser.
  *
- * `Layout` is what the author chose: a `mode` that picks the tree the
- * workspace shows (Notebook beside Preview, Preview alone, the Source split,
- * or the author's own arrangement), the surface a narrow window shows, and
- * whether panes are being arranged. The surfaces a workspace can show are not
- * part of the layout: `available` derives them from the workspace, and every
- * operation that reads the tree takes them, so a saved layout shows only the
- * surfaces of the workspace it opens in. The operations are pure. `geometry`
- * turns the visible tree into rectangles for a measured workspace, and shows
- * one surface at a time when the panes do not fit.
+ * A preset remembers its divider positions independently of the custom
+ * workspace. Compact windows show the last selected surface, leaving the
+ * desktop arrangement intact. The workspace determines which surfaces are
+ * available, including whether Studio has a link to the notebook editor.
  *
  * @module
  */
@@ -21,15 +16,11 @@ export type Surface = typeof Surface.Type;
 export const SURFACES: ReadonlyArray<Surface> = Surface.literals;
 export const SURFACE_LABELS = {
   notebook: "Notebook",
-  source: "Source",
+  source: "Code",
   preview: "Preview",
 } as const satisfies Record<Surface, string>;
 
-/**
- * The surfaces a workspace can show. Source and Preview show the shown view,
- * so they need `viewShown`, and Notebook shows marimo's editor when the
- * workspace links one.
- */
+/** Code and Preview require a selected view. Notebook requires an editor link. */
 export const available = (
   workspace: { readonly editor: string | null },
   viewShown: boolean,
@@ -38,9 +29,20 @@ export const available = (
     SURFACES.filter((surface) => (surface === "notebook" ? workspace.editor !== null : viewShown)),
   );
 
-/** Each mode but `workspace` is named for the surface it focuses. */
-export const Mode = Schema.Literals(["notebook", "preview", "source", "workspace"]);
+const SPLIT_MODES = ["notebook", "source", "editors", "all"] as const;
+export const Mode = Schema.Literals([
+  ...SPLIT_MODES,
+  "notebook-only",
+  "source-only",
+  "preview",
+  "workspace",
+]);
 export type Mode = typeof Mode.Type;
+const SINGLE = {
+  notebook: "notebook-only",
+  source: "source-only",
+  preview: "preview",
+} as const satisfies Record<Surface, Mode>;
 
 export type Axis = "x" | "y";
 export type Placement = "left" | "right" | "above" | "below";
@@ -75,10 +77,12 @@ export type Node = Pane | Split;
 
 export interface Layout {
   readonly mode: Mode;
-  /** The tree of the Source mode. */
-  readonly source: Node;
+  readonly source?: Node;
+  readonly notebook?: Node;
+  readonly editors?: Node;
+  readonly all?: Node;
   /** The author's own arrangement. */
-  readonly workspace: Node;
+  readonly workspace?: Node;
   /** The surface a window too narrow for the panes shows. */
   readonly compact: Surface;
   readonly arranging: boolean;
@@ -101,7 +105,7 @@ export interface Divider extends Rectangle {
 export interface Geometry {
   /** Whether the panes do not fit, so one surface shows at a time. */
   readonly compact: boolean;
-  readonly surfaces: ReadonlyArray<Surface>;
+  readonly size: Size;
   readonly panes: ReadonlyMap<Surface, Rectangle>;
   readonly dividers: ReadonlyArray<Divider>;
 }
@@ -127,21 +131,21 @@ const split = (id: string, axis: Axis, first: Node, second: Node, ratio = 0.5): 
   second,
 });
 
-const sourceTree = (): Node => split("source-preview", "x", pane("source"), pane("preview"));
+const SPLITS = {
+  notebook: split("notebook-preview", "x", pane("notebook"), pane("preview")),
+  source: split("source-preview", "x", pane("source"), pane("preview")),
+  editors: split("notebook-source", "x", pane("notebook"), pane("source")),
+  all: split("all", "x", pane("notebook"), split("files", "y", pane("source"), pane("preview"))),
+} as const;
 
-const notebookTree = (): Node => split("notebook-preview", "x", pane("notebook"), pane("preview"));
-
-/** The mode a workspace opens in, and returns to: the first of these it can show. */
-const HOME = ["notebook", "preview"] as const satisfies ReadonlyArray<Surface>;
+const HOME = ["notebook", "preview", "source"] as const satisfies ReadonlyArray<Surface>;
 
 const home = (available: ReadonlySet<Surface>) =>
   HOME.find((surface) => available.has(surface)) ?? "preview";
 
 /** The layout a workspace that can show `available` opens with. */
 export const initial = (available: ReadonlySet<Surface>): Layout => ({
-  mode: home(available),
-  source: sourceTree(),
-  workspace: sourceTree(),
+  mode: available.has("notebook") ? "notebook" : "source",
   compact: home(available),
   arranging: false,
 });
@@ -166,15 +170,18 @@ const removeSurface = (node: Node, surface: Surface): Node | null =>
   prune(node, (current) => current !== surface);
 
 const chosen = (layout: Layout): Node => {
-  switch (layout.mode) {
-    case "notebook":
-      return notebookTree();
+  const { mode } = layout;
+  switch (mode) {
+    case "notebook-only":
+      return pane("notebook");
+    case "source-only":
+      return pane("source");
     case "preview":
       return pane("preview");
-    case "source":
-      return layout.source;
     case "workspace":
-      return layout.workspace;
+      return layout.workspace ?? SPLITS.source;
+    default:
+      return layout[mode] ?? SPLITS[mode];
   }
 };
 
@@ -275,21 +282,22 @@ const place = (node: Node, bounds: Rectangle) => {
   return { panes, dividers };
 };
 
-/**
- * The rectangles of `node`'s panes and dividers in a workspace of `width` by
- * `height`. When the panes do not fit, only `compact` shows, at full size.
- */
+export const fits = (node: Node, size: Size): boolean => {
+  const minimum = minimumSize(node);
+  return size.width >= minimum.width && size.height >= minimum.height;
+};
+
+/** A compact window can show any available surface while retaining the desktop layout. */
 export const geometry = (node: Node, compact: Surface, width: number, height: number): Geometry => {
-  const surfaces = visibleSurfaces(node);
+  const size = { width, height };
   if (width <= 0 || height <= 0) {
-    return { compact: false, surfaces, panes: new Map(), dividers: [] };
+    return { compact: false, size, panes: new Map(), dividers: [] };
   }
   const bounds = { left: 0, top: 0, width, height };
-  const minimum = minimumSize(node);
-  if (width < minimum.width || height < minimum.height) {
-    return { compact: true, surfaces, panes: new Map([[compact, bounds]]), dividers: [] };
+  if (!fits(SPLITS.source, size) || !fits(node, size)) {
+    return { compact: true, size, panes: new Map([[compact, bounds]]), dividers: [] };
   }
-  return { compact: false, surfaces, ...place(node, bounds) };
+  return { compact: false, size, ...place(node, bounds) };
 };
 
 /**
@@ -376,27 +384,59 @@ export const swapSurfaces = (node: Node, first: Surface, second: Surface): Node 
 export const closeSurface = (node: Node, surface: Surface): Node =>
   removeSurface(node, surface) ?? node;
 
-const withCompact = (layout: Layout, available: ReadonlySet<Surface>): Layout => {
-  const visible = visibleSurfaces(tree(layout, available));
-  return visible.includes(layout.compact)
-    ? layout
-    : { ...layout, compact: visible[0] ?? "preview" };
+const withCompact = (layout: Layout, available: ReadonlySet<Surface>): Layout =>
+  available.has(layout.compact) ? layout : { ...layout, compact: home(available) };
+
+const matches = (node: Node, surfaces: ReadonlySet<Surface>) => {
+  const visible = visibleSurfaces(node);
+  return visible.length === surfaces.size && visible.every((surface) => surfaces.has(surface));
 };
 
-/**
- * The layout the shell shows in a workspace that can show `available`: the
- * one the author saved, or the initial layout when they saved none.
- */
-export const restore = (saved: Layout | undefined, available: ReadonlySet<Surface>): Layout =>
-  saved === undefined ? initial(available) : withCompact(saved, available);
+const modeFor = (surfaces: ReadonlySet<Surface>): Mode =>
+  SPLIT_MODES.find((mode) => matches(SPLITS[mode], surfaces)) ??
+  SINGLE[SURFACES.find((surface) => surfaces.has(surface)) ?? "preview"];
 
-export const selectMode = (
+export const restore = (saved: Layout | undefined, available: ReadonlySet<Surface>): Layout => {
+  if (saved === undefined) {
+    return initial(available);
+  }
+  const panes = visibleSurfaces(chosen(saved));
+  if (saved.mode !== "workspace" && panes.some((surface) => !available.has(surface))) {
+    const remaining = panes.filter((surface) => available.has(surface));
+    const mode = remaining.length ? modeFor(new Set(remaining)) : initial(available).mode;
+    return withCompact({ ...saved, mode }, available);
+  }
+  return withCompact(saved, available);
+};
+
+export const selectMode = (layout: Layout, available: ReadonlySet<Surface>, mode: Mode): Layout => {
+  const next = { ...layout, mode, arranging: false };
+  const visible = visibleSurfaces(tree(next, available));
+  return { ...next, compact: visible[0] ?? home(available) };
+};
+
+export const toggle = (
   layout: Layout,
   available: ReadonlySet<Surface>,
-  mode: Exclude<Mode, "workspace">,
-): Layout => withCompact({ ...layout, mode, arranging: false }, available);
+  surface: Surface,
+): Layout => {
+  if (!available.has(surface)) {
+    return layout;
+  }
+  const visible = new Set(visibleSurfaces(tree(layout, available)));
+  const hiding = visible.delete(surface);
+  if (!hiding) {
+    visible.add(surface);
+  }
+  if (visible.size === 0) {
+    return layout;
+  }
+  const mode =
+    layout.workspace && matches(layout.workspace, visible) ? "workspace" : modeFor(visible);
+  const next = selectMode(layout, available, mode);
+  return hiding ? next : { ...next, compact: surface };
+};
 
-/** Show `surface`, switching modes when the current tree lacks it. */
 export const reveal = (
   layout: Layout,
   available: ReadonlySet<Surface>,
@@ -406,99 +446,70 @@ export const reveal = (
   return withCompact({ ...layout, mode, compact: surface, arranging: false }, available);
 };
 
-/** Apply an arrangement of the author's own, showing `compact` in a narrow window. */
 export const arrange = (
   layout: Layout,
   available: ReadonlySet<Surface>,
   node: Node,
   compact?: Surface,
-): Layout =>
-  withCompact(
-    { ...layout, mode: "workspace", workspace: node, compact: compact ?? layout.compact },
+): Layout => {
+  const visible = visibleSurfaces(node);
+  const focus = compact ?? layout.compact;
+  return withCompact(
+    {
+      ...layout,
+      mode: "workspace",
+      workspace: node,
+      compact: visible.includes(focus) ? focus : (visible[0] ?? home(available)),
+    },
     available,
   );
-
-/**
- * Add Source below Preview, or below the first pane when Preview is closed,
- * or remove it again. Hiding Source when it shows alone returns to the mode
- * the workspace opens in.
- */
-export const toggleSource = (layout: Layout, available: ReadonlySet<Surface>): Layout => {
-  const current = tree(layout, available);
-  const visible = visibleSurfaces(current);
-  if (!visible.includes("source")) {
-    const target = visible.includes("preview") ? "preview" : (visible[0] ?? "preview");
-    return {
-      ...arrange(layout, available, splitSurface(current, target, "source", "below"), "source"),
-      arranging: false,
-    };
-  }
-  if (visible.length === 1) {
-    return selectMode(layout, available, home(available));
-  }
-  return { ...arrange(layout, available, closeSurface(current, "source")), arranging: false };
 };
 
 export const selectCompact = (
   layout: Layout,
   available: ReadonlySet<Surface>,
   surface: Surface,
-): Layout =>
-  visibleSurfaces(tree(layout, available)).includes(surface)
-    ? { ...layout, compact: surface }
-    : layout;
+): Layout => (available.has(surface) ? { ...layout, compact: surface } : layout);
 
-/** A layout with a divider of its tree moved, in the mode that shows that tree. */
-export const resize = (layout: Layout, available: ReadonlySet<Surface>, node: Node): Layout =>
-  layout.mode === "source" ? { ...layout, source: node } : arrange(layout, available, node);
+export const resize = (layout: Layout, available: ReadonlySet<Surface>, node: Node): Layout => {
+  switch (layout.mode) {
+    case "source":
+    case "notebook":
+    case "editors":
+    case "all":
+      return { ...layout, [layout.mode]: node };
+    default:
+      return arrange(layout, available, node);
+  }
+};
 
-export type Action = "workspace" | "arrange" | "equalize" | "reset";
+export const swapSides = (node: Split): Split => ({
+  ...node,
+  first: node.second,
+  second: node.first,
+  ratio: Math.max(0.1, 1 - node.ratio),
+});
 
-export const ACTIONS: ReadonlyArray<
-  ReadonlyArray<{ readonly action: Action; readonly label: string }>
-> = [
-  [
-    { action: "workspace", label: "Open saved layout" },
-    { action: "arrange", label: "Arrange panes" },
-  ],
-  [
-    { action: "equalize", label: "Equalize split sizes" },
-    { action: "reset", label: "Restore workspace" },
-  ],
-];
+export const transpose = (node: Node): Node =>
+  node.type === "pane"
+    ? node
+    : {
+        ...node,
+        axis: node.axis === "x" ? "y" : "x",
+        first: transpose(node.first),
+        second: transpose(node.second),
+      };
+
+export type Action = "arrange" | "equalize" | "reset";
 
 export const apply = (layout: Layout, available: ReadonlySet<Surface>, action: Action): Layout => {
   switch (action) {
-    case "workspace":
-      return withCompact({ ...layout, mode: "workspace", arranging: false }, available);
     case "arrange":
-      return withCompact(
-        {
-          ...layout,
-          mode: "workspace",
-          workspace: tree(layout, available),
-          arranging: !layout.arranging,
-        },
-        available,
-      );
+      return { ...layout, arranging: !layout.arranging };
     case "equalize":
-      return layout.mode === "source"
-        ? { ...layout, source: equalized(layout.source) }
-        : withCompact(
-            { ...layout, mode: "workspace", workspace: equalized(layout.workspace) },
-            available,
-          );
+      return resize(layout, available, equalized(tree(layout, available)));
     case "reset":
-      return withCompact(
-        {
-          ...layout,
-          mode: "workspace",
-          workspace: sourceTree(),
-          compact: "preview",
-          arranging: false,
-        },
-        available,
-      );
+      return initial(available);
   }
 };
 
@@ -531,8 +542,11 @@ const Stored = Schema.fromJsonString(
   Schema.Struct({
     schema: Schema.Literal(1),
     mode: Mode,
-    source: Tree,
-    workspace: Tree,
+    source: Schema.optionalKey(Tree),
+    notebook: Schema.optionalKey(Tree),
+    editors: Schema.optionalKey(Tree),
+    all: Schema.optionalKey(Tree),
+    workspace: Schema.optionalKey(Tree),
     compact: Surface,
   }),
 );
@@ -546,12 +560,12 @@ export const load = (storage: Pick<Storage, "getItem">, key: string): Layout | u
   if (saved._tag === "None") {
     return undefined;
   }
-  const { mode, source, workspace, compact } = saved.value;
-  return { mode, source, workspace, compact, arranging: false };
+  const { schema: _, ...layout } = saved.value;
+  return { ...layout, arranging: false };
 };
 
 /** Save `layout` in `storage` under `key`. */
 export const save = (storage: Pick<Storage, "setItem">, key: string, layout: Layout): void => {
-  const { mode, source, workspace, compact } = layout;
-  storage.setItem(key, encodeStored({ schema: 1, mode, source, workspace, compact }));
+  const { arranging: _, ...saved } = layout;
+  storage.setItem(key, encodeStored({ schema: 1, ...saved }));
 };

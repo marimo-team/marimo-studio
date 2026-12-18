@@ -69,7 +69,7 @@ export const PaneMenu = ({
       <summary
         ref={menu.triggerRef}
         className="studio-control studio-menu-trigger studio-pane-menu-trigger"
-        aria-label={`Arrange ${target} pane`}
+        aria-label={`Arrange ${label[target]} pane`}
       >
         <span className="studio-pane-menu-label">Arrange</span>
         <MenuChevron />

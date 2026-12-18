@@ -17,8 +17,13 @@ diagnostics are errors. `pnpm lint` and `pnpm typecheck` run vite-plus through
 `effect-tsgo`, so its type checks report them. To see every diagnostic for one
 file, including the ones the policy leaves off:
 
-```console
-pnpm exec effect-tsgo diagnostics --project "$PWD/tsconfig.json" --file "$PWD/<file>"
+```sh
+project="$PWD/tsconfig.json"                # Workspace settings
+file="$PWD/packages/notebook/src/State.ts"  # File to check
+
+pnpm exec effect-tsgo diagnostics \
+  --project "$project" \
+  --file "$file"
 ```
 
 Point your editor at `node_modules/.bin/effect-tsgo` as its TypeScript
@@ -106,9 +111,11 @@ builds the adapter's layer for each case, with an `AtomRegistry`,
 3. `pnpm --filter @marimo-studio/hosts build`: the `marimo-base` wheel of
    `marimo.version` from PyPI and `marimo.json` for the browser host into
    `_static/browser/wheels/`.
-4. `node scripts/package.ts assets`: the budgets.
+4. `node scripts/package.ts demo` copies the Coin Lab project in
+   `examples/multi-notebook/` into `_static/coin-lab/` for `demo --multi-notebook`.
+5. `node scripts/package.ts assets` checks the browser asset budgets.
 
-`_static/` is generated and ignored by Git. The Python package serves it at
+`_static/` is generated and ignored by Git. The Python package serves `_static/browser/` at
 `/_studio/assets/` on each view's origin and `/assets/` on the Studio origin.
 
 The browser build also writes `_static/build-sources.json`, a digest of each

@@ -119,6 +119,28 @@ async def test_a_failed_build_keeps_the_last_revision_and_reports_why(
     assert isinstance(development.served("dashboard"), Published)
 
 
+async def test_undoing_a_broken_edit_clears_the_error(
+    development: Development, notebook_path: Path
+) -> None:
+    path = entry(notebook_path)
+    original = path.read_bytes()
+    revision = development.views()[0].revision
+    async with development.feed.subscribe(None, development.snapshot) as stream:
+        opening(stream)
+        edit(path, BROKEN)
+        await development.refresh()
+        failed = await until(stream, build_completed("dashboard"))
+        assert failed[-1].data["build"]["state"]["outcome"]["kind"] == "failed"
+        path.write_bytes(original)
+        await development.refresh()
+        restored = await until(stream, build_completed("dashboard"))
+    assert restored[-1].data["build"]["state"]["outcome"] == {
+        "kind": "succeeded",
+        "revision": revision,
+    }
+    assert development.views()[0].revision == revision
+
+
 async def test_a_new_states_file_builds_the_view_again(
     development: Development, notebook_path: Path
 ) -> None:

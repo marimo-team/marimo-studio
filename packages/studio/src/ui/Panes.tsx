@@ -128,13 +128,14 @@ export const Panes = ({
     [layout, available, onDrag, onLayout],
   );
   const cancel = useCallback(() => onDrag(null), [onDrag]);
+  const arranging = layout.arranging && !geometry.compact;
   return (
     <main
       ref={workspace.ref}
       className="studio-workspace"
       aria-label="Studio workspace"
       data-compact={geometry.compact}
-      data-arranging={layout.arranging}
+      data-arranging={arranging}
       data-resizing={resizing ?? undefined}
     >
       <div className="studio-surface-layer">
@@ -145,7 +146,7 @@ export const Panes = ({
             rectangle={geometry.panes.get(surface)}
             tree={tree}
             available={available}
-            arranging={layout.arranging}
+            arranging={arranging}
             onArrange={arrange}
           >
             {contents[surface]}

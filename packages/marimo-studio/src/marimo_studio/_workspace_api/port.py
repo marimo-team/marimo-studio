@@ -14,6 +14,7 @@ from marimo_studio._artifacts.records import ViewArtifact
 from marimo_studio._artifacts.retention import ArtifactLease
 from marimo_studio._filesystem.budgets import BUILD_INPUT_BUDGET
 from marimo_studio._protocol import workspace
+from marimo_studio._workspace.site import Site
 from marimo_studio._workspace_api.feed import Feed, Record
 
 SOURCE_LIMIT = BUILD_INPUT_BUDGET.max_file_bytes
@@ -58,6 +59,11 @@ class Views(Protocol):
 
     @property
     def feed(self) -> Feed: ...
+
+    @property
+    def site(self) -> Site | None:
+        """The current site configuration, or None for a standalone notebook."""
+        ...
 
     def served(self, name: str) -> Served | None:
         """What view `name`'s page serves, or None for no such view."""

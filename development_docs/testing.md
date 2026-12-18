@@ -73,8 +73,13 @@ requires the two sets of passing tests to be equal. It leaves out
 its edit's own and so races marimo's background analysis of a new notebook on
 every host:
 
-```console
-node scripts/test-python.ts --profile live -- packages/marimo-studio/tests/gateway/test_live.py -k conformance
+```sh
+suite=packages/marimo-studio/tests/gateway/test_live.py  # Gateway tests
+
+node scripts/test-python.ts \
+  --profile live \
+  -- "$suite" \
+  -k conformance  # Compare Studio with the reference host
 ```
 
 ## Browser acceptance
@@ -107,8 +112,11 @@ tag. A provider whose starter is unavailable in the environment, such as
 LaTeX without Tectonic, is skipped with the reason `marimo-studio starters`
 gives. Run the matrix alone with every provider tool from pixi:
 
-```console
-pixi run pnpm --filter @marimo-studio/e2e e2e --grep @providers
+```sh
+pixi run pnpm \
+  --filter @marimo-studio/e2e \
+  e2e \
+  --grep @providers  # Run the provider matrix
 ```
 
 ## Distribution
@@ -230,8 +238,14 @@ model drives a class through `host` from `@anomaly/tear/mbt`.
 A failure prints the steps that broke an invariant and a replay token. Rerun
 that trial from the package folder:
 
-```console
-pixi run pnpm exec tear test tests/readiness.tear.ts --test presentation-readiness --replay <token>
+```sh
+model=tests/readiness.tear.ts     # File containing the model
+test_name=presentation-readiness  # Failing test
+token=REPLAY_TOKEN                # Paste the token from the failure
+
+pixi run pnpm exec tear test "$model" \
+  --test "$test_name" \
+  --replay "$token"
 ```
 
 ## Write a test

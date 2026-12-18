@@ -56,9 +56,9 @@ describe("views", () => {
     const list = screen.getByRole("group", { name: "Views" });
     const current = within(list).getByRole("button", { name: "report, default" });
     expect(current).toHaveAttribute("aria-current", "page");
-    expect(current).toHaveAccessibleDescription("vanilla · Not built · sha256:5d2e0c11");
+    expect(current).toHaveAccessibleDescription("vanilla Not built sha256:5d2e0c11");
     expect(within(list).getByRole("button", { name: "draft" })).toHaveAccessibleDescription(
-      "typst · Build failed · Not published",
+      "typst Build failed Not published",
     );
   });
 
@@ -308,9 +308,8 @@ describe("notebook", () => {
     await answerLaunch(shell, "report");
     expect(await screen.findByRole("region", { name: "Preview" })).toBeVisible();
     expect(screen.queryByTitle("Notebook")).toBeNull();
-    fireEvent.click(screen.getByLabelText("Workspace options"));
-    expect(screen.getByRole("button", { name: "Focus View" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Notebook beside View" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Code" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Notebook/ })).toBeNull();
   });
 
   test("keeps the editor's frame while the layout hides and shows it", async () => {
@@ -319,12 +318,17 @@ describe("notebook", () => {
     const frame = within(await screen.findByRole("region", { name: "Notebook" })).getByTitle(
       "Notebook",
     );
-    fireEvent.click(screen.getByLabelText("Workspace options"));
-    fireEvent.click(screen.getByRole("button", { name: "Focus View" }));
+    const notebook = screen.getByRole("button", { name: "Notebook", pressed: true });
+    const preview = screen.getByTitle("report view");
+    fireEvent.click(notebook);
     expect(screen.queryByRole("region", { name: "Notebook" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Toggle Source editor" }));
-    fireEvent.click(screen.getByLabelText("Workspace options"));
-    fireEvent.click(screen.getByRole("button", { name: "Notebook beside View" }));
+    expect(screen.getByRole("button", { name: "Preview", pressed: true })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Code", pressed: false }));
+    expect(screen.getByRole("region", { name: "Code" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    fireEvent.click(notebook);
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    expect(screen.getByTitle("report view")).toBe(preview);
     const shown = await screen.findByRole("region", { name: "Notebook" });
     expect(within(shown).getByTitle("Notebook")).toBe(frame);
   });

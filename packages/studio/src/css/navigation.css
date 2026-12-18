@@ -31,36 +31,62 @@
   color: var(--studio-strong-border);
   padding-inline: 0.25rem;
 }
+.studio-title {
+  flex: 1;
+}
+
+.studio-title .studio-view-menu {
+  min-width: 0;
+}
+
 .studio-controls {
-  gap: 0.2rem;
+  flex: none;
+  gap: 0.125rem;
 }
+
 .studio-toolbar .studio-control {
-  font-size: 0.75rem;
-  height: 1.65rem;
+  font-size: 0.8125rem;
+  height: 1.85rem;
 }
+
 .studio-mode-icon {
   flex: none;
-  height: 0.875rem;
-  width: 0.875rem;
+  height: 0.9375rem;
+  width: 0.9375rem;
 }
-.studio-controls > button[aria-pressed="true"] {
-  background: var(--studio-subtle);
-  color: var(--studio-primary);
+
+.studio-layout-group {
+  align-items: center;
+  display: flex;
+  gap: 0.125rem;
 }
+
+.studio-layout-button {
+  color: var(--studio-muted);
+  gap: 0.375rem;
+  padding-inline: 0.55rem;
+}
+
+.studio-layout-button:hover {
+  color: var(--studio-foreground);
+}
+
+.studio-layout-button[aria-pressed="true"] {
+  background: var(--studio-primary-soft);
+  color: var(--studio-accent-foreground);
+}
+
+.studio-layout-button:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
 .studio-overflow-preview:not([hidden]) {
   display: grid;
   gap: 0.15rem;
 }
 .studio-workspace-popover {
-  min-width: 17rem;
-}
-.studio-compact-surface {
-  max-width: 7rem;
-  border: 1px solid var(--studio-border);
-  background: var(--studio-background);
-}
-
-.studio-workspace-popover {
+  min-width: min(15rem, calc(100vw - 1rem));
   left: auto;
   right: 0;
 }
@@ -77,16 +103,6 @@
   text-decoration: none;
 }
 
-.studio-source-toggle {
-  gap: 0.35rem;
-  border-color: var(--studio-border);
-}
-
-.studio-source-toggle[aria-pressed="true"] {
-  background: var(--studio-subtle);
-  color: var(--studio-primary);
-}
-
 .studio-empty .studio-toolbar {
   justify-content: flex-end;
 }
@@ -101,11 +117,13 @@
   overflow: auto;
 }
 @media (max-width: 680px) {
-  .studio-controls .studio-icon-button {
-    width: 1.65rem;
-    flex-basis: 1.65rem;
+  .studio-toolbar .studio-layout-button {
+    font-size: 0.75rem;
+    padding-inline: 0.3rem;
   }
-  .studio-compact-surface {
-    max-width: 4.6rem;
+}
+@media (max-width: 540px) {
+  .studio-controls:has(> :nth-child(3)) .studio-layout-button > span {
+    display: none;
   }
 }

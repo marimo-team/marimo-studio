@@ -77,4 +77,6 @@ async def start_upstream(
         timeout=READ_DEADLINE,
         required_operations=(),
     ) as (client, ids):
-        yield MarimoHost(client), tuple(map(protocol.NotebookId, ids))
+        notebooks = tuple(map(protocol.NotebookId, ids))
+        launched = notebooks[0] if len(notebooks) == 1 and notebook.is_file() else None
+        yield MarimoHost(client, launched_notebook=launched), notebooks

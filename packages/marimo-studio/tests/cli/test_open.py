@@ -32,6 +32,7 @@ from marimo_studio._upstream import connection
 from marimo_studio._upstream.discovery import read_records
 from marimo_studio._upstream.marimo import MarimoHost
 from marimo_studio._upstream.port import Frame, FrameReader
+from marimo_studio._upstream.targets import targets
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
 from ..live_support import (
@@ -60,19 +61,32 @@ def test_cli_help_leads_with_opening_a_notebook() -> None:
     assert "Open Studio and the views of NOTEBOOK." in opening.output
 
 
+@pytest.mark.parametrize(
+    ("options", "directory", "filename", "reopen"),
+    [
+        ([], "studio-demo", "analysis.py", "studio-demo/analysis.py"),
+        (["--multi-notebook"], "studio-coin-lab", "lab.py", "studio-coin-lab"),
+    ],
+)
 def test_demo_preserves_an_existing_project(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    options: list[str],
+    directory: str,
+    filename: str,
+    reopen: str,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    folder = tmp_path / "studio-demo"
+    folder = tmp_path / directory
     folder.mkdir()
-    notebook = folder / "analysis.py"
+    notebook = folder / filename
     notebook.write_text("revenue = 130", encoding="utf-8")
 
-    result = CliRunner().invoke(cli, ["demo"])
+    result = CliRunner().invoke(cli, ["demo", *options])
 
     assert result.exit_code != 0
-    assert "studio-demo already exists" in result.output
+    assert f"{directory} already exists" in result.output
+    assert f"marimo-studio open {reopen}" in result.output
     assert notebook.read_text(encoding="utf-8") == "revenue = 130"
     assert list(folder.iterdir()) == [notebook]
 
@@ -109,6 +123,57 @@ async def test_demo_opens_an_editable_dashboard(tmp_path: Path) -> None:
     folder = tmp_path / "studio-demo"
     assert (folder / "analysis.py").is_file()
     assert (folder / "studio/analysis/dashboard/index.html").is_file()
+
+
+@posix
+@pytest.mark.anyio
+@pytest.mark.marimo_host
+@pytest.mark.xdist_group("marimo-host")
+async def test_multi_notebook_demo_runs_both_hosts_until_interrupted(
+    tmp_path: Path,
+) -> None:
+    state = tmp_path / "state"
+    folder = tmp_path.resolve() / "studio-coin-lab"
+    constraints = tmp_path / "constraints.txt"
+    constraints.write_text(f"marimo=={VERSION}\n", encoding="utf-8")
+    env = {**environment(state), "UV_CONSTRAINT": str(constraints)}
+    with anyio.fail_after(DEADLINE):
+        async with await anyio.open_process(
+            [*STUDIO, "demo", "--multi-notebook", "--json"], cwd=tmp_path, env=env
+        ) as process:
+            try:
+                served = await result_of(process)
+                pages = {page["view"]: page for page in served["views"]}
+                assert set(pages) == {"compare", "lesson"}
+                assert served["url"].startswith(pages["compare"]["origin"] + "/")
+                running = await targets(env)
+                assert {item.path for item in running} == {
+                    folder / "theory.py",
+                    folder / "lab.py",
+                }
+                assert len({item.host_id for item in running}) == 2
+                result = await anyio.run_process(
+                    [*STUDIO, "site", "sources", str(folder), "--json"], env=env
+                )
+                inventory = json.loads(result.stdout)
+                assert inventory["schema"] == 1
+                assert {
+                    source["alias"]: source["status"] for source in inventory["sources"]
+                } == {"lab": "connected", "theory": "connected"}
+                assert b"access_token" not in result.stdout
+                async with httpx.AsyncClient(
+                    timeout=DEADLINE, base_url=pages["compare"]["origin"]
+                ) as view:
+                    await redeem(view, served["url"])
+            finally:
+                if process.returncode is None:
+                    process.send_signal(signal.SIGINT)
+                await process.wait()
+    assert process.returncode == 0
+    assert processes_of(state) == []
+    assert records_in(state) == []
+    assert (folder / "studio.toml").is_file()
+    assert (folder / "views/compare/index.html").is_file()
 
 
 def notebook_in(root: Path) -> Path:

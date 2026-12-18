@@ -94,6 +94,9 @@ const FRAME = `
   --link: var(--marimo-cell-accent, inherit);
   --radius: var(--marimo-cell-radius, 3px);
 }
+.marimo [role="slider"] {
+  --accent: var(--marimo-cell-muted, var(--card));
+}
 :host > .marimo {
   width: 100%;
   min-width: 0;

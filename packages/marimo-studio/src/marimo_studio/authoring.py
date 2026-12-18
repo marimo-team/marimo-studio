@@ -359,8 +359,7 @@ class View:
             self.workspace.notebook,
             self.name,
             path,
-            expected_catalog_generation=self.catalog_generation,
-            expected_generation=self.generation,
+            owner=self._present_owner(),
         )
         return await run_provider_operation(operation)
 
@@ -419,6 +418,7 @@ class View:
             self.workspace.notebook,
             self.name,
             output,
+            owner=self._present_owner(),
             force=force,
             command=marimo,
             arguments=arguments,

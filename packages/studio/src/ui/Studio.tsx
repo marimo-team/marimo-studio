@@ -1,16 +1,18 @@
 import { useAtom, useAtomSet } from "@effect/atom-react";
-import { CodeIcon, PlusIcon } from "lucide-react";
+import { DatabaseIcon, PlusIcon } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import * as Layout from "../Layout.ts";
 import * as State from "../State.ts";
 import { buildLabel } from "./BuildDetails.tsx";
 import { useShell } from "./context.ts";
+import { LayoutControls } from "./LayoutControls.tsx";
 import { NewView } from "./NewView.tsx";
 import { NotebookPane } from "./NotebookPane.tsx";
 import { Panes, useGeometry } from "./Panes.tsx";
 import { PreviewPane } from "./PreviewPane.tsx";
 import { SourcePane } from "./SourcePane.tsx";
+import { Sources } from "./Sources.tsx";
 import { ViewMenu } from "./ViewMenu.tsx";
 import { WorkspaceMenu } from "./WorkspaceMenu.tsx";
 
@@ -90,12 +92,33 @@ export const Studio = ({
   const addView = useRef<HTMLButtonElement>(null);
   const tree = dragging ?? Layout.tree(layout, available);
   const { element, ref, geometry } = useGeometry(tree, layout.compact);
-  const sourceVisible = Layout.visibleSurfaces(tree).includes("source");
-  const previewVisible = geometry.compact
-    ? layout.compact === "preview"
-    : geometry.surfaces.includes("preview");
-  const revealSource = () => setLayout(Layout.reveal(layout, available, "source"));
+  const revealSource = () => {
+    const panes = Layout.available(workspace, true);
+    setLayout(
+      geometry.compact
+        ? Layout.selectCompact(layout, panes, "source")
+        : Layout.reveal(layout, panes, "source"),
+    );
+  };
 
+  const site = notebookName(workspace.notebook) === "studio.toml";
+  const [inspecting, setInspecting] = useState(() => site && window.innerWidth >= 1200);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const toggle = (
+    <button
+      type="button"
+      ref={trigger}
+      className="studio-control studio-source-toggle"
+      aria-label="Sources"
+      title="Sources"
+      aria-expanded={inspecting}
+      aria-controls={inspecting ? "studio-sources" : undefined}
+      onClick={() => setInspecting(!inspecting)}
+    >
+      <DatabaseIcon className="studio-mode-icon" aria-hidden />
+      <span>Sources</span>
+    </button>
+  );
   let toolbar;
   if (view === null) {
     toolbar = (
@@ -110,6 +133,7 @@ export const Studio = ({
           <PlusIcon className="studio-mode-icon" aria-hidden />
           <span>Add view</span>
         </button>
+        {toggle}
       </header>
     );
   } else {
@@ -118,63 +142,61 @@ export const Studio = ({
       <header className="studio-toolbar" aria-label="Studio">
         <div className="studio-title">
           <span className="studio-notebook" title={workspace.notebook}>
-            {notebookName(workspace.notebook)}
+            {site ? workspace.notebook.split(/[\\/]/).at(-2) : notebookName(workspace.notebook)}
           </span>
           <span className="studio-title-separator">/</span>
-          <ViewMenu
-            records={records}
-            shown={view}
-            onChoose={choose}
-            onNewView={() => setCreating(true)}
-          />
-          <button
-            ref={addView}
-            type="button"
-            className="studio-control studio-icon-button"
-            aria-label="Add view"
-            aria-haspopup="dialog"
-            title="Add view"
-            onClick={() => setCreating(true)}
-          >
-            <PlusIcon className="studio-mode-icon" aria-hidden />
-          </button>
-        </div>
-        <div className="studio-controls">
-          <button
-            type="button"
-            className="studio-control studio-icon-button studio-source-toggle"
-            aria-label="Toggle Source editor"
-            aria-pressed={sourceVisible}
-            title={sourceVisible ? "Hide Source editor" : "Edit view source"}
-            onClick={() => setLayout(Layout.toggleSource(layout, available))}
-          >
-            <CodeIcon className="studio-mode-icon" aria-hidden />
-          </button>
-          {geometry.compact && geometry.surfaces.length > 1 ? (
+          {site ? (
             <select
-              className="studio-compact-surface studio-control"
-              aria-label="Visible surface"
-              value={layout.compact}
-              onChange={(event) => {
-                const surface = geometry.surfaces.find((item) => item === event.target.value);
-                if (surface) {
-                  setLayout(Layout.selectCompact(layout, available, surface));
-                }
-              }}
+              aria-label="Page"
+              className="studio-control studio-page-select"
+              value={view.name}
+              onChange={(event) => choose(event.target.value)}
             >
-              {geometry.surfaces.map((surface) => (
-                <option key={surface} value={surface}>
-                  {Layout.SURFACE_LABELS[surface]}
+              {State.views(records).map((page) => (
+                <option key={page.name} value={page.name}>
+                  {page.name}
                 </option>
               ))}
             </select>
-          ) : null}
+          ) : (
+            <>
+              <ViewMenu
+                records={records}
+                shown={view}
+                onChoose={choose}
+                onNewView={() => setCreating(true)}
+              />
+              <button
+                ref={addView}
+                type="button"
+                className="studio-control studio-icon-button"
+                aria-label="Add view"
+                aria-haspopup="dialog"
+                title="Add view"
+                onClick={() => setCreating(true)}
+              >
+                <PlusIcon className="studio-mode-icon" aria-hidden />
+              </button>
+            </>
+          )}
         </div>
+        <LayoutControls
+          layout={layout}
+          available={available}
+          geometry={geometry}
+          onLayout={(next) => {
+            setLayout(next);
+            if (window.innerWidth <= 680) {
+              setInspecting(false);
+            }
+          }}
+        />
+        {toggle}
         <WorkspaceMenu
           layout={layout}
           available={available}
           view={view}
-          previewVisible={previewVisible}
+          geometry={geometry}
           onLayout={setLayout}
         />
         <span
@@ -214,6 +236,17 @@ export const Studio = ({
           }}
         />
       )}
+      {inspecting ? (
+        <Sources
+          workspace={workspace}
+          view={view?.name}
+          site={site}
+          onClose={() => {
+            setInspecting(false);
+            trigger.current?.focus();
+          }}
+        />
+      ) : null}
       <NewView
         open={creating}
         firstView={view === null}

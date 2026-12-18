@@ -28,7 +28,13 @@ from marimo_studio._views.provider_diagnostics import diagnose_providers
 from marimo_studio._views.records import ViewChoices
 from marimo_studio._views.remove import delete_view
 from marimo_studio._views.rename import rename_view
-from marimo_studio._views.sources import read_document, source_path, write_document
+from marimo_studio._views.sources import (
+    read_document,
+    read_site_document,
+    source_path,
+    write_document,
+    write_site_document,
+)
 from marimo_studio._workspace.config import load_studio, load_studio_definition
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio._workspace.view_owners import PresentViewOwner
@@ -53,6 +59,7 @@ from marimo_studio.errors import (
     MarimoStudioError,
     SourceConflictError,
     SourceNotFoundError,
+    SourceValidationError,
     ViewGenerationConflictError,
     ViewNotFoundError,
     WorkspaceGenerationConflictError,
@@ -132,9 +139,13 @@ class Authoring:
 
     async def read_document(self, name: str, path: str) -> workspace.DocumentContent:
         relative = source_path(path)
-        document = await run_provider_operation(
-            partial(read_document, self._notebook, name, relative)
+        site = self._development.site
+        operation = (
+            partial(read_site_document, site, name, relative)
+            if site is not None
+            else partial(read_document, self._notebook, name, relative)
         )
+        document = await run_provider_operation(operation)
         return content_record(name, document, self._development.label(name, relative))
 
     async def write_document(
@@ -142,6 +153,8 @@ class Authoring:
     ) -> workspace.Document:
         try:
             current = await self.read_document(name, path)
+        except SourceConflictError as error:
+            raise StaleDocument(str(error), None) from None
         except SourceNotFoundError:
             raise StaleDocument(f"{path} is no longer on disk.", None) from None
         if current.access != "edit":
@@ -149,15 +162,15 @@ class Authoring:
         if current.revision != revision:
             raise StaleDocument(f"{path} changed on disk.", current)
         try:
-            operation = partial(
-                write_document,
-                self._notebook,
-                name,
-                path,
-                content,
-                expected_revision=revision,
+            site = self._development.site
+            write = (
+                partial(write_site_document, site)
+                if site is not None
+                else partial(write_document, self._notebook)
             )
-            written = await run_provider_operation(operation)
+            written = await run_provider_operation(
+                partial(write, name, path, content, expected_revision=revision)
+            )
         except SourceConflictError as error:
             current = await self._current_document(name, path)
             raise StaleDocument(str(error), current) from None
@@ -172,9 +185,14 @@ class Authoring:
             revision=workspace.Etag(written.revision),
         )
 
+    def _require_notebook(self) -> None:
+        if self._development.site is not None:
+            raise SourceValidationError("Manage site pages in studio.toml.")
+
     async def create_view(
         self, request: workspace.CreateViewRequest, etag: str
     ) -> workspace.View:
+        self._require_notebook()
         try:
             operation = partial(
                 create_view,
@@ -196,6 +214,7 @@ class Authoring:
     async def update_view(
         self, name: str, request: workspace.UpdateViewRequest, etag: str
     ) -> workspace.View:
+        self._require_notebook()
         owner = await self._owner(name, etag)
         target = name
         new_name = _given(request.name)
@@ -223,6 +242,7 @@ class Authoring:
         return self.view(target)
 
     async def delete_view(self, name: str, etag: str) -> None:
+        self._require_notebook()
         owner = await self._owner(name, etag)
         try:
             async with self._development.retiring(name):
@@ -273,5 +293,5 @@ class Authoring:
     ) -> workspace.DocumentContent | None:
         try:
             return await self.read_document(name, path)
-        except (SourceNotFoundError, ViewNotFoundError):
+        except (SourceConflictError, SourceNotFoundError, ViewNotFoundError):
             return None

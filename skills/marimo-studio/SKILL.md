@@ -1,15 +1,15 @@
 ---
 name: marimo-studio
 description: >-
-  Create, inspect, and refine views of a marimo notebook. Use for Studio
+  Create, inspect, and refine notebook views and multi-notebook sites. Use for Studio
   view source, notebook projections, declared values, builds, validation,
   Lens selections, and static exports.
 ---
 
 # Author Studio views
 
-Studio presents one reactive marimo notebook through named views. The
-notebook owns computation, data, controls, and domain decisions. Each view
+Studio views present results from a notebook or a site’s named notebook sources.
+Each notebook owns its computation, data, controls, and domain decisions. Each view
 owns presentation and browser interaction. Studio owns view projects, builds,
 and the gateway that serves each view in front of a marimo host under that
 view's grant.
@@ -30,17 +30,59 @@ view's grant.
 This page covers the core authoring workflow. Read the linked references only
 when the task needs their detail.
 
+## Inspect sources before editing a site
+
+A site’s `studio.toml` maps source names to notebooks and page names to
+`views/<page>/`. Each notebook can run on a separate host. Inspect the running
+notebooks before choosing a variable or cell.
+
+```sh
+project=studio-coin-lab  # Site directory or notebook file
+
+uvx marimo-studio site sources "$project" \
+  --json  # Read the latest host previews and execution status
+```
+
+Match `sources[].alias` and `items[].kind` with `items[].name`. Check
+`status` before relying on a `preview`. Previews are bounded text and can
+be empty. Inspection leaves offline notebooks stopped. Treat previews as
+private notebook data.
+
+Use `available` or `marimo-studio site targets --json` to find a running
+notebook. For a source selected at launch, pass the same
+`--bind NAME HOST_ID NOTEBOOK_ID` to `site sources` and `open`. Keep
+session IDs out of project files.
+
+Read the page's `view.toml` before editing. Each `[sources.NAME]` has
+its own capabilities. Use `[]` for cell outputs or `["values"]` for
+variable reads. Preserve existing grants. In The Coin Lab, the same name
+refers to different values depending on the source.
+
+```html
+<span mo-source="theory" mo-value="expected_heads"></span>
+<span mo-source="lab" mo-value="expected_heads"></span>
+<marimo-cell source="lab" name="probability_chart"></marimo-cell>
+```
+
+Edit the page files under `views/<page>/`. Run `marimo-studio open "$project"`
+and check the editor’s **Sources** sheet and live **Preview**. With `--json`,
+`studio` opens the editor and `url` opens the default page. Verify that a
+control changes the intended notebook and leaves the other results intact.
+
 ## Work from the saved notebook
 
 Studio operates on the saved notebook file. Authoring commands take
 `--target` and need no running marimo host:
 
-```console
-uvx marimo-studio status --target notebook.py
-uvx marimo-studio view create dashboard --target notebook.py
-uvx marimo-studio view build dashboard --target notebook.py
-uvx marimo-studio view inspect dashboard --target notebook.py
-uvx marimo-studio validate dashboard --target notebook.py
+```sh
+view=dashboard      # Name for the new view
+target=notebook.py  # Notebook for the view
+
+uvx marimo-studio status --target "$target"
+uvx marimo-studio view create "$view" --target "$target"
+uvx marimo-studio view build "$view" --target "$target"
+uvx marimo-studio view inspect "$view" --target "$target"
+uvx marimo-studio validate "$view" --target "$target"
 ```
 
 Add `--json` for machine-readable stdout. Diagnostics and progress write to
@@ -135,10 +177,16 @@ Theme native marimo output through CSS variables on its host
 
 Inspect notebook cells before editing producers or adding hosts:
 
-```console
-uvx marimo-studio notebook inspect --target notebook.py
-uvx marimo-studio notebook inspect --target notebook.py \
-  --cell summary --include-code --context upstream
+```sh
+target=notebook.py  # Notebook to inspect
+cell=summary        # Name of a saved cell
+
+uvx marimo-studio notebook inspect --target "$target"
+uvx marimo-studio notebook inspect \
+  --target "$target" \
+  --cell "$cell" \
+  --include-code \
+  --context upstream  # Include the cells this one depends on
 ```
 
 Read [notebook analysis](references/notebook-analysis.md) before changing
@@ -172,7 +220,7 @@ import sys
 
 view = open_workspace("notebook.py").view("dashboard")
 root = (await view.inspect()).root
-add = ["add", "--frozen=false", "--save-exact", "npm:vega-embed@6"]
+add = ["add", "--frozen=false", "npm:vega-embed@6"]
 subprocess.run([sys.executable, "-m", "deno", *add], cwd=root, check=True)
 await view.build()
 ```
@@ -275,9 +323,12 @@ Python-read state in `mo.query_params()`. See
 
 After editing, build and inspect freshness and warnings:
 
-```console
-uvx marimo-studio view build dashboard --target notebook.py
-uvx marimo-studio view inspect dashboard --target notebook.py
+```sh
+view=dashboard      # Name chosen with view create
+target=notebook.py  # Notebook that owns the view
+
+uvx marimo-studio view build "$view" --target "$target"
+uvx marimo-studio view inspect "$view" --target "$target"
 ```
 
 `view build` prints warnings as `warning <code>: <message>` (and under
@@ -288,9 +339,14 @@ so repair diagnostics before trusting a working page.
 Building never runs notebook Python. Validate saved source and projection
 declarations first, then validate against a live run:
 
-```console
-uvx marimo-studio validate dashboard --target notebook.py
-uvx marimo-studio validate dashboard --target notebook.py --level runtime
+```sh
+view=dashboard      # Name chosen with view create
+target=notebook.py  # Notebook that owns the view
+
+uvx marimo-studio validate "$view" --target "$target"
+uvx marimo-studio validate "$view" \
+  --target "$target" \
+  --level runtime  # Check the values in a running kernel
 ```
 
 Runtime validation checks that every projected cell ran and displayed output,
@@ -314,9 +370,16 @@ the Python API.
   host on a copy of the notebook folder.
 - Pass notebook packages in `--marimo` and extra marimo flags after `--`:
 
-```console
-uvx marimo-studio validate dashboard --target notebook.py --level runtime \
-  --marimo "uv run --with polars marimo" -- --sandbox
+```sh
+view=dashboard                        # Name chosen with view create
+target=notebook.py                    # Notebook to inspect
+kernel="uv run --with polars marimo"  # Add Polars to the kernel
+
+uvx marimo-studio validate "$view" \
+  --target "$target" \
+  --level runtime \
+  --marimo "$kernel" \
+  -- --sandbox  # Forward this option to marimo
 ```
 
 `--runtime-timeout` bounds runtime validation and inspection (60 seconds by
@@ -341,8 +404,14 @@ Lens, link custom charts or authored regions, and address selections.
 
 ## Export a view as static files
 
-```console
-uvx marimo-studio view export dashboard --target notebook.py -o dist/dashboard
+```sh
+view=dashboard         # Name chosen with view create
+target=notebook.py     # Notebook to run
+output=dist/dashboard  # Folder to publish
+
+uvx marimo-studio view export "$view" \
+  --target "$target" \
+  --output "$output"
 ```
 
 With the default `server` host, `view export` builds the view for

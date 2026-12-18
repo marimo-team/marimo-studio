@@ -4,8 +4,12 @@
 address. Each reader gets a marimo host of their own, so their controls and
 results stay theirs, and no reader can edit or save the notebook.
 
-```console
-marimo-studio serve analysis.py --token-password-file password.txt
+```sh
+notebook=analysis.py          # Each reader gets a private copy
+password_file=../readers.txt  # Shared password outside the project
+
+marimo-studio serve "$notebook" \
+  --token-password-file "$password_file"
 ```
 
 `--host` and `--port` choose the listening address, `0` lets the operating

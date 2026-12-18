@@ -86,6 +86,7 @@ def test_open_serves_site_pages_from_the_composition(
         arguments: tuple[str, ...] = (),
         serve: object,
         bindings: dict[str, tuple[str, str]] | None = None,
+        start_sources: bool = False,
         environment: object = None,
     ) -> AsyncGenerator[SiteAssembly]:
         _ = (serve, environment)
@@ -94,6 +95,7 @@ def test_open_serves_site_pages_from_the_composition(
             command=command,
             arguments=arguments,
             bindings=bindings,
+            start_sources=start_sources,
         )
         yield SiteAssembly(
             "http://127.0.0.1:1000/launch",
@@ -101,6 +103,7 @@ def test_open_serves_site_pages_from_the_composition(
                 ViewLink("compare", "http://127.0.0.1:1001", "http://127.0.0.1:1001/"),
                 ViewLink("lesson", "http://127.0.0.1:1002", "http://127.0.0.1:1002/"),
             ),
+            "http://127.0.0.1:1003/open",
         )
 
     monkeypatch.setattr(open_command, "until_signal", interrupted)
@@ -129,9 +132,11 @@ def test_open_serves_site_pages_from_the_composition(
         "command": ("uv", "run", "marimo"),
         "arguments": ("--headless",),
         "bindings": {"theory": ("host-1", "notebook-1")},
+        "start_sources": False,
     }
     assert json.loads(result.stdout) == {
         "url": "http://127.0.0.1:1000/launch",
+        "studio": "http://127.0.0.1:1003/open",
         "views": [
             {
                 "view": "compare",

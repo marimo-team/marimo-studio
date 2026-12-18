@@ -20,27 +20,27 @@ The repository uses Python, `uv`, Node.js, pnpm, Deno, Chromium, and
 Node.js 26, and pixi first. Node.js 26 ships without Corepack, so install it,
 then enable the pnpm version that `package.json` pins:
 
-```console
-npm install --global corepack
-corepack enable pnpm
-pnpm bootstrap
+```sh
+npm install --global corepack  # Install the package manager launcher
+corepack enable pnpm           # Use the pnpm version pinned by this repo
+pnpm bootstrap                 # Prepare the workspace and browser assets
 ```
 
 Use focused package tests while working. Run the repository gates before asking
 for review:
 
-```console
-pnpm check
-pnpm package
+```sh
+pnpm check    # Run lint, type checks, and tests
+pnpm package  # Build and verify the Python distributions
 ```
 
 For gateway, upstream, capability, or render changes, also run the live
 profile against the pinned marimo host. For public documentation changes,
 build the site:
 
-```console
-node scripts/test-python.ts --profile live
-pnpm docs:build
+```sh
+node scripts/test-python.ts --profile live  # Test against a running marimo host
+pnpm docs:build                             # Export examples and check the site
 ```
 
 ## Keep changes inside the owning boundary

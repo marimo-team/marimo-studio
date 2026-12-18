@@ -110,6 +110,29 @@ def test_archive_agent_plugin_matches_the_checkout(archive: _Archive) -> None:
     assert [name for name in expected if packaged[name] != expected[name]] == []
 
 
+def test_archive_ships_the_coin_lab_example(archive: _Archive) -> None:
+    example = REPOSITORY / "examples/multi-notebook"
+    prefix = f"{archive.package_root}marimo_studio/_static/coin-lab/"
+    packaged = {
+        name.removeprefix(prefix).removesuffix(".in"): archive.read(name)
+        for name in archive.names
+        if name.startswith(prefix)
+    }
+    expected = {
+        path.relative_to(example).as_posix(): path.read_bytes()
+        for pattern in (
+            "*.py",
+            "studio.toml",
+            "states.*.yaml",
+            "views/*/index.html",
+            "views/*/style.css",
+            "views/*/view.toml",
+        )
+        for path in example.glob(pattern)
+    }
+    assert packaged == expected
+
+
 def test_archive_ships_builtin_provider_resources(archive: _Archive) -> None:
     source_root = _PACKAGE / "src"
     providers = source_root / _BUILTIN_PROVIDERS

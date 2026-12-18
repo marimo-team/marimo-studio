@@ -175,14 +175,14 @@ describe("Readiness", () => {
     });
     readiness.report(document.createElement("marimo-cell"), {
       phase: "error",
-      failure: { code: "duplicate-cell-host", message: "taken" },
+      failure: { code: "cell-name-missing", message: "Choose a cell name." },
       scope: "cell",
       target: "summary",
     });
 
     expect(readiness.diagnostics().map((diagnostic) => diagnostic.code)).toEqual([
       "unauthorized",
-      "duplicate-cell-host",
+      "cell-name-missing",
     ]);
   });
 

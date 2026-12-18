@@ -34,8 +34,15 @@ Inspect installed starter availability with
 `marimo-studio starters --target notebook.py`. Use dependency diagnostics
 before validation or export:
 
-```console
-uv run --project . marimo-studio doctor --dependencies --target notebook.py --json
+```sh
+project=.           # Use the current project’s environment
+target=notebook.py  # Notebook to inspect
+
+uv run --project "$project" \
+  marimo-studio doctor \
+  --target "$target" \
+  --json \
+  --dependencies  # Compare installed and required packages
 ```
 
 Read its interpreter path, declaration drift, provider requirements, and import

@@ -271,7 +271,7 @@ const OpenDocument = ({
           draft={state.draft}
           name={document.path}
           onTakeSaved={model.takeSaved}
-          onOverwrite={model.overwrite}
+          onOverwrite={state.access === "edit" ? model.overwrite : undefined}
         />
       ) : null}
       <div className="studio-pane-content studio-source-content">

@@ -163,10 +163,9 @@ class Development:
         try:
             self._stack.push_async_callback(self._release)
             self._studio = await anyio.to_thread.run_sync(_discover, self.notebook)
-            if self._studio is None or isinstance(self._studio, StudioWorkspace):
-                self._workspace = await anyio.to_thread.run_sync(
-                    workspace_of, self.notebook, self._studio, self.editor
-                )
+            self._workspace = await anyio.to_thread.run_sync(
+                workspace_of, self.notebook, self._studio, self.editor
+            )
             tasks = await self._stack.enter_async_context(anyio.create_task_group())
             self._stack.callback(tasks.cancel_scope.cancel)
             self._tasks = tasks
@@ -193,6 +192,10 @@ class Development:
         await self._stack.aclose()
 
     # Reads. Each returns the records as the loop last published them.
+
+    @property
+    def site(self) -> Site | None:
+        return self._studio if isinstance(self._studio, Site) else None
 
     def workspace_record(self) -> workspace.Workspace:
         assert self._workspace is not None
@@ -320,12 +323,9 @@ class Development:
             _LOGGER.warning("Studio keeps the last valid view catalog: %s", error)
             return
         before = {name: self._view_record(view) for name, view in self._views.items()}
-        if isinstance(studio, Site):
-            record = None
-        else:
-            record = await anyio.to_thread.run_sync(
-                workspace_of, self.notebook, studio, self.editor
-            )
+        record = await anyio.to_thread.run_sync(
+            workspace_of, self.notebook, studio, self.editor
+        )
         names = set() if studio is None else set(studio.views) - self._retiring
         # Every view the loop keeps belongs to the catalog it now holds.
         self._studio = studio
@@ -333,7 +333,7 @@ class Development:
             self._views.pop(name) for name in tuple(self._views) if name not in names
         ]
         changes: list[Change] = []
-        if record is not None and record != self._workspace:
+        if record != self._workspace:
             self._workspace = record
             changes.append(record)
         changes += [Removed("view", view.name) for view in dropped]
@@ -396,6 +396,8 @@ class Development:
             view.lease is not None
             and current is not None
             and current == view.lease.artifact.project_revision
+            and not view.building
+            and view.failure is None
         ):
             return
         self.request_build(view.name)
@@ -505,13 +507,13 @@ class Development:
 
     async def _publish(self, view: _View, lease: ArtifactLease) -> None:
         previous = view.lease
+        view.failure = None
         if previous is not None and (
             previous.artifact.artifact_revision == lease.artifact.artifact_revision
         ):
             await anyio.to_thread.run_sync(lease.close)
             return
         view.lease = lease
-        view.failure = None
         if self._views.get(view.name) is view:
             self.feed.publish([self._view_record(view)])
         if previous is not None:

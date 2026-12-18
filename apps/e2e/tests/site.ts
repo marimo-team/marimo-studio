@@ -30,7 +30,9 @@ interface ObservedSite {
 }
 
 const decodeLaunch = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Struct({ url: Schema.String })),
+  Schema.fromJsonString(
+    Schema.Struct({ url: Schema.String, studio: Schema.optionalKey(Schema.String) }),
+  ),
 );
 
 const stop = async (child: ChildProcess, command: string) => {
@@ -58,6 +60,7 @@ const launch = async (
   command: "open" | "serve",
   use: (url: string) => Promise<void>,
   args: ReadonlyArray<string> = [],
+  entry: "studio" | "url" = "url",
 ) => {
   const { VIRTUAL_ENV: _environment, ...environment } = process.env;
   if (process.platform === "win32") {
@@ -91,7 +94,10 @@ const launch = async (
         json += chunk;
         if (json.trimEnd().endsWith("}")) {
           try {
-            resolve(decodeLaunch(json).url);
+            const link = decodeLaunch(json)[entry];
+            if (link) {
+              resolve(link);
+            }
           } catch {
             // Pretty-printed JSON can reach a nested object's closing brace first.
           }
@@ -119,12 +125,14 @@ const frame = (event: string, data: Schema.JsonObject, id?: string) =>
 const openObservedSite = async (
   workspace: Workspace,
   use: (site: ObservedSite) => Promise<void>,
+  editing = false,
 ) => {
   const compare = join(workspace.project, "views", "compare");
-  await Promise.all([
-    writeFile(
-      join(workspace.project, "studio.toml"),
-      `title = "The Coin Lab"
+  if (!editing) {
+    await Promise.all([
+      writeFile(
+        join(workspace.project, "studio.toml"),
+        `title = "The Coin Lab"
 default = "compare"
 [sources.forecast]
 observe = true
@@ -133,29 +141,29 @@ notebook = "lab.py"
 [pages.compare]
 title = "Compare"
 `,
-    ),
-    writeFile(
-      join(compare, "view.toml"),
-      `schema = 2
+      ),
+      writeFile(
+        join(compare, "view.toml"),
+        `schema = 2
 provider = "marimo-studio/vanilla"
 [sources.forecast]
 capabilities = ["run", "execute", "values", "controls"]
 [sources.lab]
 capabilities = ["values", "controls"]
 `,
-    ),
-    writeFile(
-      join(compare, "index.html"),
-      `<!doctype html><html lang="en"><head><title>Compare forecasts</title></head>
+      ),
+      writeFile(
+        join(compare, "index.html"),
+        `<!doctype html><html lang="en"><head><title>Compare forecasts</title></head>
 <body><main id="app-shell">
   <marimo-cell source="forecast" name="coin_bias"></marimo-cell>
   <marimo-cell source="lab" name="coin_bias"></marimo-cell>
   <strong mo-source="lab" mo-value="expected_heads"></strong>
 </main></body></html>
 `,
-    ),
-  ]);
-
+      ),
+    ]);
+  }
   const hostId = randomUUID();
   const token = randomUUID();
   const api = "/api/marimo/v1";
@@ -315,7 +323,8 @@ capabilities = ["values", "controls"]
             }
           },
         }),
-      ["--bind", "forecast", hostId, notebook.id],
+      editing ? [] : ["--bind", "forecast", hostId, notebook.id],
+      editing ? "studio" : "url",
     );
   } finally {
     await new Promise<void>((done) => {
@@ -331,6 +340,7 @@ export const test = base.extend<{
   twoLabs: string;
   menuSite: string;
   observedSite: ObservedSite;
+  editorSite: ObservedSite;
   servedSite: string;
   exportedSite: string;
 }>({
@@ -376,6 +386,10 @@ export const test = base.extend<{
     { timeout: 240_000 },
   ],
   openSite: [async ({ workspace }, use) => launch(workspace, "open", use), { timeout: 240_000 }],
+  editorSite: [
+    async ({ workspace }, use) => openObservedSite(workspace, use, true),
+    { timeout: 240_000 },
+  ],
   observedSite: [
     async ({ workspace }, use) => openObservedSite(workspace, use),
     { timeout: 240_000 },

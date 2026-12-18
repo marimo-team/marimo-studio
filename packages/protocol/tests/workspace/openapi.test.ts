@@ -27,6 +27,8 @@ test("names every route by its operation", () => {
       ["provider.list", "GET", "/providers"],
       ["starter.list", "GET", "/starters"],
       ["starter.preview", "GET", "/starters/{starter_id}/preview"],
+      ["source.list", "GET", "/sources"],
+      ["source.add", "POST", "/sources"],
       ["view.list", "GET", "/views"],
       ["view.create", "POST", "/views"],
       ["view.read", "GET", "/views/{view_name}"],
@@ -39,7 +41,7 @@ test("names every route by its operation", () => {
       ["document.write", "PUT", "/views/{view_name}/documents/{path}"],
     ]),
   );
-  expect(operations).toHaveLength(15);
+  expect(operations).toHaveLength(17);
 });
 
 test("requires the browser session on every route", () => {
@@ -80,6 +82,7 @@ test("answers a stale precondition with the current state", () => {
   );
   expect(Object.keys(stale).toSorted()).toEqual([
     "document.write",
+    "source.add",
     "view.create",
     "view.delete",
     "view.launch",
@@ -98,6 +101,7 @@ test("closes request bodies and keeps responses open", () => {
     .filter(([, schema]) => schema.additionalProperties === false)
     .map(([name]) => name);
   expect(closed.toSorted()).toEqual([
+    "AddSourceRequest",
     "CreateViewRequest",
     "UpdateViewRequest",
     "WriteDocumentRequest",

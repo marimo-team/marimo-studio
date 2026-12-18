@@ -18,7 +18,7 @@ export const SourceConflict = ({
   draft: string;
   name: string;
   onTakeSaved: () => void;
-  onOverwrite: () => void;
+  onOverwrite: Document.Interface["overwrite"] | undefined;
 }) => {
   const [comparing, setComparing] = useState(false);
   const removed = current === null;
@@ -48,9 +48,11 @@ export const SourceConflict = ({
               <button type="button" onClick={onTakeSaved}>
                 Use saved version
               </button>
-              <button type="button" onClick={onOverwrite}>
-                Overwrite saved version with my edits
-              </button>
+              {onOverwrite ? (
+                <button type="button" onClick={() => onOverwrite(current.revision)}>
+                  Overwrite saved version with my edits
+                </button>
+              ) : null}
             </>
           )}
         </div>

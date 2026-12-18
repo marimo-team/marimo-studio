@@ -245,18 +245,14 @@ describe("<marimo-cell>", () => {
     );
   });
 
-  test("a second host for the same cell shows the duplicate error until the first leaves", async () => {
+  test("each placement follows the same cell until it leaves the page", async () => {
     const first = mount("summary");
     const second = mount("summary");
-    const duplicate = next(second, "marimo-cell-error");
     await opened();
-
-    expect((await duplicate).detail).toMatchObject({ code: "duplicate-cell-host" });
-    expect(second.getAttribute("data-marimo-diagnostic-code")).toBe("duplicate-cell-host");
-    await reaches(first, "ready");
-
+    await Promise.all([reaches(first, "ready"), reaches(second, "ready")]);
+    expect(first.textContent).toBe("20");
+    expect(second.textContent).toBe("20");
     first.remove();
-    await reaches(second, "ready");
     expect(second.querySelector("#summary")?.textContent).toBe("20");
   });
 
@@ -385,13 +381,13 @@ describe("<marimo-cell> Lens provenance", () => {
     expect(summary.getAttribute("data-marimo-lens-label")).toBe("Revenue summary");
   });
 
-  test("a second host for the same cell names no cell", async () => {
+  test("each copy identifies its original notebook cell", async () => {
     const first = mount("summary");
     const second = mount("summary");
     await opened();
     await reaches(first, "ready");
-    await reaches(second, "error");
+    await reaches(second, "ready");
 
-    expect(lens(second)).toEqual({ cellId: null, selector: null, output: null });
+    expect(lens(second)).toEqual({ cellId: "c1", selector: null, output: "c1" });
   });
 });

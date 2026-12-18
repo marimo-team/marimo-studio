@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 from collections.abc import AsyncGenerator, AsyncIterator, Collection
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
@@ -155,8 +156,18 @@ class MarimoHost:
     `silence` seconds without a byte.
     """
 
-    def __init__(self, client: HostClient, *, silence: float = STREAM_SILENCE) -> None:
+    def __init__(
+        self,
+        client: HostClient,
+        *,
+        silence: float = STREAM_SILENCE,
+        launched_notebook: protocol.NotebookId | None = None,
+    ) -> None:
         self.client = client
+        self.launched_notebook = launched_notebook
+        self.editor_key = (
+            secrets.token_urlsafe() if launched_notebook is not None else None
+        )
         self._silence = silence
 
     @classmethod

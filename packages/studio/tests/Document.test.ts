@@ -203,7 +203,11 @@ layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
       yield* server.answer({ kind: "reject", problem });
       const conflicted = yield* until(registry, model, "conflict");
       expect(conflictOf(conflicted)?.content).toBe(problem.document?.content);
-      model.overwrite();
+      const version = conflictOf(conflicted);
+      if (!version) {
+        throw new Error("Expected a conflict with a saved version");
+      }
+      model.overwrite(version.revision);
       const overwrite = yield* server.answer({
         kind: "accept",
         body: document({ revision: "sha256:99" }),
@@ -211,6 +215,101 @@ layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
       expect(overwrite.ifMatch).toBe(problem.document?.revision);
       expect(overwrite.payload).toEqual({ content: "<h1>Revenue</h1>" });
       yield* until(registry, model, "saved");
+    }),
+  );
+
+  it.effect("keeps a new conflict when an overwrite was approved during a reread", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      model.edit("my draft");
+      model.save();
+      const problem = read(Api.SourceConflictProblem, "problems/source-conflict.json");
+      yield* server.answer({ kind: "reject", problem });
+      const approved = conflictOf(yield* until(registry, model, "conflict"));
+      if (!approved) {
+        throw new Error("Expected a conflict with a saved version");
+      }
+      yield* server.send({
+        event: "document",
+        id: "c-2",
+        data: { document: document({ revision: "sha256:88" }) },
+      });
+      yield* server.received(({ operation }) => operation === "document.read");
+      model.overwrite(approved.revision);
+      const newer = disk({ revision: "sha256:88", content: "newer edit" });
+      yield* server.answer({ kind: "accept", body: newer });
+      yield* TestClock.adjust("350 millis");
+      expect(yield* server.waiting).toEqual([]);
+      expect(conflictOf(registry.get(model.model))?.content).toBe("newer edit");
+      model.overwrite(newer.revision);
+      expect((yield* server.received(() => true)).ifMatch).toBe(newer.revision);
+    }),
+  );
+
+  it.effect("follows changes received while opening a document", () =>
+    Effect.gen(function* () {
+      const server = yield* Server.Service;
+      const registry = yield* AtomRegistry.AtomRegistry;
+      const service = yield* Workspace.Service;
+      yield* server.connected;
+      yield* server.send(...snapshot({ documents: [document()] }));
+      yield* AtomRegistry.getResult(registry, service.state);
+      const opening = yield* Effect.forkChild(Document.make(address));
+      yield* server.received(({ operation }) => operation === "document.read");
+      yield* server.send({
+        event: "document",
+        id: "c-2",
+        data: { document: document({ revision: "sha256:88" }) },
+      });
+      yield* settle;
+      yield* server.answer({ kind: "accept", body: disk() });
+      const model = yield* Fiber.join(opening);
+      yield* server.answer({
+        kind: "accept",
+        body: disk({ revision: "sha256:88", content: "updated" }),
+      });
+      expect(yield* until(registry, model, "external")).toMatchObject({ draft: "updated" });
+    }),
+  );
+
+  it.effect("retains the draft when a file disappears and follows its return", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      model.edit("my draft");
+      yield* server.send({
+        event: "document",
+        id: "c-2",
+        data: { document: document({ revision: null }) },
+      });
+      const removed = yield* until(registry, model, "conflict");
+      expect(conflictOf(removed)).toBeNull();
+      yield* TestClock.adjust("350 millis");
+      expect(yield* server.waiting).toEqual([]);
+      yield* server.send({
+        event: "document",
+        id: "c-3",
+        data: { document: document({ revision: disk().revision }) },
+      });
+      yield* server.answer({ kind: "accept", body: disk() });
+      expect(yield* until(registry, model, "unsaved")).toMatchObject({ draft: "my draft" });
+    }),
+  );
+
+  it.effect("respects read-only access when the file contents stay the same", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      yield* settle;
+      yield* server.send({
+        event: "document",
+        id: "c-2",
+        data: { document: document({ access: "read" }) },
+      });
+      yield* settle;
+      model.edit("forbidden");
+      model.save();
+      yield* TestClock.adjust("350 millis");
+      expect(registry.get(model.model)).toMatchObject({ access: "read", draft: disk().content });
+      expect(yield* server.waiting).toEqual([]);
     }),
   );
 
@@ -408,8 +507,13 @@ const model = (commands: ReadonlyArray<Command>) =>
             return yield* TestClock.adjust("350 millis");
           case "TakeSaved":
             return handle.takeSaved();
-          case "Overwrite":
-            return handle.overwrite();
+          case "Overwrite": {
+            const version = conflictOf(current());
+            if (version) {
+              handle.overwrite(version.revision);
+            }
+            return;
+          }
           case "Change":
             return yield* announce(replace(`<h1>Disk ${index}</h1>`)?.revision ?? null);
           case "Delete":

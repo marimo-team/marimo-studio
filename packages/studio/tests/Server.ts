@@ -162,6 +162,9 @@ export const make = Effect.fnUntraced(function* () {
       listProviders: () => respond(request("provider.list"), Api.ProviderList),
       listStarters: () => respond(request("starter.list"), Api.StarterList),
       readStarterPreview: () => Effect.fail(Problems.NotFoundProblem.make()),
+      listSources: () => respond(request("source.list"), Api.SourceList),
+      addSource: ({ headers, payload }) =>
+        respond(request("source.add", { headers, payload }), Api.SourceTarget),
       listViews: () => respond(request("view.list"), Api.ViewList),
       listBuilds: () => respond(request("build.list"), Api.BuildList),
       createView: ({ headers, payload }) =>

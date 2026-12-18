@@ -5,6 +5,18 @@ to create views, edit their files, and follow builds. Open the Studio link
 printed by `marimo-studio open` to start a session. The API lives under
 `/api` on the editor’s origin.
 
+## Inspect notebook sources
+
+`GET /api/sources` lists the configured notebooks, their named cells and
+variables, and other running notebooks available to the editor. Reading
+the inventory uses the latest host snapshot and leaves the kernel idle.
+
+`POST /api/sources` takes `alias`, `host_id`, and `notebook_id` with the
+workspace revision in `If-Match` and an `Idempotency-Key`. A site saves
+the alias in `studio.toml`. Each page still needs its own grant in
+`view.toml`. A single-notebook workspace keeps the extra notebook available
+for inspection until the session ends.
+
 ## Edit a view
 
 Read a file with `document.read`. To save your changes, call `document.write`

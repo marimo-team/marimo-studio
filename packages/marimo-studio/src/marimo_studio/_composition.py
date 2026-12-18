@@ -66,7 +66,7 @@ from marimo_studio._gateway.app import Gateway, InBrowser, LoopbackView, ViewSit
 from marimo_studio._gateway.auth import new_token
 from marimo_studio._gateway.files import Assets
 from marimo_studio._gateway.listeners import Serve, ViewListeners, loopback_socket
-from marimo_studio._gateway.origin import Public
+from marimo_studio._gateway.origin import Origin, Public
 from marimo_studio._gateway.protocol.api import Upstream
 from marimo_studio._gateway.protocol.grants import Access, serves
 from marimo_studio._gateway.protocol.relay import PING_INTERVAL
@@ -75,6 +75,7 @@ from marimo_studio._gateway.serving import ServingGateway, SiteReaders
 from marimo_studio._gateway.startup import Failed, OpenRun
 from marimo_studio._gateway.studio import Studio
 from marimo_studio._gateway.viewing import Claim, ViewOrigin
+from marimo_studio._gateway.workspace import Sources
 from marimo_studio._host import operations
 from marimo_studio._host.adapter import StudioAdapter, read_backend
 from marimo_studio._host.capability import Capability, Receive, Scope, Send
@@ -90,7 +91,7 @@ from marimo_studio._processes.ownership import (
     propagate_cancellation,
     settle_ownership,
 )
-from marimo_studio._protocol import protocol
+from marimo_studio._protocol import protocol, workspace
 from marimo_studio._renders.service import Renders
 from marimo_studio._upstream.connection import open_upstream, start_upstream
 from marimo_studio._upstream.discovery import process_liveness
@@ -103,16 +104,19 @@ from marimo_studio._upstream.port import (
     UpstreamHost,
 )
 from marimo_studio._upstream.process_per_reader import RuntimePool
+from marimo_studio._upstream.sources import Input, editor_links, inspect_sources, public
 from marimo_studio._upstream.targets import attach, select, targets
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._views.plan import load_plan
 from marimo_studio._workspace.config import discover_studio_definition, load_studio
 from marimo_studio._workspace.locations import ARTIFACT_DIRECTORY
 from marimo_studio._workspace.models import StudioWorkspace
-from marimo_studio._workspace.site import Site, Source, load_site
-from marimo_studio._workspace.view_owners import VIEW_OWNER_DIRECTORY
+from marimo_studio._workspace.project_manifest import validate_source_alias
+from marimo_studio._workspace.site import Site, Source, add_source, load_site
+from marimo_studio._workspace.view_owners import VIEW_OWNER_DIRECTORY, PresentViewOwner
 from marimo_studio._workspace_api.authoring import Authoring
 from marimo_studio._workspace_api.development import Development
+from marimo_studio._workspace_api.errors import StaleWorkspace
 from marimo_studio._workspace_api.port import Views
 from marimo_studio._workspace_api.watcher import Watcher
 from marimo_studio.errors import (
@@ -120,6 +124,7 @@ from marimo_studio.errors import (
     ExportError,
     MarimoStudioError,
     NoHostRecordError,
+    WorkspaceGenerationConflictError,
 )
 
 HOST_NAME = "Marimo Studio"
@@ -252,6 +257,7 @@ async def compose_host(
             editor=editor,
             framed_by=None,
             in_editor=False,
+            environment=environment,
         )
         if served.opened is not None:
             tasks = await stack.enter_async_context(anyio.create_task_group())
@@ -370,6 +376,7 @@ async def _serve_notebook(
     editor: str | None,
     framed_by: int | None,
     in_editor: bool,
+    environment: Mapping[str, str] | None = None,
 ) -> _Served:
     """Serve `notebook` in front of `upstream` until `stack` closes.
 
@@ -432,8 +439,30 @@ async def _serve_notebook(
                 views.append(
                     ViewLink(view.name, origin.origin.url, origin.launch_link())
                 )
+        assert notebook_id is not None
+        connection = (upstream, notebook_id)
+        primary = Input(None, notebook, active=connection)
+        inspected: dict[str, Input] = {}
+
+        async def inspect() -> workspace.SourceList:
+            return await inspect_sources([primary, *inspected.values()], environment)
+
+        async def include(alias: str, target: Target, _etag: str) -> None:
+            if alias in inspected:
+                raise Conflict(f"Source {alias!r} already exists.")
+            inspected[alias] = Input(
+                alias, target.path, binding=(target.host_id, target.notebook_id)
+            )
+
         shell = Studio(
             authoring,
+            sources=_source_api(
+                authoring,
+                inspect,
+                include,
+                environment,
+                lambda: editor_links([connection]),
+            ),
             port=studio_socket.getsockname()[1],
             assets=Assets(browser_assets_path()),
             launch=listeners.launch,
@@ -589,6 +618,7 @@ async def export_view(
     view: str,
     output: Path,
     *,
+    owner: PresentViewOwner | None = None,
     force: bool,
     command: Sequence[str],
     arguments: Sequence[str] = (),
@@ -601,6 +631,7 @@ async def export_view(
         notebook,
         view,
         output,
+        owner=owner,
         force=force,
         open_snapshot=partial(
             _open_snapshot,
@@ -1134,6 +1165,74 @@ class SiteAssembly:
 
     url: str
     views: tuple[ViewLink, ...]
+    studio: str
+
+
+def _inputs(site: Site, bindings: Mapping[str, tuple[str, str]]) -> list[Input]:
+    return [
+        Input(
+            alias,
+            source.notebook,
+            tuple(
+                name for name, project in site.views.items() if alias in project.sources
+            ),
+            bindings.get(alias),
+        )
+        for alias, source in site.sources.items()
+    ]
+
+
+async def site_sources(
+    target: Path, bindings: Mapping[str, tuple[str, str]]
+) -> workspace.SourceList:
+    if target.is_dir() or target.name == "studio.toml":
+        site = await anyio.to_thread.run_sync(load_site, target)
+        inputs = _inputs(site, bindings)
+        if set(bindings) - site.sources.keys():
+            raise ConfigurationError(
+                "Each --bind name must be declared in studio.toml."
+            )
+    else:
+        inputs = [Input(None, target)]
+        inputs.extend(
+            Input(name, None, binding=pair) for name, pair in bindings.items()
+        )
+    return await inspect_sources(inputs)
+
+
+def _source_api(
+    authoring: Authoring,
+    inspect: Callable[[], Awaitable[workspace.SourceList]],
+    include: Callable[[str, Target, str], Awaitable[None]],
+    environment: Mapping[str, str] | None,
+    editors: Callable[[], Mapping[str, str]],
+) -> Sources:
+    lock = anyio.Lock()
+
+    async def add(
+        request: workspace.AddSourceRequest, etag: str
+    ) -> workspace.SourceTarget:
+        async with lock:
+            current = authoring.read_workspace()
+            if current.etag != etag:
+                raise StaleWorkspace("The workspace changed.", current)
+            alias = validate_source_alias(request.alias, Path(current.notebook))
+            try:
+                chosen = select(
+                    await targets(environment),
+                    notebook=None,
+                    host_id=request.host_id,
+                    notebook_id=request.notebook_id,
+                )
+            except TargetError as error:
+                raise Conflict(
+                    "This notebook is unavailable. Refresh the source list."
+                ) from error
+            with anyio.CancelScope(shield=True):
+                await include(alias, chosen, etag)
+            return public(chosen)
+
+    return Sources(inspect, add, editors)
 
 
 async def site_targets() -> Sequence[Target]:
@@ -1142,17 +1241,17 @@ async def site_targets() -> Sequence[Target]:
 
 
 async def _resolve_sources(
-    site: Site,
+    sources: Mapping[str, Source],
     bindings: Mapping[str, tuple[str, str]],
     environment: Mapping[str, str],
-) -> dict[str, Target]:
+) -> dict[str, Target | None]:
     """Pin each target before issuing page links. Confirm it again on use."""
     for alias in bindings:
-        if alias not in site.sources:
+        if alias not in sources:
             raise ConfigurationError(f"Unknown source {alias!r} in --bind")
     available = await targets(environment=environment)
-    resolved: dict[str, Target] = {}
-    for alias, source in site.sources.items():
+    resolved: dict[str, Target | None] = {}
+    for alias, source in sources.items():
         pair = bindings.get(alias)
         if pair is None and source.notebook is None:
             raise ConfigurationError(
@@ -1176,6 +1275,7 @@ async def _resolve_sources(
             ) from error
         except TargetError as error:
             if isinstance(error, MissingTarget) and pair is None and not source.observe:
+                resolved[alias] = None
                 continue
             raise ConfigurationError(
                 f"Source {alias!r}: {error} Run `marimo-studio site targets` "
@@ -1216,6 +1316,7 @@ async def _author_source(
     source: Source,
     binding: Target | None,
     *,
+    active: dict[str, tuple[UpstreamHost, protocol.NotebookId]],
     command: Sequence[str],
     arguments: Sequence[str],
     environment: Mapping[str, str],
@@ -1260,6 +1361,14 @@ async def _author_source(
             if isinstance(host, MarimoHost)
             else lambda: True
         )
+        connection = (host, notebook_id)
+        active[alias] = connection
+
+        @stack.callback
+        def forget() -> None:
+            if active.get(alias) is connection:
+                del active[alias]
+
         yield _Attachment(
             host,
             offered,
@@ -1301,13 +1410,14 @@ async def compose_site(
     arguments: Sequence[str] = (),
     serve: Serve,
     bindings: Mapping[str, tuple[str, str]] | None = None,
+    start_sources: bool = False,
     environment: Mapping[str, str] | None = None,
 ) -> AsyncGenerator[SiteAssembly]:
     """Serve each page on a separate authoring origin, sharing notebook attachments."""
 
     site = await anyio.to_thread.run_sync(load_site, target)
     environment = dict(os.environ if environment is None else environment)
-    selected = await _resolve_sources(site, bindings or {}, environment)
+    selected = await _resolve_sources(site.sources, bindings or {}, environment)
     await anyio.to_thread.run_sync(validate_browser_sources)
     async with AsyncExitStack() as stack:
         development = await stack.enter_async_context(
@@ -1317,20 +1427,95 @@ async def compose_site(
             development,
             Assets(browser_assets_path()),
             ping=PING_INTERVAL,
-            site=site,
         )
-        factories = {}
-        for alias, source in site.sources.items():
-            factories[alias] = partial(
-                _author_source,
+        studio_socket = stack.enter_context(
+            await anyio.to_thread.run_sync(loopback_socket)
+        )
+        studio_port = studio_socket.getsockname()[1]
+        authoring = Authoring(development)
+        active: dict[str, tuple[UpstreamHost, protocol.NotebookId]] = {}
+        selecting = anyio.Lock()
+
+        def current_site() -> Site:
+            current = development.site
+            assert current is not None
+            return current
+
+        # Discovery can take long enough for the author to change a binding.
+        site.validate_reload(current_site())
+
+        @asynccontextmanager
+        async def connect(alias: str) -> AsyncGenerator[_Attachment]:
+            source = current_site().sources[alias]
+            # A source added on disk has no launch-time selection. Pin it on
+            # first use under the same lock as the author's explicit choice.
+            if alias not in selected:
+                async with selecting:
+                    if alias not in selected:
+                        try:
+                            selected.update(
+                                await _resolve_sources({alias: source}, {}, environment)
+                            )
+                        except ConfigurationError as error:
+                            raise Conflict(str(error)) from error
+            async with _author_source(
                 alias,
                 source,
-                selected.get(alias),
+                selected[alias],
+                active=active,
                 command=command,
                 arguments=arguments,
                 environment=environment,
+            ) as attachment:
+                yield attachment
+
+        pool = await stack.enter_async_context(
+            RuntimePool(
+                connect, limit=len(site.sources), idle=600, alive=lambda up: up.alive()
             )
-        claim = await stack.enter_async_context(_source_claims(factories, idle=600))
+        )
+
+        @asynccontextmanager
+        async def claim(name: str | None) -> AsyncGenerator[Upstream]:
+            sources = current_site().sources
+            if name is None or name not in sources:
+                raise ConfigurationError(f"Unknown notebook source {name!r}")
+            pool.reserve(len(sources))
+            async with pool.claim(name) as upstream:
+                yield upstream
+
+        async def inspect() -> workspace.SourceList:
+            bound = {
+                alias: (item.host_id, item.notebook_id)
+                for alias, item in selected.items()
+                if item is not None
+            }
+            return await inspect_sources(
+                [
+                    replace(source, active=active.get(source.alias))
+                    for source in _inputs(current_site(), bound)
+                    if source.alias is not None
+                ],
+                environment,
+            )
+
+        async def include(alias: str, target: Target, etag: str) -> None:
+            async with selecting:
+                try:
+                    await anyio.to_thread.run_sync(
+                        add_source, current_site(), alias, target.path, etag
+                    )
+                except WorkspaceGenerationConflictError as error:
+                    await development.reload()
+                    raise StaleWorkspace(
+                        str(error), authoring.read_workspace()
+                    ) from error
+                selected[alias] = target
+            await development.reload()
+
+        if start_sources:
+            for alias in site.sources:
+                await stack.enter_async_context(claim(alias))
         origins: dict[str, LoopbackView] = {}
 
         async def elsewhere(page: str, name: str) -> str | None:
@@ -1342,7 +1527,7 @@ async def compose_site(
             origin = LoopbackView(
                 page,
                 sock.getsockname()[1],
-                ancestors=lambda _: (),
+                ancestors=lambda name: (Origin(studio_port).at(name),),
                 pages=pages,
                 claim=claim,
                 closed=lambda _: None,
@@ -1351,12 +1536,28 @@ async def compose_site(
             origins[page] = origin
             await stack.enter_async_context(serve(origin, sock))
             stack.push_async_callback(origin.aclose)
+        shell = Studio(
+            authoring,
+            port=studio_port,
+            assets=pages.assets,
+            launch=elsewhere,
+            ping=PING_INTERVAL,
+            sources=_source_api(
+                authoring,
+                inspect,
+                include,
+                environment,
+                lambda: editor_links(active.values()),
+            ),
+        )
+        await _served(stack, serve, shell, studio_socket)
         yield SiteAssembly(
             origins[site.default_view].launch_link(),
             tuple(
                 ViewLink(page, origin.origin.url, origin.launch_link())
                 for page, origin in origins.items()
             ),
+            shell.launch_link(),
         )
 
 
@@ -1403,7 +1604,6 @@ def _site_recordings(
             views,
             Assets(browser_assets_path()),
             ping=PING_INTERVAL,
-            site=site,
             operations=READS | {operations.WIDGET_SEND} if controls else READS,
             controls=controls,
         )

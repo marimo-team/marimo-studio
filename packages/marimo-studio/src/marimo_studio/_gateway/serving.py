@@ -222,7 +222,6 @@ class ServingGateway:
             Assets(assets),
             ping=ping,
             operations=READER_OPERATIONS,
-            site=readers.site if isinstance(readers, SiteReaders) else None,
             recordings=readers.recordings if isinstance(readers, SiteReaders) else None,
         )
         self._readers = readers

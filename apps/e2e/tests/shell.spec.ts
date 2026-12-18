@@ -55,6 +55,9 @@ const editing = async (studio: Studio, body: (file: string) => Promise<void>) =>
 const openShell = async (studio: Studio) => {
   const shell = await studio.shell();
   await expect(shell.locator('html[data-marimo-studio-state="ready"]')).toBeAttached();
+  // Pages in the same worker share the saved layout.
+  await shell.getByLabel("Workspace options").click();
+  await shell.getByRole("button", { name: "Reset layout" }).click();
   return shell;
 };
 
@@ -71,14 +74,12 @@ const choose = async (shell: Page, view: string) => {
 const preview = (shell: Page, view: string) =>
   shell.frameLocator(`iframe[data-preview-view="${view}"]:not([data-loading])`);
 
-const layout = async (shell: Page, mode: "Focus Source" | "Focus View") => {
-  await shell.getByLabel("Workspace options").click();
-  await shell.getByRole("button", { name: mode }).click();
-};
+const layout = (shell: Page, name: string) =>
+  shell.getByRole("banner", { name: "Studio" }).getByRole("button", { name, exact: true }).click();
 
-/** Open `path` of the shown view in the Source pane. */
+/** Open `path` of the shown view in the Code pane. */
 const source = async (shell: Page, path: string) => {
-  await layout(shell, "Focus Source");
+  await layout(shell, "Code");
   await shell.getByRole("tab", { name: path }).click();
   await expect(shell.getByRole("status", { name: "Source document status" })).toHaveText(
     /Saved|Updated from disk/,
@@ -142,16 +143,16 @@ test("a link in the preview to another view switches the shell to that view", as
   });
 });
 
-test("saving an edit in Source reloads the preview with the change", async ({ studio }) => {
+test("saving an edit in Code reloads the preview with the change", async ({ studio }) => {
   await editing(studio, async (file) => {
     const shell = await openShell(studio);
     await choose(shell, "shell");
     await expect(preview(shell, "shell").locator("#title")).toHaveText("Shell fixture");
     await source(shell, "index.html");
-    await replaceText(shell, page("Edited in Source"));
+    await replaceText(shell, page("Edited in Code"));
     await expect(shell.getByRole("status", { name: "Source document status" })).toHaveText("Saved");
-    expect(await readFile(file, "utf8")).toBe(page("Edited in Source"));
-    await expect(preview(shell, "shell").locator("#title")).toHaveText("Edited in Source");
+    expect(await readFile(file, "utf8")).toBe(page("Edited in Code"));
+    await expect(preview(shell, "shell").locator("#title")).toHaveText("Edited in Code");
     await shell.close();
   });
 });
@@ -189,7 +190,7 @@ test("a save that meets a change on disk is a conflict the author resolves", asy
       }
       await route.continue();
     });
-    await replaceText(shell, page("Edited in Source"));
+    await replaceText(shell, page("Edited in Code"));
     await expect(shell.getByRole("status", { name: "Source document status" })).toHaveText(
       "Saving…",
     );
@@ -203,7 +204,7 @@ test("a save that meets a change on disk is a conflict the author resolves", asy
     await expect(shell.locator("#studio-source-comparison")).toContainText("Edited on disk");
     await conflict.getByRole("button", { name: "Overwrite saved version with my edits" }).click();
     await expect(shell.getByRole("status", { name: "Source document status" })).toHaveText("Saved");
-    expect(await readFile(file, "utf8")).toBe(page("Edited in Source"));
+    expect(await readFile(file, "utf8")).toBe(page("Edited in Code"));
     await shell.close();
   });
 });
@@ -218,7 +219,7 @@ test("a failed build shows its diagnostics while the last preview stays", async 
     await expect(failure).toBeVisible();
     await expect(failure).toContainText(`expected one element with id="app-shell"`);
     await expect(preview(shell, "shell").locator("#title")).toHaveText("Shell fixture");
-    await layout(shell, "Focus Source");
+    await layout(shell, "Code");
     await expect(shell.getByLabel("View build details, Build failed")).toBeVisible();
     await shell.close();
   });
@@ -258,30 +259,73 @@ test("creates a view, renames it, makes it the default, and removes it", async (
   await shell.close();
 });
 
-test("a wide window shows Source beside Preview", async ({ studio }) => {
+test("the narrow starter picker keeps the draft while switching previews and files", async ({
+  studio,
+}) => {
   const shell = await openShell(studio);
-  await shell.setViewportSize({ width: 1280, height: 800 });
-  await layout(shell, "Focus Source");
-  await expect(shell.getByRole("region", { name: "Source" })).toBeVisible();
-  await expect(shell.getByRole("region", { name: "Preview" })).toBeVisible();
-  await expect(shell.getByRole("separator", { name: "Resize columns" })).toBeVisible();
-  await expect(shell.getByLabel("Visible surface")).toHaveCount(0);
+  await shell.setViewportSize({ width: 390, height: 844 });
+  await shell.getByRole("button", { name: "Add view" }).click();
+  const dialog = shell.getByRole("dialog", { name: "New view" });
+  const name = dialog.getByRole("textbox", { name: "Name" });
+  await name.fill("lecture");
+  const picker = dialog.getByRole("combobox", { name: "Starter" });
+  await picker.selectOption("marimo-studio/react:reveal");
+  await expect(dialog.getByRole("img", { name: /Reveal.js slides/ })).toBeVisible();
+  await dialog.getByText(/^Starter files/).click();
+  await expect(dialog.getByText("src/App.tsx")).toBeInViewport();
+  await picker.selectOption({ label: "HTML document" });
+  await expect(dialog.getByRole("img", { name: /HTML document/ })).toBeInViewport();
+  await expect(name).toHaveValue("lecture");
+  await expect(dialog.getByRole("button", { name: "Create view" })).toBeEnabled();
   await shell.close();
 });
 
-test("a narrow window shows one surface at a time", async ({ studio }) => {
+test("a wide window toggles Code beside Preview", async ({ studio }) => {
+  const shell = await openShell(studio);
+  await shell.setViewportSize({ width: 1280, height: 800 });
+  await layout(shell, "Code");
+  await expect(shell.getByRole("region", { name: "Notebook" })).toBeVisible();
+  await layout(shell, "Notebook");
+  await expect(shell.getByRole("region", { name: "Code" })).toBeVisible();
+  await expect(shell.getByRole("region", { name: "Preview" })).toBeVisible();
+  await expect(shell.getByRole("separator", { name: "Resize columns" })).toBeVisible();
+  await expect(shell.getByRole("region", { name: "Notebook" })).toBeHidden();
+  await shell.close();
+});
+
+test("a narrow window can show any pane and keeps the wide layout", async ({ studio }) => {
   const shell = await openShell(studio);
   await shell.setViewportSize({ width: 390, height: 844 });
-  await layout(shell, "Focus Source");
-  const surface = shell.getByLabel("Visible surface");
-  await expect(surface).toBeVisible();
-  await surface.selectOption("source");
-  await expect(shell.getByRole("region", { name: "Source" })).toBeVisible();
-  await expect(shell.getByRole("region", { name: "Preview" })).toBeHidden();
-  await surface.selectOption("preview");
+  for (const name of ["Code", "Notebook", "Preview", "Code"]) {
+    await layout(shell, name);
+    await expect(shell.getByRole("region", { name, exact: true })).toBeVisible();
+    await expect(shell.getByRole("region", { name: /^(Notebook|Code|Preview)$/ })).toHaveCount(1);
+  }
+  await shell.setViewportSize({ width: 1280, height: 800 });
+  await expect(shell.getByRole("region", { name: "Notebook" })).toBeVisible();
   await expect(shell.getByRole("region", { name: "Preview" })).toBeVisible();
-  await expect(shell.getByRole("region", { name: "Source" })).toBeHidden();
-  await layout(shell, "Focus View");
+  await shell.close();
+});
+
+test("the custom arrangement survives a visit to another split and a reload", async ({
+  studio,
+}) => {
+  const shell = await openShell(studio);
+  await layout(shell, "Code");
+  await layout(shell, "Notebook");
+  await shell.getByLabel("Workspace options").click();
+  await layout(shell, "Arrange panes");
+  await layout(shell, "Swap sides");
+  await layout(shell, "Stack vertically");
+  await layout(shell, "Done arranging");
+  await layout(shell, "Notebook");
+  await expect(shell.getByRole("region", { name: /^(Notebook|Code|Preview)$/ })).toHaveCount(3);
+  await shell.reload();
+  await layout(shell, "Notebook");
+  await expect(shell.getByRole("separator", { name: "Resize rows" })).toBeVisible();
+  const output = await shell.getByRole("region", { name: "Preview" }).boundingBox();
+  const editor = await shell.getByRole("region", { name: "Code" }).boundingBox();
+  expect(output && editor && output.y + output.height <= editor.y).toBe(true);
   await shell.close();
 });
 
