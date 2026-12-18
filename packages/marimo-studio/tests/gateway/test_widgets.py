@@ -368,7 +368,7 @@ async def test_a_view_with_controls_sends_and_reads(
     assert (send.status_code, read.status_code) == (202, 200)
 
 
-async def test_a_view_without_controls_may_not_send_or_read(
+async def test_a_view_without_controls_reads_widget_state_and_may_not_send(
     setup: Setup, views: dict[str, ArtifactLease], tmp_path: Path
 ) -> None:
     async with browser(gateway_for(setup, views, tmp_path), "plain") as http:
@@ -380,13 +380,15 @@ async def test_a_view_without_controls_may_not_send_or_read(
         read = await http.get(setup.path("plain"), headers=PAGE)
 
     assert isinstance(problem_of(send), protocol.ForbiddenProblem)
-    assert isinstance(problem_of(read), protocol.ForbiddenProblem)
     assert setup.channel.sent == []
+    assert read.status_code == 200
+    state = msgspec.json.decode(read.content, type=protocol.WidgetState)
+    assert [model["model_id"] for model in state.models] == ["m-1"]
 
 
 @pytest.mark.parametrize(
     ("view", "operations"),
-    [("controls", WIDGET_OPERATIONS), ("plain", set())],
+    [("controls", WIDGET_OPERATIONS), ("plain", {"studio.widget.read"})],
 )
 async def test_a_view_learns_its_widget_operations_from_its_notebook_record(
     setup: Setup,
@@ -410,16 +412,13 @@ async def test_a_view_learns_its_widget_operations_from_its_notebook_record(
 # Widget messages
 
 
-@pytest.mark.parametrize(
-    ("view", "messages"), [("controls", 1), ("plain", 0)], ids=["controls", "plain"]
-)
+@pytest.mark.parametrize("view", ["controls", "plain"])
 @pytest.mark.parametrize("event", ["marimo", "custom"])
-async def test_widget_messages_reach_only_views_with_controls(
+async def test_widget_messages_reach_every_view(
     setup: Setup,
     views: dict[str, ArtifactLease],
     tmp_path: Path,
     view: str,
-    messages: int,
     event: str,
 ) -> None:
     expected = {"message": msgspec.json.decode(MODEL_UPDATE)["marimo"]}
@@ -461,7 +460,7 @@ async def test_widget_messages_reach_only_views_with_controls(
         for frame in received
         if frame.data != MARKER
     ]
-    assert widget_messages == [expected][:messages]
+    assert widget_messages == [expected]
 
 
 @pytest.mark.parametrize("timestamp", [STAMP, None], ids=["timestamped", "untimed"])
@@ -521,12 +520,13 @@ async def test_republishing_with_a_new_grant_ends_the_views_stream(
             setup.fake.publish(setup.notebook_id, "marimo", MODEL_UPDATE)
             with anyio.fail_after(2):
                 assert [frame async for frame in events] == []
-                async with http.stream("GET", path, headers=PAGE) as reopened:
-                    reopened_events = frames(reopened)
-                    await until_ready(reopened_events)
-                    setup.fake.publish(setup.notebook_id, "marimo", MODEL_UPDATE)
-                    marker = setup.fake.publish(setup.notebook_id, "document", MARKER)
-                    assert (await anext(reopened_events)).id == marker.id
+                async with http.stream(
+                    "GET", path, headers=PAGE, params={"kinds": "notebook"}
+                ) as reopened:
+                    (record,) = await until_ready(frames(reopened))
+
+    advertised = msgspec.json.decode(record.data)["notebook"]["operations"]
+    assert "studio.widget.send" not in advertised
 
 
 async def test_a_burst_of_widget_messages_reads_permissions_once_per_stream(

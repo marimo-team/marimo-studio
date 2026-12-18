@@ -138,7 +138,7 @@ the token, and nothing more.
 | `run`      | Offers `runtime.run` and the other runtime operations                                                                                          |
 | `edit`     | Offers `notebook.edit` and `notebook.save`                                                                                                     |
 | `execute`  | Offers `runtime.execute`                                                                                                                       |
-| `controls` | Serves `studio.widget.send` and `studio.widget.read`                                                                                           |
+| `controls` | Serves `studio.widget.send`                                                                                                                    |
 
 Controls, the [Lens](lens.md) dock, and files that outputs reference under
 `@file/` and `public/` use marimo's editor routes on a host that Studio
