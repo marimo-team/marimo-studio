@@ -19,7 +19,7 @@ from marimo_studio._workspace.locations import (
     CatalogLocations,
 )
 from marimo_studio._workspace.toml import read_toml
-from marimo_studio.errors import ConfigurationError
+from marimo_studio.errors import ConfigurationError, ViewProjectMissingError
 from marimo_studio.view_providers import (
     JsonValue,
     SourceDocument,
@@ -305,6 +305,8 @@ def load_view_project(root: Path, *, locations: CatalogLocations) -> CatalogProj
             f"View project manifest is unavailable: {manifest}"
         ) from error
     if not present:
+        if not root.exists():
+            raise ViewProjectMissingError(root.name, root)
         raise ConfigurationError(f"View project manifest is missing: {manifest}")
     decoded = decode_view_manifest(read_toml(manifest), manifest)
     return CatalogProject(

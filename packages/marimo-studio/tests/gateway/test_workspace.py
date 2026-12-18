@@ -11,6 +11,7 @@ records which ports serve.
 from __future__ import annotations
 
 import json
+import shutil
 import socket
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
@@ -336,6 +337,36 @@ async def test_a_document_the_view_does_not_list_is_not_found(studio: Studio) ->
 
     assert response.status_code == 404
     assert response.json()["type"] == "urn:marimo:problem:not-found"
+
+
+async def test_a_view_whose_folder_was_removed_says_so(studio: Studio) -> None:
+    async with shell(studio) as http:
+        await create(http, "other")
+        dashboard = (await http.get(f"{API}/views/dashboard")).json()
+        await http.patch(
+            f"{API}/views/dashboard",
+            headers=mutation(dashboard["etag"]),
+            json={"default": True},
+        )
+        root = studio.development.notebook.parent / "studio" / "analysis" / "dashboard"
+        async with stream(http, f"{API}/events") as events:
+            await events.until("ready")
+            await anyio.to_thread.run_sync(shutil.rmtree, root)
+            await studio.development.refresh()
+            frames = await events.until("build", "dashboard")
+        reads = [
+            await http.get(f"{API}/views/dashboard/documents/{path}")
+            for path in ("view.toml", "index.html")
+        ]
+
+    for response in reads:
+        assert response.status_code == 404
+        problem = response.json()
+        assert problem["type"] == "urn:marimo:problem:not-found"
+        assert "has no project folder" in problem["detail"]
+    [diagnostic] = json.loads(frames[-1].data)["build"]["state"]["diagnostics"]
+    assert diagnostic["code"] == "view-project-missing"
+    assert "marimo-studio view create dashboard" in diagnostic["hint"]
 
 
 # Writes

@@ -10,6 +10,7 @@ const DISPLAY = {
   unbuilt: { phase: "unbuilt", label: "Not built", icon: CircleDashedIcon },
   running: { phase: "building", label: "Building", icon: LoaderCircleIcon },
   failed: { phase: "failed", label: "Build failed", icon: CircleXIcon },
+  removed: { phase: "failed", label: "Removed from disk", icon: CircleXIcon },
   succeeded: { phase: "published", label: "Up to date", icon: CircleCheckIcon },
 } as const satisfies Record<
   State.BuildStatus["kind"],
@@ -23,6 +24,10 @@ export const relationship = (status: State.BuildStatus, published: boolean): str
       return published
         ? "The latest build failed. Preview still shows the last successful version."
         : "The build failed, so the view has no preview yet.";
+    case "removed":
+      return published
+        ? "The view's folder was removed. Preview still shows its last successful version."
+        : "The view's folder was removed.";
     case "running":
       return published
         ? "Preview stays available while the update builds."

@@ -28,6 +28,7 @@ const BUILD_LABELS = {
   running: "Building",
   succeeded: "Built",
   failed: "Build failed",
+  removed: "Removed from disk",
 } as const satisfies Record<State.BuildStatus["kind"], string>;
 
 const POPOVER_VIEWPORT_GAP = 8;
