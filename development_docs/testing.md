@@ -10,7 +10,7 @@ package. This page maps each suite to what it protects and how to run it.
 | Protocol conformance         | `packages/marimo-studio/tests/protocol`, `protocols/studio`              | `node scripts/protocol.ts check`                 |
 | Live, on pinned marimo hosts | Tests marked `marimo_host`                                               | `node scripts/test-python.ts --profile live`     |
 | Frontend unit and contract   | `packages/*/tests/`, `apps/browser/tests/`, `apps/e2e/unit/`, `scripts/` | `pnpm test:frontend`                             |
-| TLA+ model checks            | [Live editing and notebook streams](#model-checks)                       | `pnpm --filter @marimo-studio/model-check test`  |
+| TLA+ model checks            | [Live editing, notebook streams, and controls](#model-checks)            | `pnpm --filter @marimo-studio/model-check test`  |
 | Frontend models              | `packages/*/tests/*.system.ts`, `packages/*/tests/*.tear.ts`             | `pnpm test:tear`                                 |
 | Browser acceptance           | `apps/e2e/tests/*.spec.ts`                                               | `pnpm e2e`                                       |
 | Distribution                 | `packages/marimo-studio/tests/distribution/`                             | `pnpm package`                                   |
@@ -184,7 +184,8 @@ fails with the counterexample it reported.
 
 Run the [TLA+](https://lamport.azurewebsites.net/tla/tla.html) models when
 changing how Studio saves edits, replaces a preview, narrows a grant after a
-failed build, or follows a notebook stream. The [tla](https://github.com/aidenybai/tla-ts) checker runs on Node
+failed build, follows a notebook stream, or shows a control's value. The
+[tla](https://github.com/aidenybai/tla-ts) checker runs on Node
 and explores every order of actions within each model's bounds.
 `pnpm test:frontend` runs every model in CI.
 
@@ -270,6 +271,30 @@ Each action names the code it stands for. When a change touches
 skill to bring the model in line and check it again. `pnpm --filter
 @marimo-studio/model-check model` runs the checker on its own and prints a
 counterexample as a numbered list of states.
+
+### Controls
+
+Two pages can set one control at nearly the same time. marimo applies the
+values in order, and each page learns the result only by reading the widget
+state after the run a value causes. No read says which request its value
+came from, so a page compares values with its own pending edits.
+
+[`Controls.tla`](../tests/model-check/Controls.tla) models the pages' sends,
+the host's answers, the runtime applying values in order, the reads after
+each run, and `WidgetUpdates`, which decides what each page's control shows.
+`Converged` requires every page to show the runtime's value once nothing is
+on its way and every wait has ended. `Prompt` requires it before the waits
+end too, unless the runtime's value is one of the page's own pending
+values. `OwnValueStays` keeps a page that alone sets the control on its
+newest value while the runtime catches up.
+
+[`controls.test.ts`](../tests/model-check/controls.test.ts) checks the
+model, replays checker traces through each page's `WidgetUpdates`, and
+breaks one guard per `Mutation` value. Run the checker on its own with:
+
+```console
+pnpm --filter @marimo-studio/model-check exec tla Controls.tla -config Controls.cfg -noTE
+```
 
 ## Frontend models
 
