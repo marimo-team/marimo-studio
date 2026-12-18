@@ -52,7 +52,7 @@ def export(
     complete. OUTPUT must be empty unless --force is given.
     """
     target = path.resolve()
-    asyncio.run(
+    result = asyncio.run(
         _composition.export_site(
             target,
             output,
@@ -62,15 +62,9 @@ def export(
         )
     )
     if json_output:
-        echo_json(
-            {
-                "schema": 1,
-                "site": str(target),
-                "output": str(output),
-            }
-        )
+        echo_json(result.to_dict())
         return
-    render_site_export(target, output)
+    render_site_export(result)
 
 
 @click.command("targets", cls=ColoredCommand)

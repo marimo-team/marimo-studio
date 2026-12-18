@@ -55,6 +55,38 @@ class _SourceRevision:
     plan: _InputRevision | None
 
 
+@dataclass(frozen=True)
+class SiteExportResult:
+    """One committed site export: where it is, each page's artifact
+    revision, and what the folder holds. Its fields match `ExportResult`
+    where they mean the same thing."""
+
+    site: Path
+    output: Path
+    pages: Mapping[str, str]
+    files: int
+    size: int
+
+    @property
+    def entrypoint(self) -> Path:
+        return self.output / ENTRY
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "schema": 1,
+            "site": str(self.site),
+            "output": str(self.output),
+            "entrypoint": str(self.entrypoint),
+            "pages": [
+                {"page": page, "revision": revision}
+                for page, revision in self.pages.items()
+            ],
+            "files": self.files,
+            "bytes": self.size,
+            "warnings": [],
+        }
+
+
 async def export_site(
     site: Site,
     leases: Mapping[str, ArtifactLease],
@@ -62,7 +94,7 @@ async def export_site(
     *,
     force: bool,
     open_snapshot: Callable[[str, str], AbstractAsyncContextManager[Snapshot]],
-) -> None:
+) -> SiteExportResult:
     """Record each page's sources sequentially and publish the complete site."""
     target = await anyio.to_thread.run_sync(
         partial(site_destination, output, site, force=force)
@@ -136,8 +168,17 @@ async def export_site(
             }
             yield PROVENANCE, (json.dumps(provenance, indent=2) + "\n").encode()
 
-        await anyio.to_thread.run_sync(
+        count, size = await anyio.to_thread.run_sync(
             partial(write_export, target, files(), staging=staging)
+        )
+        return SiteExportResult(
+            site=site.root,
+            output=target.path,
+            pages={
+                page: leases[page].artifact.artifact_revision for page in site.pages
+            },
+            files=count,
+            size=size,
         )
     finally:
         with anyio.CancelScope(shield=True):

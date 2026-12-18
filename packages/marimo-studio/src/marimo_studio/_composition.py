@@ -1917,7 +1917,7 @@ async def export_site(
     command: Sequence[str],
     arguments: Sequence[str] = (),
     environment: Mapping[str, str] | None = None,
-) -> None:
+) -> publication.SiteExportResult:
     """Publish the site's pages with independent recordings for their inputs."""
 
     site = await anyio.to_thread.run_sync(load_site, target)
@@ -1925,7 +1925,7 @@ async def export_site(
     async with AsyncExitStack() as stack:
         leases = await _production_views(stack, site)
 
-        await publication.export_site(
+        return await publication.export_site(
             site,
             leases,
             output,

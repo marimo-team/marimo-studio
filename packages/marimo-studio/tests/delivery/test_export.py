@@ -157,6 +157,17 @@ def test_a_destination_that_holds_or_sits_in_an_export_source_is_refused(
         destination(tmp_path / inside, studio, force=True)
 
 
+def test_a_destination_inside_an_export_source_names_where_to_export(
+    studio: StudioWorkspace, tmp_path: Path
+) -> None:
+    with pytest.raises(ExportError, match="is inside") as refused:
+        destination(
+            tmp_path / "work" / "studio" / "report" / "dist", studio, force=True
+        )
+
+    assert "outside" in refused.value.public_hint
+
+
 def test_a_committed_export_replaces_the_previous_folder(
     studio: StudioWorkspace, tmp_path: Path, filesystem_shape: str
 ) -> None:

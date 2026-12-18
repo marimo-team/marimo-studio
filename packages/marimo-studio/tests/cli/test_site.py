@@ -18,6 +18,7 @@ from marimo_studio._cli.commands import open as open_command
 from marimo_studio._cli.commands import serve as serve_command
 from marimo_studio._cli.main import cli
 from marimo_studio._composition import SiteAssembly, ViewLink
+from marimo_studio._delivery.site import SiteExportResult
 from marimo_studio._upstream.port import Target
 
 
@@ -202,13 +203,16 @@ def test_site_export_reports_the_published_folder(
         force: bool,
         command: tuple[str, ...],
         arguments: tuple[str, ...] = (),
-    ) -> None:
+    ) -> SiteExportResult:
         calls.update(
             target=target,
             output=destination,
             force=force,
             command=command,
             arguments=arguments,
+        )
+        return SiteExportResult(
+            site=folder, output=output, pages={"overview": "rev-1"}, files=3, size=42
         )
 
     monkeypatch.setattr(_composition, "export_site", export_site)
@@ -239,14 +243,17 @@ def test_site_export_reports_the_published_folder(
     if json_output:
         assert json.loads(result.stdout) == {
             "schema": 1,
-            "site": str((folder / "studio.toml").resolve()),
+            "site": str(folder),
             "output": str(output),
+            "entrypoint": str(output / "index.html"),
+            "pages": [{"page": "overview", "revision": "rev-1"}],
+            "files": 3,
+            "bytes": 42,
+            "warnings": [],
         }
     else:
-        assert (
-            f"Exported {(folder / 'studio.toml').resolve()} to {output}"
-            in result.output
-        )
+        assert f"Exported {folder} to {output}" in result.output
+        assert "--bind 127.0.0.1" in result.output
 
 
 @pytest.mark.parametrize("json_output", [False, True], ids=["text", "json"])
