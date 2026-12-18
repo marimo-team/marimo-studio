@@ -62,14 +62,16 @@ def _presentation_build_failures(
     expected_generations: Mapping[str, str] | None = None,
     *,
     prepared: Mapping[str, PreparedViewProject] | None = None,
-) -> dict[str, MarimoStudioError]:
+) -> tuple[dict[str, MarimoStudioError], dict[str, str]]:
+    """Each selected view's build failure, and each view built because its
+    published build was stale, with the revision it published."""
     with capture_presentations(
         studio,
         views,
         prepared=prepared,
         expected_generations=expected_generations,
     ) as snapshot:
-        return dict(snapshot.build_failures)
+        return dict(snapshot.build_failures), dict(snapshot.built)
 
 
 def _page_unavailable(studio: StudioWorkspace, message: str) -> CheckResult:
@@ -157,7 +159,7 @@ def _prepare_validation(
         _published_sites=sites,
     )
     try:
-        build_failures = _presentation_build_failures(
+        build_failures, built = _presentation_build_failures(
             studio,
             selected,
             expected_generations,
@@ -175,6 +177,17 @@ def _prepare_validation(
                 )
             )
     else:
+        static = static.extend(
+            tuple(
+                CheckResult(
+                    f"view-build:{name}",
+                    "pass",
+                    f"Built and published view {name!r} as development revision "
+                    f"{revision}, since its sources changed after its last build",
+                )
+                for name, revision in built.items()
+            )
+        )
         static = static.extend(
             tuple(
                 _page_unavailable(
