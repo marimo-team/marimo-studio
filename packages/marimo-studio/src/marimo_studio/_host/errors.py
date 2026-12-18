@@ -44,11 +44,21 @@ class HostError(Exception):
     """A host call failed."""
 
 
+def described(problem: Problem) -> str:
+    """The problem's status, title, type, and detail as one line."""
+    detail = problem.detail if isinstance(problem.detail, str) else ""
+    # Generated problems carry their type as the struct's tag.
+    kind = getattr(problem, "type", None) or problem.__struct_config__.tag
+    text = f"{problem.status} {problem.title} ({kind})"
+    return f"{text}: {detail}" if detail else text
+
+
 class Rejected(HostError):
-    """The host answered with a problem whose status is below 500."""
+    """The host answered with a problem whose status is below 500. The
+    message carries the problem's status, title, type, and detail."""
 
     def __init__(self, problem: Problem) -> None:
-        super().__init__(f"{problem.status} {problem.title}")
+        super().__init__(described(problem))
         self.problem = problem
 
 
@@ -141,7 +151,7 @@ def problem_error(status: int, content_type: str | None, body: bytes) -> HostErr
             f"The host answered {status} with a {problem.status} problem", problem
         )
     if status >= 500:
-        return Unreachable(f"The host failed with {status} {problem.title}", problem)
+        return Unreachable(f"The host failed with {described(problem)}", problem)
     return Rejected(problem)
 
 

@@ -148,7 +148,7 @@ with that status and emits `notebook-environment-error`.
 | `browser-configuration-too-large` | 3    | Browser export configuration exceeds 16 MiB                                                                                                    |
 | `artifact-integrity-failed`       | 3    | Published files do not match their recorded digests                                                                                            |
 | `prepared-states-invalid`         | 3    | `states.yaml` is invalid or uses view-owned keys                                                                                               |
-| `protocol-error`                  | 6    | Record from marimo or a provider violates its contract                                                                                         |
+| `protocol-error`                  | 6    | marimo refused or failed a call, naming the problem's status, title, type, and detail, or a record violates its contract                       |
 | `dependency-error`                | 7    | Notebook environment could not be prepared                                                                                                     |
 | `invalid-inspection-request`      | 2    | `notebook inspect` received an invalid `--limit`, `--cell`, or `--context`                                                                     |
 | `usage-error`                     | 2    | Invalid CLI arguments or options                                                                                                               |

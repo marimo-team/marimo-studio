@@ -35,7 +35,7 @@ from marimo_studio._notebook.records import (
     ValueRequest,
 )
 from marimo_studio._protocol import protocol
-from marimo_studio._upstream.port import Snapshot, UpstreamHost
+from marimo_studio._upstream.port import Snapshot, UpstreamHost, until_ready
 from marimo_studio.errors import (
     ConfigurationError,
     ProtocolError,
@@ -116,9 +116,7 @@ class _Run:
             not isinstance(message.runtime.state, protocol.RuntimeEnded)
             for message in runtimes
         ):
-            await self._upstream.start_runtime(
-                notebook_id, protocol.StartRuntimeRequest(), new_shared_key()
-            )
+            await self._start(notebook_id)
             cells = _ordered(snapshot)
             if cells:
                 run = await self._upstream.run(
@@ -142,6 +140,28 @@ class _Run:
         for run_id in pending:
             await self._upstream.follow_run(notebook_id, run_id)
         return await self._upstream.notebook(notebook_id)
+
+    async def _start(self, notebook_id: protocol.NotebookId) -> None:
+        """Start the notebook's runtime and wait until it is `ready`. A host
+        that prepares the notebook's environment first, such as marimo's
+        `--sandbox`, keeps it `starting` until then and refuses runs."""
+        # The stream stays open across the start, so the runtime's events
+        # after it reach `until_ready`.
+        async with self._upstream.events(notebook_id, kinds=("runtime",)) as frames:
+            async for frame in frames:
+                if frame.event == "ready":
+                    break
+            start = await self._upstream.start_runtime(
+                notebook_id, protocol.StartRuntimeRequest(), new_shared_key()
+            )
+            if start.runtime.notebook_id != notebook_id:
+                raise ProtocolError(
+                    "The marimo host started the runtime for another notebook, "
+                    f"{start.runtime.notebook_id}"
+                )
+            failure = await until_ready(frames, start.runtime)
+        if failure is not None:
+            raise ProtocolError(f"The notebook's runtime did not start: {failure}")
 
 
 def _ordered(snapshot: Snapshot) -> tuple[protocol.Cell, ...]:
