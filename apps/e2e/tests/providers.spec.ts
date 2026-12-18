@@ -52,6 +52,37 @@ test.describe("server host", { tag: "@providers" }, () => {
   }
 });
 
+test.describe("phone screen", { tag: "@providers" }, () => {
+  for (const provider of PROVIDERS) {
+    for (const colorScheme of ["light", "dark"] as const) {
+      test(`a ${provider} view from its starter fits a 390 px screen in ${colorScheme} mode`, async ({
+        starters,
+        sessionViews,
+      }) => {
+        skipUnavailable(starters, provider);
+        const page = await sessionViews.context.newPage();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.emulateMedia({ colorScheme });
+        await page.goto(sessionViews.url(provider));
+
+        await showsResults(page, provider);
+        // The fixture's wide chart and table are what push a page sideways.
+        for (const name of ["trend", "readings"]) {
+          const host = page.locator(cell(name));
+          if ((await host.count()) > 0) {
+            await expect(host.first()).toHaveAttribute("data-state", "ready");
+          }
+        }
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(overflow).toBeLessThanOrEqual(0);
+        await page.close();
+      });
+    }
+  }
+});
+
 test.describe("snapshot host", { tag: "@providers" }, () => {
   for (const provider of PROVIDERS) {
     test(`an exported ${provider} view from its starter shows its results`, async ({

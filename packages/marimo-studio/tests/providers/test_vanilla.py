@@ -277,8 +277,8 @@ def test_vanilla_rejects_nested_projection_hosts(tmp_path: Path) -> None:
     source = project.root / "index.html"
     source.write_text(
         source.read_text().replace(
-            '<section class="grid gap-6"',
-            '<section mo-value="a" class="grid gap-6"',
+            '<section class="view-results"',
+            '<section mo-value="a" class="view-results"',
         ),
         encoding="utf-8",
     )
