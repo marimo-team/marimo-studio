@@ -144,7 +144,7 @@ test("each source shares one connection across its hosts and API and owns its re
       output.removeAttribute("source");
       value.setAttribute("mo-source", "missing");
       await vi.waitFor(() =>
-        expect(readiness.diagnostics()).toMatchObject([
+        expect(readiness.diagnostics().filter(({ scope }) => scope !== "runtime")).toMatchObject([
           { scope: "cell", code: "unknown-source", source: "missing" },
           { scope: "output", code: "source-required" },
           { scope: "value", code: "unknown-source", source: "missing" },

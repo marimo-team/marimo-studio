@@ -10,13 +10,22 @@ import anyio
 import click
 
 from marimo_studio import _composition
-from marimo_studio._cli.diagnostics import json_option
+from marimo_studio._cli.diagnostics import diagnostics, json_option
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.options import MarimoCommand, marimo_option
 from marimo_studio._cli.output import echo_json, render_served, render_site
 from marimo_studio._cli.signals import until_signal
 from marimo_studio._composition import compose_host
 from marimo_studio._serving import serving
+
+ATTACHED_CONTROLS = (
+    "Controls are read-only and show the value their cell rendered with: "
+    "the attached marimo host gives Studio no editor credential to read or "
+    "change them."
+)
+ATTACHED_CONTROLS_HINT = (
+    "Stop that host and rerun this command to let Studio start marimo."
+)
 
 
 @click.command("open", cls=MarimoCommand)
@@ -216,6 +225,7 @@ async def _serve(
     arguments: tuple[str, ...],
     output: Literal["text", "demo", "json"],
 ) -> None:
+    stream = diagnostics()
     async with (
         until_signal() as interrupt,
         compose_host(
@@ -223,6 +233,7 @@ async def _serve(
         ) as assembly,
     ):
         await anyio.to_thread.run_sync(assembly.record.write)
+        attached = assembly.notebook is None and not assembly.controls
         if output == "demo":
             click.echo(f"Open Studio at {assembly.studio}")
             click.echo("Press Ctrl+C to stop. Your edits stay in studio-demo/.")
@@ -241,13 +252,16 @@ async def _serve(
                     ],
                 }
             )
-        else:
-            if assembly.notebook is None and not assembly.controls:
-                click.echo(
-                    "Controls are read-only on the attached marimo host. "
-                    "Stop that host and rerun this command to let Studio start marimo.",
-                    err=True,
+            if attached:
+                stream.emit(
+                    code="controls-read-only",
+                    message=ATTACHED_CONTROLS,
+                    severity="warning",
+                    details={"hint": ATTACHED_CONTROLS_HINT},
                 )
+        else:
+            if attached:
+                click.echo(f"{ATTACHED_CONTROLS} {ATTACHED_CONTROLS_HINT}", err=True)
             render_served(
                 assembly.url,
                 assembly.record.path,

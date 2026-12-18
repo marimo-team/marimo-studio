@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "vite-plus/test";
 
 import { Connection } from "../src/Connection.ts";
 import { Readiness } from "../src/Readiness.ts";
-import { fakeConnection, fakeHost, pageLayer, snapshot } from "./fake-notebook.ts";
+import { fakeConnection, fakeHost, notebook, pageLayer, snapshot } from "./fake-notebook.ts";
 
 /** Wait for every task already queued, such as a release's close. */
 const tasks = () =>
@@ -74,5 +74,31 @@ describe("the page's connection", () => {
     await tasks();
 
     expect(rejections).toEqual([]);
+  });
+
+  test("a live notebook whose controls the page cannot read carries a warning", async () => {
+    const readiness = new Readiness(document.createElement("html"));
+    const lease = fakeConnection(readiness).hold();
+    const host = fakeHost(lease);
+    await host.connected();
+    await host.send(...snapshot());
+    await readiness.ready();
+
+    expect(readiness.diagnostics()).toEqual([
+      expect.objectContaining({ code: "controls-unread", severity: "warning", scope: "runtime" }),
+    ]);
+    lease.release();
+  });
+
+  test("a live notebook that offers widget reads carries no warning", async () => {
+    const readiness = new Readiness(document.createElement("html"));
+    const lease = fakeConnection(readiness).hold();
+    const host = fakeHost(lease);
+    await host.connected();
+    await host.send(...snapshot({ operations: [...notebook.operations, "studio.widget.read"] }));
+    await readiness.ready();
+
+    expect(readiness.diagnostics()).toEqual([]);
+    lease.release();
   });
 });

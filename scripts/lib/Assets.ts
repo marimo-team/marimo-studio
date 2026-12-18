@@ -38,7 +38,7 @@ export interface Budgets {
 const KiB = 1024;
 
 /**
- * The page runtime measured 432.2 KiB and 141.3 KiB gzip on first load, most
+ * The page runtime measured 466.0 KiB and 156.1 KiB gzip on first load, most
  * of it Effect's schema, HTTP API client, and stream modules and the host
  * protocol's schemas. The snapshot and browser hosts, render hosts with pdf.js, and the Arrow
  * decoder load on demand. The shell measured 706 KiB and
@@ -54,7 +54,7 @@ const KiB = 1024;
  */
 export const budgets: Budgets = {
   entries: {
-    "runtime.js": { raw: 476 * KiB, gzip: 156 * KiB },
+    "runtime.js": { raw: 516 * KiB, gzip: 172 * KiB },
     "studio.js": { raw: 800 * KiB, gzip: 240 * KiB },
     "dock.js": { raw: 168 * KiB, gzip: 50 * KiB },
   },

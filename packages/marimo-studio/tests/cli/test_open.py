@@ -504,6 +504,19 @@ async def test_open_reports_read_only_controls_when_attaching(
                 if as_json:
                     served = await result_of(process)
                     assert served["controls"] is False
+                    assert process.stderr is not None
+                    lines = b""
+                    async for chunk in process.stderr:
+                        lines += chunk
+                        if b"controls-read-only" in lines and lines.endswith(b"\n"):
+                            break
+                    (warning,) = [
+                        event
+                        for event in map(json.loads, lines.decode().splitlines())
+                        if event["code"] == "controls-read-only"
+                    ]
+                    assert warning["severity"] == "warning"
+                    assert "let Studio start" in warning["details"]["hint"]
                 else:
                     assert process.stderr is not None
                     output = b""

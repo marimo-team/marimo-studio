@@ -156,6 +156,11 @@ Informational diagnostics: `next-command` suggests a follow-up command,
 `heartbeat` reports ongoing work, and `process-output` relays child process
 output.
 
+`open --json` emits a `controls-read-only` warning after its links when it
+attached to a marimo host that gives Studio no editor credential. Pages then
+show controls read-only, at the value their cell rendered with, and
+`details.hint` says how to let Studio start marimo.
+
 ## Validation codes
 
 `validate` emits each issue on stderr with `status` set to `"fail"` or
