@@ -221,7 +221,14 @@ class WorkspaceApi:
             await send_problem(send, workspace.InvalidRequestProblem(detail=str(error)))
             return
         except (MarimoStudioError, HostError) as error:
-            await send_problem(send, problem_for(error))
+            problem = problem_for(error)
+            if operation in self._reads and isinstance(
+                problem, workspace.ConflictProblem
+            ):
+                # A read declares no conflict. What it asks for is not
+                # available in the workspace as it stands.
+                problem = workspace.NotFoundProblem(detail=problem.detail)
+            await send_problem(send, problem)
             return
         await _send(send, answer)
 

@@ -48,8 +48,7 @@ export const Diagnostic = ({
       {location}
       <p className="studio-diagnostic-hint">
         <strong>What you can do</strong>
-        {diagnostic.hint ||
-          "Review the technical details and the terminal running Studio, then save again."}
+        {diagnostic.hint || "Review the technical details and the terminal running Studio."}
       </p>
       <details className="studio-diagnostic-details">
         <summary>Technical details</summary>

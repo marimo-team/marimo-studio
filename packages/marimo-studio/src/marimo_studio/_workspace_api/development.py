@@ -236,6 +236,11 @@ class Development:
             return None
         return tuple(view.documents.values()), view.diagnostics
 
+    def root(self, name: str) -> Path | None:
+        """The project folder of view `name`, or None for no such view."""
+        view = self._views.get(name)
+        return None if view is None else view.project.root
+
     def label(self, name: str, path: PurePosixPath) -> str | None:
         view = self._views.get(name)
         document = None if view is None else view.documents.get(path)

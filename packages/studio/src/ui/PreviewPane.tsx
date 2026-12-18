@@ -36,6 +36,15 @@ const statusOf = (
       retry: true,
     };
   }
+  if (build.kind === "removed") {
+    return {
+      kind: "failed",
+      heading: "The view's folder was removed",
+      message: relationship(build, view.revision !== null),
+      diagnostics: State.diagnostics(build),
+      retry: false,
+    };
+  }
   if (build.kind === "failed") {
     return {
       kind: "failed",

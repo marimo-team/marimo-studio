@@ -88,6 +88,11 @@ the previous preview visible and offers a retry. See the
 [live editing model](../testing.md#live-editing) for the orderings the
 tests explore.
 
+A build whose diagnostics include `view-project-missing` shows its view as
+**Removed from disk** in place of a failed build. The shell reads only a
+failed connection as **Studio could not reach its server**. Any other answer
+it cannot read names its HTTP status.
+
 ## The dock in marimo's editor
 
 `src/Dock.ts` is the dock that marimo's editor page loads when Studio runs

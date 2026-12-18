@@ -135,7 +135,12 @@ export type BuildStatus =
   | { readonly kind: "unbuilt" }
   | { readonly kind: "running" }
   | { readonly kind: "succeeded"; readonly diagnostics: ReadonlyArray<Diagnostic> }
-  | { readonly kind: "failed"; readonly diagnostics: ReadonlyArray<Diagnostic> };
+  | { readonly kind: "failed"; readonly diagnostics: ReadonlyArray<Diagnostic> }
+  /** The view's project folder was removed from disk. */
+  | { readonly kind: "removed"; readonly diagnostics: ReadonlyArray<Diagnostic> };
+
+/** The build diagnostic of a view whose project folder was removed. */
+export const VIEW_PROJECT_MISSING = "view-project-missing";
 
 export function buildStatus(build: Build | undefined): BuildStatus {
   if (build === undefined) {
@@ -145,6 +150,9 @@ export function buildStatus(build: Build | undefined): BuildStatus {
   if (state.status === "running") {
     return { kind: "running" };
   }
+  if (state.diagnostics.some(({ code }) => code === VIEW_PROJECT_MISSING)) {
+    return { kind: "removed", diagnostics: state.diagnostics };
+  }
   return { kind: state.outcome.kind, diagnostics: state.diagnostics };
 }
 
@@ -153,7 +161,7 @@ export function buildStatus(build: Build | undefined): BuildStatus {
  * succeeded build can still report warnings.
  */
 export function diagnostics(status: BuildStatus, path?: string): ReadonlyArray<Diagnostic> {
-  if (status.kind !== "failed" && status.kind !== "succeeded") {
+  if (status.kind === "unbuilt" || status.kind === "running") {
     return [];
   }
   const matching =

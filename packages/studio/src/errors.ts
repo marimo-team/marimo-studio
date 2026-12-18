@@ -6,6 +6,7 @@
 import * as Client from "@marimo-studio/notebook/Client";
 import * as Problems from "@marimo-team/host-protocol/Problems";
 import { Cause, Option, Schema } from "effect";
+import { HttpClientError } from "effect/http";
 
 import type * as Workspace from "./Workspace.ts";
 
@@ -13,8 +14,9 @@ const isProblem = Schema.is(Problems.UnknownProblem);
 const isClientError = Schema.is(Client.ClientError);
 
 const UNREACHABLE = "Studio could not reach its server.";
+const UNREADABLE = "Studio received an answer it could not read.";
 
-/** How `error` reads to the author. */
+/** How `error` reads to the author. Only a failed connection reads as an unreachable server. */
 export function describe(error: Workspace.StreamError): string {
   if (isProblem(error)) {
     return error.detail ?? error.title;
@@ -22,18 +24,21 @@ export function describe(error: Workspace.StreamError): string {
   if (isClientError(error)) {
     return error.message;
   }
-  if (Schema.isSchemaError(error)) {
-    return "Studio received an answer it could not read.";
+  if (HttpClientError.isHttpClientError(error)) {
+    const { reason } = error;
+    if (reason._tag === "TransportError") {
+      return UNREACHABLE;
+    }
+    return "response" in reason && reason.response !== undefined
+      ? `Studio's server answered with HTTP ${reason.response.status}, which this page could not read.`
+      : UNREADABLE;
   }
-  return UNREACHABLE;
+  return UNREADABLE;
 }
 
-/**
- * How a failed request reads to the author. A defect or an interruption reads
- * as an unreachable server.
- */
+/** How a failed request reads to the author. A defect reads as an unreadable answer. */
 export const describeCause = (cause: Cause.Cause<Workspace.StreamError>): string =>
-  Option.match(Cause.findErrorOption(cause), { onNone: () => UNREACHABLE, onSome: describe });
+  Option.match(Cause.findErrorOption(cause), { onNone: () => UNREADABLE, onSome: describe });
 
 /** Whether `cause` says the Studio session ended. */
 export const isUnauthorized = (cause: Cause.Cause<Workspace.StreamError>): boolean =>

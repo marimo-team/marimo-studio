@@ -507,6 +507,36 @@ describe("builds", () => {
     expect(screen.queryByTitle("report view")).toBeNull();
   });
 
+  test("a view whose folder was removed says so and how to bring it back", async () => {
+    const removed = build({
+      state: {
+        status: "completed",
+        completed_at: "2026-11-23T12:01:01Z",
+        outcome: { kind: "failed" },
+        diagnostics: [
+          {
+            code: "view-project-missing",
+            severity: "error",
+            message: "View 'report' has no project folder. studio/sales/report was removed.",
+            hint: "Run `marimo-studio view create report` to start the view again.",
+            source: null,
+          },
+        ],
+      },
+    });
+    const shell = await open({ views: [report, draft], builds: [removed] });
+    await answerLaunch(shell, "report");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The view's folder was removed");
+    expect(alert).toHaveTextContent("marimo-studio view create report");
+    expect(alert).not.toHaveTextContent("could not reach");
+    fireEvent.click(screen.getByLabelText("Switch view: report"));
+    const list = screen.getByRole("group", { name: "Views" });
+    expect(
+      within(list).getByRole("button", { name: "report, default" }),
+    ).toHaveAccessibleDescription("vanilla Removed from disk sha256:5d2e0c11");
+  });
+
   test("a failed build keeps the last preview and opens the document it names in Source", async () => {
     const shell = await open({
       views: [report],

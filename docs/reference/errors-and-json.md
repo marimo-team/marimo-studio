@@ -113,44 +113,45 @@ with that status and emits `notebook-environment-error`.
 
 ## Command errors
 
-| Code                              | Exit | Condition                                                                                                        |
-| --------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------- |
-| `configuration-error`             | 3    | Invalid configuration, `view.toml`, or file budget                                                               |
-| `notebook-source-error`           | 3    | Notebook is not readable marimo source (`details.source` gives the line)                                         |
-| `view-project-error`              | 3    | View project or build breaks the view contract (carries the first diagnostic)                                    |
-| `view-not-found`                  | 3    | View does not exist (`details.available_views` lists existing views)                                             |
-| `view-exists`                     | 3    | A view or directory already uses that name                                                                       |
-| `invalid-view-name`               | 3    | View name breaks [naming rules](limits.md#names-and-files)                                                       |
-| `last-view`                       | 3    | Removing the view would leave zero views                                                                         |
-| `view-in-use`                     | 3    | Another process holds an artifact lease (`details.processes` lists PIDs)                                         |
-| `view-rename-error`               | 3    | View directory could not move                                                                                    |
-| `view-deletion-error`             | 3    | View removal failed or left files (`details.recovery` or `details.cleanup` names the path)                       |
-| `view-generation-conflict`        | 3    | View changed since it was read (`transient: true`)                                                               |
-| `workspace-generation-conflict`   | 3    | View catalog changed since it was read (`transient: true`)                                                       |
-| `workspace-mutation-incomplete`   | 3    | Catalog mutation did not finish cleanly (`details.recovery` names the recovery path)                             |
-| `workspace-not-initialized`       | 3    | Notebook is configured and needs its first view                                                                  |
-| `publication-held`                | 3    | Active publication hold blocks builds (`details` holds `owner` and `expiry`)                                     |
-| `provider-not-found`              | 3    | No installed provider has that key                                                                               |
-| `starter-not-found`               | 3    | No installed starter has that ID                                                                                 |
-| `source-not-found`                | 3    | View has no such source document                                                                                 |
-| `source-read-only`                | 3    | Provider marks the document read-only                                                                            |
-| `source-conflict`                 | 3    | Document changed since it was read (`details.revision` holds the current revision)                               |
-| `invalid-source-encoding`         | 3    | Document is not valid UTF-8                                                                                      |
-| `invalid-source-content`          | 3    | Content breaks the document's validation rules                                                                   |
-| `source-too-large`                | 3    | Document exceeds 64 MiB                                                                                          |
-| `runtime-timeout`                 | 3    | Notebook run and reads exceeded `--runtime-timeout`                                                              |
-| `host-startup-error`              | 3    | Managed marimo host failed to launch or serve its catalog (`details.cause`, optional `host_code`, `host_status`) |
-| `no-host-record`                  | 3    | `--marimo` published no discovery record within 60 seconds (`details.command`, `cause`)                          |
-| `host-stopped`                    | 3    | The marimo host `open` serves stopped (`details.notebook`, `started` says whether `open` started it)             |
-| `export-error`                    | 3    | Export failed (`details.code` refines the cause in [Export codes](#export-codes))                                |
-| `browser-configuration-too-large` | 3    | Browser export configuration exceeds 16 MiB                                                                      |
-| `artifact-integrity-failed`       | 3    | Published files do not match their recorded digests                                                              |
-| `prepared-states-invalid`         | 3    | `states.yaml` is invalid or uses view-owned keys                                                                 |
-| `protocol-error`                  | 6    | Record from marimo or a provider violates its contract                                                           |
-| `dependency-error`                | 7    | Notebook environment could not be prepared                                                                       |
-| `invalid-inspection-request`      | 2    | `notebook inspect` received an invalid `--limit`, `--cell`, or `--context`                                       |
-| `usage-error`                     | 2    | Invalid CLI arguments or options                                                                                 |
-| `interrupted`                     | 130  | Command interrupted by signal                                                                                    |
+| Code                              | Exit | Condition                                                                                                          |
+| --------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------ |
+| `configuration-error`             | 3    | Invalid configuration, `view.toml`, or file budget                                                                 |
+| `notebook-source-error`           | 3    | Notebook is not readable marimo source (`details.source` gives the line)                                           |
+| `view-project-error`              | 3    | View project or build breaks the view contract (carries the first diagnostic)                                      |
+| `view-not-found`                  | 3    | View does not exist (`details.available_views` lists existing views)                                               |
+| `view-project-missing`            | 3    | A view the notebook names has no project folder (`details.path`). Run `view create VIEW` or choose another default |
+| `view-exists`                     | 3    | A view or directory already uses that name                                                                         |
+| `invalid-view-name`               | 3    | View name breaks [naming rules](limits.md#names-and-files)                                                         |
+| `last-view`                       | 3    | Removing the view would leave zero views                                                                           |
+| `view-in-use`                     | 3    | Another process holds an artifact lease (`details.processes` lists PIDs)                                           |
+| `view-rename-error`               | 3    | View directory could not move                                                                                      |
+| `view-deletion-error`             | 3    | View removal failed or left files (`details.recovery` or `details.cleanup` names the path)                         |
+| `view-generation-conflict`        | 3    | View changed since it was read (`transient: true`)                                                                 |
+| `workspace-generation-conflict`   | 3    | View catalog changed since it was read (`transient: true`)                                                         |
+| `workspace-mutation-incomplete`   | 3    | Catalog mutation did not finish cleanly (`details.recovery` names the recovery path)                               |
+| `workspace-not-initialized`       | 3    | Notebook is configured and needs its first view                                                                    |
+| `publication-held`                | 3    | Active publication hold blocks builds (`details` holds `owner` and `expiry`)                                       |
+| `provider-not-found`              | 3    | No installed provider has that key                                                                                 |
+| `starter-not-found`               | 3    | No installed starter has that ID                                                                                   |
+| `source-not-found`                | 3    | View has no such source document                                                                                   |
+| `source-read-only`                | 3    | Provider marks the document read-only                                                                              |
+| `source-conflict`                 | 3    | Document changed since it was read (`details.revision` holds the current revision)                                 |
+| `invalid-source-encoding`         | 3    | Document is not valid UTF-8                                                                                        |
+| `invalid-source-content`          | 3    | Content breaks the document's validation rules                                                                     |
+| `source-too-large`                | 3    | Document exceeds 64 MiB                                                                                            |
+| `runtime-timeout`                 | 3    | Notebook run and reads exceeded `--runtime-timeout`                                                                |
+| `host-startup-error`              | 3    | Managed marimo host failed to launch or serve its catalog (`details.cause`, optional `host_code`, `host_status`)   |
+| `no-host-record`                  | 3    | `--marimo` published no discovery record within 60 seconds (`details.command`, `cause`)                            |
+| `host-stopped`                    | 3    | The marimo host `open` serves stopped (`details.notebook`, `started` says whether `open` started it)               |
+| `export-error`                    | 3    | Export failed (`details.code` refines the cause in [Export codes](#export-codes))                                  |
+| `browser-configuration-too-large` | 3    | Browser export configuration exceeds 16 MiB                                                                        |
+| `artifact-integrity-failed`       | 3    | Published files do not match their recorded digests                                                                |
+| `prepared-states-invalid`         | 3    | `states.yaml` is invalid or uses view-owned keys                                                                   |
+| `protocol-error`                  | 6    | Record from marimo or a provider violates its contract                                                             |
+| `dependency-error`                | 7    | Notebook environment could not be prepared                                                                         |
+| `invalid-inspection-request`      | 2    | `notebook inspect` received an invalid `--limit`, `--cell`, or `--context`                                         |
+| `usage-error`                     | 2    | Invalid CLI arguments or options                                                                                   |
+| `interrupted`                     | 130  | Command interrupted by signal                                                                                      |
 
 Informational diagnostics: `next-command` suggests a follow-up command,
 `heartbeat` reports ongoing work, and `process-output` relays child process
@@ -197,43 +198,44 @@ Builds record diagnostics shown in `view inspect` and the Studio shell's Code
 pane. A failed `view build` exits with `view-project-error` carrying the first
 error diagnostic.
 
-| Code                                                                                            | Condition                                                                       |
-| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `provider-unavailable`                                                                          | Provider is missing a required tool or not installed                            |
-| `provider-inspection-failed`, `provider-snapshot-inspection-failed`, `source-inspection-failed` | Project inspection failed                                                       |
-| `provider-build-failed`                                                                         | Provider build failed                                                           |
-| `provider-options-invalid`                                                                      | `[options]` in `view.toml` holds an undeclared or invalid option                |
-| `provider-error`                                                                                | Provider raised `ProviderError` with default code                               |
-| `view-manifest-invalid`                                                                         | `view.toml` violates schema 2                                                   |
-| `view-build-failed`, `view-unbuilt`                                                             | View has no successful published build                                          |
-| `build-input-invalid`, `build-input-missing`                                                    | Declared build input is invalid or missing                                      |
-| `source-document-invalid`                                                                       | Source document breaks format rules                                             |
-| `project-changing`                                                                              | Writes kept landing while Studio copied the project. Build again once they stop |
-| `project-snapshot-changed`                                                                      | Inputs changed between `view inspect` and the build of that inspection          |
-| `project-snapshot-failed`                                                                       | Studio could not copy a declared build input                                    |
-| `publication-held`                                                                              | Active publication hold blocks replacement publication                          |
-| `build-cancelled`, `build-interrupted`                                                          | Build cancelled by a newer build or shutdown                                    |
-| `artifact-document-missing`, `artifact-validation-failed`, `artifact-publication-failed`        | Built page failed publication validation                                        |
-| `build-diagnostics-truncated`                                                                   | Warning: build kept the first 512 diagnostics                                   |
-| `projection-site-reserved`                                                                      | Authored source sets reserved `data-marimo-studio-site`                         |
-| `projection-kind-conflict`                                                                      | Single element declares two host kinds                                          |
-| `projection-host-nested`                                                                        | Host nested inside another host                                                 |
-| `projection-render-invalid`                                                                     | Render host sets `value`, `accept`, or `data-marimo-allow`, or invalid path     |
-| `projection-target-missing`                                                                     | Host omits or blanks its target attribute                                       |
-| `projection-wildcard-invalid`                                                                   | `data-marimo-allow` holds a value other than `*`                                |
-| `projection-accept-invalid`, `output-accept-conflict`                                           | Invalid `accept` list, or conflicting lists on one output target                |
-| `projection-site-missing`                                                                       | Warning: site declared during inspection is missing from built HTML             |
-| `projection-host-inline`                                                                        | Quarto `cell` or `output` shortcode placed inside a paragraph                   |
-| `prepared-states-invalid`                                                                       | `states.yaml` is invalid or sets view-owned keys                                |
-| `view-values-invalid`                                                                           | `view.toml` declares invalid values, transforms, or rules                       |
-| `value-undeclared`                                                                              | Host or render names a value neither declared nor a valid selector              |
-| `value-not-acceptable`                                                                          | Host or render accept list shares no entry with a declared value's `accept`     |
-| `pixi-environment-unavailable`                                                                  | Notebook pixi script environment could not be installed                         |
-| `render-unknown`, `renderer-missing`                                                            | Render host names no declared render, or provider lacks `render()`              |
-| `render-input-unavailable`, `render-value-not-json`, `render-target-not-allowed`                | Render read an unavailable or disallowed result                                 |
-| `render-values-too-large`, `render-outputs-too-large`, `render-too-large`                       | Render inputs or output files exceed budgets                                    |
-| `render-failed`, `render-results-unavailable`                                                   | The provider failed to render the file or could not read its inputs             |
-| `render-regions-invalid`, `render-regions-limited`                                              | Render regions broke validation rules or exceeded 4,096 regions                 |
+| Code                                                                                            | Condition                                                                                       |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `provider-unavailable`                                                                          | Provider is missing a required tool or not installed                                            |
+| `provider-inspection-failed`, `provider-snapshot-inspection-failed`, `source-inspection-failed` | Project inspection failed                                                                       |
+| `provider-build-failed`                                                                         | Provider build failed                                                                           |
+| `provider-options-invalid`                                                                      | `[options]` in `view.toml` holds an undeclared or invalid option                                |
+| `provider-error`                                                                                | Provider raised `ProviderError` with default code                                               |
+| `view-manifest-invalid`                                                                         | `view.toml` violates schema 2                                                                   |
+| `view-build-failed`, `view-unbuilt`                                                             | View has no successful published build                                                          |
+| `build-input-invalid`, `build-input-missing`                                                    | Declared build input is invalid or missing                                                      |
+| `source-document-invalid`                                                                       | Source document breaks format rules                                                             |
+| `project-changing`                                                                              | Writes kept landing while Studio copied the project. Build again once they stop                 |
+| `view-project-missing`                                                                          | The view's project folder was removed. The Studio shell shows the view as **Removed from disk** |
+| `project-snapshot-changed`                                                                      | Inputs changed between `view inspect` and the build of that inspection                          |
+| `project-snapshot-failed`                                                                       | Studio could not copy a declared build input                                                    |
+| `publication-held`                                                                              | Active publication hold blocks replacement publication                                          |
+| `build-cancelled`, `build-interrupted`                                                          | Build cancelled by a newer build or shutdown                                                    |
+| `artifact-document-missing`, `artifact-validation-failed`, `artifact-publication-failed`        | Built page failed publication validation                                                        |
+| `build-diagnostics-truncated`                                                                   | Warning: build kept the first 512 diagnostics                                                   |
+| `projection-site-reserved`                                                                      | Authored source sets reserved `data-marimo-studio-site`                                         |
+| `projection-kind-conflict`                                                                      | Single element declares two host kinds                                                          |
+| `projection-host-nested`                                                                        | Host nested inside another host                                                                 |
+| `projection-render-invalid`                                                                     | Render host sets `value`, `accept`, or `data-marimo-allow`, or invalid path                     |
+| `projection-target-missing`                                                                     | Host omits or blanks its target attribute                                                       |
+| `projection-wildcard-invalid`                                                                   | `data-marimo-allow` holds a value other than `*`                                                |
+| `projection-accept-invalid`, `output-accept-conflict`                                           | Invalid `accept` list, or conflicting lists on one output target                                |
+| `projection-site-missing`                                                                       | Warning: site declared during inspection is missing from built HTML                             |
+| `projection-host-inline`                                                                        | Quarto `cell` or `output` shortcode placed inside a paragraph                                   |
+| `prepared-states-invalid`                                                                       | `states.yaml` is invalid or sets view-owned keys                                                |
+| `view-values-invalid`                                                                           | `view.toml` declares invalid values, transforms, or rules                                       |
+| `value-undeclared`                                                                              | Host or render names a value neither declared nor a valid selector                              |
+| `value-not-acceptable`                                                                          | Host or render accept list shares no entry with a declared value's `accept`                     |
+| `pixi-environment-unavailable`                                                                  | Notebook pixi script environment could not be installed                                         |
+| `render-unknown`, `renderer-missing`                                                            | Render host names no declared render, or provider lacks `render()`                              |
+| `render-input-unavailable`, `render-value-not-json`, `render-target-not-allowed`                | Render read an unavailable or disallowed result                                                 |
+| `render-values-too-large`, `render-outputs-too-large`, `render-too-large`                       | Render inputs or output files exceed budgets                                                    |
+| `render-failed`, `render-results-unavailable`                                                   | The provider failed to render the file or could not read its inputs                             |
+| `render-regions-invalid`, `render-regions-limited`                                              | Render regions broke validation rules or exceeded 4,096 regions                                 |
 
 Built-in provider codes:
 
