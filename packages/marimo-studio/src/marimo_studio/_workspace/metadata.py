@@ -115,6 +115,12 @@ def _plain(value: object) -> object:
     return unwrap() if callable(unwrap) else value
 
 
+def script_metadata_source(path: Path, source: str) -> TOMLDocument | None:
+    """Return the PEP 723 document of `source`, the text of the notebook at
+    `path`."""
+    return _document(source, path)
+
+
 def read_notebook_metadata(path: Path) -> TOMLDocument | None:
     """Return a notebook's PEP 723 document."""
     return _document(_read_source(path), path)

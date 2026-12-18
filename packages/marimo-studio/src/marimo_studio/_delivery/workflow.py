@@ -27,7 +27,10 @@ from marimo_studio._delivery.pages.assets import (
     browser_assets_path,
     validate_browser_sources,
 )
-from marimo_studio._delivery.pages.browser import BrowserWheel
+from marimo_studio._delivery.pages.browser import (
+    BrowserWheel,
+    check_browser_requirements,
+)
 from marimo_studio._delivery.pages.browser import configuration as browser_configuration
 from marimo_studio._delivery.progress import (
     StaticExportProgress,
@@ -107,6 +110,12 @@ async def export_view(
         partial(destination, output, studio, force=force)
     )
     project = studio.view(view)
+    wheel = None
+    if host == "browser":
+        wheel = await anyio.to_thread.run_sync(
+            lambda: BrowserWheel.read(browser_assets_path())
+        )
+        await anyio.to_thread.run_sync(check_browser_requirements, notebook, wheel)
     step("build_started")
     lease = await run_provider_operation(
         partial(
@@ -117,14 +126,11 @@ async def export_view(
         ),
         discard=lambda built: built.close(),
     )
-    if host == "browser":
+    if wheel is not None:
         try:
             artifact = lease.artifact
             step("build_finished", artifact.artifact_revision)
             step("bundle_started")
-            wheel = await anyio.to_thread.run_sync(
-                lambda: BrowserWheel.read(browser_assets_path())
-            )
             configuration = await anyio.to_thread.run_sync(
                 partial(
                     browser_configuration,

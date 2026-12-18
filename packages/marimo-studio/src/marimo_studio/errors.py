@@ -81,6 +81,41 @@ class ReplacedConfigurationError(ConfigurationError):
         return {"path": str(self.path), "fields": list(self.fields)}
 
 
+class BrowserRequirementError(ConfigurationError):
+    """The notebook pins a package version the browser runtime cannot install.
+
+    ``conflicts`` pairs each requirement with the version the runtime
+    provides.
+    """
+
+    code = "browser-requirement-conflict"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        path: Path,
+        runtime: str,
+        conflicts: tuple[tuple[str, str], ...],
+        hint: str,
+    ) -> None:
+        super().__init__(message)
+        self.path = path
+        self.runtime = runtime
+        self.conflicts = conflicts
+        self.public_hint = hint
+
+    def diagnostic_details(self) -> dict[str, object]:
+        return {
+            "path": str(self.path),
+            "runtime": self.runtime,
+            "conflicts": [
+                {"requirement": requirement, "provided": provided}
+                for requirement, provided in self.conflicts
+            ],
+        }
+
+
 class NotebookSourceError(ConfigurationError):
     """The saved notebook source is not a readable marimo notebook.
 

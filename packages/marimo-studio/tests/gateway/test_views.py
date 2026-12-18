@@ -959,7 +959,10 @@ def in_browser(
     saved: Path,
 ) -> Gateway:
     wheel = BrowserWheel(
-        PurePosixPath("wheels/marimo-0.0.0-py3-none-any.whl"), "https://cdn.test/"
+        PurePosixPath("wheels/marimo-0.0.0-py3-none-any.whl"),
+        "https://cdn.test/",
+        "3.14.0",
+        {},
     )
     site = replace(_site(notebook_id, views, assets), browser=InBrowser(saved, wheel))
     return Gateway(
