@@ -4,16 +4,16 @@ Studio's tests assert behavior through the boundary a consumer uses: a port,
 an HTTP route, a stream, a command, a file, a browser page, or an installed
 package. This page maps each suite to what it protects and how to run it.
 
-| Suite                        | Where                                                                        | Run                                              |
-| ---------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------ |
-| Python unit and contract     | `packages/marimo-studio/tests/` except `distribution/`                       | `node scripts/test-python.ts --profile standard` |
-| Protocol conformance         | `packages/marimo-studio/tests/protocol`, `protocols/studio`                  | `node scripts/protocol.ts check`                 |
-| Live, on pinned marimo hosts | Tests marked `marimo_host`                                                   | `node scripts/test-python.ts --profile live`     |
-| Frontend unit and contract   | `packages/*/tests/`, `apps/browser/tests/`, `apps/e2e/unit/`, `scripts/`     | `pnpm test:frontend`                             |
-| TLA+ model checks            | [Live editing, builds, shown view, grants, streams, controls](#model-checks) | `pnpm --filter @marimo-studio/model-check test`  |
-| Frontend models              | `packages/*/tests/*.system.ts`, `packages/*/tests/*.tear.ts`                 | `pnpm test:tear`                                 |
-| Browser acceptance           | `apps/e2e/tests/*.spec.ts`                                                   | `pnpm e2e`                                       |
-| Distribution                 | `packages/marimo-studio/tests/distribution/`                                 | `pnpm package`                                   |
+| Suite                        | Where                                                                                       | Run                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Python unit and contract     | `packages/marimo-studio/tests/` except `distribution/`                                      | `node scripts/test-python.ts --profile standard` |
+| Protocol conformance         | `packages/marimo-studio/tests/protocol`, `protocols/studio`                                 | `node scripts/protocol.ts check`                 |
+| Live, on pinned marimo hosts | Tests marked `marimo_host`                                                                  | `node scripts/test-python.ts --profile live`     |
+| Frontend unit and contract   | `packages/*/tests/`, `apps/browser/tests/`, `apps/e2e/unit/`, `scripts/`                    | `pnpm test:frontend`                             |
+| TLA+ model checks            | [Live editing, builds, shown view, grants, streams, controls, header writes](#model-checks) | `pnpm --filter @marimo-studio/model-check test`  |
+| Frontend models              | `packages/*/tests/*.system.ts`, `packages/*/tests/*.tear.ts`                                | `pnpm test:tear`                                 |
+| Browser acceptance           | `apps/e2e/tests/*.spec.ts`                                                                  | `pnpm e2e`                                       |
+| Distribution                 | `packages/marimo-studio/tests/distribution/`                                                | `pnpm package`                                   |
 
 ## Python profiles
 
@@ -187,7 +187,8 @@ fails with the counterexample it reported.
 Run the [TLA+](https://lamport.azurewebsites.net/tla/tla.html) models when
 changing how Studio saves edits, builds and publishes views, picks the view
 the shell shows, replaces a preview, narrows a grant after a failed build,
-follows a notebook stream, or shows a control's value. The
+follows a notebook stream, shows a control's value, or writes a notebook's
+header beside marimo's editor. The
 [tla](https://github.com/aidenybai/tla-ts) checker runs on Node and explores
 every order of actions within each model's bounds. `pnpm test:frontend`
 runs every model in `tests/model-check/` in CI.
@@ -322,6 +323,20 @@ Each action names the code it stands for. When a change touches
 skill to bring the model in line and check it again. `pnpm --filter
 @marimo-studio/model-check model` runs the checker on its own and prints a
 counterexample as a numbered list of states.
+
+### Header writes beside marimo's editor
+
+[`NotebookWatch.tla`](../tests/model-check/NotebookWatch.tla) models a
+notebook open in marimo's editor while `view create`, `view default`, or a
+rename or removal of the default view rewrites its script header. `Mode`
+picks marimo with or without `--watch`, and `Guard` the check Studio ships,
+which writes only while the host's `etag` equals its `saved_etag`.
+`CellEditNotLost` requires every cell edit to survive. The
+[test](../tests/model-check/notebook-watch.test.ts) shows that without
+`--watch` nothing is lost, that without the check `--watch` reloads over an
+unsaved edit, and that with the check only an edit typed between Studio's
+write and marimo's reload is lost, which Studio cannot close because marimo
+owns its watcher.
 
 ### Controls
 
