@@ -142,7 +142,7 @@ def problem_error(status: int, content_type: str | None, body: bytes) -> HostErr
     unknown.
     """
     if status == 401:
-        return Unauthorized("The host refused Studio's token")
+        return Unauthorized("401 Unauthorized: the host refused Studio's token")
     problem = _problem(content_type, body)
     if problem is None:
         return Unreachable(f"The host answered {status} without a problem")

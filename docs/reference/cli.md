@@ -129,9 +129,14 @@ An offline notebook stays stopped. `available` lists other running notebooks.
 
 Use `site targets` to find the host and notebook IDs for an existing session.
 It lists the notebooks of local marimo hosts and, with `SITE`, of the hosts
-under `[hosts.NAME]` in that site's `studio.toml`. Each configured host that
+under `[hosts.NAME]` in that site's `studio.toml`, read without the site's
+pages, so it works while a page folder is incomplete. Text output starts
+with a `NAME HOST_ID NOTEBOOK_ID PATH` header. Each configured host that
 refuses appears on standard error with its status, `unauthorized`,
-`forbidden`, or `unavailable`, and in the JSON `refused` list:
+`forbidden`, or `unavailable`, and a `cause` that names its URL and what
+happened there, such as a `404` problem for a wrong path or no answer for a
+wrong port. It also appears in the JSON `refused` list, and the command
+then exits with status 1:
 
 ```json
 {

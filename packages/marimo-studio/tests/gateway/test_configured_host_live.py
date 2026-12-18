@@ -214,11 +214,13 @@ async def test_a_site_reads_values_from_a_host_configured_by_url(
         configure(site, remote)
         monkeypatch.setenv("HUB_TOKEN", TOKEN)
         # Other hosts on this machine may be discovered beside the hub.
-        found, refused = await _composition.site_targets(site)
+        probed = await _composition.site_targets(site)
         assert [
-            (item.host_id, item.notebook_id) for item in found if item.host_id == "hub"
+            (item.host_id, item.notebook_id)
+            for item in probed.targets
+            if item.host_id == "hub"
         ] == [("hub", remote.notebook_id)]
-        assert refused == {}
+        assert probed.refused == {}
         # The host's own client runs the notebook, and Studio leaves the
         # runtime it attaches to as it is.
         assert isinstance(
@@ -256,9 +258,10 @@ async def test_a_refused_token_names_the_host_and_its_fix(
     async with remote_host(tmp_path / "data.py", tmp_path / "remote") as remote:
         configure(site, remote)
         monkeypatch.setenv("HUB_TOKEN", "stale-token")
-        found, refused = await _composition.site_targets(site)
-        assert not [item for item in found if item.host_id == "hub"]
-        assert refused == {"hub": "unauthorized"}
+        probed = await _composition.site_targets(site)
+        assert not [item for item in probed.targets if item.host_id == "hub"]
+        assert probed.refused == {"hub": "unauthorized"}
+        assert probed.causes["hub"].startswith(f"{remote.url} answered: 401")
         env = {**environment(tmp_path / "studio"), "HUB_TOKEN": "stale-token"}
         with pytest.raises(ConfigurationError, match="refused Studio's bearer token"):
             async with _composition.compose_site(

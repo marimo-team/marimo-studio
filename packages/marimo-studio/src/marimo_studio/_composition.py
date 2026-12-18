@@ -96,11 +96,10 @@ from marimo_studio._protocol import protocol, workspace
 from marimo_studio._renders.service import Renders
 from marimo_studio._upstream.configured import ConfiguredHost
 from marimo_studio._upstream.connection import open_upstream, start_upstream
-from marimo_studio._upstream.discovery import GATEWAY_NAME, process_liveness
+from marimo_studio._upstream.discovery import GATEWAY_NAME, Probe, process_liveness
 from marimo_studio._upstream.marimo import MarimoHost
 from marimo_studio._upstream.port import (
     AmbiguousTarget,
-    HostStatus,
     MissingTarget,
     Target,
     TargetError,
@@ -117,7 +116,14 @@ from marimo_studio._workspace.config import discover_studio_definition, load_stu
 from marimo_studio._workspace.locations import ARTIFACT_DIRECTORY
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio._workspace.project_manifest import validate_source_alias
-from marimo_studio._workspace.site import Site, Source, add_source, load_site
+from marimo_studio._workspace.site import Host as SiteHost
+from marimo_studio._workspace.site import (
+    Site,
+    Source,
+    add_source,
+    load_site,
+    load_site_hosts,
+)
 from marimo_studio._workspace.view_owners import VIEW_OWNER_DIRECTORY, PresentViewOwner
 from marimo_studio._workspace_api.authoring import Authoring
 from marimo_studio._workspace_api.development import Development
@@ -1355,7 +1361,7 @@ async def site_sources(
             raise ConfigurationError(
                 "Each --bind name must be declared in studio.toml."
             )
-        hosts = await configured_hosts(site, os.environ)
+        hosts = await configured_hosts(site.hosts, os.environ)
     else:
         inputs = [Input(None, target)]
         inputs.extend(
@@ -1406,28 +1412,27 @@ async def unsaved_hosts(notebook: Path) -> tuple[str, ...]:
     return await _unsaved_hosts(notebook)
 
 
-async def site_targets(
-    site: Path | None = None,
-) -> tuple[Sequence[Target], Mapping[str, HostStatus]]:
+async def site_targets(site: Path | None = None) -> Probe:
     """List attachable notebooks without exposing host credentials: those
     of discovered hosts and of the hosts `site` configures, and each
-    configured host that refused."""
+    configured host that refused, with its cause. The probe's connections
+    are closed."""
     hosts: tuple[ConfiguredHost, ...] = ()
     if site is not None:
-        loaded = await anyio.to_thread.run_sync(load_site, site)
-        hosts = await configured_hosts(loaded, os.environ)
+        declared = await anyio.to_thread.run_sync(load_site_hosts, site)
+        hosts = await configured_hosts(declared, os.environ)
     found = await probe(hosts=hosts)
     await found.aclose()
-    return found.targets, found.refused
+    return found
 
 
 async def configured_hosts(
-    site: Site, environment: Mapping[str, str]
+    declared: Mapping[str, SiteHost], environment: Mapping[str, str]
 ) -> tuple[ConfiguredHost, ...]:
-    """The site's hosts with their tokens, each URL accepted by the host
+    """A site's hosts with their tokens, each URL accepted by the host
     client. Raises `ConfigurationError` naming the host and the fix."""
     hosts: list[ConfiguredHost] = []
-    for name, host in site.hosts.items():
+    for name, host in declared.items():
         if host.token_env is not None:
             token = environment.get(host.token_env, "").strip()
             if not token:
@@ -1453,9 +1458,9 @@ async def configured_hosts(
         try:
             await configured.connect().aclose()
         except ValueError as error:
-            raise ConfigurationError(
-                f"Studio cannot reach host {name!r} at {host.url}: {error} "
-                f"Change url under [hosts.{name}] in studio.toml."
+            raise _hinted(
+                f"Studio refused to contact host {name!r} at {host.url}: {error}",
+                f"Change url under [hosts.{name}] in studio.toml.",
             ) from None
         hosts.append(configured)
     return tuple(hosts)
@@ -1691,7 +1696,7 @@ async def compose_site(
     for alias in decisions or {}:
         if alias not in site.sources:
             raise ConfigurationError(f"Unknown source {alias!r} in --decide")
-    hosts = await configured_hosts(site, environment)
+    hosts = await configured_hosts(site.hosts, environment)
     selected = await _resolve_sources(site.sources, bindings or {}, environment, hosts)
     await anyio.to_thread.run_sync(validate_browser_sources)
     async with AsyncExitStack() as stack:

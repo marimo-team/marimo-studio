@@ -58,6 +58,7 @@ async def probe_configured(
     """
     slots: list[HostCatalog | None] = [None] * len(hosts)
     refused: dict[str, HostStatus] = {}
+    causes: dict[str, str] = {}
 
     async def read(index: int, configured: ConfiguredHost) -> None:
         host = configured.connect()
@@ -74,9 +75,20 @@ async def probe_configured(
         except HostError as error:
             await close_all((host,))
             refused[configured.id] = status_of(error)
-        except (msgspec.DecodeError, TimeoutError):
+            causes[configured.id] = f"{configured.url} answered: {error}"
+        except msgspec.DecodeError:
             await close_all((host,))
             refused[configured.id] = "unavailable"
+            causes[configured.id] = (
+                f"{configured.url} answered with something other than a host "
+                "protocol catalog"
+            )
+        except TimeoutError:
+            await close_all((host,))
+            refused[configured.id] = "unavailable"
+            causes[configured.id] = (
+                f"{configured.url} did not answer within {timeout:g} seconds"
+            )
         except BaseException:
             await close_all((host,))
             raise
@@ -88,4 +100,6 @@ async def probe_configured(
     except BaseException:
         await close_all(catalog.host for catalog in slots if catalog is not None)
         raise
-    return Probe(tuple(catalog for catalog in slots if catalog is not None), refused)
+    return Probe(
+        tuple(catalog for catalog in slots if catalog is not None), refused, causes
+    )
