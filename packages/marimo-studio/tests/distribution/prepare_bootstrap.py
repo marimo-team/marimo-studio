@@ -68,7 +68,9 @@ def prepare(root: Path, provider_wheel: Path) -> None:
     saved = requirements(notebook)
     studio = saved[canonicalize_name("marimo-studio")]
     external = saved[canonicalize_name(EXTERNAL)]
-    assert str(studio.specifier) == f"=={version('marimo-studio')}", studio
+    # Studio installed from a wheel file saves that wheel, so the notebook
+    # declares the build that wrote it.
+    assert studio.url is not None and studio.url.endswith(".whl"), studio
     assert studio.extras == {"deno"}, studio
     assert str(external.specifier) == f"=={version(EXTERNAL)}", external
 

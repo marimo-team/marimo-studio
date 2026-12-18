@@ -79,7 +79,12 @@ core uses it: paths, limits, document identity, diagnostics, and sites.
 
 A Studio command re-enters the environment that owns its target
 (`_cli/environment.py`): `uv run` for a uv project or a standalone notebook,
-in place for a pixi workspace. A standalone notebook whose metadata has a
+in place for a pixi workspace. `studio_run` makes the one decision of which
+Studio runs: the target's declaration decides, an install that satisfies it
+runs in place, `--studio invoked` keeps the invoked Studio, and
+`run_in_environment` announces a re-entry and names the declared Studio in
+its errors. The re-entered child carries a private environment variable that
+keeps it in place. A standalone notebook whose metadata has a
 `[tool.pixi]` table gets its pixi script environment installed for provider
 calls in that command, and `_processes/tools.py` searches its executable
 directories before `PATH`, so Tectonic resolves from there

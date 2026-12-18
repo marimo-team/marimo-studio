@@ -14,6 +14,7 @@ from packaging.utils import NormalizedName, canonicalize_name
 from tomlkit import TOMLDocument
 
 from marimo_studio._filesystem.files import FileTree
+from marimo_studio._workspace.installation import invoking_studio
 from marimo_studio._workspace.python_project import project_environment
 from marimo_studio._workspace.python_requirement import (
     intersect_python_requirements,
@@ -496,6 +497,14 @@ def _package_python_requirement() -> str:
 
 
 def _package_requirement() -> str:
+    """Return the requirement that installs the running Studio again.
+
+    A Studio installed from a URL, such as a preview wheel, keeps that URL,
+    because the package index may not serve its version.
+    """
+    installed = invoking_studio()
+    if installed is not None and installed.editable is None and installed.url:
+        return installed.requirement
     package_version = metadata("marimo-studio")["Version"]
     if package_version is None:
         raise DependencyError("marimo-studio package metadata has no version")
@@ -507,8 +516,8 @@ def _studio_requirement(document: Mapping[str, Any]) -> str:
 
     An unconditional direct reference already names one build, which can differ
     from the release of the same version, so it stays. A version range or a
-    reference limited by an environment marker is pinned to the installed
-    release.
+    reference limited by an environment marker is pinned to the running
+    Studio.
     """
     dependencies = document.get("dependencies")
     for dependency in dependencies if isinstance(dependencies, list) else ():

@@ -109,7 +109,8 @@ To rename a view or replace its starter, read
 
 For a standalone notebook outside a Python project, creating the first view
 adds a [PEP 723](https://peps.python.org/pep-0723/) inline script header, or
-updates the existing one: it adds the exact `marimo-studio` requirement,
+updates the existing one: it adds the invoked `marimo-studio` as an exact
+version, or as its URL when it came from a preview wheel,
 narrows `requires-python` to the versions Studio supports, and writes
 `[tool.marimo-studio] default`. `view create --dry-run --json` lists the
 notebook under `updated`. Declare notebook packages with

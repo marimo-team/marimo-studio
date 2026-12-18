@@ -43,12 +43,13 @@ marimo-studio [--version] [-h] COMMAND [ARGS]...
 Pass the notebook path as `NOTEBOOK` to `open` and `serve`. For commands
 that list `--target`, use that option to select the Studio configuration.
 
-| Option          | Default         | Behavior                                                                                                                                                                                                   |
-| --------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--target PATH` | Auto-discovered | Selects a notebook, project directory, or `pyproject.toml`. Without it, Studio searches the current directory and parents (see [Configuration](configuration.md#where-studio-finds-configuration))         |
-| `--json`        | Off             | Writes the result to stdout as one JSON document and diagnostics to stderr as JSON Lines (see [Errors and JSON](errors-and-json.md))                                                                       |
-| `--marimo TEXT` | See below       | Shell-style command string that starts marimo, such as `"uv run --no-project --with marimo>=0.26.0 marimo"`. Accepted by `open`, `serve`, `validate`, `notebook inspect`, `view export`, and `site export` |
-| `-h`, `--help`  |                 | Prints command help and exits with status 0                                                                                                                                                                |
+| Option                       | Default         | Behavior                                                                                                                                                                                                   |
+| ---------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--target PATH`              | Auto-discovered | Selects a notebook, project directory, or `pyproject.toml`. Without it, Studio searches the current directory and parents (see [Configuration](configuration.md#where-studio-finds-configuration))         |
+| `--json`                     | Off             | Writes the result to stdout as one JSON document and diagnostics to stderr as JSON Lines (see [Errors and JSON](errors-and-json.md))                                                                       |
+| `--marimo TEXT`              | See below       | Shell-style command string that starts marimo, such as `"uv run --no-project --with marimo>=0.26.0 marimo"`. Accepted by `open`, `serve`, `validate`, `notebook inspect`, `view export`, and `site export` |
+| `--studio declared\|invoked` | `declared`      | Selects [which Studio runs the command](#which-studio-runs). Accepted by `status`, `validate`, `doctor`, `view create`, `view build`, `view inspect`, `view read`, `view write`, and `view export`         |
+| `-h`, `--help`               |                 | Prints command help and exits with status 0                                                                                                                                                                |
 
 `open`, `validate --level runtime`, and `notebook inspect --runtime` reach a
 marimo host the same way. Studio reads marimo's discovery records and
@@ -76,12 +77,71 @@ When Studio starts a marimo host, it appends
 `--marimo` as absolute paths. Studio assigns a loopback address, port, and
 access token to each host it starts.
 
-`status`, `validate`, `view create`, `view build`, `view inspect`, `view read`,
-`view write`, and `view export` rerun through [uv](https://docs.astral.sh/uv/)
-when the target's views or script metadata declare requirements missing from
-the active environment, such as `marimo-studio[deno]`. Reading or writing
-`view.toml` with `view read` or `view write` stays in the active environment so
-a broken manifest can be repaired directly.
+### Which Studio runs a command {#which-studio-runs}
+
+`status`, `validate`, `doctor`, `view create`, `view build`, `view inspect`,
+`view read`, `view write`, and `view export` run the Studio that the target
+declares. The notebook's PEP 723 script block and its
+[uv](https://docs.astral.sh/uv/) project, a `pyproject.toml` with a
+`[project]` table, hold the declaration. A declared Studio is what makes the
+notebook reproducible, and it is what a sandboxed marimo kernel installs.
+`open`, `serve`, `site`, `notebook`, and `starters` run the invoked Studio.
+
+| The target declares                                           | Studio that runs                      | How it runs                                                                            |
+| ------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------- |
+| No `marimo-studio`, or `marimo-studio` without a version      | The invoked Studio                    | In place, or through `uv run` to add extras the views need                             |
+| A version range that includes the invoked version             | The invoked Studio                    | In place, or through `uv run` to add extras the views need                             |
+| A version range that excludes the invoked version             | The version uv resolves in that range | Through `uv run`                                                                       |
+| An exact version                                              | That version                          | In place when it is the invoked version, otherwise `uv run`                            |
+| A direct URL in `dependencies` or a `[tool.uv.sources]` entry | The build that reference names        | In place when the invoked Studio came from it, otherwise `uv run`                      |
+| A [pixi](https://pixi.sh/) workspace                          | The workspace's Studio                | In place inside `pixi run`. Elsewhere the command prints the `pixi run` command to use |
+
+A direct URL decides first, then an exact version, then a `[tool.uv.sources]`
+entry, then a range, across the script block and the uv project. A uv
+project's `uv.lock` sets what `uv run --frozen` installs when the declared
+Studio runs. A range that includes the invoked version keeps the invoked
+Studio, whatever version the lock records. Invoked from a source checkout,
+Studio adds the checkout with `--with-editable` when the declaration admits
+its version.
+
+When a command runs through uv, Studio says so on stderr before the work
+starts. With `--json`, the line is a `studio-environment` diagnostic (see
+[Errors and JSON](errors-and-json.md#studio-environment)). A command that
+keeps the invoked Studio prints one line:
+
+```console
+marimo-studio 0.4.3 runs this command through uv, which adds marimo-studio[deno]==0.4.3.
+```
+
+When the declaration selects another Studio, uv prepares it first, and the
+message names both versions and the entry that decided:
+
+```console
+$ uvx marimo-studio==0.4.3 view export site --target pid.py --output _site
+marimo-studio 0.4.2 runs this command instead of the invoked 0.4.3, because pyproject.toml declares it with marimo-studio = {url = "https://example.com/marimo_studio-0.4.2-py3-none-any.whl"} in [tool.uv.sources].
+Pass --studio invoked to run the invoked marimo-studio 0.4.3 in its own environment instead. To declare the invoked Studio, run `uv remove marimo-studio && uv add marimo-studio==0.4.3`.
+Error: Unsupported [tool.marimo-studio] field 'host': pid.py
+marimo-studio 0.4.2, which pyproject.toml declares, reported the error above. Pass --studio invoked to run the invoked marimo-studio 0.4.3 in its own environment instead.
+```
+
+The last line follows any error the declared Studio reports. With `--json`,
+each of its errors carries `details.studio` with its `version` and the
+`declared_by` file.
+
+Pass `--studio invoked` to run the invoked Studio in the Python environment
+it was installed in, without uv. Use it to try a build against a project
+without changing the project's pins. That environment must hold the extras
+and view providers the target's views use. marimo still starts as
+`--marimo` or the notebook's script block selects.
+
+To make the invoked Studio the declared one, run the `uv add` command the
+message prints. `uv add` writes the requirement, and the
+`[tool.uv.sources]` entry for a URL, in one step: `uv add --script pid.py
+"marimo-studio @ URL"` for a script block, and `uv add "marimo-studio @ URL"`
+for a uv project, which also updates `uv.lock`.
+
+`view read` and `view write` on `view.toml` stay in the invoked Studio so a
+broken manifest can be repaired directly.
 
 ## `demo` {#demo}
 
@@ -459,8 +519,8 @@ PASS runtime-assets: The Studio shell, page runtime, and output renderer are ava
 ## `doctor` {#doctor}
 
 ```console
-marimo-studio doctor [PROVIDER] [--target PATH] [--json]
-marimo-studio doctor --dependencies [--target PATH] [--json]
+marimo-studio doctor [PROVIDER] [--target PATH] [--studio declared|invoked] [--json]
+marimo-studio doctor --dependencies [--target PATH] [--studio declared|invoked] [--json]
 ```
 
 Checks installed view providers and tool availability, or compares declared and
@@ -479,6 +539,24 @@ other notebooks it checks the Python that runs Studio. The JSON report's
 | `--dependencies`  | Flag           | Compare notebook, project, provider, and runtime dependencies                               |
 | `--target PATH`   | Optional path  | Include pixi tools for provider checks, or select the target for `--dependencies`           |
 | `--json`          | Flag           | Writes the provider or dependency report as JSON                                            |
+
+Without `--dependencies`, the report ends with a Studio section: the
+invoked Studio, the Studio the target declares, and which one runs commands
+for the target and why (see [Which Studio runs a command](#which-studio-runs)).
+`--json` adds it as `studio`, with `invoked` (`version`, optional `source`),
+`declared` (`path` and `entry`, or `null`), `runs` (`invoked` or
+`declared`), `reenters`, `reason`, and `adds`. `reason` is `installed`,
+`requirements`, `declared`, `invoked` for `--studio invoked`, or
+`environment` inside a pixi workspace.
+
+```console
+$ marimo-studio doctor --target pid.py
+...
+Studio
+  invoked   marimo-studio 0.4.3
+  declared  pyproject.toml: marimo-studio = {url = "https://example.com/marimo_studio-0.4.2-py3-none-any.whl"} in [tool.uv.sources]
+  runs      The declared Studio runs through uv, because the invoked Studio does not satisfy the declaration. Pass --studio invoked to run the invoked marimo-studio 0.4.3 in its own environment instead.
+```
 
 Exits with status 1 when `--dependencies` reports any issue, or when a named
 `PROVIDER` fails to load or is unavailable.
@@ -591,9 +669,11 @@ Created view dashboard at /home/you/studio/analysis/dashboard
 When the command changes the notebook's PEP 723 script block, each changed
 setting follows the `update` line, and `--json` lists it in
 `header_changes` as `key`, `before`, and `after`. The first view of a
-standalone notebook adds the exact `marimo-studio` requirement, narrows
-`requires-python` to the versions Studio supports, and sets
-`tool.marimo-studio.default`. `--dry-run` reports the same changes without
+standalone notebook adds the requirement that installs the invoked Studio
+again, narrows `requires-python` to the versions Studio supports, and sets
+`tool.marimo-studio.default`. The requirement is `marimo-studio==VERSION`,
+or `marimo-studio @ URL` for a Studio installed from a URL, such as a
+preview wheel, so uv and sandboxed kernels can install it. `--dry-run` reports the same changes without
 writing.
 
 **Errors:** `invalid-view-name`, `view-exists`, `starter-not-found`,

@@ -111,6 +111,47 @@ When Studio reruns a command inside a notebook's uv environment and that
 subprocess exits non-zero without emitting a Studio diagnostic, Studio exits
 with that status and emits `notebook-environment-error`.
 
+### Which Studio ran {#studio-environment}
+
+A command that runs through uv first emits an `info` diagnostic with code
+`studio-environment` (see
+[Which Studio runs a command](cli.md#which-studio-runs)):
+
+```json
+{
+  "code": "studio-environment",
+  "command": "view export",
+  "details": {
+    "declared_by": {
+      "entry": "marimo-studio = {url = \"https://example.com/marimo_studio-0.4.2-py3-none-any.whl\"} in [tool.uv.sources]",
+      "path": "/home/you/blog/pyproject.toml"
+    },
+    "hint": "Pass --studio invoked to run the invoked marimo-studio 0.4.3 in its own environment instead. To declare the invoked Studio, run `uv remove marimo-studio && uv add marimo-studio==0.4.3`.",
+    "invoked": { "version": "0.4.3" },
+    "runs": {
+      "source": "https://example.com/marimo_studio-0.4.2-py3-none-any.whl",
+      "version": "0.4.2"
+    }
+  },
+  "event": "diagnostic",
+  "message": "marimo-studio 0.4.2 runs this command instead of the invoked 0.4.3, because pyproject.toml declares it with marimo-studio = {url = \"https://example.com/marimo_studio-0.4.2-py3-none-any.whl\"} in [tool.uv.sources].",
+  "schema": 1,
+  "severity": "info"
+}
+```
+
+| `details` field | Value                                                                                    |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| `invoked`       | `version` and, for a URL or source checkout install, `source` of the Studio you ran      |
+| `runs`          | `version` and `source` of the Studio that runs the command                               |
+| `declared_by`   | `path` and `entry` of the declaration, present when it selects a different Studio        |
+| `adds`          | Requirements uv adds to the invoked Studio, present when the invoked Studio runs through uv |
+| `hint`          | How to run the invoked Studio instead, and the `uv add` command that declares it         |
+
+Every error a declared Studio reports carries `details.studio` with its
+`version` and `declared_by` path, so an agent can tell an error from an
+older declared release from one of the invoked release.
+
 ## Command errors
 
 | Code                              | Exit | Condition                                                                                                                                         |
@@ -155,8 +196,9 @@ with that status and emits `notebook-environment-error`.
 | `interrupted`                     | 130  | Command interrupted by signal                                                                                                                     |
 
 Informational diagnostics: `next-command` suggests a follow-up command,
-`heartbeat` reports ongoing work, and `process-output` relays child process
-output.
+`heartbeat` reports ongoing work, `process-output` relays child process
+output, and [`studio-environment`](#studio-environment) names the Studio
+that runs a command through uv.
 
 When the views' controls are read-only, `open --json` emits a warning after
 its links whose code is the result's `controls_reason.code`: `attached-host`

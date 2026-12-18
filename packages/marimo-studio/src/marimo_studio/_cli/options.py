@@ -6,6 +6,7 @@ from pathlib import Path
 
 import click
 
+from marimo_studio._cli.environment import STUDIO_CHOICE_KEY
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._notebook.ports import MAX_RUNTIME_TIMEOUT, RUNTIME_TIMEOUT
 
@@ -139,3 +140,25 @@ def _view_name(
 
 
 view_name_argument = click.argument("view_name", metavar="VIEW", callback=_view_name)
+
+
+def _select_studio(
+    context: click.Context, _parameter: click.Parameter, value: str
+) -> None:
+    context.find_root().meta[STUDIO_CHOICE_KEY] = value
+
+
+studio_option = click.option(
+    "--studio",
+    type=click.Choice(("declared", "invoked")),
+    default="declared",
+    show_default=True,
+    expose_value=False,
+    is_eager=True,
+    callback=_select_studio,
+    help=(
+        "Run the Studio the notebook or its project declares, through uv when "
+        "it differs from this one, or run this invoked Studio in its own "
+        "environment."
+    ),
+)

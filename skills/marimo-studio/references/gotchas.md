@@ -47,6 +47,15 @@ notebook's pixi environment is unavailable, the rest of the reason is pixi's
 error. Check the result with
 `marimo-studio starters --target notebook.py --json`.
 
+**A command says another marimo-studio runs it (`studio-environment`).**
+The notebook's script block or its uv project declares a different Studio,
+and `status`, `validate`, `doctor`, and the `view` commands run the declared
+one through uv. The message names both versions and the declaring entry, and
+an error from the declared Studio carries `details.studio`. To try the
+invoked Studio without editing pins, add `--studio invoked`. To keep it,
+run the `uv add` command the hint prints. `marimo-studio doctor --target
+notebook.py --json` reports the same decision under `studio`.
+
 **A Studio command reports that the notebook uses a pixi workspace.**
 Studio runs inside the workspace environment and never re-enters it. Run the
 command the error prints, which starts `marimo-studio` through `pixi run`.
