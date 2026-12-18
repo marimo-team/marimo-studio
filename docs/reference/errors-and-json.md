@@ -276,28 +276,30 @@ Export warnings appear in `warnings` and on stderr: `prepared-state-failed`,
 Studio's HTTP servers return errors as `application/problem+json` containing
 `type`, `status`, `title`, and `detail`:
 
-| `type`                                                    | Status | Condition                                                                                              |
-| --------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------ |
-| `urn:marimo:problem:invalid-request`                      | 400    | Malformed request, missing `Idempotency-Key` or `If-Match`, or body over limit                         |
-| `urn:marimo:problem:unauthorized`                         | 401    | Missing session, or invalid password or bearer token                                                   |
-| `urn:marimo:problem:forbidden`                            | 403    | View grant omits the operation or value name, or request came from a disallowed origin                 |
-| `urn:marimo:problem:not-found`                            | 404    | Unknown route, notebook, view, media handle, or file                                                   |
-| `urn:marimo:problem:method-not-allowed`                   | 405    | Route does not accept the HTTP method (valid methods listed in `Allow`)                                |
-| `urn:marimo-studio:problem:not-acceptable`                | 406    | Value has no representation in any requested type (`available` lists supported types)                  |
-| `urn:marimo:problem:conflict`                             | 409    | Request conflicts with current state, reused `Idempotency-Key` with different body, or value changed   |
-| `urn:marimo-studio:problem:nondeterministic`              | 409    | Value read produced differing bytes for one revision                                                   |
-| `urn:marimo:problem:no-runtime`                           | 409    | Notebook has no active runtime                                                                         |
-| `urn:marimo:problem:decision-required`                    | 409    | Forwarded from marimo                                                                                  |
-| `urn:marimo:problem:precondition-failed`                  | 412    | Forwarded from marimo                                                                                  |
-| `urn:marimo-studio:problem:source-conflict`               | 412    | Source document changed since read                                                                     |
-| `urn:marimo-studio:problem:view-generation-conflict`      | 412    | View changed since read                                                                                |
-| `urn:marimo-studio:problem:workspace-generation-conflict` | 412    | View catalog changed since read                                                                        |
-| `urn:marimo-studio:problem:too-large`                     | 413    | Every acceptable representation of a value exceeds the read limit                                      |
-| `urn:marimo-studio:problem:file-too-large`                | 413    | Output file exceeds Studio's size limit                                                                |
-| `urn:marimo-studio:problem:too-many-attempts`             | 429    | `serve` rate-limits an address after 10 wrong passwords within 60 seconds (`Retry-After` set)          |
-| `urn:marimo:problem:internal`                             | 500    | marimo failed to answer, Studio is stopping, all reader slots are full on an API call, or server error |
-| `urn:marimo-studio:problem:read-failed`                   | 500    | Value read transform, rule, or value code raised an exception                                          |
-| `urn:marimo:problem:unsupported-operation`                | 501    | Studio does not serve the operation for this host                                                      |
+| `type`                                                    | Status | Condition                                                                                            |
+| --------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------- |
+| `urn:marimo:problem:invalid-request`                      | 400    | Malformed request, missing `Idempotency-Key` or `If-Match`, or body over limit                       |
+| `urn:marimo:problem:unauthorized`                         | 401    | Missing session, or invalid password or bearer token                                                 |
+| `urn:marimo:problem:forbidden`                            | 403    | View grant omits the operation or value name, or request came from a disallowed origin               |
+| `urn:marimo:problem:not-found`                            | 404    | Unknown route, notebook, view, media handle, or file                                                 |
+| `urn:marimo:problem:method-not-allowed`                   | 405    | Route does not accept the HTTP method (valid methods listed in `Allow`)                              |
+| `urn:marimo-studio:problem:not-acceptable`                | 406    | Value has no representation in any requested type (`available` lists supported types)                |
+| `urn:marimo:problem:conflict`                             | 409    | Request conflicts with current state, reused `Idempotency-Key` with different body, or value changed |
+| `urn:marimo-studio:problem:nondeterministic`              | 409    | Value read produced differing bytes for one revision                                                 |
+| `urn:marimo:problem:no-runtime`                           | 409    | Notebook has no active runtime                                                                       |
+| `urn:marimo:problem:decision-required`                    | 409    | Forwarded from marimo                                                                                |
+| `urn:marimo:problem:precondition-failed`                  | 412    | Forwarded from marimo                                                                                |
+| `urn:marimo-studio:problem:source-conflict`               | 412    | Source document changed since read                                                                   |
+| `urn:marimo-studio:problem:view-generation-conflict`      | 412    | View changed since read                                                                              |
+| `urn:marimo-studio:problem:workspace-generation-conflict` | 412    | View catalog changed since read                                                                      |
+| `urn:marimo-studio:problem:too-large`                     | 413    | Every acceptable representation of a value exceeds the read limit                                    |
+| `urn:marimo-studio:problem:file-too-large`                | 413    | Output file exceeds Studio's size limit                                                              |
+| `urn:marimo-studio:problem:too-many-attempts`             | 429    | `serve` rate-limits an address after 10 wrong passwords within 60 seconds (`Retry-After` set)        |
+| `urn:marimo:problem:internal`                             | 500    | Studio is stopping, all reader slots are full on an API call, Studio failed, or the host answered it |
+| `urn:marimo-studio:problem:read-failed`                   | 500    | Value read transform, rule, or value code raised an exception                                        |
+| `urn:marimo:problem:unsupported-operation`                | 501    | Studio does not serve the operation for this host                                                    |
+| `urn:marimo-studio:problem:host-unavailable`              | 502    | The notebook's host did not answer, broke the connection, or answered outside the host protocol      |
+| `urn:marimo-studio:problem:host-unauthorized`             | 502    | The notebook's host refused Studio's token. The page's own credential is fine                        |
 
 When all `serve` reader slots are occupied, API calls return `500 internal` and
 browser page navigations return `503` with `Retry-After: 60`.

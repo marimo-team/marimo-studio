@@ -27,6 +27,7 @@ from marimo_studio._host.errors import (
     NoRuntime,
     NotFound,
     TimedOut,
+    Unauthorized,
     Uncertain,
     Unreachable,
     Unsupported,
@@ -104,6 +105,8 @@ def _error(error: ClientError) -> HostError:
     """The channel's error for a problem the client reports by code."""
     message = str(error)
     match error.code:
+        case "unauthorized":
+            return Unauthorized(message)
         case "not-found":
             return NotFound(message)
         case "no-runtime":

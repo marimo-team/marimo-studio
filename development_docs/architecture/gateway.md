@@ -265,9 +265,14 @@ experimental operations to the capability's routes. See
 Routes raise `HostError` subclasses. `problems.py` maps them once to
 `application/problem+json`: `Rejected` passes the host's problem through,
 `Unsupported` is 501, `Invalid` 400, `Forbidden` 403, `NotFound` 404,
-`NoRuntime` and `Conflict` 409, and transport failures 500. `Unreachable`
+`NoRuntime` and `Conflict` 409, and Studio's own failures 500. `Unreachable`
 carries the host's 5xx problem when it answered one, such as a value read's
-`500 read-failed`. Each origin's
+`500 read-failed`. Without one, `Unreachable` and `TimedOut` are
+`502 host-unavailable`. An upstream `401` concerns Studio's token, never the
+client's, so `problem_error` and `MarimoHost.forward` raise `Unauthorized`
+for it, which answers `502 host-unauthorized` without the host's text. A
+`502` keeps a page's stream client reconnecting, so a host that comes back
+needs no reload. Each origin's
 `Intake` in `intake.py` owns its requests in progress, maps failures before
 a response starts, and stops intake before its listener stops. The workspace API keeps its own
 mapper in `workspace.py`.

@@ -4,8 +4,9 @@ A `Rejected` call reached the host and was refused: the work did not happen,
 so the caller retires its request key and never retries automatically. An
 `Uncertain` call may or may not have been applied: the caller may retry with
 the same request key, and the host returns the original result if it did.
-A `Refused` request never reached the host: Studio answers it with the
-problem its class names.
+An `Unauthorized` call was refused for Studio's own token, so no client of
+the gateway can fix it with its own credential. A `Refused` request never
+reached the host: Studio answers it with the problem its class names.
 """
 
 from __future__ import annotations
@@ -71,6 +72,16 @@ class TimedOut(Uncertain):
     """The host did not answer, or a stream stayed silent, within its deadline."""
 
 
+class Unauthorized(HostError):
+    """The host refused Studio's own credential with `401`.
+
+    Studio is the host's client, so the refusal concerns Studio's token,
+    never the credential of a client in front of the gateway. The work did
+    not happen, and a retry succeeds once Studio holds a token the host
+    accepts.
+    """
+
+
 class Unsupported(HostError):
     """The connection cannot perform the operation, such as an editor route on a
     connection that holds only the host bearer token."""
@@ -115,10 +126,13 @@ class NoRuntime(Conflict):
 def problem_error(status: int, content_type: str | None, body: bytes) -> HostError:
     """Classify a host answer with status 400 or above.
 
-    A problem below 500 is a `Rejected` call. A server error, a body that is
-    not a problem, and a problem whose status disagrees with the response's
-    leave the outcome unknown.
+    A `401` is `Unauthorized`, whatever its body. Another problem below 500
+    is a `Rejected` call. A server error, a body that is not a problem, and a
+    problem whose status disagrees with the response's leave the outcome
+    unknown.
     """
+    if status == 401:
+        return Unauthorized("The host refused Studio's token")
     problem = _problem(content_type, body)
     if problem is None:
         return Unreachable(f"The host answered {status} without a problem")
