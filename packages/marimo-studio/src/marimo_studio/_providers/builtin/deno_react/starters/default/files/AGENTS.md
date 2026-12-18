@@ -109,8 +109,8 @@ view's CSS.
 
 ## Link custom results to notebook inputs
 
-Keep projection hosts explicit in authored source. Custom regions need every
-kernel input, a readable label, and a rendering-source reference such as
+Keep hosts explicit in authored source. Custom regions need every kernel input,
+a readable label, and a rendering-source reference such as
 `{"path":"src/App.tsx"}`. Keep these attributes on authored elements outside
 native output subtrees. Follow the installed Studio skill's
 `references/projections.md` for the shared contract:

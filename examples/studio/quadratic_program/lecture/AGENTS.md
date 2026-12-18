@@ -85,7 +85,7 @@ return (
 );
 ```
 
-Keep every projection host in authored TSX so Studio can inspect and authorize
+Keep every host in authored TSX so Studio can inspect and authorize
 its target. Treat `MarimoTable` as immutable. Use `getChild()`, `select()`, and
 `toColumns()` for columnar work, and call `toArray()` when a component needs row
 objects.
@@ -121,7 +121,7 @@ view's CSS.
 
 ## Link custom results to notebook inputs
 
-Keep projection hosts explicit in authored source. Custom regions need every
+Keep hosts explicit in authored source. Custom regions need every
 kernel input, a readable label, and a rendering-source reference such as
 `{"path":"src/App.tsx"}`. Keep these attributes on authored elements outside
 native output subtrees. Follow the installed Studio skill's
