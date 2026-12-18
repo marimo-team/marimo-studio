@@ -98,6 +98,14 @@ you want readers to try. For a live view, check that `view.toml` grants
 If Studio attached to an existing editor or you started marimo with
 `--no-token`, stop the editor and [open the notebook in Studio](work-in-studio.md#open-a-notebook).
 
+**marimo's editor shows a control at its old value after a view moved it.**
+The notebook's outputs follow the new value, but marimo tells no other client
+that a control's value changed, so the editor's own copy of the control stays
+where it was. Choose **Reload notebook** in the Notebook pane, or **Reload
+editor** beside the `marimo edit` dock, to load the editor with the value the
+notebook holds
+([Controls on a page](../concepts/grants-and-capabilities.md#controls-on-a-page)).
+
 ## A build fails
 
 Preview keeps the last published revision and overlays the build diagnostic
