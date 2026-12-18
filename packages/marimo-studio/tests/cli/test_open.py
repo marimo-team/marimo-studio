@@ -201,6 +201,18 @@ def notebook_in(root: Path) -> Path:
     return notebook
 
 
+async def warning_of(process: Process, code: str) -> dict[str, Any]:
+    """The warning with `code` among those the command writes as it starts."""
+    assert process.stderr is not None
+    lines = b""
+    async for chunk in process.stderr:
+        lines += chunk
+        for line in lines.splitlines(keepends=True):
+            if line.endswith(b"\n") and json.loads(line)["code"] == code:
+                return json.loads(line)
+    raise AssertionError(f"The command wrote no {code}: {lines!r}")
+
+
 async def result_of(process: Process) -> dict[str, Any]:
     """The JSON object `open --json` prints once it serves."""
     assert process.stdout is not None
@@ -520,6 +532,9 @@ async def test_open_reports_read_only_controls_when_attaching(
                 if as_json:
                     served = await result_of(process)
                     assert served["controls"] is False
+                    warning = await warning_of(process, "notebook-limited")
+                    assert warning["severity"] == "warning"
+                    assert "cannot change controls" in warning["message"]
                 else:
                     assert process.stderr is not None
                     output = b""
@@ -583,10 +598,7 @@ async def test_open_leads_to_marimo_for_a_notebook_whose_runtime_ended(
             ) as process:
                 try:
                     await result_of(process)
-                    assert process.stderr is not None
-                    warning = json.loads(
-                        (await process.stderr.receive()).splitlines()[0]
-                    )
+                    warning = await warning_of(process, "notebook-without-runtime")
                 finally:
                     process.send_signal(signal.SIGINT)
                     await process.wait()
@@ -618,10 +630,7 @@ async def test_open_runs_nothing_in_a_notebook_marimo_already_serves(
             ) as process:
                 try:
                     served = await result_of(process)
-                    assert process.stderr is not None
-                    warning = json.loads(
-                        (await process.stderr.receive()).splitlines()[0]
-                    )
+                    warning = await warning_of(process, "notebook-without-results")
                     snapshot = await host.notebook(notebook_id)
                 finally:
                     process.send_signal(signal.SIGINT)

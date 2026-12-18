@@ -193,9 +193,12 @@ Without `controls`, controls show the notebook's current value and stay disabled
 accept updates:
 
 - Studio attached to an already-running `marimo edit` process instead of
-  starting marimo itself, or `marimo edit` ran with `--no-token`. Start
-  `marimo-studio open` without a separate `marimo edit` on that notebook, or run
-  Studio inside `marimo edit` with a token enabled.
+  starting marimo itself, or `marimo edit` ran with `--no-token`. Controls
+  there show the value their cell rendered with, because the host lets Studio
+  read no control values. The page reports a `controls-unread` warning in
+  `marimoStudio.diagnostics()`. Start `marimo-studio open` without a separate
+  `marimo edit` on that notebook, or run Studio inside `marimo edit` with a
+  token enabled.
 - An exported view whose `states.yaml` plan omits that control. See
   [Record states for an export](../guide/recorded-states.md).
 

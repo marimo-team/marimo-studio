@@ -7,6 +7,8 @@ import * as Values from "../src/values/Host.ts";
 import { notebook, reading, snapshot, variable } from "./fake-notebook.ts";
 
 const BASE = "/course/compare/";
+/** Every view reads widget state. */
+const offered = [...reading, "studio.widget.read"];
 
 const sse = (...events: ReadonlyArray<{ event: string; data: unknown; id?: string }>) =>
   new Response(
@@ -45,7 +47,7 @@ const fixture = (
     }
     const [, source = "", endpoint] = path;
     const value = numbers.get(source);
-    const record = { ...notebook, name: source, operations: reading };
+    const record = { ...notebook, name: source, operations: offered };
     if (endpoint === "events") {
       return Promise.resolve(
         sse(
@@ -56,7 +58,7 @@ const fixture = (
     }
     if (endpoint === "notebooks/nb-1/events") {
       const events = snapshot({
-        operations: reading,
+        operations: offered,
         records: [variable("v1", "e1", `${source || "own"}_heads`)],
       });
       return Promise.resolve(

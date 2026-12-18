@@ -53,9 +53,10 @@ several running editors serve the notebook, `open` lists the `--attach` option
 for each.
 
 Use the existing editor for Python changes. In this mode Studio omits
-the Notebook pane, controls in Preview are read-only, and `@file/` URLs
-do not resolve. Stop the existing editor and rerun the command to use
-controls in Preview, or [open Studio inside the editor](#studio-inside-marimo-edit).
+the Notebook pane, controls in Preview are read-only and show the value
+their cell rendered with, and `@file/` URLs do not resolve. Stop the
+existing editor and rerun the command to use controls in Preview, or
+[open Studio inside the editor](#studio-inside-marimo-edit).
 :::
 
 ::: details Use a separate Python environment
