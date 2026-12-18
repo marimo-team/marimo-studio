@@ -1,6 +1,3 @@
-import type { Layer } from "effect";
-import type { AtomRegistry } from "effect/reactivity";
-
 /**
  * The shell's state as atoms over one workspace layer.
  *
@@ -11,6 +8,10 @@ import type { AtomRegistry } from "effect/reactivity";
  *
  * @module
  */
+import type * as Entry from "@marimo-studio/protocol/Entry";
+import type { Layer } from "effect";
+import type { AtomRegistry } from "effect/reactivity";
+
 import { Effect, Schedule, Stream } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -138,6 +139,17 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
     tab: Atom.family((_view: string) =>
       Atom.make<string | null>(null).pipe(Atom.setIdleTTL("5 minutes")),
     ),
+    /**
+     * The place a view's Source pane moves its editor to once it shows that
+     * document, or null when there is none to visit.
+     */
+    reveal: Atom.family((_view: string) =>
+      Atom.make<Reveal | null>(null).pipe(Atom.setIdleTTL("5 minutes")),
+    ),
+    /** The problems the page on screen in a view's Preview reports. */
+    page: Atom.family((_view: string) =>
+      Atom.make<ReadonlyArray<Entry.PageDiagnostic>>([]).pipe(Atom.setIdleTTL("5 minutes")),
+    ),
     /** The document at an address, its model read in the same step. */
     document: Atom.family((address: Workspace.Address) =>
       Atom.readable((get) =>
@@ -152,6 +164,12 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
     ),
   };
 };
+
+/** A place in a view's source the author chose, such as a diagnostic's location. */
+export interface Reveal extends State.SourceLocation {
+  /** Tells two visits to the same place apart. */
+  readonly visit: number;
+}
 
 /** The atoms and commands of one shell. */
 export type Shell = ReturnType<typeof make>;

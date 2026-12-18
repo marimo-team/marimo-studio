@@ -314,6 +314,21 @@ describe("mo-value hosts", () => {
     expect(element.hasAttribute("aria-busy")).toBe(false);
   });
 
+  test("tell the page's diagnostics which value is missing", async () => {
+    const element = mount("total_next_halff");
+    await opened();
+
+    await reaches(element, "missing");
+    expect(readiness.diagnostics()).toContainEqual(
+      expect.objectContaining({
+        code: "value-missing",
+        severity: "warning",
+        scope: "value",
+        target: "total_next_halff",
+      }),
+    );
+  });
+
   test("report when the notebook source offers no value reads", async () => {
     const element = mount("metrics.total");
     const failed = next(element, "marimo-value-error");

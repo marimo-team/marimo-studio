@@ -222,13 +222,21 @@ external editor, or a coding agent triggers a build. Click the status indicator
 | Failed       | The last published page with the error and its file location |
 
 A failed build overlays a diagnostic with **What you can do**,
-**Technical details**, and a link to the failing line in Code. Preview swaps
+**Technical details**, and a link to the failing line in Code. The link opens
+the file in Code with the cursor on that line and column. Preview swaps
 in a new revision only after it finishes loading. Following a relative link to
 another view (such as `<a href="../report/">`) switches the view menu to that
 view.
 
 When you rerun a cell in the shared kernel, Studio updates the affected
 outputs and values in Preview without rebuilding the view.
+
+A build that is up to date can still ask for something the notebook does not
+have. When the page cannot show a cell or a value, or one of its scripts
+raises an error, Preview lists each problem below the page, such as
+`No notebook value for “total_next_halff”`, and the host itself names the
+missing value. A script error links to its line in Code. Readers of a served
+or exported page see an empty host instead of these notes.
 
 ## Manage views and standalone tabs
 

@@ -2,6 +2,7 @@ import * as Entry from "@marimo-studio/protocol/Entry";
 import * as Api from "@marimo-studio/protocol/Workspace";
 import * as Problems from "@marimo-team/host-protocol/Problems";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { EditorView } from "@uiw/react-codemirror";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
 import type { Mounted } from "./shell.tsx";
@@ -484,12 +485,68 @@ describe("builds", () => {
     );
     const read_ = await shell.run(
       shell.server.answer(
-        { kind: "accept", body: { ...document(), content: "<h1>Sales</h1>" } },
+        { kind: "accept", body: { ...document(), content: "<main>\n<h1>Sales</h1>\n</main>" } },
         "document.read",
       ),
     );
     expect(read_).toMatchObject({ operation: "document.read", params: { path: "index.html" } });
+    // The diagnostic's location, line 2 column 1, is the start of `<h1>`.
+    await waitFor(() => expect(cursorOf(screen.getByRole("textbox"))).toBe("<main>\n".length));
+  });
+
+  test("Preview lists the problems the page on screen reports, and opens their place", async () => {
+    const shell = await open({
+      views: [report],
+      documents: [document({ id: "report/index.html", path: "index.html" })],
+    });
+    await answerLaunch(shell, "report");
+    const frame = await screen.findByTitle<HTMLIFrameElement>("report view");
+    const origin = new URL(frame.src).origin;
+    const post = (data: unknown) =>
+      fireEvent(window, new MessageEvent("message", { source: frame.contentWindow, origin, data }));
+    post({ type: Entry.VIEW_SHOWN, view: report.name, revision: report.revision });
+    await waitFor(() => expect(screen.queryByText("Preparing preview")).toBeNull());
+
+    post({
+      type: Entry.PAGE_DIAGNOSTICS,
+      revision: report.revision,
+      diagnostics: [
+        {
+          code: "value-missing",
+          message: "No notebook value for “total_next_halff”.",
+          hint: "Check the variable name and run the cell that defines it.",
+          severity: "warning",
+          scope: "value",
+          target: "total_next_halff",
+        },
+        {
+          code: "page-script-error",
+          message: "TypeError: rows is undefined",
+          severity: "error",
+          scope: "page",
+          location: { url: `${origin}/report/`, line: 3, column: 7 },
+        },
+      ],
+    });
+
+    const problems = await screen.findByRole("group", { name: "Page problems" });
+    expect(problems).toHaveTextContent("The page reports 2 problems");
+    expect(problems).toHaveTextContent("No notebook value for “total_next_halff”.");
+    expect(screen.getByRole("status", { name: "View status" })).toHaveTextContent(
+      "The page reports 2 problems",
+    );
+    fireEvent.click(
+      within(problems).getByRole("button", { name: "Open index.html:3:7 in Source" }),
+    );
+    expect(await screen.findByRole("tab", { name: "index.html" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 });
+
+/** The cursor's offset in the CodeMirror editor that holds `content`. */
+const cursorOf = (content: HTMLElement): number | undefined =>
+  EditorView.findFromDOM(content)?.state.selection.main.head;
 
 const document_ = globalThis.document;
