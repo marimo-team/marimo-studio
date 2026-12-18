@@ -90,20 +90,20 @@ control's cell with `<marimo-cell>`, and keep other selection state in the
 browser.
 
 Reconsider the projection kind before changing notebook code to make a
-projection host render. Presentation requirements stay in the view when the
+host render. Presentation requirements stay in the view when the
 notebook already defines the intended value.
 
 ## Connect custom results to their producers
 
 The `data-marimo-lens-*` attributes name each custom result, the notebook
 inputs it shows, and the source that renders it. Keep metadata on authored
-regions and projection hosts, outside native marimo output subtrees.
+regions and hosts, outside native marimo output subtrees.
 
 Custom JavaScript rendering must consume live projections, handle their
 updates, and declare every kernel input:
 
 - Place hidden `mo-value` hosts directly inside the result, or use
-  `data-marimo-lens-inputs="rows-data summary-data"` to reference projection hosts by
+  `data-marimo-lens-inputs="rows-data summary-data"` to reference hosts by
   unique, stable HTML IDs in the same document. Include every input, including
   shared inputs used through JS transforms. References must point directly to
   mounted `mo-value`, `marimo-output`, or `marimo-cell` hosts. Missing or duplicate
