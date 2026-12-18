@@ -8,11 +8,12 @@
  * Controls and widgets send through `Widgets`, and the widget state and
  * messages it follows feed marimo's registries, so a control shows the
  * runtime's value whenever it mounts. A value the page just sent stays shown
- * until a read reports it, the runtime sends a newer one, or `CONFIRM_WAIT`
- * passes. While their requests cannot reach the runtime, controls render as
- * marimo renders a control made with `disabled=True`, report `aria-disabled`,
- * and ignore pointer and keyboard input. Assistive technology still reads
- * each control's label and value.
+ * while the runtime catches up on it. Another writer's value replaces it once
+ * the host answers the send, and `CONFIRM_WAIT` after that answer the control
+ * shows the value the runtime last reported. While their requests cannot
+ * reach the runtime, controls render as marimo renders a control made with
+ * `disabled=True`, report `aria-disabled`, and ignore pointer and keyboard
+ * input. Assistive technology still reads each control's label and value.
  *
  * Theme the output with `--marimo-cell-*` custom properties on the host or
  * any ancestor. marimo's light or dark theme follows the page: a `dark` or
@@ -37,8 +38,9 @@ import { load, loadIn } from "./internal/load.ts";
 import { WidgetUpdates } from "./internal/WidgetUpdates.ts";
 
 /**
- * How long a value the page sent stays shown while no read confirms it.
- * After that, a different value a read reported meanwhile replaces it.
+ * How long after the host answers a send its value stays shown while no read
+ * confirms it. After that, a different value a read reported since the edit
+ * replaces it.
  */
 export const CONFIRM_WAIT = "10 seconds";
 
@@ -450,7 +452,11 @@ const follow = Effect.fnUntraced(function* (
         Effect.tap(() =>
           receipt === null
             ? Effect.void
-            : Effect.forkIn(Effect.delay(settle(local, receipt.expire), CONFIRM_WAIT), scope),
+            : settle(local, receipt.answer).pipe(
+                Effect.andThen(
+                  Effect.forkIn(Effect.delay(settle(local, receipt.expire), CONFIRM_WAIT), scope),
+                ),
+              ),
         ),
       );
     });
