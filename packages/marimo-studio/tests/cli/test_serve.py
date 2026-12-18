@@ -359,6 +359,38 @@ async def test_serve_starts_while_the_project_changes_during_its_build(
     assert "edited" in index.read_text(encoding="utf-8")
 
 
+@pytest.mark.anyio
+async def test_serve_starts_while_the_notebook_folder_changes_as_it_is_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notebook = notebook_with_controls(tmp_path)
+    measure = _composition.measure_copy
+    measured: list[Path] = []
+
+    def changing_once(path: Path, **kwargs: Any) -> Any:
+        measured.append(path)
+        if len(measured) == 1:
+            raise OSError(f"Notebook folder changed while copying: {path.parent}")
+        return measure(path, **kwargs)
+
+    monkeypatch.setattr(_composition, "measure_copy", changing_once)
+
+    async with _composition.compose_readers(
+        notebook,
+        command=(sys.executable,),
+        host="127.0.0.1",
+        port=0,
+        origin=None,
+        base="",
+        password=None,
+        limit=1,
+        idle=10,
+        copy_limit=1_000_000,
+    ) as assembly:
+        assert [link.view for link in assembly.views] == ["controls"]
+    assert measured == [notebook, notebook]
+
+
 async def result_of(process: Process) -> dict[str, Any]:
     assert process.stdout is not None
     output = b""
