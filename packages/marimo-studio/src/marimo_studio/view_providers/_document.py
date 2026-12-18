@@ -205,6 +205,9 @@ def _srcset_urls(source: str) -> tuple[str, ...]:
     return tuple(urls)
 
 
+_BYTE_ORDER_MARK = "\ufeff"
+
+
 class HTMLDocumentParser(HTMLParser):
     """Collect projection hosts and enforce the replaceable shell boundary."""
 
@@ -286,7 +289,12 @@ class HTMLDocumentParser(HTMLParser):
             return
 
     def handle_data(self, data: str) -> None:
-        if self._document_phase in {"before-html", "before-head"} and data.strip():
+        # A byte order mark at the start of the file is its encoding
+        # signature, which browsers drop, not authored content.
+        authored = (
+            data.removeprefix(_BYTE_ORDER_MARK) if self.getpos() == (1, 0) else data
+        )
+        if self._document_phase in {"before-html", "before-head"} and authored.strip():
             self.canonical_head_order = False
         if self._open_tags and self._open_tags[-1][0] == "script":
             if self._inline_script:

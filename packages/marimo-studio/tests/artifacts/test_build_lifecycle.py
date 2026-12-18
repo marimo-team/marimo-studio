@@ -1087,3 +1087,17 @@ def test_stale_prepared_build_preserves_newer_publication_receipt(
     assert state.project_revision == current_revision
     assert _profile_path(project).read_bytes() == accepted
 
+
+def test_an_entry_document_that_starts_with_a_byte_order_mark_builds(
+    tmp_path: Path,
+) -> None:
+    project = _project(tmp_path)
+    document = project.root / "index.html"
+    document.write_bytes(b"\xef\xbb\xbf" + document.read_bytes())
+
+    with publish_artifact_lease(project, "development") as lease:
+        published = (lease.artifact.root / "index.html").read_bytes()
+        sites = [(site.kind, site.targets) for site in lease.artifact.sites]
+
+    assert published.startswith(b"\xef\xbb\xbf<!doctype html>")
+    assert sites == [("value", ("summary",))]
