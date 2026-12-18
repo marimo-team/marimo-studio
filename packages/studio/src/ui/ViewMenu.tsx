@@ -243,6 +243,7 @@ export const ViewMenu = ({
                     onClick={() => makeDefault(view)}
                   >
                     <StarIcon className="studio-view-action-icon" aria-hidden="true" />
+                    <span aria-hidden="true">Default</span>
                   </button>
                 )}
                 <button
@@ -254,6 +255,7 @@ export const ViewMenu = ({
                   onClick={() => open({ kind: "rename", view })}
                 >
                   <PencilIcon className="studio-view-action-icon" aria-hidden="true" />
+                  <span aria-hidden="true">Rename</span>
                 </button>
                 {views.length > 1 ? (
                   <button
@@ -266,6 +268,7 @@ export const ViewMenu = ({
                     onClick={() => open({ kind: "remove", view })}
                   >
                     <Trash2Icon className="studio-view-action-icon" aria-hidden="true" />
+                    <span aria-hidden="true">Remove</span>
                   </button>
                 ) : null}
               </span>
