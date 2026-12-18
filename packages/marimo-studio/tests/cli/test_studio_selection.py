@@ -407,3 +407,30 @@ def test_view_create_declares_a_url_installed_studio_by_its_url(
         for change in json.loads(result.output)["header_changes"]
     }
     assert f"marimo-studio @ {wheel}" in changes["dependencies"]
+
+
+def test_a_declared_studio_reads_settings_this_release_replaced(
+    tmp_path: Path, browser_assets: Path
+) -> None:
+    notebook = _write_notebook(
+        tmp_path,
+        """\
+dependencies = ["marimo-studio==0.1.0"]
+
+[tool.marimo-studio]
+default = "dashboard"
+runtime = "wasm\"""",
+    )
+
+    result = _run_cli(
+        browser_assets,
+        "status",
+        "--target",
+        str(notebook),
+        bootstrapped=False,
+        environment=_uv_environment(tmp_path, FAKE_STUDIO_EXIT="0"),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.startswith("marimo-studio 0.1.0 runs this command")
+    assert "replaced" not in result.stderr

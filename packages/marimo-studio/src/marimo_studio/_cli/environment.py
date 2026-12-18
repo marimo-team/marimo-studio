@@ -417,9 +417,11 @@ def _bootstrap_requirements(
     *,
     project_metadata: dict[str, object] | None,
     project_root: Path | None = None,
+    providers: dict[str, tuple[Path, ...]] | None = None,
 ) -> _BootstrapEnvironment:
     notebook_metadata = _read_target_notebook_metadata(target.notebook) or {}
-    providers = _target_providers(target)
+    if providers is None:
+        providers = _target_providers(target)
     marker_environment = _target_marker_environment(
         notebook_metadata,
         project_metadata,
@@ -566,10 +568,20 @@ def studio_run(target: EnvironmentTarget) -> StudioRun:
     selected_project = (
         project_metadata if _declares_project_environment(project_metadata) else None
     )
+    # An unreadable notebook fails before provider discovery. A declared
+    # Studio reads its own configuration, which can predate this one, so an
+    # unreadable configuration fails only the invoked Studio.
+    _read_target_notebook_metadata(target.notebook)
+    unreadable: ConfigurationError | None = None
+    try:
+        providers = _target_providers(target)
+    except ConfigurationError as error:
+        providers, unreadable = {}, error
     bootstrap = _bootstrap_requirements(
         target,
         project_metadata=selected_project,
         project_root=root,
+        providers=providers,
     )
     declaration = _declaration(
         target.notebook,
@@ -588,6 +600,8 @@ def studio_run(target: EnvironmentTarget) -> StudioRun:
         studio = str(requirement)
     if studio is None or not _installed_requirement_satisfies(studio):
         return StudioRun(invoked, declaration, "declared")
+    if unreadable is not None:
+        raise unreadable
     adds = tuple(
         value
         for value, direct in zip(bootstrap.launch_requirements, pinned, strict=True)
@@ -845,9 +859,17 @@ def environment_command(
         if (root / "uv.lock").is_file():
             command.append("--frozen")
     source_root = package_source_root()
+    _read_target_notebook_metadata(target.notebook)
+    try:
+        providers = _target_providers(target)
+    except ConfigurationError:
+        # Only a declared Studio re-enters a target whose configuration this
+        # Studio cannot read, and that Studio checks it.
+        providers = {}
     bootstrap = _bootstrap_requirements(
         target,
         project_metadata=project_metadata if compose_project else None,
+        providers=providers,
     )
     launch_requirements = bootstrap.launch_requirements
     marker_environment = bootstrap.marker_environment
