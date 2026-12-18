@@ -14,6 +14,7 @@ from marimo_studio._cli.environment import (
 )
 from marimo_studio._cli.print import echo, green, light_blue, red, yellow
 from marimo_studio._delivery.export import ExportResult
+from marimo_studio._delivery.site import SiteExportResult
 from marimo_studio._notebook.records import CellRun, InspectionResult
 from marimo_studio._upstream.port import HostStatus, Target, refusal
 from marimo_studio._views.overview import StudioOverview
@@ -94,9 +95,12 @@ def render_site(url: str, views: Sequence[tuple[str, str]]) -> None:
     echo("Press Ctrl+C to stop.", err=True)
 
 
-def render_site_export(site: Path, output: Path) -> None:
+def render_site_export(result: SiteExportResult) -> None:
     """Write where the site's exported pages were published."""
-    echo(f"{green('Exported')} {site} to {output}")
+    output = result.output
+    echo(f"{green('Exported')} {result.site} to {output}")
+    echo(f"  {light_blue('pages')} {', '.join(result.pages)}")
+    echo(f"  {light_blue('files')} {result.files} ({result.size:,} bytes)")
     echo(
         "Serve the folder over HTTP to open it, for example with "
         f"`python -m http.server --bind 127.0.0.1 --directory {output}`."

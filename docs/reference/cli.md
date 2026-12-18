@@ -158,7 +158,11 @@ nothing on a running host, except for a source named in `--decide`: it
 starts that source's runtime with the answers and runs every cell once. See
 [Build views over another host](../guide/other-hosts.md#host-questions).
 `serve` uses the site's delivery settings and [reader options](#serve).
-`site export` writes the pages and their recordings together. See
+`site export` writes the pages and their recordings together into an
+output directory outside the site folder. With `--json` it returns
+`schema`, `site`, `output`, `entrypoint`, `pages` (each `page` with its
+artifact `revision`), `files`, `bytes`, and `warnings`, the fields
+[`view export`](#view-export) returns where they mean the same thing. See
 [Combine notebooks in a site](../guide/sites.md).
 
 ## `open` {#open}
