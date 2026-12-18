@@ -569,6 +569,35 @@ describe("builds", () => {
     await waitFor(() => expect(cursorOf(screen.getByRole("textbox"))).toBe("<main>\n".length));
   });
 
+  test("a published view whose build warns is not up to date", async () => {
+    // A notebook change left a target of the view without a producer.
+    const warned = build({
+      state: {
+        status: "completed",
+        completed_at: "2026-11-23T12:01:01Z",
+        outcome: { kind: "succeeded", revision: "sha256:5d2e0c11" },
+        diagnostics: [
+          {
+            code: "projection-target-missing",
+            severity: "warning",
+            message: "index.html: <marimo-cell> names “summary”, which no cell defines",
+            hint: "Name a cell the notebook defines.",
+            source: { path: "index.html", line: 2, column: 1 },
+          },
+        ],
+      },
+    });
+    await open({
+      views: [report],
+      documents: [document({ id: "report/index.html", path: "index.html" })],
+      builds: [warned],
+    });
+
+    const status = await screen.findByRole("status", { name: "View status" });
+    expect(status).toHaveTextContent("Published with problems");
+    expect(status).not.toHaveTextContent("Up to date");
+  });
+
   test("Preview lists the problems the page on screen reports, and opens their place", async () => {
     const shell = await open({
       views: [report],
@@ -617,7 +646,7 @@ describe("builds", () => {
     expect(problems).toHaveTextContent("No notebook value for “total_next_halff”.");
     expect(problems).not.toHaveTextContent("lost its connection");
     expect(screen.getByRole("status", { name: "View status" })).toHaveTextContent(
-      "This page lost its connection to the notebook and is reconnecting. The page reports 2 problems",
+      "Published with problems. This page lost its connection to the notebook and is reconnecting. The page reports 2 problems",
     );
     fireEvent.click(
       within(problems).getByRole("button", { name: "Open index.html:3:7 in Source" }),

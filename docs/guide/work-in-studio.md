@@ -214,14 +214,15 @@ a conflict prompt:
 
 Saving any [build input](../reference/glossary.md#build-input) in Code, an
 external editor, or a coding agent triggers a build. Click the status indicator
-(**Not built**, **Building**, **Build failed**, or **Up to date**) to open
-**Build status**:
+(**Not built**, **Building**, **Build failed**, **Published with problems**,
+or **Up to date**) to open **Build status**:
 
-| Build status | What Preview displays                                        |
-| ------------ | ------------------------------------------------------------ |
-| Up to date   | The page built from the current saved source                 |
-| Building     | The last published page until the new revision finishes      |
-| Failed       | The last published page with the error and its file location |
+| Build status            | What Preview displays                                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Up to date              | The page built from the current saved source                                                                                                      |
+| Published with problems | The page built from the current saved source, while its build warns, such as a cell the notebook no longer defines, or the page reports a problem |
+| Building                | The last published page until the new revision finishes                                                                                           |
+| Failed                  | The last published page with the error and its file location                                                                                      |
 
 A failed build overlays a diagnostic with **What you can do**,
 **Technical details**, and a link to the failing line in Code. The link opens
