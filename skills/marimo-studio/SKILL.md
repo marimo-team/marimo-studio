@@ -391,8 +391,9 @@ inspection keep working while it runs.
 When the user already runs `marimo edit` on the notebook, `open` attaches to
 that kernel and shows the user's current state. Its views' controls are then
 read-only: `controls` is `false` and `controls_reason.code` is
-`attached-host`. To change control values from a view, ask the user to stop
-their marimo, then run `open` so Studio starts marimo.
+`attached-host`, and the pages report `host-without-widgets` in
+`marimoStudio.diagnostics()`. To change control values from a view, ask the
+user to stop their marimo, then run `open` so Studio starts marimo.
 
 `view create`, `view default`, and renaming or removing the default view
 rewrite the notebook's script header. When marimo's editor holds unsaved

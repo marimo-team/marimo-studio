@@ -158,10 +158,12 @@ Informational diagnostics: `next-command` suggests a follow-up command,
 `heartbeat` reports ongoing work, and `process-output` relays child process
 output.
 
-`open --json` emits a `controls-read-only` warning after its links when it
-attached to a marimo host that gives Studio no editor credential. Pages then
-show controls read-only, at the value their cell rendered with, and
-`details.hint` says how to let Studio start marimo.
+When the views' controls are read-only, `open --json` emits a warning after
+its links whose code is the result's `controls_reason.code`: `attached-host`
+when it attached to a marimo host that gives Studio no editor credential, and
+`host-without-widgets` when the host offers no widget operation. Pages then
+show controls read-only, at the value their cell rendered with, and report
+`host-without-widgets`, since a page cannot tell who started its host.
 
 ## Validation codes
 
