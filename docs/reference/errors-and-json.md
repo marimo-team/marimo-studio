@@ -123,7 +123,7 @@ with that status and emits `notebook-environment-error`.
 | `view-exists`                     | 3    | A view or directory already uses that name                                                                                                     |
 | `invalid-view-name`               | 3    | View name breaks [naming rules](limits.md#names-and-files)                                                                                     |
 | `last-view`                       | 3    | Removing the view would leave zero views                                                                                                       |
-| `view-in-use`                     | 3    | Another process holds an artifact lease (`details.processes` lists PIDs)                                                                       |
+| `view-in-use`                     | 3    | A running `open` or `serve` serves the view (`details.processes` lists PIDs). Rename or remove it from that Studio's shell, or stop it         |
 | `view-rename-error`               | 3    | View directory could not move                                                                                                                  |
 | `view-deletion-error`             | 3    | View removal failed or left files (`details.recovery` or `details.cleanup` names the path)                                                     |
 | `view-generation-conflict`        | 3    | View changed since it was read (`transient: true`)                                                                                             |
