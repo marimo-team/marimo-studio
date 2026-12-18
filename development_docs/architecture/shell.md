@@ -90,7 +90,10 @@ The rail is 36 pixels wide and holds the **Studio** button at its top. It shows
 **Studio starting…** while the dock waits for the next long poll and
 **Studio unavailable** if startup fails. Opening the panel then shows the
 server's explanation. Closing the panel keeps a loaded shell mounted.
-The initial width is 40% of the window, clamped to 360–520 pixels.
+The initial width is 40% of the window, clamped to 360–520 pixels, and the
+panel always leaves marimo's page 640 pixels. In a window narrower than 1000
+pixels, which cannot hold both, the open panel covers marimo's page instead,
+which keeps its width under it, and **Close Studio** returns to the page.
 `localStorage` keeps the panel's width and open state under
 `marimo-studio:dock`.
 

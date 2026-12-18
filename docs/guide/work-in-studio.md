@@ -97,9 +97,11 @@ cells. For your first view, click **Add view**, choose a
 [starter](#add-a-view), and click **Create view**. If the rail says
 **Studio unavailable**, open the panel to see why.
 
-Drag the divider to resize the panel. Click **Close Studio** in the
-toolbar or press Escape with the divider or toolbar focused. The browser
-remembers the panel width and whether you left it open.
+Drag the divider to resize the panel. The panel always leaves the notebook
+at least 640 pixels. In a window narrower than 1000 pixels, the panel covers
+the notebook while it is open. Click **Close Studio** in the toolbar or press
+Escape with the divider or toolbar focused to return to the notebook. The
+browser remembers the panel width and whether you left it open.
 
 By default, Preview and the editor share a kernel. Change a control in
 Preview to rerun dependent cells, or run a cell in the editor to update
