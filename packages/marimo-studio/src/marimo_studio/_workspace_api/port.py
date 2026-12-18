@@ -7,6 +7,7 @@ implement them for a notebook on disk.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Protocol, TypeAlias
 
@@ -23,9 +24,17 @@ SOURCE_LIMIT = BUILD_INPUT_BUDGET.max_file_bytes
 
 @dataclass(frozen=True)
 class Published:
-    """A view whose page serves `artifact`."""
+    """A view whose page serves `artifact`.
+
+    `named`, after the view's latest build failed, holds the capability words
+    its `view.toml` on disk names for each notebook source, keyed None for
+    the implicit notebook. A page then reaches only what both its publication
+    and `named` grant, and a source `named` lacks names none. None when the
+    latest build published `artifact`, or nothing on disk can change it.
+    """
 
     artifact: ViewArtifact
+    named: Mapping[str | None, tuple[str, ...]] | None = None
 
 
 @dataclass(frozen=True)

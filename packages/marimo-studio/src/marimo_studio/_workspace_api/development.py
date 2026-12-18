@@ -11,16 +11,18 @@ Builds run one at a time per view. A change that arrives while a view builds
 marks it pending, and the build runs the provider again once the current run
 ends, so a burst of edits makes one build record. A build that publishes
 swaps the view's lease in one assignment and releases the one before. A
-build that fails keeps the last publication, and one held back by a
-publication hold runs again when the hold ends. Every change to a record is
-published on the feed.
+build that fails keeps the last publication, under the capability words the
+view's `view.toml` on disk names, so a page never holds a capability that
+file withholds once a build settles. A build held back by a publication hold
+runs again when the hold ends. Every change to a record is published on the
+feed.
 """
 
 from __future__ import annotations
 
 import logging
 import time
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -47,6 +49,7 @@ from marimo_studio._workspace.models import (
 from marimo_studio._workspace.project_manifest import (
     VIEW_MANIFEST_DOCUMENT,
     CatalogProject,
+    load_view_project,
 )
 from marimo_studio._workspace.site import Site, load_site
 from marimo_studio._workspace_api.changes import ProjectWatchPlan, SourceChangeProducer
@@ -83,6 +86,11 @@ Watching: TypeAlias = Callable[[Callable[[], None]], Watch]
 """Make the watcher that calls its argument after each change."""
 
 
+Named: TypeAlias = Mapping[str | None, tuple[str, ...]]
+"""The capability words a `view.toml` names for each notebook source, keyed
+None for the implicit notebook."""
+
+
 @dataclass
 class _View:
     name: str
@@ -92,6 +100,9 @@ class _View:
     documents: dict[PurePosixPath, workspace.Document]
     diagnostics: tuple[workspace.Diagnostic, ...]
     failure: Unpublished | None = None
+    named: Named | None = None
+    """After a build that failed, the capability words `view.toml` on disk
+    names for each source, when they withhold one the publication grants."""
     build: workspace.Build | None = None
     pending: bool = False
     scope: anyio.CancelScope | None = None
@@ -110,6 +121,8 @@ class _View:
 class _Built:
     lease: ArtifactLease | None
     diagnostics: tuple[ProjectDiagnostic, ...]
+    named: Named | None = None
+    """For a build that failed, what its `view.toml` on disk names."""
 
 
 class Development:
@@ -242,7 +255,7 @@ class Development:
         if view is None or name in self._retiring:
             return None
         if view.lease is not None:
-            return Published(view.lease.artifact)
+            return Published(view.lease.artifact, view.named)
         return view.failure or Unpublished(
             "view-unbuilt",
             f"{name} has not been built yet.",
@@ -459,6 +472,14 @@ class Development:
                     diagnostic_record(item) for item in built.diagnostics
                 )
                 if built.lease is None:
+                    named = _narrowing(view.lease, built.named)
+                    if named != view.named:
+                        view.named = named
+                        if (
+                            view.lease is not None
+                            and self._views.get(view.name) is view
+                        ):
+                            self.feed.publish([self._view_record(view)])
                     errors = [
                         item for item in built.diagnostics if item.severity == "error"
                     ]
@@ -521,9 +542,13 @@ class Development:
     async def _publish(self, view: _View, lease: ArtifactLease) -> None:
         previous = view.lease
         view.failure = None
+        narrowed = view.named is not None
+        view.named = None
         if previous is not None and (
             previous.artifact.artifact_revision == lease.artifact.artifact_revision
         ):
+            if narrowed and self._views.get(view.name) is view:
+                self.feed.publish([self._view_record(view)])
             await anyio.to_thread.run_sync(lease.close)
             return
         view.lease = lease
@@ -636,6 +661,36 @@ class Development:
         )
 
 
+def _narrowing(lease: ArtifactLease | None, named: Named | None) -> Named | None:
+    """`named`, when it withholds a capability word the publication of
+    `lease` names for one of its sources, or None."""
+    if lease is None or named is None:
+        return None
+    artifact = lease.artifact
+    published: Named = (
+        {alias: source.capabilities for alias, source in artifact.sources.items()}
+        if artifact.sources
+        else {None: artifact.capabilities}
+    )
+    withheld = any(
+        not set(words) <= set(named.get(alias, ()))
+        for alias, words in published.items()
+    )
+    return named if withheld else None
+
+
+def _named(project: CatalogProject) -> Named:
+    """The capability words the view's `view.toml` on disk names for each
+    source. A manifest Studio cannot read names none."""
+    try:
+        loaded = load_view_project(project.root, locations=project.locations)
+    except (ConfigurationError, OSError):
+        return {}
+    if loaded.sources:
+        return {alias: source.capabilities for alias, source in loaded.sources.items()}
+    return {None: loaded.capabilities}
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -737,7 +792,7 @@ def _build_sync(project: CatalogProject) -> _Built:
     try:
         lease = build_view_project_sync(project, profile=PROFILE)
     except (MarimoStudioError, DiagnosticsError, OSError) as error:
-        return _Built(None, _failure(project, error))
+        return _Built(None, _failure(project, error), _named(project))
     try:
         diagnostics = read_artifact_state(project, PROFILE).build.diagnostics
     except (MarimoStudioError, OSError):
