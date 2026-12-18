@@ -432,7 +432,7 @@ def test_hosts_of_one_output_accept_the_same_media_types(
     )
     assert conflict.severity == "error"
     assert conflict.source == SourceLocation(ENTRY, 5, 1)
-    for detail in ("chart", "image/svg+xml", "index.html:4"):
+    for detail in ("chart", "image/svg+xml", "index.html:4", "index.html:5"):
         assert detail in conflict.message
 
 
