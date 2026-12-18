@@ -5,7 +5,7 @@ import { devNull } from "node:os";
 
 import * as Node from "./lib/Node.ts";
 import * as Process from "./lib/Process.ts";
-import { previewVersion, publishPreview, requireChecks } from "./release.ts";
+import { expirePreview, previewVersion, publishPreview, requireChecks } from "./release.ts";
 
 interface Reply {
   readonly exitCode?: number;
@@ -128,14 +128,14 @@ layer(Node.layer)("preview-version", (it) => {
         yield* git.tag("v0.2.3", yield* git.commit);
         const first = yield* git.commit;
         const candidate = yield* git.commit;
-        const beforeTag = yield* previewVersion(candidate, git.cwd);
+        const beforeTag = yield* previewVersion(candidate, { cwd: git.cwd });
         yield* git.tag("v0.2.4", candidate);
         const afterRelease = yield* git.commit;
         expect([
-          yield* previewVersion(first, git.cwd),
+          yield* previewVersion(first, { cwd: git.cwd }),
           beforeTag,
-          yield* previewVersion(candidate, git.cwd),
-          yield* previewVersion(afterRelease, git.cwd),
+          yield* previewVersion(candidate, { cwd: git.cwd }),
+          yield* previewVersion(afterRelease, { cwd: git.cwd }),
         ]).toEqual(["0.2.4.dev1", "0.2.4.dev2", "0.2.4.dev2", "0.2.5.dev1"]);
       }),
   );
@@ -145,7 +145,19 @@ layer(Node.layer)("preview-version", (it) => {
       const git = yield* repository;
       yield* git.tag("v0.2.3", yield* git.commit);
       yield* git.tag("v0.2.4-rc1", yield* git.commit);
-      expect(yield* previewVersion(yield* git.commit, git.cwd)).toBe("0.2.4.dev2");
+      expect(yield* previewVersion(yield* git.commit, { cwd: git.cwd })).toBe("0.2.4.dev2");
+    }),
+  );
+
+  it.effect("a pull request build numbers its preview by pull request and run", ({ expect }) =>
+    Effect.gen(function* () {
+      const git = yield* repository;
+      yield* git.tag("v0.2.3", yield* git.commit);
+      yield* git.commit;
+      const head = yield* git.commit;
+      expect(
+        yield* previewVersion(head, { cwd: git.cwd, pullRequest: { number: 243, run: 17 } }),
+      ).toBe("0.2.4a243.dev17");
     }),
   );
 
@@ -153,18 +165,20 @@ layer(Node.layer)("preview-version", (it) => {
     Effect.gen(function* () {
       const git = yield* repository;
       yield* git.commit;
-      const error = yield* Effect.flip(previewVersion(yield* git.commit, git.cwd));
+      const error = yield* Effect.flip(previewVersion(yield* git.commit, { cwd: git.cwd }));
       expect(error).toMatchObject({ _tag: "NoReleaseTag" });
     }),
   );
 });
 
-layer(Node.layer)("publish-preview", (it) => {
+layer(Node.layer)("preview publication", (it) => {
   const repository = "marimo-team/marimo-studio";
   const downloads = `https://github.com/${repository}/releases/download/preview`;
   const wheel = (version: string) => `marimo_studio-${version}-py3-none-any.whl`;
   const install = (version: string) =>
     `uv tool install "marimo-studio @ ${downloads}/${wheel(version)}"`;
+  const bot = "github-actions[bot]";
+  const marker = "<!-- marimo-studio-preview -->";
 
   interface Release {
     assets: Array<string>;
@@ -172,23 +186,38 @@ layer(Node.layer)("publish-preview", (it) => {
     prerelease: boolean;
     target: string;
   }
+  interface Comment {
+    readonly id: number;
+    readonly pull: number;
+    readonly login: string;
+    body: string;
+  }
+  interface Pull {
+    state: "open" | "closed";
+    merged: boolean;
+    head: string;
+    base: string;
+  }
   interface GitHub {
     release: Release | undefined;
-    comments: Array<{ readonly pull: string; readonly body: string }>;
+    comments: Array<Comment>;
+    pulls: Map<number, Pull>;
   }
 
-  /** The `preview` release and pull request comments as GitHub would keep them. */
+  /** The `preview` release, pull requests, and their comments as GitHub would keep them. */
   const fakeGitHub = (assets?: ReadonlyArray<string>) => {
     const state: GitHub = {
       release:
         assets === undefined
           ? undefined
-          : { assets: [...assets], notes: "", prerelease: true, target: commit },
+          : { assets: [...assets], notes: "main notes", prerelease: true, target: commit },
       comments: [],
+      pulls: new Map([[42, { state: "closed", merged: true, head: "b".repeat(40), base: "main" }]]),
     };
     const fake = fakeSpawner((argv) => {
       const [, area, action, ...rest] = argv;
       const release = state.release;
+      const endpoint = area === "api" ? argv.find((arg) => arg.startsWith("repos/")) : undefined;
       if (area === "release" && action === "view") {
         if (release === undefined) {
           return { exitCode: 1, stderr: "release not found\n" };
@@ -216,25 +245,68 @@ layer(Node.layer)("publish-preview", (it) => {
         release.assets = release.assets.filter((name) => name !== rest[1]);
         return {};
       }
-      if (area === "api" && action === `repos/${repository}/commits/${commit}/pulls`) {
-        return { stdout: JSON.stringify([{ number: 42, merged_at: "2026-11-01T00:00:00Z" }]) };
+      if (endpoint === `repos/${repository}/commits/${commit}/pulls`) {
+        return {
+          stdout: JSON.stringify([
+            { number: 42, merged_at: "2026-11-01T00:00:00Z", base: { ref: "main" } },
+          ]),
+        };
       }
-      if (area === "api" && rest.at(-1) === `repos/${repository}/issues/42/comments`) {
-        return { stdout: JSON.stringify([state.comments.map(({ body }) => ({ body }))]) };
+      const pullState = /^repos\/[^/]+\/[^/]+\/pulls\/(\d+)$/.exec(endpoint ?? "");
+      const pull = state.pulls.get(Number(pullState?.[1]));
+      if (pull !== undefined) {
+        return {
+          stdout: JSON.stringify({
+            state: pull.state,
+            merged: pull.merged,
+            head: { sha: pull.head },
+            base: { ref: pull.base },
+          }),
+        };
+      }
+      const listed = /^repos\/[^/]+\/[^/]+\/issues\/(\d+)\/comments$/.exec(endpoint ?? "");
+      if (listed !== null) {
+        const page = state.comments
+          .filter((comment) => comment.pull === Number(listed[1]))
+          .map(({ id, body, login }) => ({ id, body, user: { login } }));
+        return { stdout: JSON.stringify([page]) };
+      }
+      const edited = /^repos\/[^/]+\/[^/]+\/issues\/comments\/(\d+)$/.exec(endpoint ?? "");
+      const comment = state.comments.find(({ id }) => id === Number(edited?.[1]));
+      if (comment !== undefined && argv.includes("PATCH")) {
+        comment.body = (argv[argv.indexOf("--raw-field") + 1] ?? "").replace(/^body=/, "");
+        return {};
       }
       if (area === "pr" && action === "comment") {
-        state.comments.push({ pull: rest[0] ?? "", body: rest[2] ?? "" });
+        state.comments.push({
+          id: state.comments.length + 1,
+          pull: Number(rest[0]),
+          login: bot,
+          body: rest[2] ?? "",
+        });
         return {};
       }
       return { exitCode: 90, stderr: `unexpected command: ${argv.join(" ")}` };
     });
-    const publish = (version: string) =>
+    const publish = (version: string, pullRequest?: number) =>
       fake.run(
         Effect.result(
-          publishPreview(`dist/${wheel(version)}`, commit, repository, "https://github.com"),
+          publishPreview(
+            `dist/${wheel(version)}`,
+            commit,
+            repository,
+            "https://github.com",
+            pullRequest,
+          ),
         ),
       );
-    return { state, publish };
+    const expire = (pullRequest: number) =>
+      fake.run(Effect.result(expirePreview(pullRequest, repository)));
+    const openPull = (number: number, head = commit) => {
+      state.pulls.set(number, { state: "open", merged: false, head, base: "main" });
+    };
+    const commentsOn = (pull: number) => state.comments.filter((comment) => comment.pull === pull);
+    return { state, publish, expire, openPull, commentsOn };
   };
 
   it.effect("the first preview creates the release and announces the wheel", ({ expect }) =>
@@ -250,9 +322,8 @@ layer(Node.layer)("publish-preview", (it) => {
       expect(github.state.release?.notes).toContain(
         `# dependencies = ["marimo-studio @ ${downloads}/${wheel("0.2.4.dev14")}"]`,
       );
-      expect(github.state.comments).toHaveLength(1);
-      expect(github.state.comments[0]).toMatchObject({ pull: "42" });
-      expect(github.state.comments[0]?.body).toContain(install("0.2.4.dev14"));
+      expect(github.commentsOn(42)).toHaveLength(1);
+      expect(github.commentsOn(42)[0]?.body).toContain(install("0.2.4.dev14"));
     }),
   );
 
@@ -270,16 +341,18 @@ layer(Node.layer)("publish-preview", (it) => {
     }),
   );
 
-  it.effect("the release keeps the newest thirty wheels", ({ expect }) =>
+  it.effect("the release keeps the newest thirty wheels from main", ({ expect }) =>
     Effect.gen(function* () {
-      const github = fakeGitHub(
-        Array.from({ length: 30 }, (_, index) => wheel(`0.2.4.dev${index + 1}`)),
-      );
+      const github = fakeGitHub([
+        ...Array.from({ length: 30 }, (_, index) => wheel(`0.2.4.dev${index + 1}`)),
+        wheel("0.2.4a7.dev3"),
+      ]);
       yield* github.publish("0.2.4.dev31");
       const assets = github.state.release?.assets ?? [];
-      expect(assets).toHaveLength(30);
+      expect(assets).toHaveLength(31);
       expect(assets).not.toContain(wheel("0.2.4.dev1"));
       expect(assets).toContain(wheel("0.2.4.dev31"));
+      expect(assets).toContain(wheel("0.2.4a7.dev3"));
     }),
   );
 
@@ -303,7 +376,7 @@ layer(Node.layer)("publish-preview", (it) => {
       yield* github.publish("0.2.4.dev14");
       expect(yield* github.publish("0.2.4.dev14")).toMatchObject({ _tag: "Success" });
       expect(github.state.release?.assets).toEqual([wheel("0.2.4.dev14")]);
-      expect(github.state.comments).toHaveLength(1);
+      expect(github.commentsOn(42)).toHaveLength(1);
     }),
   );
 
@@ -312,8 +385,8 @@ layer(Node.layer)("publish-preview", (it) => {
       const github = fakeGitHub([wheel("0.2.4.dev14")]);
       yield* github.publish("0.2.4.dev14");
       expect(github.state.release?.assets).toEqual([wheel("0.2.4.dev14")]);
-      expect(github.state.comments).toHaveLength(1);
-      expect(github.state.comments[0]?.body).toContain(`${downloads}/${wheel("0.2.4.dev14")}`);
+      expect(github.commentsOn(42)).toHaveLength(1);
+      expect(github.commentsOn(42)[0]?.body).toContain(`${downloads}/${wheel("0.2.4.dev14")}`);
     }),
   );
 
@@ -326,5 +399,112 @@ layer(Node.layer)("publish-preview", (it) => {
       });
       expect(github.state.release).toBeUndefined();
     }),
+  );
+
+  it.effect(
+    "a pull request preview joins the release and comments without rewriting the notes",
+    ({ expect }) =>
+      Effect.gen(function* () {
+        const github = fakeGitHub([wheel("0.2.4.dev14")]);
+        github.openPull(7);
+        expect(yield* github.publish("0.2.4a7.dev3", 7)).toMatchObject({ _tag: "Success" });
+        expect(github.state.release?.assets).toEqual([wheel("0.2.4.dev14"), wheel("0.2.4a7.dev3")]);
+        expect(github.state.release?.notes).toBe("main notes");
+        expect(github.commentsOn(7)).toHaveLength(1);
+        const body = github.commentsOn(7)[0]?.body ?? "";
+        expect(body.startsWith(marker)).toBe(true);
+        expect(body).toContain(install("0.2.4a7.dev3"));
+        expect(body).toContain("expires when the pull request closes");
+      }),
+  );
+
+  it.effect("each push replaces the pull request's wheel and edits its one comment", ({ expect }) =>
+    Effect.gen(function* () {
+      const github = fakeGitHub([wheel("0.2.4.dev14")]);
+      github.openPull(7);
+      yield* github.publish("0.2.4a7.dev3", 7);
+      yield* github.publish("0.2.4a7.dev4", 7);
+      expect(github.state.release?.assets).toEqual([wheel("0.2.4.dev14"), wheel("0.2.4a7.dev4")]);
+      expect(github.commentsOn(7)).toHaveLength(1);
+      expect(github.commentsOn(7)[0]?.body).toContain(install("0.2.4a7.dev4"));
+    }),
+  );
+
+  it.effect(
+    "a preview of a head the pull request moved past or a superseded run is skipped",
+    ({ expect }) =>
+      Effect.gen(function* () {
+        const github = fakeGitHub([wheel("0.2.4.dev14"), wheel("0.2.4a8.dev6")]);
+        github.openPull(7, "c".repeat(40));
+        github.openPull(8);
+        yield* github.publish("0.2.4a7.dev3", 7);
+        yield* github.publish("0.2.4a8.dev5", 8);
+        expect(github.state.release?.assets).toEqual([wheel("0.2.4.dev14"), wheel("0.2.4a8.dev6")]);
+        expect(github.state.comments).toEqual([]);
+      }),
+  );
+
+  it.effect("a wheel publishes only on its own channel", ({ expect }) =>
+    Effect.gen(function* () {
+      const github = fakeGitHub([wheel("0.2.4.dev14")]);
+      github.openPull(7);
+      expect(yield* github.publish("0.2.4a7.dev3")).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "PreviewMismatch" },
+      });
+      expect(yield* github.publish("0.2.4.dev15", 7)).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "PreviewMismatch", pullRequest: 7 },
+      });
+      expect(github.state.release?.assets).toEqual([wheel("0.2.4.dev14")]);
+    }),
+  );
+
+  it.effect(
+    "the main build of a merged pull request takes over its comment and its wheels",
+    ({ expect }) =>
+      Effect.gen(function* () {
+        const github = fakeGitHub([wheel("0.2.4.dev13"), wheel("0.2.4a42.dev5")]);
+        github.state.comments.push({ id: 1, pull: 42, login: bot, body: `${marker}\n\nold\n` });
+        yield* github.publish("0.2.4.dev14");
+        expect(github.state.release?.assets).toEqual([wheel("0.2.4.dev13"), wheel("0.2.4.dev14")]);
+        expect(github.commentsOn(42)).toHaveLength(1);
+        const body = github.commentsOn(42)[0]?.body ?? "";
+        expect(body).toContain(install("0.2.4.dev14"));
+        expect(body).not.toContain("expires");
+      }),
+  );
+
+  it.effect("closing a pull request expires its preview", ({ expect }) =>
+    Effect.gen(function* () {
+      const github = fakeGitHub([wheel("0.2.4.dev14")]);
+      github.openPull(7);
+      yield* github.publish("0.2.4a7.dev3", 7);
+      github.state.pulls.set(7, { state: "closed", merged: false, head: commit, base: "main" });
+      expect(yield* github.expire(7)).toMatchObject({ _tag: "Success" });
+      expect(github.state.release?.assets).toEqual([wheel("0.2.4.dev14")]);
+      expect(github.commentsOn(7)).toHaveLength(1);
+      expect(github.commentsOn(7)[0]?.body).toBe(
+        `${marker}\n\nThe preview of this pull request has expired.\n`,
+      );
+    }),
+  );
+
+  it.effect(
+    "a pull request merged into main keeps its preview, one merged into a stack expires",
+    ({ expect }) =>
+      Effect.gen(function* () {
+        const github = fakeGitHub([wheel("0.2.4a7.dev3"), wheel("0.2.4a9.dev2")]);
+        github.state.pulls.set(7, { state: "closed", merged: true, head: commit, base: "main" });
+        github.state.pulls.set(9, {
+          state: "closed",
+          merged: true,
+          head: commit,
+          base: "pgy/studio-1-host-protocol",
+        });
+        yield* github.expire(7);
+        yield* github.expire(9);
+        expect(github.state.release?.assets).toEqual([wheel("0.2.4a7.dev3")]);
+      }),
   );
 });
