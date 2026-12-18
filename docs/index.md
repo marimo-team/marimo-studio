@@ -16,6 +16,9 @@ hero:
       link: ./what-is-studio
 ---
 
+Upgrading a project from Studio 0.4.2? Follow the
+[upgrade checklist](./guide/upgrade).
+
 ## Present your results in different formats {#place-notebook-results-by-name-in-any-format}
 
 Select a Python variable to find it in the HTML page and the PDF typeset with

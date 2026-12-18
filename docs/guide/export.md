@@ -162,6 +162,17 @@ A browser export requires:
   (HTTPS or `localhost`)
 - Python packages supported by Pyodide
 
+Pyodide ships its own build of packages such as NumPy, pandas, and
+Matplotlib, and the page can install only that version. `view export`
+checks the script block's pins against them before it builds and fails
+with `browser-requirement-conflict`, naming the version the browser
+runtime provides:
+
+```console
+Error: pid.py requires numpy==2.3.4, and the browser runtime, Pyodide 314.0.0, provides numpy 2.4.3. A reader's page cannot install the required versions.
+Hint: Pin the provided versions in the script block, for example with `uv add --script pid.py "numpy==2.4.3"`, or widen each range to include them, then export again.
+```
+
 Server-side renders such as Typst and LaTeX PDFs cannot run against a browser
 kernel and display `render-results-unavailable`.
 
@@ -177,12 +188,14 @@ The notebook's script block or its uv project declares the Studio that runs
 an export. Pin Studio there, and CI runs that Studio whichever one starts the
 command (see [Which Studio runs a command](../reference/cli.md#which-studio-runs)).
 `uv add` writes the pin, and for a wheel URL the `[tool.uv.sources]` entry
-beside it:
+beside it. When Studio is pinned already, run `uv remove marimo-studio`
+(with `--script pid.py` for a script block) first, because `uv add` keeps an
+earlier version beside a new URL.
 
-| The notebook lives in       | Pin a release                                         | Pin a wheel URL, such as a preview build                     |
-| --------------------------- | ----------------------------------------------------- | ------------------------------------------------------------ |
-| A uv project with `uv.lock` | `uv add "marimo-studio==0.4.3"`                       | `uv add "marimo-studio @ https://…/marimo_studio-….whl"`     |
-| Only its script block       | `uv add --script pid.py "marimo-studio==0.4.3"`       | `uv add --script pid.py "marimo-studio @ https://…/marimo_studio-….whl"` |
+| The notebook lives in       | Pin a release                                   | Pin a wheel URL, such as a preview build                                 |
+| --------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------ |
+| A uv project with `uv.lock` | `uv add "marimo-studio==0.4.3"`                 | `uv add "marimo-studio @ https://…/marimo_studio-….whl"`                 |
+| Only its script block       | `uv add --script pid.py "marimo-studio==0.4.3"` | `uv add --script pid.py "marimo-studio @ https://…/marimo_studio-….whl"` |
 
 ### A uv project with a lockfile
 
@@ -230,17 +243,17 @@ Start the export with the Studio the script block declares, so it runs in
 place. For a release:
 
 ```yaml
-      - uses: astral-sh/setup-uv@v10
-      - run: uvx marimo-studio==0.4.3 view export site --target pid.py --output _site/pid
+- uses: astral-sh/setup-uv@v10
+- run: uvx marimo-studio==0.4.3 view export site --target pid.py --output _site/pid
 ```
 
 For a wheel URL:
 
 ```yaml
-      - uses: astral-sh/setup-uv@v10
-      - run: >-
-          uvx --from "marimo-studio @ https://…/marimo_studio-….whl"
-          marimo-studio view export site --target pid.py --output _site/pid
+- uses: astral-sh/setup-uv@v10
+- run: >-
+    uvx --from "marimo-studio @ https://…/marimo_studio-….whl"
+    marimo-studio view export site --target pid.py --output _site/pid
 ```
 
 Any other Studio runs the declared one through uv and says so on stderr.
