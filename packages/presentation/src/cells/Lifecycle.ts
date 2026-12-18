@@ -265,17 +265,55 @@ export function transition(state: HostState, message: Message): Step {
   }
 }
 
-const outcomeFailure = (outcome: typeof S.ExecutionOutcome.Type): Failure | null => {
+type Outcome = typeof S.ExecutionOutcome.Type;
+type ExecutionError = Extract<Outcome, { readonly kind: "failed" }>["error"];
+
+const errorText = (error: ExecutionError) =>
+  error.name === null ? error.message : `${error.name}: ${error.message}`;
+
+/**
+ * Why a skipped cell did not run, from the cells its outcome names: the
+ * cell's name when it has one, and its exception when its latest execution
+ * raised one.
+ */
+const skippedMessage = (
+  state: State.State,
+  cellId: string | null,
+  outcome: Extract<Outcome, { readonly kind: "skipped" }>,
+): string => {
+  for (const related of outcome.related) {
+    if (related.cell_id === cellId) {
+      continue;
+    }
+    const name = state.document?.cells.find((cell) => cell.id === related.cell_id)?.name;
+    const who = name === undefined || name === "_" ? "an earlier cell" : `cell “${name}”`;
+    const execution = State.latestExecution(state, related.cell_id);
+    const cause =
+      execution?.state.status === "completed" && execution.state.outcome.kind === "failed"
+        ? execution.state.outcome.error
+        : null;
+    if (cause !== null) {
+      return `This cell did not run because ${who} raised ${errorText(cause)}`;
+    }
+    if (name !== undefined && name !== "_") {
+      return `${outcome.message} (${who}).`;
+    }
+  }
+  return outcome.message;
+};
+
+const outcomeFailure = (
+  state: State.State,
+  cellId: string | null,
+  outcome: Outcome,
+): Failure | null => {
   switch (outcome.kind) {
     case "succeeded":
       return null;
     case "failed":
       return {
         code: "execution-failed",
-        message:
-          outcome.error.name === null
-            ? outcome.error.message
-            : `${outcome.error.name}: ${outcome.error.message}`,
+        message: errorText(outcome.error),
         traceback: outcome.error.traceback,
       };
     case "cancelled":
@@ -285,7 +323,11 @@ const outcomeFailure = (outcome: typeof S.ExecutionOutcome.Type): Failure | null
         traceback: null,
       };
     case "skipped":
-      return { code: "execution-skipped", message: outcome.message, traceback: null };
+      return {
+        code: "execution-skipped",
+        message: skippedMessage(state, cellId, outcome),
+        traceback: null,
+      };
   }
 };
 
@@ -343,7 +385,9 @@ export function observe(input: {
       media: output?.media ?? null,
       console: logs,
       failure:
-        execution.state.status === "completed" ? outcomeFailure(execution.state.outcome) : null,
+        execution.state.status === "completed"
+          ? outcomeFailure(state, cell.id, execution.state.outcome)
+          : null,
     },
   });
 }
