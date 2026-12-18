@@ -23,6 +23,7 @@ import type { SelectSource, SourceRuntime, SourceSelection } from "./Sources.ts"
 import type { Declared } from "./values/Target.ts";
 
 import { Connection } from "./Connection.ts";
+import { notice } from "./Notice.ts";
 import { Claims } from "./outputs/Claims.ts";
 import { Readiness } from "./Readiness.ts";
 import * as RenderRecords from "./renders/Records.ts";
@@ -228,7 +229,7 @@ const transport = (source: string | null, recorded: Recording | null) => {
 
 const sourceRoot = (source: string): URL => new URL(`sources/${source}/`, viewRoot());
 
-export const readiness = new Readiness(document.documentElement);
+export const readiness = new Readiness(document.documentElement, notice(document));
 const makeSource = (
   name: string | null,
   declared: Declared,
@@ -249,6 +250,7 @@ const makeSource = (
       ),
     readiness,
     source: name,
+    hosted: recorded === null && (name !== null || configurationOf(document) === null),
     dock: name === null ? document.body : null,
   }),
 });

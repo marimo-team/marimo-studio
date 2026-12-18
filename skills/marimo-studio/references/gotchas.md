@@ -119,11 +119,22 @@ view that uses it, and rebuild every view after changing a copy.
 
 ## Verification
 
-**`data-marimo-studio-state` is `error`.**
-The page's notebook connection failed for good, for example because
-`marimo-studio open` stopped. `marimoStudio.diagnostics()` lists the problem
-with scope `runtime`. Start `open` again and open the view from a link it
-prints.
+**`data-marimo-studio-state` is `reconnecting`, then `error`.**
+The page's notebook stopped answering. The state is `reconnecting` after 3
+seconds and `error` after 30, while the page keeps its last results, shows a
+notice, and keeps reconnecting. `marimoStudio.diagnostics()` lists one
+diagnostic with scope `runtime` whose code names the cause:
+`host-unavailable` (the marimo host stopped), `connection-failed` (Studio
+stopped), or `host-unauthorized` (a site's host refused Studio's token, which
+reconnecting cannot fix). When the marimo host that `marimo-studio open`
+serves stops, `open` exits with status 3 and a `host-stopped` diagnostic.
+Start `open` again and open the view from a link it prints.
+
+**A page over a site's host is `ready` with no results.**
+`marimoStudio.diagnostics()` lists `no-runtime`: the host holds the notebook
+without a runtime, and Studio starts nothing on a host it attached to. Start
+the notebook in the host's editor, or run its cells from a page with the
+`run` capability.
 
 **An exported folder opened from disk shows no notebook results.**
 Browsers block the folder's scripts on `file://` pages. Serve the folder over

@@ -5,9 +5,11 @@
  * release closes it only after the current task, so a host that moves in the
  * DOM, and so disconnects and reconnects at once, keeps the connection.
  *
- * While it is open, the connection follows the notebook's state into the
- * page's readiness, runs the notebook's Lens dock, and shares value reads
- * between the hosts and page code that hold it.
+ * While it is open, the connection follows the notebook's state through
+ * the lifecycle in `connection/Lifecycle.ts` into the page's readiness,
+ * with the lifecycle's deadlines on the connection's clock. It also runs
+ * the notebook's Lens dock and shares value reads between the hosts and
+ * page code that hold it.
  *
  * @module
  */
@@ -17,12 +19,13 @@ import type { Fiber } from "effect";
 
 import * as Notebook from "@marimo-studio/notebook/Notebook";
 import { WidgetRead } from "@marimo-studio/protocol/Operations";
-import { Cause, Effect, Exit, Layer, ManagedRuntime, Option, Stream } from "effect";
+import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Option, Queue, Stream } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 
 import type { Problem } from "./problems.ts";
-import type { ConnectionState, Diagnostic, Readiness, Report } from "./Readiness.ts";
+import type { Diagnostic, Readiness, Report } from "./Readiness.ts";
 
+import * as Lifecycle from "./connection/Lifecycle.ts";
 import * as Dock from "./dock/Dock.ts";
 import { describe } from "./problems.ts";
 import * as Reads from "./values/Reads.ts";
@@ -39,6 +42,11 @@ export interface Options {
   /** The page's readiness, which follows each connection's state. */
   readonly readiness: Readiness;
   readonly source?: string | null | undefined;
+  /**
+   * Whether the notebook runs on a host the page does not control, where it
+   * may have no runtime. False for a recording or a notebook the page runs.
+   */
+  readonly hosted?: boolean | undefined;
   /** The element the notebook's Lens dock mounts at the end of. */
   readonly dock: HTMLElement | null;
 }
@@ -66,49 +74,95 @@ const unread: Diagnostic = {
   scope: "runtime",
 };
 
-const classify = (
+/**
+ * What the notebook's state at `at` tells the connection's lifecycle, and
+ * whether a live notebook's host offers no control reads.
+ */
+const message = (
   result: AsyncResult.AsyncResult<State.State, Notebook.StreamError>,
-): readonly [ConnectionState, Diagnostic | null] => {
+  at: number,
+  hosted: boolean,
+): readonly [Lifecycle.Message, boolean] => {
   if (AsyncResult.isFailure(result) && !result.waiting) {
-    return ["failed", { ...describe(result.cause), severity: "error", scope: "runtime" }];
+    return [Lifecycle.Message.Ended({ failure: describe(result.cause) }), false];
   }
-  const state = AsyncResult.isInitial(result) ? Option.none() : AsyncResult.value(result);
-  if (Option.isNone(state)) {
-    return ["connecting", null];
+  const failure = AsyncResult.isFailure(result) ? describe(result.cause) : null;
+  const value = AsyncResult.value(result);
+  if (result.waiting || Option.isNone(value)) {
+    return [Lifecycle.Message.Down({ at, failure }), false];
   }
-  if (result.waiting) {
-    return ["reconnecting", null];
-  }
-  const record = state.value.notebook;
-  return ["live", record !== null && !record.operations.includes(WidgetRead) ? unread : null];
+  const { runtime, notebook } = value.value;
+  return [
+    Lifecycle.Message.Ready({
+      at,
+      running: !hosted || (runtime !== null && runtime.state.status !== "ended"),
+      runnable: notebook?.operations.includes("runtime.run") ?? false,
+    }),
+    notebook !== null && !notebook.operations.includes(WidgetRead),
+  ];
 };
 
-/** Report each state of the notebook's connection with `report`, until interrupted. */
-const followState = Effect.fnUntraced(function* (report: Report) {
+/**
+ * Report each state of the notebook's connection with `report`, until
+ * interrupted. The lifecycle hears every state the notebook publishes and
+ * the clock at each of its deadlines.
+ */
+const followState = Effect.fnUntraced(function* (report: Report, hosted: boolean) {
   const notebook = yield* Notebook.Service;
   const registry = yield* AtomRegistry.AtomRegistry;
-  yield* AtomRegistry.toStream(registry, notebook.state).pipe(
-    Stream.runForEach((result) => {
-      const [state, diagnostic] = classify(result);
-      if (state !== "live") {
-        return Effect.sync(() => report(state, diagnostic));
-      }
-      // Hosts observe a new notebook state in tasks this publish schedules.
+  const messages = yield* Queue.unbounded<readonly [Lifecycle.Message, boolean]>();
+  yield* Effect.forkScoped(
+    AtomRegistry.toStream(registry, notebook.state).pipe(
+      Stream.runForEach((result) =>
+        Effect.flatMap(Clock.currentTimeMillis, (at) =>
+          Queue.offer(messages, message(result, at, hosted)),
+        ),
+      ),
+    ),
+  );
+  let state = Lifecycle.initial;
+  let controlsUnread = false;
+  let shown: string | undefined;
+  while (true) {
+    const due = Lifecycle.deadline(state);
+    const next =
+      due === null
+        ? yield* Queue.take(messages)
+        : yield* Queue.take(messages).pipe(
+            Effect.timeoutOption(Math.max(0, due - (yield* Clock.currentTimeMillis))),
+            Effect.flatMap(
+              Option.match({
+                onSome: Effect.succeed,
+                onNone: () =>
+                  Effect.map(
+                    Clock.currentTimeMillis,
+                    (at) => [Lifecycle.Message.Tick({ at }), controlsUnread] as const,
+                  ),
+              }),
+            ),
+          );
+    state = Lifecycle.transition(state, next[0]);
+    controlsUnread = next[1];
+    const [connection, reported] = Lifecycle.report(state);
+    const diagnostic =
+      connection === "live" && reported === null && controlsUnread ? unread : reported;
+    const key = JSON.stringify([connection, diagnostic]);
+    if (key === shown) {
+      continue;
+    }
+    if (connection === "live" && Queue.sizeUnsafe(messages) === 0) {
+      // Hosts observe a new notebook state in tasks its publish schedules.
       // The page goes live after a second turn of the scheduler, once they
       // reported what they show, so it becomes ready only when they did.
-      return Effect.yieldNow.pipe(
-        Effect.andThen(Effect.yieldNow),
-        Effect.andThen(
-          Effect.sync(() => {
-            const [now, diagnostic] = classify(registry.get(notebook.state));
-            if (now === "live") {
-              report("live", diagnostic);
-            }
-          }),
-        ),
-      );
-    }),
-  );
+      yield* Effect.yieldNow;
+      yield* Effect.yieldNow;
+    }
+    if (Queue.sizeUnsafe(messages) > 0) {
+      continue;
+    }
+    shown = key;
+    report(connection, diagnostic);
+  }
 });
 
 /** One connection's services over `adapters`, with its followers running. */
@@ -123,7 +177,7 @@ const connection = (options: Options, report: Report): Layer.Layer<Services> => 
     Effect.all(
       [
         options.dock === null ? Effect.void : Effect.forkScoped(Dock.follow(options.dock)),
-        Effect.forkScoped(followState(report)),
+        Effect.forkScoped(followState(report, options.hosted ?? false)),
       ],
       { concurrency: 1 },
     ),
