@@ -34,17 +34,18 @@ Then compare the operations available when you open and serve the view.
 
 `capabilities` is required in `view.toml`. Every view may open the catalog and
 notebook event streams (`events` and `notebook.events`), which never appear in
-`operations`, so a view with `capabilities = []` still shows `<marimo-cell>`
-outputs read-only.
+`operations`, and read widget state (`studio.widget.read`). A view with
+`capabilities = []` still shows `<marimo-cell>` outputs read-only, with each
+control at the value the runtime holds.
 
-| Capability | The page may                                                   | Host protocol operations                                                             |
-| ---------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `values`   | Read declared values and render them as outputs                | `studio.value.read` (and media handles)                                              |
-| `controls` | Update interactive controls and widgets, and read widget state | `studio.widget.send`, `studio.widget.read`                                           |
-| `run`      | Run cells, interrupt or cancel runs, and answer `input()`      | `runtime.start`, `runtime.run`, `runtime.interrupt`, `runtime.cancel`, `input.reply` |
-| `edit`     | Edit and save notebook cells                                   | `notebook.edit`, `notebook.save`                                                     |
-| `execute`  | Execute Python code outside notebook cells                     | `runtime.execute` (also permits `runtime.interrupt` and `runtime.cancel`)            |
-| `code`     | Receive cell source and tracebacks on the notebook stream      | None                                                                                 |
+| Capability | The page may                                              | Host protocol operations                                                             |
+| ---------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `values`   | Read declared values and render them as outputs           | `studio.value.read` (and media handles)                                              |
+| `controls` | Update interactive controls and widgets                   | `studio.widget.send`                                                                 |
+| `run`      | Run cells, interrupt or cancel runs, and answer `input()` | `runtime.start`, `runtime.run`, `runtime.interrupt`, `runtime.cancel`, `input.reply` |
+| `edit`     | Edit and save notebook cells                              | `notebook.edit`, `notebook.save`                                                     |
+| `execute`  | Execute Python code outside notebook cells                | `runtime.execute` (also permits `runtime.interrupt` and `runtime.cancel`)            |
+| `code`     | Receive cell source and tracebacks on the notebook stream | None                                                                                 |
 
 Under `marimo-studio open` and inside `marimo edit`, a view with `controls` also
 gains `studio.lens.read` so Studio can mount the notebook's
