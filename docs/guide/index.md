@@ -11,17 +11,18 @@ and choose **Add view**.
 
 ## Build views
 
-| Task                                                             | Guide                                          |
-| ---------------------------------------------------------------- | ---------------------------------------------- |
-| Edit and preview views alongside your notebook                   | [Work in the Studio shell](work-in-studio.md)  |
-| Choose a starter and install the tools it needs                  | [Choose a format](formats.md)                  |
-| Build a view from cell outputs and Python variables              | [Display outputs and variables](view-pages.md) |
-| Combine results from several notebooks on a page                 | [Combine notebooks in a site](sites.md)        |
-| Read part of a variable or transform data in the kernel          | [Read and transform values](values.md)         |
-| Style your view and its outputs                                  | [Style a view](styling.md)                     |
-| Ask a coding agent to build and validate a view                  | [Work with coding agents](coding-agents.md)    |
-| Share a selection and its source with a coding agent             | [Select results with Lens](lens.md)            |
-| Build a Python view provider for another framework or build tool | [Add a view provider](view-providers.md)       |
+| Task                                                             | Guide                                           |
+| ---------------------------------------------------------------- | ----------------------------------------------- |
+| Edit and preview views alongside your notebook                   | [Work in the Studio shell](work-in-studio.md)   |
+| Choose a starter and install the tools it needs                  | [Choose a format](formats.md)                   |
+| Build a view from cell outputs and Python variables              | [Display outputs and variables](view-pages.md)  |
+| Combine results from several notebooks on a page                 | [Combine notebooks in a site](sites.md)         |
+| Build views over a notebook on a hub or another remote host      | [Build views over another host](other-hosts.md) |
+| Read part of a variable or transform data in the kernel          | [Read and transform values](values.md)          |
+| Style your view and its outputs                                  | [Style a view](styling.md)                      |
+| Ask a coding agent to build and validate a view                  | [Work with coding agents](coding-agents.md)     |
+| Share a selection and its source with a coding agent             | [Select results with Lens](lens.md)             |
+| Build a Python view provider for another framework or build tool | [Add a view provider](view-providers.md)        |
 
 ## Ship and debug views
 

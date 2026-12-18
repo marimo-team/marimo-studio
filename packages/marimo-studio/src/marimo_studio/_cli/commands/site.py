@@ -74,10 +74,18 @@ def export(
 
 
 @click.command("targets", cls=ColoredCommand)
+@click.argument("path", type=click.Path(exists=True, path_type=Path), required=False)
 @json_option
-def targets(json_output: bool) -> None:
-    """List running notebooks a site source can bind to."""
-    found = asyncio.run(_composition.site_targets())
+def targets(path: Path | None, json_output: bool) -> None:
+    """List running notebooks a site source can bind to.
+
+    The list holds the notebooks of local marimo hosts and, with PATH, of
+    the hosts that site's studio.toml configures. PATH is a studio.toml file
+    or the directory that holds one.
+    """
+    found, refused = asyncio.run(
+        _composition.site_targets(None if path is None else path.resolve())
+    )
     if json_output:
         echo_json(
             {
@@ -91,10 +99,14 @@ def targets(json_output: bool) -> None:
                     }
                     for target in found
                 ],
+                "refused": [
+                    {"host_id": host_id, "status": status}
+                    for host_id, status in refused.items()
+                ],
             }
         )
         return
-    render_site_targets(found)
+    render_site_targets(found, refused)
 
 
 @click.command("sources", cls=ColoredCommand)

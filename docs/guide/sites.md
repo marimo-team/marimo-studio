@@ -200,7 +200,9 @@ Use the cell's name in your page.
 <marimo-cell source="forecast" name="trend"></marimo-cell>
 ```
 
-Open the site with `--bind forecast HOST_ID NOTEBOOK_ID`. The page can
+Open the site with `--bind forecast HOST_ID NOTEBOOK_ID`, or name the host
+and notebook in `studio.toml` as
+[Build views over another host](other-hosts.md) shows. The page can
 display the last output the host kept, even after the kernel stops.
 Studio leaves execution to the host. Reading a variable in this mode
 requires both the page's `values` capability and a host that serves

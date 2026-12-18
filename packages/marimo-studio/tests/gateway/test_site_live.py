@@ -13,6 +13,7 @@ from marimo_studio import _composition
 from marimo_studio._protocol import protocol
 from marimo_studio._serving import serving
 from marimo_studio._upstream.connection import start_upstream
+from marimo_studio._upstream.discovery import Probe
 from marimo_studio._upstream.targets import targets
 from marimo_studio.errors import ConfigurationError
 
@@ -86,11 +87,11 @@ async def test_launch_rejects_a_rebound_notebook_during_discovery(
     (observer / "other.py").write_text(SMALL)
     env = environment(tmp_path / "state")
 
-    async def discover(**_kwargs: object) -> tuple[()]:
+    async def discover(*_args: object) -> Probe:
         config.write_text(initial.replace("data.py", "other.py"))
-        return ()
+        return Probe(())
 
-    monkeypatch.setattr(_composition, "targets", discover)
+    monkeypatch.setattr(_composition, "probe", discover)
     with pytest.raises(ConfigurationError, match="Reopen the site"):
         async with _composition.compose_site(
             observer, command=MARIMO, environment=env, serve=serving

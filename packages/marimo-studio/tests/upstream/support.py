@@ -98,6 +98,7 @@ class _Notebook:
     scripted: dict[str, _Scripted] = field(default_factory=dict)
     scratch: _Scripted | None = None
     slow_start: bool = False
+    starts_as: protocol.NotebookId | None = None
     executions: dict[str, protocol.Execution] = field(default_factory=dict)
     outputs: dict[str, protocol.Output] = field(default_factory=dict)
 
@@ -167,11 +168,12 @@ class FakeHost:
     `script_scratch` (the execution `runtime.execute` gives its code), `bind`
     and `unbind` (a variable record), `publish` (a live event, such as an
     output), `reject` (the next call of an operation), `start_slowly` and
-    `finish_start` (a runtime that stays `starting`),
-    `reply` (the answer to a forwarded request), `output_files` (the virtual
-    files the host has), `public_files` (the files a notebook serves),
-    `end_runtime`, and `restart_runtime`.
-    `forwarded` records the requests it received.
+    `finish_start` (a runtime that stays `starting`), `start_as` (a start
+    that answers with another notebook's runtime), `reply` (the answer to
+    a forwarded request), `output_files` (the virtual files the host has),
+    `public_files` (the files a notebook serves), `end_runtime`, and
+    `restart_runtime`. `forwarded` records the requests it received and
+    `start_requests` the runtime start requests.
     """
 
     def __init__(
@@ -205,6 +207,7 @@ class FakeHost:
             status="indexed",
         )
         self.forwarded: list[Forward] = []
+        self.start_requests: list[protocol.StartRuntimeRequest] = []
 
     async def __aenter__(self) -> FakeHost:
         return self
@@ -378,6 +381,13 @@ class FakeHost:
             body,
         )
 
+    def start_as(
+        self, notebook_id: protocol.NotebookId, other: protocol.NotebookId
+    ) -> None:
+        """Answer a start of `notebook_id` with the runtime of `other`, as a
+        host that starts a private copy of a notebook does."""
+        self._notebook(notebook_id).starts_as = other
+
     def start_slowly(self, notebook_id: protocol.NotebookId) -> None:
         """Keep the notebook's next runtime `starting` until `finish_start`,
         as marimo does while it installs a sandboxed notebook's packages. A
@@ -536,12 +546,18 @@ class FakeHost:
         request: protocol.StartRuntimeRequest,
         key: RequestKey,
     ) -> RuntimeStart:
+        self.start_requests.append(request)
         return self._mutate(
             "runtime.start",
             notebook_id,
             request,
             key,
-            lambda notebook: self._start(notebook, key),
+            lambda notebook: self._start(
+                notebook
+                if notebook.starts_as is None
+                else self._notebook(notebook.starts_as),
+                key,
+            ),
         )
 
     async def run(

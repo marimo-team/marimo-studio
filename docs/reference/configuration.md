@@ -114,11 +114,33 @@ sets the navigation `title` for the project in `views/NAME/`.
 Studio reserves `sources/` in each page's build output for the notebook
 connections and recordings. Put page assets in a different directory.
 
-| Source field | Meaning                                                                                                                                                                                            |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `notebook`   | Path to a notebook inside the site directory. Omit it when you supply a running notebook with `open --bind`. Serving and exporting require the file.                                               |
-| `observe`    | Set to `true` to follow a running notebook during authoring. Studio reads its streams and native read operations. The host controls execution. Values that need scratch execution are unavailable. |
-| `delivery`   | `"private"` gives each reader a private runtime on demand. `"recorded"` serves saved results. Static export records every source.                                                                  |
+| Source field  | Meaning                                                                                                                                                                                            |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `notebook`    | Path to a notebook inside the site directory. Omit it when you supply a running notebook with `host` and `notebook_id` or with `open --bind`. Serving and exporting require the file.              |
+| `host`        | Name of a `[hosts.NAME]` table. Requires `notebook_id`, and excludes `notebook`.                                                                                                                   |
+| `notebook_id` | The host's ID for the notebook, compared as an opaque string. `marimo-studio site targets SITE` lists it.                                                                                          |
+| `observe`     | Set to `true` to follow a running notebook during authoring. Studio reads its streams and native read operations. The host controls execution. Values that need scratch execution are unavailable. |
+| `delivery`    | `"private"` gives each reader a private runtime on demand. `"recorded"` serves saved results. Static export records every source.                                                                  |
+
+A `[hosts.NAME]` table names a host that serves marimo's host protocol at a
+URL. Host names follow the source name rule. See
+[Build views over another host](../guide/other-hosts.md).
+
+| Host field   | Meaning                                                                                                                                                           |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`        | The host API URL, including its base path, such as `http://127.0.0.1:4200/api/host/v1`. marimo-export's host client decides which addresses it accepts.           |
+| `token_env`  | Name of the environment variable that holds the bearer token                                                                                                      |
+| `token_file` | Path of a file that holds the bearer token, outside the site directory. `~` expands, and a relative path resolves from the site directory. Set exactly one field. |
+
+```toml
+[hosts.hub]
+url = "http://127.0.0.1:4200/api/host/v1"
+token_env = "HUB_TOKEN"
+
+[sources.coins]
+host = "hub"
+notebook_id = "proj-vy3520knwts9dkne:nb-ts5q3espzb61mewp"
+```
 
 ## `view.toml` {#view-toml}
 

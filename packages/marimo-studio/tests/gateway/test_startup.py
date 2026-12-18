@@ -12,7 +12,7 @@ import anyio
 import msgspec
 import pytest
 
-from marimo_studio._gateway.startup import Failed, Kept, OpenRun, Ran
+from marimo_studio._gateway.startup import Failed, Kept, OpenRun, Ran, Undecided
 from marimo_studio._host.keys import RequestKey, is_own, new_key
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import RuntimeStart
@@ -80,20 +80,62 @@ async def test_a_live_runtime_is_left_alone(fake: FakeHost) -> None:
     assert await runs_of(fake, notebook_id) == []
 
 
-async def test_a_runtime_that_does_not_start_is_a_failed_outcome(
+QUESTION = protocol.DecisionRequiredProblem(
+    detail="Someone else edits this notebook",
+    decisions=(
+        protocol.Decision(
+            id="editor",
+            prompt="Where should the runtime run?",
+            options=(
+                protocol.DecisionOption(id="takeover", label="Take over"),
+                protocol.DecisionOption(id="temporary", label="Private copy"),
+            ),
+        ),
+    ),
+)
+
+
+async def test_an_unanswered_question_leaves_the_runtime_unstarted(
     fake: FakeHost,
 ) -> None:
     notebook_id = fake.add_notebook("report.py", ("load",))
-    fake.reject(
-        "runtime.start",
-        protocol.DecisionRequiredProblem(detail="Choose an environment", decisions=()),
-    )
+    fake.reject("runtime.start", QUESTION)
 
     opened = OpenRun(fake, notebook_id)
     outcome = await opened.run()
 
-    assert outcome == Failed("Choose an environment")
+    assert outcome == Undecided(QUESTION)
     assert await opened.wait() == outcome
+    assert opened.located.is_set()
+    assert fake.start_requests == [protocol.StartRuntimeRequest()]
+    assert await runs_of(fake, notebook_id) == []
+
+
+async def test_the_owner_s_answers_go_with_the_start(fake: FakeHost) -> None:
+    notebook_id = fake.add_notebook("report.py", ("load",))
+
+    outcome = await OpenRun(fake, notebook_id, decisions={"editor": "takeover"}).run()
+
+    assert isinstance(outcome, Ran)
+    assert fake.start_requests == [
+        protocol.StartRuntimeRequest(decisions={"editor": "takeover"})
+    ]
+
+
+async def test_a_runtime_of_another_notebook_is_adopted_and_run(
+    fake: FakeHost,
+) -> None:
+    notebook_id = fake.add_notebook("report.py", ("load",))
+    copy_id = fake.add_notebook("report (temporary).py", ("load",))
+    fake.start_as(notebook_id, copy_id)
+
+    opened = OpenRun(fake, notebook_id, decisions={"editor": "temporary"})
+    outcome = await opened.run()
+
+    assert opened.notebook_id == copy_id
+    assert isinstance(outcome, Ran)
+    assert outcome.run is not None
+    assert await runs_of(fake, copy_id) == [outcome.run.id]
     assert await runs_of(fake, notebook_id) == []
 
 

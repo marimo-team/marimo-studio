@@ -11,7 +11,7 @@ from collections.abc import AsyncIterable, AsyncIterator, Collection, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NewType, Protocol, TypeVar
+from typing import Literal, NewType, Protocol, TypeVar
 
 import msgspec
 
@@ -36,6 +36,24 @@ class Target:
     notebook_id: str
     name: str
     path: Path | None
+
+
+HostStatus = Literal["unauthorized", "forbidden", "unavailable"]
+"""Why a configured host's catalog could not be read: it refused Studio's
+token, refused the token access, or did not answer."""
+
+
+def refusal(host_id: str, status: HostStatus) -> str:
+    """Why a configured host's notebooks cannot be listed, and the fix."""
+    match status:
+        case "unauthorized":
+            return (
+                f"Host {host_id!r} refused Studio's bearer token. Check the "
+                "token its token_env or token_file names."
+            )
+        case "forbidden":
+            return f"Host {host_id!r} does not let this token read its catalog."
+    return f"Host {host_id!r} did not answer with its catalog."
 
 
 class TargetError(Exception):

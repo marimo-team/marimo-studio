@@ -29,11 +29,20 @@ from marimo_studio._serving import serving
     metavar="NAME HOST_ID NOTEBOOK_ID",
     help="Serve a named site source from a running host's notebook.",
 )
+@click.option(
+    "--decide",
+    "decisions",
+    nargs=3,
+    multiple=True,
+    metavar="NAME DECISION OPTION",
+    help="Start a source's runtime on its host, answering the host's question.",
+)
 @marimo_option
 @json_option
 def open_(
     notebook: Path,
     bindings: tuple[tuple[str, str, str], ...],
+    decisions: tuple[tuple[str, str, str], ...],
     command: tuple[str, ...],
     marimo_arguments: tuple[str, ...],
     json_output: bool,
@@ -46,17 +55,30 @@ def open_(
 
     When NOTEBOOK is a studio.toml site, each page opens on an authoring
     origin. A source that needs a running notebook selects it with
-    --bind NAME HOST_ID NOTEBOOK_ID.
+    --bind NAME HOST_ID NOTEBOOK_ID, where HOST_ID is a discovered host's ID
+    or the name of a host the site configures. Studio leaves the runtime of
+    a running host's notebook alone. To have it start that runtime when the
+    host asks a question first, pass --decide NAME DECISION OPTION.
     """
     target = notebook.resolve()
     site = target.name == "studio.toml" or (target / "studio.toml").is_file()
-    if bindings and not site:
-        raise click.UsageError("--bind selects a source of a studio.toml site.")
+    if (bindings or decisions) and not site:
+        raise click.UsageError(
+            "--bind and --decide select a source of a studio.toml site."
+        )
     bound: dict[str, tuple[str, str]] = {}
     for name, host_id, notebook_id in bindings:
         if name in bound:
             raise click.BadParameter(f"duplicate source {name!r}", param_hint="--bind")
         bound[name] = (host_id, notebook_id)
+    answers: dict[str, dict[str, str]] = {}
+    for name, decision, option in decisions:
+        if decision in answers.setdefault(name, {}):
+            raise click.BadParameter(
+                f"duplicate decision {decision!r} for source {name!r}",
+                param_hint="--decide",
+            )
+        answers[name][decision] = option
     if site:
         anyio.run(
             _serve_site,
@@ -65,6 +87,8 @@ def open_(
             marimo_arguments,
             bound,
             "json" if json_output else "text",
+            False,
+            answers,
         )
         return
     anyio.run(
@@ -151,6 +175,7 @@ async def _serve_site(
     bindings: dict[str, tuple[str, str]],
     output: Literal["text", "json"],
     demo: bool = False,
+    decisions: dict[str, dict[str, str]] | None = None,
 ) -> None:
     async with (
         until_signal() as interrupt,
@@ -160,6 +185,7 @@ async def _serve_site(
             arguments=arguments,
             serve=serving,
             bindings=bindings,
+            decisions=decisions,
             start_sources=demo,
         ) as assembly,
     ):

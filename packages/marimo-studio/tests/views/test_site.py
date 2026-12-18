@@ -69,6 +69,67 @@ def test_bad_source_configuration(course: Path, field: str, message: str) -> Non
         load_site(course)
 
 
+HUB = (
+    '[hosts.hub]\nurl = "http://127.0.0.1:9/hub/api/host/v1"\ntoken_env = "HUB_TOKEN"\n'
+)
+
+
+def test_a_source_names_a_configured_host_and_its_notebook(course: Path) -> None:
+    course.write_text(
+        course.read_text() + 'host = "hub"\nnotebook_id = "project:nb 1"\n' + HUB
+    )
+    site = load_site(course)
+    assert site.sources["lab"].binding == ("hub", "project:nb 1")
+    assert site.sources["lab"].notebook is None
+    assert site.hosts["hub"].url == "http://127.0.0.1:9/hub/api/host/v1"
+    assert site.hosts["hub"].token_env == "HUB_TOKEN"
+
+
+def test_a_token_file_lives_outside_the_site(course: Path, tmp_path: Path) -> None:
+    base = course.read_text()
+    host = '[hosts.hub]\nurl = "http://127.0.0.1:9/api"\ntoken_file = "{}"\n'
+    course.write_text(base + host.format("token"))
+    with pytest.raises(ConfigurationError, match="outside the site folder"):
+        load_site(course)
+    outside = tmp_path.parent / "hub-token"
+    course.write_text(base + host.format(outside))
+    assert load_site(course).hosts["hub"].token_file == outside
+
+
+@pytest.mark.parametrize(
+    ("hosts", "source", "message"),
+    [
+        ("", 'host = "hub"\nnotebook_id = "n"', "unknown host 'hub'"),
+        (HUB, 'host = "hub"', "notebook_id"),
+        (HUB, 'notebook_id = "n"', "sources.lab.host"),
+        (HUB, 'host = "hub"\nnotebook_id = ""', "notebook_id"),
+        (
+            '[hosts.hub]\nurl = "http://h/api"\n',
+            'host = "hub"\nnotebook_id = "n"',
+            "exactly one",
+        ),
+        (
+            '[hosts.hub]\nurl = "http://h/api"\ntoken_env = "A"\ntoken_file = "/t"\n',
+            "",
+            "exactly one",
+        ),
+        (
+            '[hosts.hub]\nurl = "http://h/api"\ntoken_env = "not a name"\n',
+            "",
+            "token_env",
+        ),
+        ('[hosts.hub]\nurl = "http://h/api"\ntoken = "secret"\n', "", "Unknown field"),
+        ('[hosts.Hub]\nurl = "http://h/api"\ntoken_env = "A"\n', "", "host name"),
+    ],
+)
+def test_bad_host_configuration(
+    course: Path, hosts: str, source: str, message: str
+) -> None:
+    course.write_text(course.read_text() + source + "\n" + hosts)
+    with pytest.raises(ConfigurationError, match=message):
+        load_site(course)
+
+
 def test_source_must_belong_to_the_site(course: Path) -> None:
     (course.parent / "data.py").touch()
     (course.parent / "alias.py").symlink_to("data.py")
@@ -145,6 +206,20 @@ async def test_new_notebook_preserves_page_grants(
     assert updated.sources["simulation"].notebook == (path if local else None)
     assert updated.views["lesson"].sources == site.views["lesson"].sources
     assert str(path) not in course.read_text()
+
+
+@pytest.mark.anyio
+async def test_a_notebook_on_a_configured_host_is_saved_by_id(
+    course: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Development, "request_build", lambda self, name: None)
+    course.write_text(course.read_text() + HUB)
+    async with Development(course, watching=Watcher) as development:
+        etag = Authoring(development).read_workspace().etag
+    site = load_site(course)
+    updated = add_source(site, "remote", None, etag, ("hub", "project:nb"))
+    assert updated.sources["remote"].binding == ("hub", "project:nb")
+    assert load_site(course).sources["remote"] == updated.sources["remote"]
 
 
 @pytest.mark.anyio

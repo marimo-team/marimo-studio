@@ -48,10 +48,15 @@ Match `sources[].alias` and `items[].kind` with `items[].name`. Check
 be empty. Inspection leaves offline notebooks stopped. Treat previews as
 private notebook data.
 
-Use `available` or `marimo-studio site targets --json` to find a running
-notebook. For a source selected at launch, pass the same
+Use `available` or `marimo-studio site targets "$project" --json` to find a
+running notebook. For a source selected at launch, pass the same
 `--bind NAME HOST_ID NOTEBOOK_ID` to `site sources` and `open`. Keep
-session IDs out of project files.
+session IDs out of project files. A source with `host` and `notebook_id`
+reads a notebook on a host that `[hosts.NAME]` names by URL. Its token
+comes from `token_env` or `token_file`, so never write a token into the
+project. Studio starts nothing on such a host. When a host asks a question before
+a start, ask the user which option to pass with
+`--decide NAME DECISION OPTION`.
 
 Read the page's `view.toml` before editing. Each `[sources.NAME]` has
 its own capabilities. Use `[]` for cell outputs or `["values"]` for
