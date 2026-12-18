@@ -30,7 +30,7 @@ from marimo_studio._host.errors import HostError, Rejected
 from marimo_studio._host.keys import new_shared_key
 from marimo_studio._protocol import protocol
 from marimo_studio._renders.results import Results
-from marimo_studio._upstream.port import Frame, UpstreamHost
+from marimo_studio._upstream.port import Frame, UpstreamHost, until_ready
 
 
 @dataclass(frozen=True)
@@ -234,26 +234,5 @@ def _ran_in(execution: protocol.Execution | None, runtime: protocol.Runtime) -> 
 async def _ready(
     frames: AsyncIterator[Frame], runtime: protocol.Runtime
 ) -> Failed | None:
-    """Follow `runtime` on `frames` until it is ready, as the protocol asks
-    of a client that started one. A runtime that installs the notebook's
-    environment first stays `starting` for as long as that takes. Returns
-    `Failed` when it ends first."""
-    state = runtime.state
-    while not isinstance(state, protocol.RuntimeReady):
-        if isinstance(state, protocol.RuntimeEnded):
-            outcome = state.outcome
-            reason = (
-                f": {outcome.message}"
-                if isinstance(outcome, protocol.RuntimeFailedOutcome)
-                and outcome.message
-                else ""
-            )
-            return Failed(f"the runtime ended before it was ready{reason}")
-        frame = await anext(frames, None)
-        if frame is None:
-            return Failed("the notebook's stream ended before its runtime was ready")
-        if frame.event == "runtime":
-            record = frame.decode(protocol.RuntimeMessage).runtime
-            if record.id == runtime.id:
-                state = record.state
-    return None
+    failure = await until_ready(frames, runtime)
+    return None if failure is None else Failed(failure)

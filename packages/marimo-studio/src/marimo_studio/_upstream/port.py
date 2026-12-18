@@ -131,6 +131,34 @@ class Frame:
         return msgspec.json.decode(self.data, type=type)
 
 
+async def until_ready(
+    frames: AsyncIterator[Frame], runtime: protocol.Runtime
+) -> str | None:
+    """Follow `runtime` on a notebook stream until it is `ready`, as the
+    protocol asks of a client that started one. A runtime that installs the
+    notebook's environment first stays `starting` for as long as that takes.
+    Returns why it never became ready: it ended first, or the stream ended."""
+    state = runtime.state
+    while not isinstance(state, protocol.RuntimeReady):
+        if isinstance(state, protocol.RuntimeEnded):
+            outcome = state.outcome
+            reason = (
+                f": {outcome.message}"
+                if isinstance(outcome, protocol.RuntimeFailedOutcome)
+                and outcome.message
+                else ""
+            )
+            return f"the runtime ended before it was ready{reason}"
+        frame = await anext(frames, None)
+        if frame is None:
+            return "the notebook's stream ended before its runtime was ready"
+        if frame.event == "runtime":
+            record = frame.decode(protocol.RuntimeMessage).runtime
+            if record.id == runtime.id:
+                state = record.state
+    return None
+
+
 class FrameReader:
     """Split server-sent event bytes into frames, across any chunk boundary.
 
