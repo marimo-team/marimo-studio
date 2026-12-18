@@ -434,3 +434,24 @@ runtime = "wasm\"""",
     assert result.returncode == 0, result.stderr
     assert result.stderr.startswith("marimo-studio 0.1.0 runs this command")
     assert "replaced" not in result.stderr
+
+
+def test_the_announcement_names_the_command_that_declares_the_invoked_studio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notebook = _write_notebook(tmp_path, 'dependencies = ["marimo-studio==0.1.0"]')
+    wheel = f"https://example.invalid/marimo_studio-{INVOKED}-py3-none-any.whl"
+    _installed_from(monkeypatch, wheel)
+    for name, value in _uv_environment(tmp_path, FAKE_STUDIO_EXIT="0").items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(cli, ["status", "--target", "analysis.py"])
+
+    assert result.exit_code == 0, result.output
+    assert (
+        "To declare the invoked Studio, run `uv remove --script analysis.py "
+        "marimo-studio && uv add --script analysis.py "
+        f"'marimo-studio @ {wheel}'`."
+    ) in result.stderr
+    assert notebook.read_text(encoding="utf-8").count("marimo-studio==0.1.0") == 1

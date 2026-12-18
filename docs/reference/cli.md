@@ -134,11 +134,12 @@ without changing the project's pins. That environment must hold the extras
 and view providers the target's views use. marimo still starts as
 `--marimo` or the notebook's script block selects.
 
-To make the invoked Studio the declared one, run the `uv add` command the
-message prints. `uv add` writes the requirement, and the
-`[tool.uv.sources]` entry for a URL, in one step: `uv add --script pid.py
-"marimo-studio @ URL"` for a script block, and `uv add "marimo-studio @ URL"`
-for a uv project, which also updates `uv.lock`.
+To make the invoked Studio the declared one, run the command the message
+prints, such as `uv remove --script pid.py marimo-studio && uv add --script
+pid.py "marimo-studio @ URL"` for a script block. For a uv project it leaves
+out `--script` and also updates `uv.lock`. `uv add` writes the requirement,
+and for a URL the `[tool.uv.sources]` entry. `uv remove` goes first because
+`uv add` keeps an earlier version beside a new URL.
 
 `view read` and `view write` on `view.toml` stay in the invoked Studio so a
 broken manifest can be repaired directly. To pin Studio for an export in CI,

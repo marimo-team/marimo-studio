@@ -498,11 +498,10 @@ def _align_command(run: StudioRun) -> str | None:
         if declaration.path.name == "pyproject.toml"
         else ["--script", path]
     )
-    add = shell_command(["uv", "add", *scope, requirement])
-    if invoked.url is None and declaration.entry.endswith("[tool.uv.sources]"):
-        # A version leaves the source in place, so the source goes first.
-        return shell_command(["uv", "remove", *scope, "marimo-studio"]) + f" && {add}"
-    return add
+    # `uv add` keeps an earlier version beside a new URL and an earlier
+    # source beside a new version, so the earlier entry goes first.
+    remove = shell_command(["uv", "remove", *scope, "marimo-studio"])
+    return f"{remove} && {shell_command(['uv', 'add', *scope, requirement])}"
 
 
 def _announce(stream: DiagnosticStream, run: StudioRun, notebook: Path) -> None:
