@@ -111,6 +111,7 @@ from marimo_studio._upstream.port import (
 )
 from marimo_studio._upstream.process_per_reader import RuntimePool
 from marimo_studio._upstream.sources import Input, inspect_sources, open_source
+from marimo_studio._upstream.unsaved import unsaved_hosts
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._views.plan import load_plan, plan_path
 from marimo_studio._workspace.config import (
@@ -132,7 +133,12 @@ from marimo_studio._workspace_api.errors import StaleWorkspace
 from marimo_studio._workspace_api.port import Views
 from marimo_studio._workspace_api.records import snippet_records
 from marimo_studio._workspace_api.watcher import Watcher
-from marimo_studio.errors import ConfigurationError, ExportError, ProtocolError
+from marimo_studio.errors import (
+    ConfigurationError,
+    ExportError,
+    NotebookUnsavedError,
+    ProtocolError,
+)
 
 App: TypeAlias = Callable[[Scope, Receive, Send], Awaitable[None]]
 
@@ -660,7 +666,7 @@ async def _serve_workspace(
         stack.push_async_callback(gateway.aclose)
     else:
         await _served(stack, serve, gateway, host)
-    authoring = Authoring(development)
+    authoring = Authoring(development, require_saved)
 
     async def inspect() -> workspace.SourceList:
         studio = development.studio
@@ -1106,6 +1112,15 @@ def _listening_socket(host: str, port: int) -> socket.socket:
     system picks when `port` is 0."""
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
     return socket.create_server((host, port), family=family)
+
+
+def require_saved(notebook: Path) -> None:
+    """Raise `NotebookUnsavedError` when a running marimo host serves
+    `notebook` and still holds unsaved changes once marimo has had a few
+    seconds to save them. Call it from a thread without an event loop."""
+    hosts = anyio.run(unsaved_hosts, notebook)
+    if hosts:
+        raise NotebookUnsavedError(notebook, hosts)
 
 
 async def running_notebooks() -> tuple[Target, ...]:

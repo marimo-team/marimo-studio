@@ -138,7 +138,7 @@ def select(
     serves the notebook a `NotebookRef` names, and when its host lists it at
     another file of this machine.
     """
-    matches = [target for target in listed.targets if _names(reference, target)]
+    matches = [target for target in listed.targets if names(reference, target)]
     if isinstance(reference, Path):
         if len(matches) > 1:
             raise SelectionError(
@@ -166,7 +166,8 @@ def select(
     )
 
 
-def _names(reference: Path | NotebookRef, target: Target) -> bool:
+def names(reference: Path | NotebookRef, target: Target) -> bool:
+    """Whether `reference` names `target`. A path passes over relayed notebooks."""
     if isinstance(reference, NotebookRef):
         return target.ref == reference
     return (
@@ -264,7 +265,7 @@ class DiscoveryLocator:
 
         def located(reference: Path | NotebookRef) -> bool:
             return any(
-                _names(reference, target)
+                names(reference, target)
                 for found in listed.values()
                 for target in found
             )

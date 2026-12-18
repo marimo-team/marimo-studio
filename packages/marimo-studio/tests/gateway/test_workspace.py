@@ -112,7 +112,7 @@ async def studio(tmp_path: Path, notebook_path: Path) -> AsyncIterator[Studio]:
             port=PORT,
             site=ViewSite(notebook_id, development, assets, framing=(STUDIO_PORT,)),
         )
-        authoring = Authoring(development)
+        authoring = Authoring(development, lambda _: None)
         async with ViewListeners(gateway, authoring, served) as listeners:
             shell = StudioOrigin(
                 authoring,
@@ -681,7 +681,7 @@ async def test_closing_the_listeners_ends_every_view_origin(
 ) -> None:
     served = Served()
     async with ViewListeners(
-        studio.gateway, Authoring(studio.development), served
+        studio.gateway, Authoring(studio.development, lambda _: None), served
     ) as listeners:
         async with shell(studio) as http:
             await create(http, "summary")
@@ -791,7 +791,7 @@ async def test_a_view_whose_server_fails_ends_alone(
         await events.until("build", "summary")
     served = Failing("summary", serving=serving)
     async with ViewListeners(
-        studio.gateway, Authoring(studio.development), served
+        studio.gateway, Authoring(studio.development, lambda _: None), served
     ) as listeners:
         served.crash.set()
         await served.failed.wait()
@@ -977,7 +977,7 @@ async def test_a_shell_inside_marimos_editor_is_framed_by_the_editor_alone(
 ) -> None:
     editor = "http://localhost:2718"
     framed = StudioOrigin(
-        Authoring(studio.development),
+        Authoring(studio.development, lambda _: None),
         port=STUDIO_PORT,
         assets=Assets(tmp_path / "assets"),
         launch=studio.listeners.launch,

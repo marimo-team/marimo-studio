@@ -67,6 +67,7 @@ from marimo_studio._workspace.models import (
     WorkspaceInitializationError,
 )
 from marimo_studio._workspace.mutation_lock import (
+    RequireSaved,
     notebook_write_lock,
     view_build_lock,
     view_mutation_lock,
@@ -230,7 +231,9 @@ def _validate_view_creation(
     )
 
 
-def _commit_view_creation_plan(plan: ViewCreationPlan) -> StudioWorkspace:
+def _commit_view_creation_plan(
+    plan: ViewCreationPlan, require_saved: RequireSaved | None
+) -> StudioWorkspace:
     transaction = (
         workspace_transaction(
             "View creation",
@@ -242,7 +245,10 @@ def _commit_view_creation_plan(plan: ViewCreationPlan) -> StudioWorkspace:
         if plan.writes
         else nullcontext()
     )
-    with notebook_write_lock(plan.config_path, plan.writes), transaction:
+    with (
+        notebook_write_lock(plan.config_path, plan.writes, require_saved),
+        transaction,
+    ):
         return load_studio(plan.config_path)
 
 
@@ -286,6 +292,7 @@ def prepare_view(
     dry_run: bool = False,
     fail_if_exists: bool = False,
     expected_catalog_generation: str | None = None,
+    require_saved: RequireSaved | None = None,
 ) -> ViewSetupResult:
     """Configure a notebook when needed and create a named view.
 
@@ -403,7 +410,7 @@ def prepare_view(
                 prepared_existing=prepared_existing,
                 prevalidated_launch_requirements=prevalidated_launch_requirements,
             )
-            workspace = _commit_view_creation_plan(plan)
+            workspace = _commit_view_creation_plan(plan, require_saved)
             # A new view starts unbuilt even where an earlier view with its
             # name was deleted outside Studio and left generated state behind.
             # A build or reader of that earlier view can still use the state,
@@ -424,6 +431,7 @@ def create_view(
     make_default: bool = False,
     dry_run: bool = False,
     expected_catalog_generation: str | None = None,
+    require_saved: RequireSaved | None = None,
 ) -> ViewSetupResult:
     """Create one new view and reject an existing name.
 
@@ -439,4 +447,5 @@ def create_view(
         dry_run=dry_run,
         fail_if_exists=True,
         expected_catalog_generation=expected_catalog_generation,
+        require_saved=require_saved,
     )

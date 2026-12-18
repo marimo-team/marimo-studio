@@ -25,6 +25,7 @@ from marimo_studio._cli.output import (
     render_view_setup,
 )
 from marimo_studio._cli.targets import resolve_environment_target, resolve_workspace
+from marimo_studio._composition import require_saved
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._providers.host.identity import DEFAULT_STARTER_ID
 from marimo_studio._views.catalog import starter_settings
@@ -150,6 +151,7 @@ def create(
         choices=ViewChoices(title=title, settings=_setting_values(settings, starter)),
         make_default=make_default,
         dry_run=dry_run,
+        require_saved=require_saved,
     )
     result = asyncio.run(run_provider_operation(operation))
     if json_output:
@@ -182,7 +184,11 @@ def remove(
         raise click.exceptions.Exit(0)
     path = resolve_workspace(target)
     studio = asyncio.run(
-        run_provider_operation(lambda: delete_view(load_studio(path), view_name))
+        run_provider_operation(
+            lambda: delete_view(
+                load_studio(path), view_name, require_saved=require_saved
+            )
+        )
     )
     emit_view_catalog(
         ViewCatalog.of(studio),
@@ -208,7 +214,9 @@ def rename(
     path = resolve_workspace(target)
     studio = asyncio.run(
         run_provider_operation(
-            lambda: rename_view(load_studio(path), view_name, new_name)
+            lambda: rename_view(
+                load_studio(path), view_name, new_name, require_saved=require_saved
+            )
         )
     )
     emit_view_catalog(
@@ -229,7 +237,9 @@ def default(view_name: str, target: Path | None, json_output: bool) -> None:
     path = resolve_workspace(target)
     studio = asyncio.run(
         run_provider_operation(
-            lambda: set_default_view(load_studio_definition(path), view_name)
+            lambda: set_default_view(
+                load_studio_definition(path), view_name, require_saved=require_saved
+            )
         )
     )
     emit_view_catalog(

@@ -117,6 +117,12 @@ def _definition_catalog_generation(definition: StudioDefinition) -> str:
         return definition.config_generation
 
 
+def _require_saved(notebook: Path) -> None:
+    from marimo_studio._composition import require_saved
+
+    require_saved(notebook)
+
+
 @dataclass(frozen=True, init=False)
 class Workspace:
     """A Studio workspace opened for authoring.
@@ -270,6 +276,7 @@ class Workspace:
             choices=ViewChoices(title=title, settings=dict(settings or {})),
             make_default=make_default,
             expected_catalog_generation=self._catalog_generation,
+            require_saved=_require_saved,
         )
         result = await run_provider_operation(operation)
         assert result.workspace is not None
@@ -581,7 +588,10 @@ class View:
         owner = self._present_owner()
         studio = await run_provider_operation(
             lambda: set_default_view(
-                load_studio_definition(self.workspace.path), self.name, owner=owner
+                load_studio_definition(self.workspace.path),
+                self.name,
+                owner=owner,
+                require_saved=_require_saved,
             )
         )
         return self._handle_in(studio, self.name)
@@ -595,7 +605,11 @@ class View:
         owner = self._present_owner()
         studio = await run_provider_operation(
             lambda: rename_view(
-                load_studio(self.workspace.path), self.name, new_name, owner=owner
+                load_studio(self.workspace.path),
+                self.name,
+                new_name,
+                owner=owner,
+                require_saved=_require_saved,
             )
         )
         return self._handle_in(studio, new_name)
@@ -605,7 +619,10 @@ class View:
         owner = self._present_owner()
         studio = await run_provider_operation(
             lambda: delete_view(
-                load_studio(self.workspace.path), self.name, owner=owner
+                load_studio(self.workspace.path),
+                self.name,
+                owner=owner,
+                require_saved=_require_saved,
             )
         )
         self.workspace._capture_workspace(studio)

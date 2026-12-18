@@ -37,6 +37,7 @@ from marimo_studio._views.sources import (
 )
 from marimo_studio._workspace.config import load_studio, load_studio_definition
 from marimo_studio._workspace.models import StudioWorkspace
+from marimo_studio._workspace.mutation_lock import RequireSaved
 from marimo_studio._workspace.view_owners import PresentViewOwner
 from marimo_studio._workspace_api.development import Development
 from marimo_studio._workspace_api.errors import (
@@ -78,11 +79,13 @@ class Authoring:
 
     Owner: the composition, beside the development loop it uses. Safe for
     concurrent calls: the authoring services serialize their commits with
-    the workspace's locks.
+    the workspace's locks. `require_saved` refuses a change that would rewrite
+    a notebook while marimo's editor holds unsaved changes to it.
     """
 
-    def __init__(self, development: Development) -> None:
+    def __init__(self, development: Development, require_saved: RequireSaved) -> None:
         self._development = development
+        self._require_saved = require_saved
         self._path: Path = development.path
 
     @property
@@ -194,6 +197,7 @@ class Authoring:
                     name,
                     notebook,
                     expected_catalog_generation=etag,
+                    require_saved=self._require_saved,
                 )
             )
         except WorkspaceGenerationConflictError as error:
@@ -214,6 +218,7 @@ class Authoring:
                 ),
                 make_default=_given(request.default) or False,
                 expected_catalog_generation=etag,
+                require_saved=self._require_saved,
             )
             await run_provider_operation(operation)
         except WorkspaceGenerationConflictError as error:
@@ -232,7 +237,11 @@ class Authoring:
                 async with self._development.retiring(name):
                     studio = await run_provider_operation(
                         lambda: rename_view(
-                            load_studio(self._path), name, new_name, owner=owner
+                            load_studio(self._path),
+                            name,
+                            new_name,
+                            owner=owner,
+                            require_saved=self._require_saved,
                         )
                     )
                 target = new_name
@@ -242,7 +251,10 @@ class Authoring:
             if _given(request.default):
                 await run_provider_operation(
                     lambda: set_default_view(
-                        load_studio_definition(self._path), target, owner=owner
+                        load_studio_definition(self._path),
+                        target,
+                        owner=owner,
+                        require_saved=self._require_saved,
                     )
                 )
         except (ViewGenerationConflictError, WorkspaceGenerationConflictError) as error:
@@ -255,7 +267,12 @@ class Authoring:
         try:
             async with self._development.retiring(name):
                 await run_provider_operation(
-                    lambda: delete_view(load_studio(self._path), name, owner=owner)
+                    lambda: delete_view(
+                        load_studio(self._path),
+                        name,
+                        owner=owner,
+                        require_saved=self._require_saved,
+                    )
                 )
         except (ViewGenerationConflictError, WorkspaceGenerationConflictError) as error:
             raise StaleView(str(error), await self._current_view(name)) from None

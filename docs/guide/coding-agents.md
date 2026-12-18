@@ -47,6 +47,16 @@ Run `uvx --with "marimo>=0.26.0" marimo-studio open analysis.py -- --watch` with
 files, **Code** displays **Updated from disk**, Preview reloads after each
 passing build, and views update as notebook cells rerun.
 
+With `--watch`, marimo reloads the whole notebook file whenever it changes on
+disk, including cells you typed in its editor and have not saved. `view
+create`, `view default`, a rename or removal of the default view, and **Add
+notebook** in Studio change the notebook's `# /// script` header. Before such a change, Studio asks the
+running marimo host whether its editor holds unsaved changes, waits a few
+seconds for marimo to save them, and otherwise stops with
+`notebook-unsaved`. Save in marimo, then try again. An edit typed in
+the moment between Studio's write and marimo's reload can still be lost, so
+save before you ask the agent to change views.
+
 ## Show the agent your results
 
 While the notebook runs, the agent can list its named cells and variables with a
