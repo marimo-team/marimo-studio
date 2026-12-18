@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import anyio
 import msgspec
 
-from marimo_studio._host.errors import HostError, Rejected
+from marimo_studio._host.errors import HostError, Rejected, Unauthorized
 from marimo_studio._upstream.discovery import (
     HostCatalog,
     Probe,
@@ -41,7 +41,7 @@ class ConfiguredHost:
 
 def status_of(error: HostError) -> HostStatus:
     """How a host refused Studio: its token, its permission, or otherwise."""
-    if isinstance(error, Rejected) and error.problem.status == 401:
+    if isinstance(error, Unauthorized):
         return "unauthorized"
     if isinstance(error, Rejected) and error.problem.status == 403:
         return "forbidden"

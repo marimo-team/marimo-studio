@@ -32,6 +32,7 @@ from marimo_studio._host.errors import (
     NotFound,
     Rejected,
     TimedOut,
+    Unauthorized,
     Unreachable,
     Unsupported,
     ValueProblem,
@@ -124,6 +125,8 @@ class ClientValueReader:
         stated = problem.get("detail") if problem is not None else None
         detail = stated if isinstance(stated, str) and stated else message
         match error.code:
+            case "unauthorized":
+                return Unauthorized(message)
             case "not-found":
                 return NotFound(detail)
             case "no-runtime":
