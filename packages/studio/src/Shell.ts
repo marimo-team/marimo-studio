@@ -99,9 +99,6 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
     return model;
   });
 
-  /** Whether the New view dialog is open, from Add view or from the dock. */
-  const creating = Atom.make(false).pipe(Atom.keepAlive);
-
   const command = <Input, Output>(
     select: (
       workspace: Workspace.Interface,
@@ -128,7 +125,6 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
     shown,
     chosen,
     layout,
-    creating,
     sources,
     addSource: command((workspace) => workspace.addSource),
     starters: runtime

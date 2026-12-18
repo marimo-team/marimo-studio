@@ -151,3 +151,12 @@ percent above the measurement, and update that comment.
 starts `marimo-studio open` on a fixture notebook with the pinned marimo and
 reads its links from `--json`, so no port is fixed. [Tests](testing.md)
 lists the specs.
+
+For the editor dock, run `uv run --with marimo==0.26.0 marimo edit analysis.py --headless`
+after `pnpm build`. Use a scratch notebook because creating a view updates
+its settings and writes a view project beside it. Check the **Studio** rail,
+the first **Add view** action, and **Close Studio** in the shell toolbar
+in light and dark themes. Resize the panel, press Escape on the divider,
+and reopen it to check the width and keyboard focus. See
+[the editor dock](architecture/shell.md#the-dock-in-marimos-editor) for
+the messages between the dock and the shell.

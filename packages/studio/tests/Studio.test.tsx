@@ -245,8 +245,10 @@ describe("new views", () => {
   });
 
   test("a notebook without views offers to add its first view", async () => {
-    const shell = await open({ views: [] });
-    fireEvent.click(await screen.findByRole("button", { name: "Add view" }));
+    const shell = await open({ workspace: workspace({ editor: null }), views: [] });
+    const main = await screen.findByRole("main");
+    expect(within(main).getByRole("heading", { name: "Create your first view" })).toBeVisible();
+    fireEvent.click(within(main).getByRole("button", { name: "Add view" }));
     await shell.run(
       shell.server.answer({ kind: "accept", body: read(Api.StarterList, "starter-list.json") }),
     );
@@ -260,48 +262,44 @@ describe("new views", () => {
 });
 
 describe("dock", () => {
-  const dockAsks = (source: MessageEventSource | null) =>
+  const sendTheme = (source: MessageEventSource | null) =>
     act(() => {
       globalThis.dispatchEvent(
-        new MessageEvent("message", { data: { type: DockMessages.ADD_VIEW }, source }),
+        new MessageEvent("message", { data: { type: DockMessages.THEME, theme: "dark" }, source }),
       );
     });
 
-  test("opens the New view dialog when the dock around the shell asks, and says so", async () => {
+  test("the dock supplies the theme and gets Close in the shell toolbar", async () => {
     const shell = await open({ views: [report] });
     await answerLaunch(shell, "report");
-    const post = vi.spyOn(globalThis.parent, "postMessage");
-    dockAsks(globalThis.parent);
-    await shell.run(
-      shell.server.answer({ kind: "accept", body: read(Api.StarterList, "starter-list.json") }),
-    );
+    sendTheme(null);
+    expect(screen.queryByRole("button", { name: "Close Studio" })).toBeNull();
 
-    expect(await screen.findByRole("dialog", { name: "New view" })).toBeInTheDocument();
-    expect(post).toHaveBeenCalledWith({ type: DockMessages.NEW_VIEW_OPENED }, "*");
+    sendTheme(globalThis.parent);
+    expect(globalThis.document.querySelector(".studio")).toHaveAttribute("data-theme", "dark");
+    const post = vi.spyOn(globalThis.parent, "postMessage");
+    const header = screen.getByRole("banner", { name: "Studio" });
+    fireEvent.click(within(header).getByRole("button", { name: "Close Studio" }));
+    expect(post).toHaveBeenCalledWith({ type: DockMessages.CLOSE }, "*");
     post.mockRestore();
   });
 
-  test("takes marimo's color scheme from the dock", async () => {
-    const shell = await open({ views: [report] });
-    await answerLaunch(shell, "report");
-    act(() => {
-      globalThis.dispatchEvent(
-        new MessageEvent("message", {
-          data: { type: DockMessages.THEME, theme: "dark" },
-          source: globalThis.parent,
-        }),
-      );
-    });
-
-    expect(globalThis.document.querySelector(".studio")).toHaveAttribute("data-theme", "dark");
-  });
-
-  test("ignores the same request from another window", async () => {
-    const shell = await open({ views: [report] });
-    await answerLaunch(shell, "report");
-    dockAsks(null);
-
-    expect(screen.queryByRole("dialog", { name: "New view" })).toBeNull();
+  test("Escape belongs to the New view dialog before the dock", async () => {
+    const shell = await open({ workspace: workspace({ editor: null }), views: [] });
+    sendTheme(globalThis.parent);
+    const post = vi.spyOn(globalThis.parent, "postMessage");
+    const add = await screen.findByRole("button", { name: "Add view" });
+    fireEvent.click(add);
+    await shell.run(
+      shell.server.answer({ kind: "accept", body: read(Api.StarterList, "starter-list.json") }),
+    );
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Name" }), { key: "Escape" });
+    expect(post).not.toHaveBeenCalledWith({ type: DockMessages.CLOSE }, "*");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(add).toHaveFocus();
+    fireEvent.keyDown(add, { key: "Escape" });
+    expect(post).toHaveBeenCalledWith({ type: DockMessages.CLOSE }, "*");
+    post.mockRestore();
   });
 });
 
