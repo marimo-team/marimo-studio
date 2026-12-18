@@ -615,8 +615,7 @@ async def test_a_view_link_opens_the_view_and_its_narrowed_api(
     assert session.status_code == 204
     assert document.status_code == 200
     assert "/_studio/assets/runtime.js" in document.text
-    assert served_notebook.path is not None
-    assert Path(served_notebook.path).name == "athletes.py"
+    assert served_notebook.name == "athletes"
     assert "runtime.run" in served_notebook.operations
     assert "notebook.edit" not in served_notebook.operations
     assert started.is_success
@@ -904,7 +903,7 @@ async def test_the_shell_opens_a_view_in_a_frame_with_a_view_session_alone(
     assert launch_page.status_code == 200
     assert document.status_code == 200
     assert 'data-marimo-studio-revision="' in document.text
-    assert [Path(item.path or "").name for item in listed] == ["athletes.py"]
+    assert [item.name for item in listed] == ["athletes"]
     assert (read_from_page.status_code, write_from_page.status_code) == (403, 403)
     assert (read.status_code, write.status_code) == (401, 401)
     assert (notebook.parent / "studio/athletes/overview/view.toml").exists()

@@ -116,9 +116,11 @@ author's notebook, whose folder selects their tool environment.
 
 `states.yaml` beside `view.toml` is a marimo-export recording plan, which
 `RecordingPlan.from_file` loads. Studio follows its `default_state`, `states`,
-`matrix`, `widgets`, `include_code`, and `limits`, and refuses a plan that
-names `ordinary`, `reads`, or `outputs`, which the view's hosts decide, or
-`rules`, which `view.toml` lists for the page and its recording alike. The
+`matrix`, `widgets`, and `limits`, and refuses a plan that names `ordinary`,
+`reads`, or `outputs`, which the view's hosts decide, or `rules` or
+`include_code`, which `view.toml` decides for the page and its recording
+alike. `record_view` records cell source when the view's grant holds `code`
+and the outputs of the cells `Grant.cells` names. The
 refusal comes before the plan resolves anything, so a plan that names rules
 fails at that key's line whatever the rules list holds. Every build loads
 the plan and fails with `prepared-states-invalid` when it cannot.

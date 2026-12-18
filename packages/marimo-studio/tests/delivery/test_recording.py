@@ -12,9 +12,9 @@ import pytest
 from marimo_export import ReadSpec, Transform
 
 from marimo_studio._artifacts.retention import ArtifactLease
+from marimo_studio._delivery.published import grant_for
 from marimo_studio._delivery.recording import (
     _held_renders,
-    cells_of,
     reads_of,
 )
 from marimo_studio._host.grant import ViewCapability
@@ -132,7 +132,7 @@ def test_a_host_that_picks_its_target_at_runtime_is_refused(tmp_path: Path) -> N
 def test_the_recorded_outputs_are_those_of_the_cells_the_page_shows(
     report: ArtifactLease,
 ) -> None:
-    assert cells_of(report.artifact.sites) == ("chart_cell", "summary")
+    assert grant_for(report.artifact).cells == {"chart_cell", "summary"}
 
 
 def test_a_page_without_cell_hosts_records_no_outputs(tmp_path: Path) -> None:
@@ -141,7 +141,7 @@ def test_a_page_without_cell_hosts_records_no_outputs(tmp_path: Path) -> None:
         '<main id="app-shell"><span mo-value="a"></span></main></body></html>'
     )
     with publish(tmp_path, "values", ("values",), document) as lease:
-        assert cells_of(lease.artifact.sites) == ()
+        assert grant_for(lease.artifact).cells == frozenset()
 
 
 @pytest.mark.anyio

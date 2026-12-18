@@ -195,6 +195,11 @@ Each reader runs a live Python kernel executing your notebook. Before exposing
   individual accounts.
 - **Keep shared files outside the folder read-only.** Absolute paths, external
   symlinks, and linked virtual environments point to shared host files.
+- **Know what a reader's page receives.** A reader's notebook stream
+  carries the results of the cells the page shows and the values the view
+  declares, with cell source only when the view's grant holds `code`.
+  Cell and variable names stay visible. See
+  [What a page receives](../concepts/grants-and-capabilities.md#what-a-page-receives).
 - **Trust every view on the origin.** All views share the reader's session.
   A script loaded by any view, including an `https:` script, can call the
   operations granted to the other views in that session.

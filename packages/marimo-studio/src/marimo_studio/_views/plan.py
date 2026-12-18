@@ -16,9 +16,10 @@ matrix:
 `states` and `matrix` name notebook variables bound to controls and give
 them the values the control's frontend sends. A control a state leaves out
 keeps the notebook's own value, so the empty state `default` records the
-notebook as it is. `limits`, `widgets`, and `include_code` apply as the
-plan reference describes. Studio records the values and the cell outputs
-the view's hosts show, so a view's plan names no `reads` and no `outputs`.
+notebook as it is. `limits` and `widgets` apply as the plan reference
+describes. Studio records the values and the cell outputs the view's hosts
+show, and cell source when the view's grant holds `code`, so a view's plan
+names no `reads`, `outputs`, or `include_code`.
 """
 
 from __future__ import annotations
@@ -68,6 +69,9 @@ _VIEW_OWNED = {
     'rules = ["rules.py"], which the page\'s reads and its recording share',
     "outputs": "a view's plan names no outputs: Studio records the cells its "
     "hosts show",
+    "include_code": 'a view\'s plan names no include_code: add "code" to '
+    "capabilities in view.toml, which the page's streams and its recording "
+    "share",
 }
 """The plan keys a view project decides elsewhere, and what to do instead."""
 
@@ -91,8 +95,6 @@ def load_plan(root: Path, *, source: str | None = None) -> RecordingPlan | None:
         plan = RecordingPlan.from_file(path)
     except SpecError as error:
         raise PlanError(str(error).replace(str(path), name.name), path=name) from None
-    if source is not None and plan.include_code:
-        raise PlanError("Site recordings require include_code = false", path=name)
     return plan
 
 

@@ -13,12 +13,12 @@ Python on your server or in each reader’s browser.
 The [result host](../reference/glossary.md#result-host) tells you where
 the page gets its data.
 
-| Workflow                                         | Result host | Where Python runs                                                | What readers get                                                                       |
-| ------------------------------------------------ | ----------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `marimo-studio open` or `marimo edit` dock       | `server`    | One marimo host on your machine                                  | Live controls, live rebuilds on save, Notebook pane, Lens dock                         |
-| `marimo-studio serve`                            | `server`    | One private marimo host per reader on your server                | Password sign-in, live controls, and a private copy of the notebook folder             |
-| `marimo-studio view export` (`host = "server"`)  | `snapshot`  | Export time only                                                 | Static files with recorded states, SHA-256 verification, cell code excluded by default |
-| `marimo-studio view export` (`host = "browser"`) | `browser`   | In each reader's browser through [Pyodide](https://pyodide.org/) | Static files with live Python in a web worker, notebook source sent to the browser     |
+| Workflow                                         | Result host | Where Python runs                                                | What readers get                                                                    |
+| ------------------------------------------------ | ----------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `marimo-studio open` or `marimo edit` dock       | `server`    | One marimo host on your machine                                  | Live controls, live rebuilds on save, Notebook pane, Lens dock                      |
+| `marimo-studio serve`                            | `server`    | One private marimo host per reader on your server                | Password sign-in, live controls, and a private copy of the notebook folder          |
+| `marimo-studio view export` (`host = "server"`)  | `snapshot`  | Export time only                                                 | Static files with recorded states, SHA-256 verification, cell code only with `code` |
+| `marimo-studio view export` (`host = "browser"`) | `browser`   | In each reader's browser through [Pyodide](https://pyodide.org/) | Static files with live Python in a web worker, notebook source sent to the browser  |
 
 ## Choose a mode
 
@@ -61,7 +61,8 @@ JSON documents, and content-addressed media under `media/<sha256>`, written by
 
 Opened over HTTPS or `localhost`, the `snapshot` result host verifies every
 file's SHA-256 digest with Web Crypto and replays the recorded outputs, values,
-and PDFs. Studio excludes cell code by default. Review the recorded data and the `include_code` setting before publishing. See
+and PDFs. The recording holds cell source only when the view's grant holds
+`code`. Review the recorded data before publishing. See
 [Export a view](../guide/export.md) and
 [Record states for an export](../guide/recorded-states.md).
 

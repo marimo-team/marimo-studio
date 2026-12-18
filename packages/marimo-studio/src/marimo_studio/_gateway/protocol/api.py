@@ -20,6 +20,7 @@ import anyio
 import msgspec
 
 from marimo_studio._gateway.problems import send_problem
+from marimo_studio._gateway.protocol.disclosure import SEEDED, Results
 from marimo_studio._gateway.protocol.forwarding import (
     pass_through,
     request_of,
@@ -217,6 +218,19 @@ async def _catalog_scope(host: UpstreamHost, notebook_id: str) -> CatalogScope:
     return CatalogScope(notebook_id, (await host.catalog()).frames)
 
 
+async def _results(host: UpstreamHost, notebook_id: protocol.NotebookId) -> Results:
+    """The cells and executions of `notebook_id`, read before a client's
+    stream of it opens, so that items a resumed stream replays find their
+    cell."""
+    async with host.events(notebook_id, kinds=SEEDED) as frames:
+        seen: list[Frame] = []
+        async for frame in frames:
+            if frame.event == "ready":
+                return Results(seen)
+            seen.append(frame)
+    raise Unreachable("The host ended the notebook stream before `ready`")
+
+
 async def answer(
     upstream: Upstream,
     surface: Surface,
@@ -315,6 +329,11 @@ async def answer(
                 else None
             )
 
+            results = (
+                await _results(upstream.host, protocol.NotebookId(notebook_id))
+                if notebook_id is not None and not surface.access.grant.whole
+                else None
+            )
             watch = (
                 _NotebookWatch(upstream.host, notebook_id)
                 if notebook_id is not None and follows_widgets(surface.access)
@@ -322,10 +341,18 @@ async def answer(
             )
 
             async def decide(frame: Frame) -> Frame | None:
-                nonlocal catalog
-                relayed = surface.decide(frame, catalog)
+                nonlocal catalog, results
+                relayed = surface.decide(frame, catalog, results)
                 if catalog is not None and frame.event == "reset":
                     catalog = await _catalog_scope(upstream.host, catalog.notebook)
+                if (
+                    results is not None
+                    and notebook_id is not None
+                    and (frame.event == "reset")
+                ):
+                    results = await _results(
+                        upstream.host, protocol.NotebookId(notebook_id)
+                    )
                 if relayed is None or not is_widget_message(relayed):
                     return relayed
                 if watch is None:
