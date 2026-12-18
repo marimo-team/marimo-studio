@@ -183,10 +183,10 @@ fails with the counterexample it reported.
 ## Model checks
 
 Run the [TLA+](https://lamport.azurewebsites.net/tla/tla.html) models when
-changing how Studio saves edits, replaces a preview, or follows a notebook
-stream. The [tla](https://github.com/aidenybai/tla-ts) checker runs on Node
+changing how Studio saves edits, replaces a preview, narrows a grant after a
+failed build, or follows a notebook stream. The [tla](https://github.com/aidenybai/tla-ts) checker runs on Node
 and explores every order of actions within each model's bounds.
-`pnpm test:frontend` runs both models in CI.
+`pnpm test:frontend` runs every model in CI.
 
 ```console
 pnpm --filter @marimo-studio/model-check test
@@ -231,6 +231,23 @@ revision after each step. Break the relevant guard with a model constant
 and require the specific invariant or progress property to fail. Drive the
 same failure through [the browser](../apps/e2e/tests/shell.spec.ts) when
 the order of network replies or frame loads matters.
+
+### Grants after a failed build
+
+[`Grants.tla`](../tests/model-check/Grants.tla) models a page's grant while
+an agent rewrites `view.toml` under `open`: writes that the build may fail
+on, a manifest Studio cannot read, builds that publish or keep the last
+publication, and the page's open streams. `GrantWithinDisk` and
+`StreamsWithinDisk` require that once a build settles, neither a request nor
+an open stream holds a capability the file on disk withholds.
+`FailureKeepsNamed` requires a failed build whose file names every published
+capability to keep the grant. Each action names the code it stands for,
+`_build_sync`, `_narrowing`, `served_grant`, and `ViewOrigin._stream_grant`.
+The [test](../tests/model-check/grants.test.ts) checks the model, reaches
+a narrowed page and its reopened stream, and requires each broken variant,
+set through `Mutation`, to violate the invariant it names.
+[`test_failed_build_grant.py`](../packages/marimo-studio/tests/gateway/test_failed_build_grant.py)
+drives the same edits through a view's origin.
 
 ### Notebook streams
 
