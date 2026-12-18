@@ -12,10 +12,12 @@
  * @module
  */
 import type * as OutputRenderer from "@marimo-studio/notebook/OutputRenderer";
+import type * as State from "@marimo-studio/notebook/State";
 import type { Fiber } from "effect";
 
 import * as Notebook from "@marimo-studio/notebook/Notebook";
-import { Cause, Effect, Exit, Layer, ManagedRuntime, Stream } from "effect";
+import { WidgetRead } from "@marimo-studio/protocol/Operations";
+import { Cause, Effect, Exit, Layer, ManagedRuntime, Option, Stream } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 
 import type { Problem } from "./problems.ts";
@@ -55,16 +57,30 @@ export interface Lease {
   readonly release: () => void;
 }
 
+/** The warning of a live notebook whose host lets no client read its controls. */
+const unread: Diagnostic = {
+  code: "controls-unread",
+  message: "Controls show the values their cells rendered with: this host offers no control reads.",
+  hint: "Let `marimo-studio open` start marimo, or open Studio in marimo's editor.",
+  severity: "warning",
+  scope: "runtime",
+};
+
 const classify = (
-  result: AsyncResult.AsyncResult<unknown, Notebook.StreamError>,
+  result: AsyncResult.AsyncResult<State.State, Notebook.StreamError>,
 ): readonly [ConnectionState, Diagnostic | null] => {
   if (AsyncResult.isFailure(result) && !result.waiting) {
     return ["failed", { ...describe(result.cause), severity: "error", scope: "runtime" }];
   }
-  if (AsyncResult.isInitial(result) || AsyncResult.value(result)._tag === "None") {
+  const state = AsyncResult.isInitial(result) ? Option.none() : AsyncResult.value(result);
+  if (Option.isNone(state)) {
     return ["connecting", null];
   }
-  return [result.waiting ? "reconnecting" : "live", null];
+  if (result.waiting) {
+    return ["reconnecting", null];
+  }
+  const record = state.value.notebook;
+  return ["live", record !== null && !record.operations.includes(WidgetRead) ? unread : null];
 };
 
 /** Report each state of the notebook's connection with `report`, until interrupted. */
@@ -84,8 +100,9 @@ const followState = Effect.fnUntraced(function* (report: Report) {
         Effect.andThen(Effect.yieldNow),
         Effect.andThen(
           Effect.sync(() => {
-            if (classify(registry.get(notebook.state))[0] === "live") {
-              report("live");
+            const [now, diagnostic] = classify(registry.get(notebook.state));
+            if (now === "live") {
+              report("live", diagnostic);
             }
           }),
         ),

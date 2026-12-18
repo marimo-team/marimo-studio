@@ -249,3 +249,4 @@ carrying the same codes.
 | `unauthorized`                                                                            | Page session ended. Open a new launch link                                                                                              |
 | `no-runtime`, `unsupported-operation`, `conflict`, `not-found`, `internal`, `read-failed` | Host protocol problem passed through from the gateway                                                                                   |
 | `connection-failed`                                                                       | Notebook could not be reached                                                                                                           |
+| `controls-unread`                                                                         | Warning on a live notebook whose host offers no `studio.widget.read`. Controls show the value their cell rendered with                  |
