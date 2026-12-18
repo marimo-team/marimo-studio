@@ -171,6 +171,93 @@ Exported pages preserve external `https:` scripts, stylesheets, fonts, images,
 and data URLs referenced by the view source. Studio embeds a content security policy
 `<meta>` tag allowing `https:` origins.
 
+## Export in CI with a pinned Studio {#export-in-ci}
+
+The notebook's script block or its uv project declares the Studio that runs
+an export. Pin Studio there, and CI runs that Studio whichever one starts the
+command (see [Which Studio runs a command](../reference/cli.md#which-studio-runs)).
+`uv add` writes the pin, and for a wheel URL the `[tool.uv.sources]` entry
+beside it:
+
+| The notebook lives in       | Pin a release                                         | Pin a wheel URL, such as a preview build                     |
+| --------------------------- | ----------------------------------------------------- | ------------------------------------------------------------ |
+| A uv project with `uv.lock` | `uv add "marimo-studio==0.4.3"`                       | `uv add "marimo-studio @ https://…/marimo_studio-….whl"`     |
+| Only its script block       | `uv add --script pid.py "marimo-studio==0.4.3"`       | `uv add --script pid.py "marimo-studio @ https://…/marimo_studio-….whl"` |
+
+### A uv project with a lockfile
+
+`uv sync --locked` installs the Studio that `uv.lock` records, and
+`uv run marimo-studio` runs it in place. The workflow below exports the
+`site` view of `pid.py` and publishes it with
+[GitHub Pages](https://docs.github.com/en/pages):
+
+```yaml
+# .github/workflows/export.yml
+name: Export
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - run: uv sync --locked
+      - run: uv run marimo-studio view export site --target pid.py --output _site/pid
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+  deploy:
+    needs: export
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/deploy-pages@v5
+```
+
+The same workflow runs a release pin and a wheel URL pin, because `uv.lock`
+holds either one.
+
+### A notebook with only a script block
+
+Start the export with the Studio the script block declares, so it runs in
+place. For a release:
+
+```yaml
+      - uses: astral-sh/setup-uv@v10
+      - run: uvx marimo-studio==0.4.3 view export site --target pid.py --output _site/pid
+```
+
+For a wheel URL:
+
+```yaml
+      - uses: astral-sh/setup-uv@v10
+      - run: >-
+          uvx --from "marimo-studio @ https://…/marimo_studio-….whl"
+          marimo-studio view export site --target pid.py --output _site/pid
+```
+
+Any other Studio runs the declared one through uv and says so on stderr.
+
+A `host = "server"` export also starts marimo. Declare `marimo` in the
+project or the script block, or pass `--marimo`, as
+[CLI](../reference/cli.md#shared-options) describes.
+
+To try another Studio build against the project without changing its pins,
+pass `--studio invoked`:
+
+```sh
+uvx --from "marimo-studio @ https://…/marimo_studio-….whl" \
+  marimo-studio view export site --target pid.py --output _site/pid \
+  --studio invoked
+```
+
 ## Export from Python
 
 ```python

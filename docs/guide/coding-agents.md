@@ -100,6 +100,13 @@ notebook, `--attach HOST_ID NOTEBOOK_ID` from `marimo-studio site targets`
 selects one. `validate` builds a view whose build is stale before it checks
 it, and reports that build as a `view-build:VIEW` check.
 
+When the notebook or its project pins another Studio, these commands run the
+pinned one through uv and say so first, with a `studio-environment`
+diagnostic under `--json`. Pass `--studio invoked` to keep the Studio the
+agent started, and see
+[Export in CI with a pinned Studio](export.md#export-in-ci) for pinning one
+in a repository.
+
 The agent keeps computation in notebook cells and presentation in the
 [view project](../reference/glossary.md#view-project), following each view's
 `AGENTS.md` and `DESIGN.md`.
