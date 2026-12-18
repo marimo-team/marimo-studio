@@ -27,6 +27,7 @@ from marimo_studio._artifacts.repository import (
     read_published_artifact,
 )
 from marimo_studio._artifacts.retention import ArtifactLease, lease_published_artifact
+from marimo_studio._filesystem.errors import ConcurrentChangeError
 from marimo_studio._filesystem.files import FileTree, Version
 from marimo_studio._processes.cancellation import ProviderOperationControl
 from marimo_studio._providers.host.registry import provider_registry
@@ -481,34 +482,99 @@ def test_receipt_commit_failure_discards_its_staged_receipt(
     assert not tuple(staging.glob("receipt-*.json"))
 
 
+def _published_text(lease: ArtifactLease) -> str:
+    return (lease.artifact.root / "index.html").read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("relative", ("index.html", "view.toml"))
-def test_publish_rechecks_live_inputs_after_snapshot_build(
+def test_a_change_during_a_build_publishes_the_snapshot_and_then_the_change(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     relative: str,
 ) -> None:
     project = _project(tmp_path)
+    _change_document(project, "before the build")
     live_document = project.root / relative
     provider = provider_registry().get(project.provider)
+    before = project_revision(
+        project, provider.inspect(inspection_request(project)), provider.provenance()
+    )
     build = provider.build
+    changes = 0
 
     def change_live_input(request: BuildRequest) -> BuildResult:
+        nonlocal changes
         report = build(request)
-        content = live_document.read_text(encoding="utf-8")
-        changed = (
-            content.replace("</main>", "<p>changed</p></main>")
-            if relative == "index.html"
-            else f"{content}# changed during build\n"
-        )
-        live_document.write_text(changed, encoding="utf-8")
+        if changes == 0:
+            changes += 1
+            content = live_document.read_text(encoding="utf-8")
+            live_document.write_text(
+                content.replace("before the build", "during the build")
+                if relative == "index.html"
+                else f"{content}# changed during build\n",
+                encoding="utf-8",
+            )
         return report
 
     monkeypatch.setattr(provider, "build", change_live_input)
 
-    with pytest.raises(ViewProjectError, match="changed while its artifact was built"):
+    with publish_artifact_lease(project, "development") as first:
+        assert first.artifact.project_revision == before
+        assert "before the build" in _published_text(first)
+        assert read_build_state(project, "development").phase == "published"
+    with publish_artifact_lease(project, "development") as second:
+        assert second.artifact.project_revision != before
+        text = _published_text(second)
+    assert ("during the build" in text) == (relative == "index.html")
+
+
+def test_a_capture_that_overlaps_a_write_captures_again(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = _project(tmp_path)
+    snapshot = inputs_module.snapshot_project
+    attempts = 0
+
+    def write_during_first_capture(*args: Any, **kwargs: Any):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            _change_document(project, "written during capture")
+            raise ConcurrentChangeError("index.html changed")
+        return snapshot(*args, **kwargs)
+
+    monkeypatch.setattr(
+        publication_module, "snapshot_project", write_during_first_capture
+    )
+
+    with publish_artifact_lease(project, "development") as lease:
+        assert "written during capture" in _published_text(lease)
+    assert attempts == 2
+
+
+def test_a_project_that_changes_at_every_capture_names_the_cause(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = _project(tmp_path)
+    with publish_artifact_lease(project, "development") as lease:
+        published = lease.artifact
+    _change_document(project, "changing")
+
+    def always_changing(*_args: Any, **_kwargs: Any):
+        raise ConcurrentChangeError("index.html changed")
+
+    monkeypatch.setattr(publication_module, "snapshot_project", always_changing)
+
+    with pytest.raises(ViewProjectError, match="kept changing"):
         publish_artifact_lease(project, "development")
 
-    assert read_published_artifact(project, "development") is None
+    [diagnostic] = read_build_state(project, "development").diagnostics
+    assert diagnostic.code == "project-changing"
+    retained = read_published_artifact(project, "development")
+    assert retained is not None
+    assert retained.artifact_revision == published.artifact_revision
 
 
 def test_prepared_cache_rechecks_source_before_reporting_success(
@@ -620,7 +686,7 @@ def test_prepared_build_uses_snapshot_mount_declarations(tmp_path: Path) -> None
         ]
 
 
-def test_cached_restore_confirms_source_inside_its_receipt_transaction(
+def test_a_change_before_a_cached_restore_restores_the_snapshot_it_matched(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -628,7 +694,6 @@ def test_cached_restore_confirms_source_inside_its_receipt_transaction(
     with publish_artifact_lease(project, "development") as lease:
         published = lease.artifact
     restore = build_module.restore_cached_artifact
-    document = project.root / "index.html"
 
     def change_before_restore(*args: Any, **kwargs: Any) -> ArtifactLease | None:
         _change_document(project, "changed at cached restore")
@@ -636,24 +701,20 @@ def test_cached_restore_confirms_source_inside_its_receipt_transaction(
 
     monkeypatch.setattr(build_module, "restore_cached_artifact", change_before_restore)
 
-    with pytest.raises(ViewProjectError, match="changed while its artifact was built"):
-        publish_artifact_lease(project, "development")
-
-    assert "changed at cached restore" in document.read_text(encoding="utf-8")
-    retained = read_published_artifact(project, "development")
-    assert retained is not None
-    assert retained.artifact_revision == published.artifact_revision
-    pins = artifact_root(project) / ".pins"
-    assert not pins.exists() or not tuple(pins.glob("*/*"))
+    with publish_artifact_lease(project, "development") as lease:
+        assert lease.artifact.artifact_revision == published.artifact_revision
+    monkeypatch.setattr(build_module, "restore_cached_artifact", restore)
+    with publish_artifact_lease(project, "development") as lease:
+        assert "changed at cached restore" in _published_text(lease)
 
 
-def test_publication_confirms_source_inside_its_receipt_transaction(
+def test_a_change_before_the_publication_commit_publishes_the_built_snapshot(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     project = _project(tmp_path)
-    with publish_artifact_lease(project, "development") as lease:
-        published = lease.artifact
+    with publish_artifact_lease(project, "development"):
+        pass
     _change_document(project, "candidate generation")
     commit = build_module.publish_artifact_candidate
 
@@ -662,21 +723,14 @@ def test_publication_confirms_source_inside_its_receipt_transaction(
         return commit(*args, **kwargs)
 
     monkeypatch.setattr(
-        build_module,
-        "publish_artifact_candidate",
-        change_before_commit,
+        build_module, "publish_artifact_candidate", change_before_commit
     )
 
-    with pytest.raises(ViewProjectError, match="changed while its artifact was built"):
-        publish_artifact_lease(project, "development")
-
-    retained = read_published_artifact(project, "development")
-    assert retained is not None
-    assert retained.artifact_revision == published.artifact_revision
-    revisions = artifact_root(project) / "revisions"
-    assert {path.name for path in revisions.iterdir()} == {
-        published.artifact_revision.removeprefix("sha256:")
-    }
+    with publish_artifact_lease(project, "development") as lease:
+        text = _published_text(lease)
+    assert "candidate generation" in text
+    assert "changed at publication commit" not in text
+    assert read_build_state(project, "development").phase == "published"
 
 
 @pytest.mark.parametrize(
@@ -688,7 +742,7 @@ def test_publication_confirms_source_inside_its_receipt_transaction(
         (False, "missing/new.css"),
     ),
 )
-def test_publication_rejects_added_build_inputs(
+def test_an_input_added_during_a_build_reaches_the_next_build(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     cached: bool,
@@ -729,15 +783,16 @@ def test_publication_rejects_added_build_inputs(
 
     monkeypatch.setattr(build_module, operation_name, add_before_commit)
 
-    with pytest.raises(ViewProjectError, match="changed while its artifact was built"):
-        publish_artifact_lease(project, "development")
+    with publish_artifact_lease(project, "development") as lease:
+        built = lease.artifact
+    assert read_build_state(project, "development").phase == "published"
+    if cached:
+        assert built.artifact_revision == published.artifact_revision
+    assert PurePosixPath(added) not in {file.path for file in built.files}
 
-    retained = read_published_artifact(project, "development")
-    assert retained is not None
-    assert retained.artifact_revision == published.artifact_revision
-    assert read_build_state(project, "development").phase == (
-        "published" if cached else "failed"
-    )
+    monkeypatch.setattr(build_module, operation_name, commit)
+    with publish_artifact_lease(project, "development") as lease:
+        assert lease.artifact.project_revision != built.project_revision
 
 
 def test_publication_rechecks_the_view_owner_inside_its_receipt_transaction(
@@ -1031,3 +1086,4 @@ def test_stale_prepared_build_preserves_newer_publication_receipt(
     assert state.phase == "published"
     assert state.project_revision == current_revision
     assert _profile_path(project).read_bytes() == accepted
+

@@ -32,8 +32,10 @@ from marimo_export.host import CopyLimitError
 from marimo_studio import _composition
 from marimo_studio._cli.main import main
 from marimo_studio._protocol import protocol
+from marimo_studio._providers.host.registry import provider_registry
 from marimo_studio._upstream.discovery import read_records
 from marimo_studio._upstream.port import Frame, FrameReader
+from marimo_studio.view_providers import BuildRequest, BuildResult
 
 from ..live_support import MARIMO, environment, records_in
 
@@ -318,6 +320,43 @@ async def test_cancelled_serve_releases_reader_resources(
     if pause_at != "listen":
         assert len(states) == 1
         assert not states[0].exists()
+
+
+@pytest.mark.anyio
+async def test_serve_starts_while_the_project_changes_during_its_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notebook = notebook_with_controls(tmp_path)
+    index = notebook.parent / "studio" / "analysis" / "controls" / "index.html"
+    provider = provider_registry().get("marimo-studio/vanilla")
+    build = provider.build
+
+    def edit_while_building(request: BuildRequest) -> BuildResult:
+        report = build(request)
+        index.write_text(
+            index.read_text(encoding="utf-8").replace(
+                "</main>", "<p>edited</p></main>"
+            ),
+            encoding="utf-8",
+        )
+        return report
+
+    monkeypatch.setattr(provider, "build", edit_while_building)
+
+    async with _composition.compose_readers(
+        notebook,
+        command=(sys.executable,),
+        host="127.0.0.1",
+        port=0,
+        origin=None,
+        base="",
+        password=None,
+        limit=1,
+        idle=10,
+        copy_limit=1_000_000,
+    ) as assembly:
+        assert [link.view for link in assembly.views] == ["controls"]
+    assert "edited" in index.read_text(encoding="utf-8")
 
 
 async def result_of(process: Process) -> dict[str, Any]:

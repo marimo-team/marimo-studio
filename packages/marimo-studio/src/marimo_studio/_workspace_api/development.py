@@ -7,15 +7,17 @@ path changes. The loop then polls every view, reloads the view catalog when
 the configuration or the set of view directories changed, and builds each
 view whose inputs no longer match the publication it serves.
 
-Builds run one at a time per view. A change that arrives while a view builds
-marks it pending, and the build runs the provider again once the current run
-ends, so a burst of edits makes one build record. A build that publishes
-swaps the view's lease in one assignment and releases the one before. A
-build that fails keeps the last publication, under the capability words the
-view's `view.toml` on disk names, so a page never holds a capability that
-file withholds once a build settles. A build held back by a publication hold
-runs again when the hold ends. Every change to a record is published on the
-feed.
+Builds run one at a time per view. Each build publishes the snapshot of the
+project it captured. A change that arrives while a view builds marks it
+pending, and the build runs the provider again once the current run ends, so
+a burst of edits makes one build record and the page advances with each
+publication. A build that publishes swaps the view's lease in one assignment
+and releases the one before. A build that fails keeps the last publication,
+under the capability words the view's `view.toml` on disk names, so a page
+never holds a capability that file withholds once a build settles. A build
+that found the project changing at every capture runs again, and one held
+back by a publication hold runs again when the hold ends. Every change to a
+record is published on the feed.
 """
 
 from __future__ import annotations
@@ -37,7 +39,7 @@ from marimo_studio._artifacts.repository import read_artifact_state
 from marimo_studio._artifacts.retention import ArtifactLease, lease_published_artifact
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._protocol import workspace
-from marimo_studio._views.build import build_view_project_sync
+from marimo_studio._views.build import PROJECT_CHANGING, build_view_project_sync
 from marimo_studio._views.publication_hold import read_publication_hold
 from marimo_studio._views.records import DiagnosticsError
 from marimo_studio._views.sources import SOURCE_DOCUMENT_MAX_BYTES
@@ -468,6 +470,13 @@ class Development:
                     )
                     if built.lease is not None:
                         await self._publish(view, built.lease)
+                    elif any(
+                        item.code == PROJECT_CHANGING for item in built.diagnostics
+                    ):
+                        # Writes kept landing while the build copied the
+                        # project. The next build copies it again.
+                        view.pending = True
+                        await anyio.sleep(self._settle)
                 diagnostics = tuple(
                     diagnostic_record(item) for item in built.diagnostics
                 )
