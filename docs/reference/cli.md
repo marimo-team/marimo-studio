@@ -585,7 +585,16 @@ Created view dashboard at /home/you/studio/analysis/dashboard
   create /home/you/studio/analysis/dashboard/src/style.css
   create /home/you/studio/analysis/dashboard/view.toml
   update /home/you/analysis.py
+    tool.marimo-studio.default: None -> 'dashboard'
 ```
+
+When the command changes the notebook's PEP 723 script block, each changed
+setting follows the `update` line, and `--json` lists it in
+`header_changes` as `key`, `before`, and `after`. The first view of a
+standalone notebook adds the exact `marimo-studio` requirement, narrows
+`requires-python` to the versions Studio supports, and sets
+`tool.marimo-studio.default`. `--dry-run` reports the same changes without
+writing.
 
 **Errors:** `invalid-view-name`, `view-exists`, `starter-not-found`,
 `configuration-error`, `view-project-error`, `dependency-error`.
@@ -712,15 +721,15 @@ marimo-studio view write VIEW PATH \
 Conditionally replaces one editable source document with UTF-8 content when the
 document revision, catalog generation, and view generation still match.
 
-| Argument / Option                 | Type     | Behavior                                                              |
-| --------------------------------- | -------- | --------------------------------------------------------------------- |
-| `VIEW`                            | Required | View name                                                             |
-| `PATH`                            | Required | Project-relative POSIX path of an editable source document            |
-| `--expected-revision REVISION`    | Required | Content revision from `view read --json`                              |
-| `--catalog-generation GENERATION` | Required | 64-character lowercase hex catalog generation from `view read --json` |
-| `--view-generation GENERATION`    | Required | 64-character lowercase hex view generation from `view read --json`    |
-| `--from FILE\|-`                  | Required | Replacement UTF-8 file path, or `-` to read from standard input       |
-| `--target PATH`                   | Optional | Notebook, project directory, or `pyproject.toml`                      |
+| Argument / Option                 | Type     | Behavior                                                                                                           |
+| --------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------ |
+| `VIEW`                            | Required | View name                                                                                                          |
+| `PATH`                            | Required | Project-relative POSIX path of an editable source document                                                         |
+| `--expected-revision REVISION`    | Required | Content revision from `view read --json`                                                                           |
+| `--catalog-generation GENERATION` | Required | 64-character lowercase hex catalog generation from `view read --json`                                              |
+| `--view-generation GENERATION`    | Required | 64-character lowercase hex view generation from `view read --json`                                                 |
+| `--from FILE\|-`                  | Required | Replacement UTF-8 file path, or `-` to read from standard input                                                    |
+| `--target PATH`                   | Optional | Notebook, project directory, or `pyproject.toml`                                                                   |
 | `--json`                          | Flag     | Writes `path`, the new `revision`, `catalog_generation`, and `view_generation` to stdout, ready for the next write |
 
 Replace the three abbreviated identifiers with the full values returned by

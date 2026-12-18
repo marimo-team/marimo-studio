@@ -34,7 +34,10 @@ from marimo_studio._views.records import DEFAULT_VIEW_CHOICES, Starter, ViewChoi
 from marimo_studio._workspace.config import default_view_source, discover_views
 from marimo_studio._workspace.config_snapshot import WorkspaceConfigSnapshot
 from marimo_studio._workspace.locations import CatalogLocations
-from marimo_studio._workspace.metadata import configured_notebook_source
+from marimo_studio._workspace.metadata import (
+    configured_notebook_source,
+    script_header_changes,
+)
 from marimo_studio._workspace.models import StudioDefinition
 from marimo_studio._workspace.project_manifest import (
     CatalogProject,
@@ -110,6 +113,7 @@ class ViewCreationPlan:
     created: tuple[Path, ...]
     updated: tuple[Path, ...]
     launch_requirements: tuple[str, ...]
+    header_changes: tuple[tuple[str, object, object], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -681,4 +685,13 @@ def build_view_creation_plan(
         created=tuple(sorted(path for path in writes if not path.exists())),
         updated=tuple(sorted(path for path in writes if path.exists())),
         launch_requirements=launch_requirements,
+        header_changes=(
+            script_header_changes(
+                validated.notebook_path,
+                validated.saved_notebook.source,
+                str(writes[validated.notebook_path]),
+            )
+            if validated.notebook_path in writes
+            else ()
+        ),
     )

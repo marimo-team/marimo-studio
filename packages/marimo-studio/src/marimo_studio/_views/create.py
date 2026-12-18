@@ -241,6 +241,7 @@ def _view_setup_result(
         updated=plan.updated,
         dry_run=dry_run,
         launch_requirements=plan.launch_requirements,
+        header_changes=plan.header_changes,
     )
 
 

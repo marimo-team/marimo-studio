@@ -429,3 +429,40 @@ def test_a_notebook_that_sets_only_its_host_gets_its_first_view(
     studio = load_studio(notebook_path)
     assert (studio.default_view, studio.default_host) == ("dash", "browser")
     assert json.loads(after.stdout)["default_view"] == "dash"
+
+
+def test_view_create_dry_run_reports_each_script_header_change(
+    notebook_path: Path,
+) -> None:
+    source = notebook_path.read_text(encoding="utf-8")
+    notebook_path.write_text(
+        '# /// script\n# requires-python = ">=3.10"\n# dependencies = ["marimo"]\n'
+        "# ///\n" + source,
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "view",
+            "create",
+            "dash",
+            "--target",
+            str(notebook_path),
+            "--dry-run",
+            "--json",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    changes = {
+        change["key"]: (change["before"], change["after"])
+        for change in json.loads(result.stdout)["header_changes"]
+    }
+    assert changes["tool.marimo-studio.default"] == (None, "dash")
+    before, after = changes["dependencies"]
+    assert before == ["marimo"]
+    assert any(item.startswith("marimo-studio") for item in after)
+    assert notebook_path.read_text(encoding="utf-8").startswith(
+        "# /// script\n# requires"
+    )
