@@ -45,8 +45,12 @@ uv run --project "$project" \
   --dependencies  # Compare installed and required packages
 ```
 
-Read its interpreter path, declaration drift, provider requirements, and import
-availability. This inspects dependencies without executing notebook cells.
+Read its `environment`, interpreter path, declaration drift, provider
+requirements, and import availability. For a notebook whose PEP 723 script
+block lists dependencies, the check reruns in the environment uv builds from
+that block, the one that runs its kernel, and `environment` is `script`.
+Otherwise it checks the Python that runs Studio and `environment` is
+`current`. This inspects dependencies without executing notebook cells.
 Preserve project-managed execution with `uv run --project <root>`, or with
 `pixi run` in a pixi workspace. Let PEP 723 dependencies own execution for a
 standalone notebook. `marimo-studio status` reports the exact

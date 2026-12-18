@@ -9,10 +9,20 @@ observe, then gives the cause and the next step.
 **`no-host-record`: the marimo command did not publish a host record.**
 `open`, `view export`, `validate --level runtime`, and
 `notebook inspect --runtime` start `marimo edit` with the `--marimo` command
-when no running marimo serves the notebook. That marimo must serve the host protocol at `/api/marimo/v1`. Pass
-`--marimo` a command that runs such a marimo in the notebook's environment,
-such as `--marimo "uv run marimo"`. `details.cause` holds marimo's own
-output.
+when no running marimo serves the notebook. That marimo must serve the host protocol at `/api/marimo/v1`. List
+marimo and the notebook's packages in its PEP 723 script block, which Studio
+then runs with uv, or pass `--marimo` a command that runs such a marimo in
+the notebook's environment, such as `--marimo "uv run marimo"`.
+`details.cause` holds marimo's own output.
+
+**`configuration-error`: several running marimo hosts serve the notebook.**
+The hint lists one `--attach HOST_ID NOTEBOOK_ID` per host. Pick the one
+the user works in. `marimo-studio site targets` lists them.
+
+**`notebook-unsaved`: marimo's editor holds unsaved changes.**
+The command would rewrite the notebook's script header, and marimo started
+with `--watch` reloads the file over unsaved cells. Ask the user to save in
+marimo, then rerun the command.
 
 **Runtime validation reports `cell-runtime-incomplete` with `The running notebook holds no cell with this cell's saved source`.**
 The user has the notebook open in marimo with unsaved edits. Ask them to
