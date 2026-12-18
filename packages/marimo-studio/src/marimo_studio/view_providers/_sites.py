@@ -103,8 +103,9 @@ def built_host_site(
     if nested:
         return problem(
             "projection-host-nested",
-            "Projection hosts cannot contain other projection hosts.",
-            "Place the hosts beside each other.",
+            "A host cannot contain another host.",
+            "Close the host before this one with its end tag, such as "
+            "</marimo-cell>, or place the hosts beside each other.",
         )
     kind = kinds[0]
     if kind == "output" and "render" in attributes:
@@ -146,7 +147,7 @@ def built_host_site(
         return problem(
             "projection-wildcard-invalid",
             'data-marimo-allow must be the literal "*".',
-            'Add data-marimo-allow="*" to a projection host whose selector page '
+            'Add data-marimo-allow="*" to a host whose selector page '
             "JavaScript changes at runtime.",
         )
     alias_attribute, misplaced = (

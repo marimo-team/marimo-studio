@@ -223,7 +223,7 @@ def test_invalid_site_offsets_fail_the_build_at_the_host(
         ("<marimo-cell></marimo-cell>", "requires a non-empty name"),
         (
             '<marimo-cell name="a"><span mo-value="b"></span></marimo-cell>',
-            "cannot contain other projection hosts",
+            "cannot contain another host",
         ),
         (
             '<marimo-output render="../main.typ"></marimo-output>',
