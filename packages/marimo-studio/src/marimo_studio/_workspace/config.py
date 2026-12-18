@@ -464,10 +464,11 @@ def _studio_definition(
     )
     _require_separate_state(locations)
     default_view = data.get("default")
-    if not isinstance(default_view, str):
-        raise ConfigurationError("default must name a view")
+    if default_view is not None and not isinstance(default_view, str):
+        raise ConfigurationError(f"default in {config_path} must name a view")
     try:
-        validate_view_name(default_view)
+        if default_view is not None:
+            validate_view_name(default_view)
     except InvalidViewNameError as error:
         raise ConfigurationError(
             f"The default view in {config_path} is invalid. {error}"
@@ -566,6 +567,11 @@ def materialize_studio_workspace(
             raise WorkspaceGenerationConflictError()
     if not views:
         raise WorkspaceInitializationError(definition.default_view)
+    if definition.default_view is None:
+        raise ConfigurationError(
+            f"[tool.marimo-studio] in {definition.config_path} names no default "
+            f'view. Add default = "{min(views)}" to it.'
+        )
     try:
         view_generations = {
             name: view_generation(project) for name, project in views.items()

@@ -164,13 +164,8 @@ def _validate_view_creation(
         config_snapshot.config_identity if config_snapshot is not None else None
     )
     _require_notebook_config_identity(config_snapshot, saved_notebook)
-    selected = (
-        name
-        if name is not None
-        else studio.default_view
-        if studio is not None
-        else DEFAULT_VIEW_NAME
-    )
+    configured = studio.default_view if studio is not None else None
+    selected = name if name is not None else configured or DEFAULT_VIEW_NAME
     validate_view_name(selected)
     locations = (
         studio.locations
@@ -180,9 +175,7 @@ def _validate_view_creation(
     view_root = locations.view_root
     if fail_if_exists and (view_root / selected / "view.toml").is_file():
         raise ViewExistsError(selected)
-    default_view = (
-        studio.default_view if studio is not None and not make_default else selected
-    )
+    default_view = selected if make_default else configured or selected
     workspace_root = studio.root if studio is not None else notebook_path.parent
     # stat refuses a view root reached through a link before plain path checks.
     FileTree(workspace_root).stat(view_root)
@@ -335,18 +328,15 @@ def prepare_view(
                     current_generation = locked_studio.config_generation
             if current_generation != expected_catalog_generation:
                 raise WorkspaceGenerationConflictError()
+        locked_configured = (
+            locked_studio.default_view if locked_studio is not None else None
+        )
         locked_selected = (
-            name
-            if name is not None
-            else locked_studio.default_view
-            if locked_studio is not None
-            else DEFAULT_VIEW_NAME
+            name if name is not None else locked_configured or DEFAULT_VIEW_NAME
         )
         validate_view_name(locked_selected)
         locked_default = (
-            locked_studio.default_view
-            if locked_studio is not None and not make_default
-            else locked_selected
+            locked_selected if make_default else locked_configured or locked_selected
         )
         _reject_manifestless_view_directories(
             view_root,
