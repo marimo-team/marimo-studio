@@ -404,3 +404,28 @@ def test_view_create_accepts_only_true_or_false_for_a_switch(
 
     assert result.exit_code == 2
     assert "toc is a switch" in unstyle(result.output)
+
+
+def test_a_notebook_that_sets_only_its_host_gets_its_first_view(
+    notebook_path: Path,
+) -> None:
+    source = notebook_path.read_text(encoding="utf-8")
+    notebook_path.write_text(
+        '# /// script\n# dependencies = ["marimo"]\n#\n'
+        '# [tool.marimo-studio]\n# host = "browser"\n# ///\n' + source,
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+
+    before = runner.invoke(cli, ["status", "--target", str(notebook_path), "--json"])
+    created = runner.invoke(
+        cli, ["view", "create", "dash", "--target", str(notebook_path), "--json"]
+    )
+    after = runner.invoke(cli, ["status", "--target", str(notebook_path), "--json"])
+
+    assert (before.exit_code, created.exit_code, after.exit_code) == (0, 0, 0), (
+        before.output + created.output + after.output
+    )
+    studio = load_studio(notebook_path)
+    assert (studio.default_view, studio.default_host) == ("dash", "browser")
+    assert json.loads(after.stdout)["default_view"] == "dash"

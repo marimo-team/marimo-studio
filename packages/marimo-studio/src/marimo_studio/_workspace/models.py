@@ -53,9 +53,10 @@ class WorkspaceInitializationError(MarimoStudioError):
     status_code = 409
     public_hint = "Open the notebook in edit mode and create its first view."
 
-    def __init__(self, default_view: str) -> None:
+    def __init__(self, default_view: str | None) -> None:
         super().__init__(
-            f"Studio is configured and needs its first view {default_view!r}."
+            "Studio is configured and needs its first view"
+            + (f" {default_view!r}." if default_view is not None else ".")
         )
         self.default_view = default_view
 
@@ -74,7 +75,9 @@ class StudioDefinition:
     config_source: Literal["notebook", "pyproject"]
     notebook: Path
     locations: CatalogLocations
-    default_view: str
+    default_view: str | None
+    """The configured `default`. None until `view create` writes it with the
+    first view, as for a notebook that sets only `host`."""
     default_host: str
     hosts: tuple[str, ...]
     config_generation: str
@@ -94,6 +97,7 @@ class StudioDefinition:
 
 @dataclass(frozen=True)
 class StudioWorkspace(StudioDefinition):
+    default_view: str
     views: dict[str, CatalogProject]
     view_generations: dict[str, str]
     catalog_generation: str
