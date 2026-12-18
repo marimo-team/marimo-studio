@@ -142,7 +142,7 @@ summary:active,
   background: transparent;
   color: var(--studio-foreground);
   display: grid;
-  grid-template-rows: var(--studio-toolbar-height) minmax(0, 1fr);
+  grid-template-rows: var(--studio-toolbar-height) minmax(0, 1fr) auto;
   pointer-events: none;
 }
 

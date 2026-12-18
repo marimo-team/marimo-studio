@@ -101,6 +101,21 @@ const authorAView = async (
   await slider.focus();
   await page.keyboard.press("ArrowRight");
   await expect(edited.locator('marimo-cell[name="area_out"]')).toContainText("Area 16");
+
+  // marimo's editor learns the control's value when it loads again.
+  const own = editor.locator("marimo-slider").getByRole("slider");
+  await expect(own).toHaveAttribute("aria-valuenow", "3");
+  await shell.getByRole("button", { name: "Reload editor" }).click();
+  // marimo sends a loading editor its outputs before the values it holds, and a
+  // slider it draws in between keeps the rendered value until the next load.
+  await expect(async () => {
+    try {
+      await expect(own).toHaveAttribute("aria-valuenow", "4", { timeout: 10_000 });
+    } catch (cause) {
+      await own.evaluate(() => location.reload());
+      throw cause;
+    }
+  }).toPass({ timeout: 60_000 });
   return shell;
 };
 

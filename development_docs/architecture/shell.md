@@ -146,7 +146,10 @@ shell sends `SHELL_READY`. The dock answers with `THEME` and sends it again
 when marimo's color scheme changes. The shell then gives its toolbar the
 height, title, and dark background of marimo's panels, and shows **Close
 Studio** there. That button sends `CLOSE` to the dock, which checks the frame's
-window and origin before returning focus to the rail. When the shell's document
+window and origin before returning focus to the rail. After a Preview frame
+posts `CONTROLS_SENT`, the shell offers **Reload editor** in a line below the
+panes, where it covers nothing and can be dismissed. The button sends
+`RELOAD_EDITOR`, and the dock reloads marimo's editor page. When the shell's document
 unloads it sends `SHELL_LEAVING`. The dock supplies its own header until the
 shell loads, and again when the frame shows another document, such as a
 browser's network error page.

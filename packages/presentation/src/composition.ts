@@ -36,19 +36,59 @@ export const viewRoot = (): URL => {
   return root === null ? new URL("./", document.baseURI) : new URL(root, location.href);
 };
 
-const widgets = (recorded: Recording | null) =>
-  recorded === null
-    ? Widgets.layer()
-    : Layer.unwrap(
-        Effect.promise(() =>
-          recorded().then(
-            (page) => Widgets.layer(page.controls),
-            () => Widgets.unavailable,
-          ),
-        ),
-      );
+/**
+ * Tell the window that frames the page, with an `Entry.ControlsSent` message,
+ * that a control value the page sent reached the notebook whose editor that
+ * window shows.
+ */
+const announceControls = () => {
+  if (window.parent === window) {
+    return;
+  }
+  const message: Entry.ControlsSent = { type: Entry.CONTROLS_SENT };
+  window.parent.postMessage(message, "*");
+};
 
-const outputs = (recorded: Recording | null, assetBase: URL | undefined) =>
+const announcing = Layer.effect(
+  Widgets.Service,
+  Effect.gen(function* () {
+    const widgets = yield* Widgets.Service;
+    return Widgets.Service.of({
+      ...widgets,
+      send: (request, key, writes) =>
+        widgets
+          .send(request, key, writes)
+          .pipe(
+            Effect.tap(() =>
+              request.kind === "set_values" ? Effect.sync(announceControls) : Effect.void,
+            ),
+          ),
+    });
+  }),
+);
+
+/** Whether the view's own notebook runs in marimo, where an editor can show it. */
+const inEditor = ({ name, snapshot, browser }: SourceEntry) =>
+  name === null &&
+  snapshot === undefined &&
+  browser === undefined &&
+  document.documentElement.hasAttribute(Entry.ROOT);
+
+const widgets = (entry: SourceEntry, recorded: Recording | null) => {
+  if (recorded !== null) {
+    return Layer.unwrap(
+      Effect.promise(() =>
+        recorded().then(
+          (page) => Widgets.layer(page.controls),
+          () => Widgets.unavailable,
+        ),
+      ),
+    );
+  }
+  return inEditor(entry) ? announcing.pipe(Layer.provide(Widgets.layer())) : Widgets.layer();
+};
+
+const outputs = (entry: SourceEntry, recorded: Recording | null, assetBase: URL | undefined) =>
   Layer.effect(
     OutputRenderer.Service,
     Effect.gen(function* () {
@@ -60,7 +100,7 @@ const outputs = (recorded: Recording | null, assetBase: URL | undefined) =>
           : Marimo.make({ isolated: true, assetBase }),
       });
     }),
-  ).pipe(Layer.provide(widgets(recorded)));
+  ).pipe(Layer.provide(widgets(entry, recorded)));
 
 const ValueNames = Schema.Record(Schema.String, Schema.String);
 const decodeSources = Schema.decodeUnknownOption(
@@ -198,7 +238,7 @@ const makeSource = (entry: SourceEntry, recorded: Recording | null): Source => {
     outputClaims: new Claims(),
     connection: new Connection({
       adapters: () =>
-        outputs(recorded, assetBase).pipe(
+        outputs(entry, recorded, assetBase).pipe(
           Layer.provideMerge(Notebook.layer),
           Layer.provide(
             transport(entry, recorded).pipe(Layer.provideMerge(SecureRandom.layerWebCrypto)),

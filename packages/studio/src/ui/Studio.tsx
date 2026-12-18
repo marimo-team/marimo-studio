@@ -11,7 +11,7 @@ import { buildLabel } from "./BuildDetails.tsx";
 import { useShell } from "./context.ts";
 import { LayoutControls } from "./LayoutControls.tsx";
 import { NewView } from "./NewView.tsx";
-import { NotebookPane } from "./NotebookPane.tsx";
+import { EditorBehind, NotebookPane } from "./NotebookPane.tsx";
 import { Panes, useGeometry } from "./Panes.tsx";
 import { PreviewPane } from "./PreviewPane.tsx";
 import { SourcePane } from "./SourcePane.tsx";
@@ -55,11 +55,13 @@ const ViewPreview = ({
   view,
   absence,
   onSource,
+  onControls,
 }: {
   records: State.State;
   view: State.View;
   absence: ReactNode;
   onSource: () => void;
+  onControls: () => void;
 }) => {
   const shell = useShell();
   const choose = useAtomSet(shell.chosen);
@@ -82,6 +84,7 @@ const ViewPreview = ({
         onSource();
       }}
       onShow={showView}
+      onControls={onControls}
     />
   );
 };
@@ -92,10 +95,16 @@ const ViewPreview = ({
  * marimo's editor alone when the workspace links it. The panes stay mounted
  * from the first view to the last, so the editor's frame keeps its page when
  * the first view appears or the last one goes.
+ *
+ * Once a control changes in Preview, the shell says that marimo's editor
+ * shows the control's earlier value and offers to load the editor again:
+ * its own Notebook frame, or with `reloadEditor` the editor page around the
+ * dock.
  */
 export const Studio = ({
   close,
   mark,
+  reloadEditor,
   records,
   workspace,
   view,
@@ -103,10 +112,14 @@ export const Studio = ({
   records: State.State;
   close: ReactNode;
   mark: string;
+  reloadEditor: (() => void) | null;
   workspace: State.Workspace;
   view: State.View | null;
 }) => {
   const shell = useShell();
+  const [behind, setBehind] = useState(false);
+  const [editorLoads, setEditorLoads] = useState(0);
+  const controlsSent = useCallback(() => setBehind(true), []);
   const { layout, available, setLayout } = useLayout(workspace, view);
   const choose = useAtomSet(shell.chosen);
   const [dragging, setDragging] = useState<Layout.Node | null>(null);
@@ -238,7 +251,18 @@ export const Studio = ({
           onLayout={setLayout}
           onDrag={setDragging}
           contents={{
-            notebook: workspace.editor === null ? null : <NotebookPane editor={workspace.editor} />,
+            notebook:
+              workspace.editor === null ? null : (
+                <NotebookPane
+                  key={editorLoads}
+                  editor={workspace.editor}
+                  behind={behind}
+                  onReload={() => {
+                    setBehind(false);
+                    setEditorLoads((loads) => loads + 1);
+                  }}
+                />
+              ),
             source:
               view === null ? null : (
                 <SourcePane records={records} view={view} visible={geometry.panes.has("source")} />
@@ -253,6 +277,7 @@ export const Studio = ({
                     inspecting ? null : <PreviewAbsence workspace={workspace} view={view.name} />
                   }
                   onSource={revealSource}
+                  onControls={controlsSent}
                 />
               ),
           }}
@@ -267,6 +292,9 @@ export const Studio = ({
             trigger.current?.focus();
           }}
         />
+      ) : null}
+      {behind && reloadEditor !== null ? (
+        <EditorBehind label="Reload editor" reload={reloadEditor} />
       ) : null}
       <NewView
         open={creating}
