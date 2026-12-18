@@ -5,7 +5,7 @@
  * @module
  */
 import { EditorView } from "@uiw/react-codemirror";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import type { Mounted } from "./shell.tsx";
@@ -44,8 +44,7 @@ async function opened(): Promise<{ shell: Mounted; editor: EditorView }> {
       "document.read",
     ),
   );
-  const code = screen.getByRole("button", { name: "Code", pressed: false });
-  await act(() => code.click());
+  fireEvent.click(screen.getByRole("button", { name: "Code", pressed: false }));
   const content = await screen.findByLabelText("index.html source");
   const editor = EditorView.findFromDOM(content);
   expect(editor).not.toBeNull();
@@ -53,13 +52,14 @@ async function opened(): Promise<{ shell: Mounted; editor: EditorView }> {
 }
 
 /** The author types `text` at the end of the document. */
-const type = (editor: EditorView, text: string) =>
+const type = (editor: EditorView, text: string) => {
   act(() => {
     editor.dispatch({
       changes: { from: editor.state.doc.length, insert: text },
       userEvent: "input.type",
     });
   });
+};
 
 test.each([
   ["removes", [{ event: "document.removed", data: { id: index.id } }]],
@@ -75,7 +75,7 @@ test.each([
   ],
 ])("a draft keeps its tab when an agent %s its file", async (_, events) => {
   const { shell, editor } = await opened();
-  await type(editor, "<p>draft</p>");
+  type(editor, "<p>draft</p>");
   await act(() => shell.run(shell.server.send(...events)));
 
   const tab = await screen.findByRole("tab", { name: "index.html" });
@@ -90,12 +90,12 @@ test.each([
 
 test("the tab of a removed draft leaves once the author discards the draft", async () => {
   const { shell, editor } = await opened();
-  await type(editor, "<p>draft</p>");
+  type(editor, "<p>draft</p>");
   await act(() =>
     shell.run(shell.server.send({ event: "document.removed", data: { id: index.id } })),
   );
   const alert = await screen.findByRole("alert");
-  await act(() => within(alert).getByRole("button", { name: "Discard my edits" }).click());
+  fireEvent.click(within(alert).getByRole("button", { name: "Discard my edits" }));
 
   await waitFor(() => expect(screen.queryByRole("tab", { name: "index.html" })).toBeNull());
   expect(screen.getByRole("tab", { name: "view.toml" })).toBeInTheDocument();
@@ -107,4 +107,45 @@ test("a document without a draft leaves with its file", async () => {
     shell.run(shell.server.send({ event: "document.removed", data: { id: index.id } })),
   );
   await waitFor(() => expect(screen.queryByRole("tab", { name: "index.html" })).toBeNull());
+});
+
+test("undo takes back the author's edit and keeps another writer's version", async () => {
+  const { shell, editor } = await opened();
+  type(editor, "<p>mine</p>");
+  await act(() =>
+    shell.run(
+      shell.server.answer(
+        { kind: "accept", body: { ...index, revision: "sha256:aa02" } },
+        "document.write",
+      ),
+    ),
+  );
+  await act(() =>
+    shell.run(
+      shell.server.send({
+        event: "document",
+        data: { document: { ...index, revision: "sha256:ag01" } },
+      }),
+    ),
+  );
+  const agent = "<h1>Sales</h1><p>mine</p><!-- agent -->";
+  await act(() =>
+    shell.run(
+      shell.server.answer(
+        { kind: "accept", body: { ...index, revision: "sha256:ag01", content: agent } },
+        "document.read",
+      ),
+    ),
+  );
+  await waitFor(() => expect(editor.state.doc.toString()).toBe(agent));
+  expect(screen.getByLabelText("Source document status")).toHaveTextContent("Updated from disk");
+
+  const undo = () =>
+    fireEvent.keyDown(editor.contentDOM, { key: "z", code: "KeyZ", ctrlKey: true });
+  undo();
+  expect(editor.state.doc.toString()).toBe("<h1>Sales</h1><!-- agent -->");
+  const redo = () =>
+    fireEvent.keyDown(editor.contentDOM, { key: "y", code: "KeyY", ctrlKey: true });
+  redo();
+  expect(editor.state.doc.toString()).toBe(agent);
 });
