@@ -10,6 +10,7 @@ package. This page maps each suite to what it protects and how to run it.
 | Protocol conformance         | `packages/marimo-studio/tests/protocol`, `protocols/studio`              | `node scripts/protocol.ts check`                 |
 | Live, on pinned marimo hosts | Tests marked `marimo_host`                                               | `node scripts/test-python.ts --profile live`     |
 | Frontend unit and contract   | `packages/*/tests/`, `apps/browser/tests/`, `apps/e2e/unit/`, `scripts/` | `pnpm test:frontend`                             |
+| TLA+ model checks            | [Live editing and notebook streams](#model-checks)                       | `pnpm --filter @marimo-studio/model-check test`  |
 | Frontend models              | `packages/*/tests/*.system.ts`, `packages/*/tests/*.tear.ts`             | `pnpm test:tear`                                 |
 | Browser acceptance           | `apps/e2e/tests/*.spec.ts`                                               | `pnpm e2e`                                       |
 | Distribution                 | `packages/marimo-studio/tests/distribution/`                             | `pnpm package`                                   |
@@ -180,15 +181,57 @@ fails with the counterexample it reported.
 
 ## Model checks
 
-A model check explores every order of steps in a small model of a protocol,
-up to the model's bounds. `tests/model-check` holds
-[TLA+](https://lamport.azurewebsites.net/tla/tla.html) models of how Studio
-follows the marimo host protocol, checked by [tla](https://github.com/aidenybai/tla-ts),
-a TLA+ model checker that runs on Node without a JVM:
+Run the [TLA+](https://lamport.azurewebsites.net/tla/tla.html) models when
+changing how Studio saves edits, replaces a preview, or follows a notebook
+stream. The [tla](https://github.com/aidenybai/tla-ts) checker runs on Node
+and explores every order of actions within each model's bounds.
+`pnpm test:frontend` runs both models in CI.
 
 ```console
 pnpm --filter @marimo-studio/model-check test
 ```
+
+### Live editing
+
+A save can reach disk before the browser receives its response. If the
+author keeps typing and the response gets lost, the next read may contain
+the earlier draft, even after a save of a newer draft lost its response as
+well. Studio must recognize that write and save the newer draft against the
+revision it just read.
+
+[`LiveEdit.tla`](../tests/model-check/LiveEdit.tla) separates the steps
+that can overlap. Keep each action aligned with its owner.
+
+| Actions                                                           | Owner                                                                                                                                                   |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Edit`, `Save`, `LoseResponse`, `Acknowledge`, `Refuse`, `Reread` | [Document](../packages/studio/src/Document.ts) keeps the draft while a write or a later read confirms the saved text.                                   |
+| `Commit`                                                          | [Authoring](../packages/marimo-studio/src/marimo_studio/_workspace_api/authoring.py) writes the file and requests a refresh before answering.           |
+| `Build`, `Finish`                                                 | [Development](../packages/marimo-studio/src/marimo_studio/_workspace_api/development.py) coalesces changes and retains the last publication on failure. |
+| `Launch`, `Ready`, `Late`                                         | [Preview](../packages/studio/src/Preview.ts) keeps the visible frame until its current replacement announces itself.                                    |
+
+Run the three-edit model directly to see the state count or a failing trace.
+
+```console
+pnpm --filter @marimo-studio/model-check model:live-edit
+```
+
+The [test](../tests/model-check/live-edit.test.ts) explores up to seven
+distinct edits with a valid page throughout, an invalid intermediate edit,
+or an invalid final edit. `Converges` requires the last edit to reach disk
+and the preview to show the last successful publication once work settles.
+It assumes one author, finite edits, and services that eventually respond
+or report a lost response. The model treats the autosave delay as a choice
+of when to start a write. [Document tests](../packages/studio/tests/Document.test.ts)
+cover the clock, undo, and competing disk edits.
+
+When adding a race, use `reach` to find an execution that reaches it. Replay
+the trace against the owning transitions and check the draft and visible
+revision after each step. Break the relevant guard with a model constant
+and require the specific invariant or progress property to fail. Drive the
+same failure through [the browser](../apps/e2e/tests/shell.spec.ts) when
+the order of network replies or frame loads matters.
+
+### Notebook streams
 
 `HostStream.tla` models a page that follows a notebook stream: the host's
 retained log, `reset`, and runtimes that start and stop, `Client.follow`'s

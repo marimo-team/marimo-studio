@@ -7,8 +7,10 @@ drive changes with `refresh`, as the watcher does after a write.
 
 from __future__ import annotations
 
+import errno
+import os
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from functools import partial
 from pathlib import Path
 
@@ -29,6 +31,7 @@ from marimo_studio._views.publication_hold import (
 from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.project_manifest import CatalogProject
 from marimo_studio._workspace_api import development as development_module
+from marimo_studio._workspace_api import watcher as watcher_module
 from marimo_studio._workspace_api.changes import ProjectWatchPlan
 from marimo_studio._workspace_api.development import Development
 from marimo_studio._workspace_api.port import Published
@@ -472,6 +475,95 @@ async def test_the_watcher_rebuilds_a_view_its_editor_saved(
         assert development.views()[0].revision != before
 
 
+async def test_one_signal_rebuilds_after_a_transient_read_error(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created_one_view(notebook_path)
+    signals: list[Callable[[], None]] = []
+
+    class Manual(Watcher):
+        async def replace(self, plan: ProjectWatchPlan) -> None:
+            pass
+
+    def watch(changed: Callable[[], None]) -> Watcher:
+        signals.append(changed)
+        return Manual(changed)
+
+    documents = development_module._documents
+
+    def unreadable(*args: object) -> None:
+        monkeypatch.setattr(development_module, "_documents", documents)
+        raise OSError("view temporarily unavailable")
+
+    async with Development(notebook_path, watching=watch) as development:
+        before = development.views()[0].revision
+        async with development.feed.subscribe(None, development.snapshot) as stream:
+            opening(stream)
+            await anyio.to_thread.run_sync(edit, entry(notebook_path), "<p>saved</p>")
+            monkeypatch.setattr(development_module, "_documents", unreadable)
+            signals[0]()
+            await until(stream, build_completed("dashboard"))
+        assert development.views()[0].revision != before
+
+
+class _Unobserved:
+    """An observer that reports nothing, as one started after every write."""
+
+    def stop(self) -> None:
+        return
+
+
+async def test_the_watcher_follows_an_edit_made_before_it_watches_a_new_view(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created_one_view(notebook_path)
+    summary = entry(notebook_path).parent.parent / "summary" / "index.html"
+    built: list[str] = []
+    first_built = threading.Event()
+    edited = threading.Event()
+    build = development_module.build_view_project_sync
+
+    def recorded(project: CatalogProject, *, profile: BuildProfile) -> ArtifactLease:
+        lease = build(project, profile=profile)
+        if project.name == "summary":
+            built.append(lease.artifact.artifact_revision)
+            first_built.set()
+        return lease
+
+    def late(plan: ProjectWatchPlan, _notify: Callable[[], None]) -> _Unobserved:
+        # The edit lands after the new view's first build read its sources,
+        # and before an observer of the plan that names them starts.
+        root = summary.parent.absolute()
+        if not edited.is_set() and any(
+            path == root or root in path.parents for path in plan.files
+        ):
+            assert first_built.wait(timeout=30)
+            edit(summary, "<p>Revenue</p>")
+            edited.set()
+        return _Unobserved()
+
+    def rebuilt(event: Event) -> bool:
+        if not build_completed("summary")(event):
+            return False
+        return event.data["build"]["state"]["outcome"].get("revision") not in (
+            None,
+            built[0],
+        )
+
+    monkeypatch.setattr(development_module, "build_view_project_sync", recorded)
+    monkeypatch.setattr(watcher_module, "_watchdog_owner", late)
+    async with Development(notebook_path, watching=Watcher) as development:
+        async with development.feed.subscribe(None, development.snapshot) as stream:
+            opening(stream)
+            await anyio.to_thread.run_sync(prepare_view, notebook_path, "summary")
+            await development.refresh()
+            events = await until(stream, rebuilt)
+        served = development.view("summary")
+
+    revision = events[-1].data["build"]["state"]["outcome"]["revision"]
+    assert served is not None and served.revision == revision
+
+
 async def test_a_watcher_left_before_a_new_plan_starts_no_observer(
     tmp_path: Path,
 ) -> None:
@@ -490,3 +582,39 @@ async def test_a_watcher_left_before_a_new_plan_starts_no_observer(
     await watcher.replace(ProjectWatchPlan((), (tmp_path,)))
 
     assert observers() - before == set()
+
+
+async def test_a_directory_that_vanishes_while_the_watcher_starts_reports_a_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inputs = tmp_path / "inputs"
+    inputs.mkdir()
+    changes: list[None] = []
+
+    def vanished(plan: ProjectWatchPlan, _notify: Callable[[], None]) -> None:
+        # inotify refuses a watch on a directory that no longer exists.
+        inputs.rmdir()
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(inputs))
+
+    monkeypatch.setattr(watcher_module, "_watchdog_owner", vanished)
+    async with Watcher(lambda: changes.append(None)) as watcher:
+        with pytest.raises(FileNotFoundError):
+            await watcher.replace(ProjectWatchPlan((), (inputs,)))
+
+    assert changes == [None]
+
+
+async def test_a_watcher_that_cannot_start_on_an_unchanged_plan_reports_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changes: list[None] = []
+
+    def exhausted(plan: ProjectWatchPlan, _notify: Callable[[], None]) -> None:
+        raise OSError(errno.ENOSPC, "inotify watch limit reached")
+
+    monkeypatch.setattr(watcher_module, "_watchdog_owner", exhausted)
+    async with Watcher(lambda: changes.append(None)) as watcher:
+        with pytest.raises(OSError, match="limit"):
+            await watcher.replace(ProjectWatchPlan((), (tmp_path,)))
+
+    assert changes == []

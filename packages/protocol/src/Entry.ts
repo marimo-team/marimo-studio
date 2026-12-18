@@ -43,8 +43,9 @@ export const SOURCES = "data-marimo-studio-sources";
 
 /**
  * The `type` of the message a served view's page in a frame posts to the
- * window that frames it once it loads. `view` names the view whose page it
- * is, the last segment of its root. The Studio shell follows it, so a link
+ * window that frames it after the page's module scripts run. `revision`
+ * identifies the document the gateway served. `view` names the last
+ * segment of its root. The Studio shell follows it, so a link
  * inside Preview from one view's page to another switches the shell to that
  * view.
  */
@@ -53,4 +54,17 @@ export const VIEW_SHOWN = "marimo.studio.view-shown";
 export interface ViewShown {
   readonly type: typeof VIEW_SHOWN;
   readonly view: string;
+  readonly revision: string;
+}
+
+/**
+ * The `type` of the message the Studio shell posts to a view's page once the
+ * page's frame is the one on screen. The page saves its scroll position for
+ * the next revision's frame from then on. A frame that loads behind the
+ * visible one receives no message.
+ */
+export const FRAME_SHOWN = "marimo.studio.frame-shown";
+
+export interface FrameShown {
+  readonly type: typeof FRAME_SHOWN;
 }
