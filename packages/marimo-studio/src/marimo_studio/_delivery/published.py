@@ -55,9 +55,10 @@ class PublishedViews:
 
 
 def grant_for(artifact: ViewArtifact, source: str | None = None) -> Grant:
-    """Return the capabilities and values for the selected notebook source."""
+    """Return the capabilities, values, and shown cells for the selected
+    notebook source."""
     if source is None:
-        return Grant.for_view(artifact.capabilities, artifact.values)
+        return Grant.for_view(artifact.capabilities, artifact.values, artifact.cells)
     try:
         declaration = artifact.sources[source]
     except KeyError:
@@ -67,4 +68,5 @@ def grant_for(artifact: ViewArtifact, source: str | None = None) -> Grant:
     return Grant.for_view(
         declaration.capabilities,
         artifact.source_values(source),
+        artifact.source_cells(source),
     )

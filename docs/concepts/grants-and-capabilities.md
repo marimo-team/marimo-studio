@@ -30,7 +30,7 @@ Then compare the operations available when you open and serve the view.
 
 </llm-exclude>
 
-## Available capabilities {#the-five-capability-words}
+## Available capabilities {#available-capabilities}
 
 `capabilities` is required in `view.toml`. Every view may open the catalog and
 notebook event streams (`events` and `notebook.events`), which never appear in
@@ -44,6 +44,7 @@ outputs read-only.
 | `run`      | Run cells, interrupt or cancel runs, and answer `input()`      | `runtime.start`, `runtime.run`, `runtime.interrupt`, `runtime.cancel`, `input.reply` |
 | `edit`     | Edit and save notebook cells                                   | `notebook.edit`, `notebook.save`                                                     |
 | `execute`  | Execute Python code outside notebook cells                     | `runtime.execute` (also permits `runtime.interrupt` and `runtime.cancel`)            |
+| `code`     | Receive cell source and tracebacks on the notebook stream      | None                                                                                 |
 
 Under `marimo-studio open` and inside `marimo edit`, a view with `controls` also
 gains `studio.lens.read` so Studio can mount the notebook's
@@ -63,14 +64,49 @@ const notebook = await connect();
 const canRun = notebook.operations.includes("runtime.run");
 ```
 
+## What a page receives {#what-a-page-receives}
+
+A page's notebook stream carries what the page needs to place results and
+tell whether they are current: each cell's id, name, settings, and version,
+the document order, the runtime, runs, executions, and each variable's name
+and revision. Content reaches the page only as the grant names it:
+
+| Content                                                        | Reaches the page                                                                                        |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| A cell's output, console, `input()` prompts, and error message | When a `<marimo-cell>` host on the page names the cell, or a host on the page picks its cell at runtime |
+| Cell source, and tracebacks in errors and consoles             | With `code`                                                                                             |
+| Variable values                                                | Through `values`, for the values the view declares. Variable records carry no preview or type           |
+| Scratch runs and their results                                 | Never                                                                                                   |
+| Custom events, such as an agent's messages                     | Never. Widget messages reach views with `controls`                                                      |
+| The notebook's path and the project's directory                | Never                                                                                                   |
+
+A view with `edit` or `execute` can change or run the notebook's code, so its
+page receives the notebook stream as marimo sends it. `marimo-studio serve`
+withholds both, so its readers get the table above.
+
+A page still sees the notebook's cell names, variable names, which cells
+each cell depends on, every control's value and widget model with
+`controls`, the marimo version, and the kind and name of other clients
+attached to the notebook. Keep a notebook whose names alone are private out
+of the pages you publish.
+
+When a cell the page shows fails, the page shows the exception's name and
+message, and its traceback only with `code`. The author reads the full
+traceback in marimo's editor. The Studio shell's Preview shows the view
+under its grant, as readers see it. `notebook.snapshot().cells` in the
+[Page API](../reference/page-api.md) lists every named cell, with output
+and error for the cells the page shows.
+
+The same rule covers `marimo-studio open`, views inside `marimo edit`,
+`serve`, [site](../guide/sites.md) pages, and
+[exports](../guide/export.md): an export records cell source only with
+`code`. A [browser-host export](../guide/export.md) runs the notebook in
+the reader's browser, so it ships the notebook's source whatever the grant
+says.
+
 ## How the gateway enforces a grant
 
-Each [site source](../guide/sites.md) has its own grant. A page can
-display a named cell's output even when it cannot read the underlying
-variables. The notebook stream can include source code, previews, and
-other results. Keep confidential data in a separate notebook.
-
-The gateway checks both the page's grant and the notebook's current
+Each [site source](../guide/sites.md) has its own grant. The gateway checks both the page's grant and the notebook's current
 permissions.
 
 1. **Advertised `operations`.** On `host` and `notebook` records, the gateway

@@ -231,9 +231,12 @@ uvx --with "marimo>=0.26.0" \
 
 The command accepts anyone who can reach the listening address. Keep it on
 loopback for a local trial. For a class, [configure reader access](serve.md)
-and review every notebook and page you expose. Pages share a reader session,
-and notebook streams can carry Python source and other cell results. Keep
-private solutions in a separate project.
+and review every notebook and page you expose. Pages share a reader session.
+Each page receives the results of the cells it shows from each source, and
+cell source only from a source whose grant holds `code`, as
+[What a page receives](../concepts/grants-and-capabilities.md#what-a-page-receives)
+lists. Cell and variable names stay visible, so keep private solutions in a
+separate project.
 
 For a static course, export the pages and their recorded results together.
 

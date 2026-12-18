@@ -9,8 +9,8 @@ the page's own requests do. The recording keeps:
   value's name, read with the view's rules as the session's rules: the
   values of `view.toml`, and the selectors the page's hosts show, each in
   the media types its hosts read it in
-- the outputs of the cells the page's cell hosts show, `cells_of`, and the
-  structure of every cell
+- the outputs of the cells the view's grant shows, `Grant.cells`, and the
+  structure of every cell, with its source when the grant holds `code`
 - the widget state, when the view's grant reads it
 - each state of the view's recording plan, by setting its controls through
   `studio.widget.send` as a page does
@@ -224,19 +224,6 @@ def reads_of(sites: tuple[ArtifactSite, ...], declared: Values) -> Values:
     return view_values(declared, sites)
 
 
-def cells_of(sites: Iterable[ArtifactSite]) -> tuple[str, ...] | None:
-    """The names of the cells the page's cell hosts show, sorted, or None
-    when a host picks its cell at runtime."""
-    names: set[str] = set()
-    for site in page_sites(sites):
-        if site.kind != "cell":
-            continue
-        if site.targets is None:
-            return None
-        names.update(site.targets)
-    return tuple(sorted(names))
-
-
 async def record_view(
     host: HostClient,
     http: httpx.AsyncClient,
@@ -245,6 +232,7 @@ async def record_view(
     *,
     reads: Values,
     cells: Sequence[str] | None,
+    code: bool = False,
     plan: RecordingPlan | None = None,
     renders: Sequence[PurePosixPath] = (),
     rendering: Renders | None = None,
@@ -255,10 +243,10 @@ async def record_view(
 
     `host` and `http` reach the view's origin with the view's session.
     `reads` holds the values the view declares, each recorded under its
-    name. `cells` names the cells whose outputs the page shows, None for all.
-    `renders` are the sources of the renders the view declares, which
-    `rendering` renders. `source` names a site source, which keeps cell code
-    private and requires scoped widget state.
+    name. `cells` names the cells whose outputs the page shows, None for all,
+    and `code` keeps cell source, as the view's grant decides. `renders` are
+    the sources of the renders the view declares, which `rendering` renders.
+    `source` names a site source, which requires scoped widget state.
 
     Raises `ExportError` when the catalog does not list one notebook, a
     render has no results or fails, or the recorder refuses the view's
@@ -344,7 +332,7 @@ async def record_view(
                 outputs=outputs,
                 limits=plan.limits,
                 widgets=plan.widgets,
-                include_code=source is None and plan.include_code,
+                include_code=code,
                 record_read_problems=True,
                 extensions={VALUES: Extension(data={"names": list(specs)}, media={})},
                 extend_state=extend,
@@ -372,15 +360,14 @@ async def record_source(
 
     The source's recording sits below `view/sources/<source>/`, so its
     requests, virtual files, and render media resolve within that source.
-    Reads and cell outputs come from the source's own grant and hosts.
+    Reads, cell outputs, and cell source come from the source's own grant.
     A cell host must name its allowed cells so the recording can scope its
-    outputs. Cell source is private.
+    outputs.
     """
     grant = grant_for(artifact, source)
     sites = tuple(site for site in artifact.sites if site.notebook == source)
     reads = reads_of(sites, grant.values)
-    cells = cells_of(sites)
-    if cells is None:
+    if grant.cells is None:
         raise ExportError(
             f"Page {view!r} has a cell host for source {source!r} "
             'with data-marimo-allow="*"',
@@ -392,7 +379,8 @@ async def record_source(
         view,
         destination,
         reads=reads,
-        cells=cells,
+        cells=tuple(sorted(grant.cells)),
+        code=grant.code,
         plan=snapshot.plan,
         renders=() if artifact.template is None else artifact.template.renders,
         rendering=snapshot.renders,

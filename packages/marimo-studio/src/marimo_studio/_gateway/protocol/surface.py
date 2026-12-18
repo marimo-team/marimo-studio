@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from marimo_studio._gateway.protocol import frames
+from marimo_studio._gateway.protocol.disclosure import Results
 from marimo_studio._gateway.protocol.frames import OwnAttachments
 from marimo_studio._gateway.protocol.grants import WIDGETS, Access
 from marimo_studio._upstream.port import Frame
@@ -37,13 +38,19 @@ class Surface:
         return self.notebook is None or notebook_id == self.notebook
 
     def decide(
-        self, frame: Frame, catalog: frames.CatalogScope | None = None
+        self,
+        frame: Frame,
+        catalog: frames.CatalogScope | None = None,
+        results: Results | None = None,
     ) -> Frame | None:
         """The frame a client of this surface receives in place of `frame`.
 
-        `catalog` is the per-stream scope of a view's catalog route.
+        `catalog` is the per-stream scope of a view's catalog route, and
+        `results` the cells and executions a notebook stream has shown.
         """
-        return frames.relay(frame, self.access, self.notebook, self.own, catalog)
+        return frames.relay(
+            frame, self.access, self.notebook, self.own, catalog, results
+        )
 
     @property
     def translates_widgets(self) -> bool:
