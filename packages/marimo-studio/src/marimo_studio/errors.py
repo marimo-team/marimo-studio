@@ -489,6 +489,28 @@ class BrowserConfigurationTooLargeError(ExportError):
         )
 
 
+class NotebookUnsavedError(MarimoStudioError):
+    """A marimo editor holds unsaved changes to a notebook whose script
+    header a command would rewrite."""
+
+    code = "notebook-unsaved"
+    status_code = 409
+    transient = True
+    public_hint = "Save the notebook in marimo's editor, then rerun the command."
+
+    def __init__(self, notebook: Path, hosts: tuple[str, ...]) -> None:
+        super().__init__(
+            f"marimo's editor holds unsaved changes to {notebook.name}. This "
+            "command rewrites the notebook's script header, and an editor "
+            "started with --watch reloads the file and drops those changes."
+        )
+        self.notebook = notebook
+        self.hosts = hosts
+
+    def diagnostic_details(self) -> dict[str, object]:
+        return {"notebook": str(self.notebook), "hosts": list(self.hosts)}
+
+
 class NoHostRecordError(MarimoStudioError):
     """The marimo command started for a notebook published no host record."""
 
@@ -520,6 +542,7 @@ __all__ = [
     "MarimoStudioError",
     "NoHostRecordError",
     "NotebookSourceError",
+    "NotebookUnsavedError",
     "ProtocolError",
     "ProviderNotFoundError",
     "PublicationHeldError",

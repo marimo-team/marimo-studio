@@ -106,6 +106,7 @@ from marimo_studio._upstream.port import (
 from marimo_studio._upstream.process_per_reader import RuntimePool
 from marimo_studio._upstream.sources import Input, editor_links, inspect_sources, public
 from marimo_studio._upstream.targets import attach, select, targets
+from marimo_studio._upstream.unsaved import unsaved_hosts as _unsaved_hosts
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._views.plan import load_plan
 from marimo_studio._workspace.config import discover_studio_definition, load_studio
@@ -1233,6 +1234,12 @@ def _source_api(
             return public(chosen)
 
     return Sources(inspect, add, editors)
+
+
+async def unsaved_hosts(notebook: Path) -> tuple[str, ...]:
+    """The ids of running marimo hosts that serve `notebook` and still hold
+    unsaved changes once marimo has had a few seconds to save them."""
+    return await _unsaved_hosts(notebook)
 
 
 async def site_targets() -> Sequence[Target]:

@@ -7,6 +7,7 @@
   "type": "module",
   "scripts": {
     "model:live-edit": "tla LiveEdit.tla -config LiveEdit.cfg -noTE",
+    "model:notebook-watch": "tla NotebookWatch.tla -config NotebookWatch.cfg -noTE",
     "model": "tla HostStream.tla -config HostStream.cfg -noTE",
     "test": "vp test",
     "typecheck": "effect-tsgo tsc -p tsconfig.json --noEmit"
