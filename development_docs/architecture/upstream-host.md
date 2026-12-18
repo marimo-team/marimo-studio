@@ -130,6 +130,15 @@ stack, so the upstream connection and the process behind it close after the
 gateway, the development loop, renders, and capabilities. A reader host
 closes when `RuntimePool` reclaims it.
 
+`Assembly.stopped` returns once the process that published the host's
+discovery record exits, checked every 0.25 seconds with `process_liveness`,
+the check `RuntimePool` makes for reader hosts. `open` then leaves the
+composition, which reaps the process it started and removes both discovery
+records, and exits with `host-stopped`. It does not restart the host: the
+marimo host owns the notebook's runtime and session, and a new one would
+draw a new token, notebook ID, and runtime that pages and agents attached
+to the old host cannot follow.
+
 ## Extend
 
 A new adapter implements `UpstreamHost` and runs `UpstreamHostContract` from

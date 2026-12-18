@@ -141,6 +141,7 @@ with that status and emits `notebook-environment-error`.
 | `runtime-timeout`                 | 3    | Notebook run and reads exceeded `--runtime-timeout`                                                              |
 | `host-startup-error`              | 3    | Managed marimo host failed to launch or serve its catalog (`details.cause`, optional `host_code`, `host_status`) |
 | `no-host-record`                  | 3    | `--marimo` published no discovery record within 60 seconds (`details.command`, `cause`)                          |
+| `host-stopped`                    | 3    | The marimo host `open` serves stopped (`details.notebook`, `started` says whether `open` started it)             |
 | `export-error`                    | 3    | Export failed (`details.code` refines the cause in [Export codes](#export-codes))                                |
 | `browser-configuration-too-large` | 3    | Browser export configuration exceeds 16 MiB                                                                      |
 | `artifact-integrity-failed`       | 3    | Published files do not match their recorded digests                                                              |

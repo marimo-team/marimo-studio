@@ -431,6 +431,45 @@ async def test_open_serves_a_notebook_and_releases_everything_on_interrupt(
 @pytest.mark.anyio
 @pytest.mark.marimo_host
 @pytest.mark.xdist_group("marimo-host")
+async def test_open_reports_and_exits_when_the_marimo_it_started_stops(
+    tmp_path: Path,
+) -> None:
+    notebook = notebook_in(tmp_path)
+    state = tmp_path / "state"
+    records = state / "marimo" / "hosts-v1"
+    arguments = [*STUDIO, "open", str(notebook), "--marimo", shlex.join(MARIMO)]
+
+    with anyio.fail_after(DEADLINE):
+        async with await anyio.open_process(
+            [*arguments, "--json"], env=environment(state), stderr=subprocess.PIPE
+        ) as process:
+            try:
+                served = await result_of(process)
+                trusted = await anyio.to_thread.run_sync(read_records, records)
+                (marimo,) = [
+                    record for path, record in trusted if path != Path(served["record"])
+                ]
+                os.kill(marimo.pid, signal.SIGKILL)
+                code = await process.wait()
+            finally:
+                if process.returncode is None:
+                    process.send_signal(signal.SIGINT)
+                    await process.wait()
+            assert process.stderr is not None
+            output = b"".join([chunk async for chunk in process.stderr])
+            diagnostics = [json.loads(line) for line in output.decode().splitlines()]
+
+    (stopped,) = [d for d in diagnostics if d["code"] == "host-stopped"]
+    assert stopped["severity"] == "error"
+    assert stopped["exit_code"] == code != 0
+    assert processes_of(state) == []
+    assert records_in(state) == []
+
+
+@posix
+@pytest.mark.anyio
+@pytest.mark.marimo_host
+@pytest.mark.xdist_group("marimo-host")
 async def test_open_links_the_notebook_editor_of_the_marimo_it_starts(
     tmp_path: Path,
 ) -> None:
