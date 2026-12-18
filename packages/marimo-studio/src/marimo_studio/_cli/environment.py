@@ -845,6 +845,13 @@ def _notebook_environment_flags(
         flags.extend(["--python", python])
     elif not compose_project:
         flags.extend(["--python", platform.python_version()])
+    flags.extend(_index_flags(project))
+    return flags
+
+
+def _index_flags(project: Mapping[str, object]) -> list[str]:
+    """The `uv run` flags for the package indexes `[tool.uv]` names."""
+    flags: list[str] = []
     settings = _uv_settings(project)
     index_url = settings.get("index-url")
     if isinstance(index_url, str):
@@ -859,6 +866,81 @@ def _notebook_environment_flags(
             if isinstance(index, Mapping) and "url" in index:
                 flags.extend(["--index", str(index["url"])])
     return flags
+
+
+def script_dependencies(notebook: Path) -> tuple[str, ...] | None:
+    """The dependencies of the notebook's PEP 723 script block, or None when
+    the block lists none."""
+    values = (_read_target_notebook_metadata(notebook) or {}).get("dependencies")
+    if not isinstance(values, list):
+        return None
+    return tuple(str(value) for value in values)
+
+
+def script_environment_required(target: EnvironmentTarget) -> bool:
+    """Whether a command that inspects the notebook's packages must re-enter
+    the environment uv builds from its PEP 723 script block, the one that
+    runs its kernel."""
+    if os.environ.get(SANDBOX_ENV) == "1" or _runs_in_pixi_workspace(target):
+        return False
+    return script_dependencies(target.notebook) is not None
+
+
+def script_marimo_command(notebook: Path) -> tuple[str, ...] | None:
+    """The command that runs marimo in the environment the notebook's PEP 723
+    script block declares, or None when the block lists no marimo or uv is
+    missing.
+
+    The environment holds the block's dependencies with its
+    `[tool.uv.sources]` applied, under its `requires-python` and indexes.
+    It leaves out marimo-studio: Studio stays out of a host it starts.
+    """
+    dependencies = script_dependencies(notebook)
+    names = {_requirement_name(value) for value in dependencies or ()}
+    if "marimo" not in names or shutil.which("uv") is None:
+        return None
+    project: dict[str, object] = copy.deepcopy(
+        _read_target_notebook_metadata(notebook) or {}
+    )
+    project["dependencies"] = [
+        value
+        for value in dependencies or ()
+        if _requirement_name(value) != _STUDIO_DISTRIBUTION
+    ]
+    flags = ["--isolated", "--no-project"]
+    for requirement in _requirement_lines(project, notebook):
+        flags.extend(["--with", _with_requirement(requirement)])
+    python = project.get("requires-python")
+    if isinstance(python, str):
+        flags.extend(["--python", python])
+    flags.extend(_index_flags(project))
+    return ("uv", "run", *flags, "--", "marimo")
+
+
+def marimo_command(given: tuple[str, ...] | None, notebook: Path) -> tuple[str, ...]:
+    """The command that starts marimo for `notebook`: `given` when the
+    person passed --marimo, otherwise marimo in the notebook's script
+    environment when its PEP 723 block lists marimo, otherwise `marimo` from
+    PATH. Inside the notebook's environment, which Studio re-enters, that is
+    `marimo` from PATH."""
+    if given is not None:
+        return given
+    if (
+        os.environ.get(SANDBOX_ENV) != "1"
+        and notebook.suffix == ".py"
+        and notebook.is_file()
+    ):
+        script = script_marimo_command(notebook)
+        if script is not None:
+            return script
+    return ("marimo",)
+
+
+def _requirement_name(value: str) -> str | None:
+    try:
+        return canonicalize_name(Requirement(value).name)
+    except InvalidRequirement:
+        return None
 
 
 def _invoking_source(installed: InvokingDistribution | None) -> list[str]:

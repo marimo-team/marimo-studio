@@ -16,7 +16,7 @@ from marimo_studio._cli.diagnostics import (
     json_option,
     run_in_environment,
 )
-from marimo_studio._cli.environment import provider_bootstrap_required
+from marimo_studio._cli.environment import marimo_command, provider_bootstrap_required
 from marimo_studio._cli.options import (
     MarimoCommand,
     attach_option,
@@ -54,7 +54,7 @@ def validate(
     target: Path | None,
     level: str,
     runtime_timeout: float,
-    command: tuple[str, ...],
+    command: tuple[str, ...] | None,
     attach: tuple[str, str] | None,
     json_output: bool,
     marimo_arguments: tuple[str, ...],
@@ -87,7 +87,9 @@ def validate(
                 runtime_timeout=runtime_timeout,
                 run_notebook=(
                     create_notebook_runner(
-                        command, arguments=marimo_arguments, target=attach
+                        marimo_command(command, studio.notebook),
+                        arguments=marimo_arguments,
+                        target=attach,
                     )
                     if level == "runtime"
                     else None

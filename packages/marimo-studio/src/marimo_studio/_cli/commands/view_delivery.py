@@ -11,7 +11,7 @@ import click
 
 from marimo_studio._cli.activity import activity
 from marimo_studio._cli.diagnostics import diagnostics, json_option, run_in_environment
-from marimo_studio._cli.environment import provider_bootstrap_required
+from marimo_studio._cli.environment import marimo_command, provider_bootstrap_required
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.options import (
     MarimoCommand,
@@ -102,7 +102,7 @@ def export(
     output: Path,
     force: bool,
     record_timeout: float,
-    command: tuple[str, ...],
+    command: tuple[str, ...] | None,
     marimo_arguments: tuple[str, ...],
     json_output: bool,
 ) -> None:
@@ -135,7 +135,7 @@ def export(
                 view_name,
                 output,
                 force=force,
-                command=command,
+                command=marimo_command(command, notebook),
                 arguments=marimo_arguments,
                 progress=progress,
                 record_timeout=record_timeout,

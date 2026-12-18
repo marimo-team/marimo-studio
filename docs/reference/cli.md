@@ -47,7 +47,7 @@ that list `--target`, use that option to select the Studio configuration.
 | --------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--target PATH` | Auto-discovered | Selects a notebook, project directory, or `pyproject.toml`. Without it, Studio searches the current directory and parents (see [Configuration](configuration.md#where-studio-finds-configuration)) |
 | `--json`        | Off             | Writes the result to stdout as one JSON document and diagnostics to stderr as JSON Lines (see [Errors and JSON](errors-and-json.md))                                                               |
-| `--marimo TEXT` | `marimo`        | Shell-style command string that starts marimo, such as `"uv run --no-project --with marimo>=0.26.0 marimo"`. Accepted by `open`, `serve`, `validate`, `notebook inspect`, and `view export`        |
+| `--marimo TEXT` | See below       | Shell-style command string that starts marimo, such as `"uv run --no-project --with marimo>=0.26.0 marimo"`. Accepted by `open`, `serve`, `validate`, `notebook inspect`, `view export`, and `site export` |
 | `-h`, `--help`  |                 | Prints command help and exits with status 0                                                                                                                                                        |
 
 `open`, `validate --level runtime`, and `notebook inspect --runtime` reach a
@@ -61,7 +61,16 @@ command fails with `configuration-error` and a hint for each candidate.
 Select one with `--attach HOST_ID NOTEBOOK_ID`, using the IDs that
 [`site targets`](#site) lists. `--attach` never starts a host.
 
-When Studio starts a marimo host with `--marimo`, it appends
+Without `--marimo`, Studio starts marimo in the notebook's own environment
+when the notebook's [PEP 723](https://peps.python.org/pep-0723/) script
+block lists `marimo`. It runs
+`uv run --isolated --no-project --with REQUIREMENT... -- marimo` with each
+dependency of the block except `marimo-studio`, under the block's
+`requires-python` and `[tool.uv]` indexes, so a notebook installed with
+`uvx` or `uv tool` needs no flag. For any other notebook, and for a site,
+the command is `marimo` from `PATH`.
+
+When Studio starts a marimo host, it appends
 `edit NOTEBOOK --headless --skip-update-check` followed by any arguments after
 `--`, and runs the command in the notebook's directory. Give paths inside
 `--marimo` as absolute paths. Studio assigns a loopback address, port, and
@@ -432,6 +441,13 @@ marimo-studio doctor --dependencies [--target PATH] [--json]
 
 Checks installed view providers and tool availability, or compares declared and
 installed Python dependencies when `--dependencies` is passed.
+
+`--dependencies` checks the environment that runs the notebook's kernel.
+For a notebook whose PEP 723 script block lists dependencies, Studio reruns
+the check through uv in the environment it builds from that block. For
+other notebooks it checks the Python that runs Studio. The JSON report's
+`environment` is `script` or `current`, and `missing-distribution` and
+`missing-import` issues carry a `hint` for that environment.
 
 | Argument / Option | Type / Default | Behavior                                                                                    |
 | ----------------- | -------------- | ------------------------------------------------------------------------------------------- |

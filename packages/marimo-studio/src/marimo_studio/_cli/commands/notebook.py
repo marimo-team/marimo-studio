@@ -8,6 +8,7 @@ from pathlib import Path
 import click
 
 from marimo_studio._cli.diagnostics import json_option
+from marimo_studio._cli.environment import marimo_command
 from marimo_studio._cli.help import ColoredGroup
 from marimo_studio._cli.options import (
     MarimoCommand,
@@ -70,7 +71,7 @@ def inspect(
     cell_selectors: tuple[str, ...],
     context: InspectionContext,
     runtime_timeout: float,
-    command: tuple[str, ...],
+    command: tuple[str, ...] | None,
     attach: tuple[str, str] | None,
     json_output: bool,
     marimo_arguments: tuple[str, ...],
@@ -102,7 +103,9 @@ def inspect(
                 limit=limit,
                 runtime_timeout=runtime_timeout,
                 run_notebook=create_notebook_runner(
-                    command, arguments=marimo_arguments, target=attach
+                    marimo_command(command, notebook_path),
+                    arguments=marimo_arguments,
+                    target=attach,
                 ),
             )
         )

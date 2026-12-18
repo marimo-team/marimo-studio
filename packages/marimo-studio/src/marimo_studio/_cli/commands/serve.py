@@ -10,6 +10,7 @@ import anyio
 import click
 
 from marimo_studio._cli.diagnostics import json_option
+from marimo_studio._cli.environment import marimo_command
 from marimo_studio._cli.options import MarimoCommand, marimo_option
 from marimo_studio._cli.output import echo_json, render_readers
 from marimo_studio._cli.signals import until_signal
@@ -117,7 +118,7 @@ def serve(
     max_readers: int,
     idle_timeout: float,
     max_copy_size: int,
-    command: tuple[str, ...],
+    command: tuple[str, ...] | None,
     marimo_arguments: tuple[str, ...],
     json_output: bool,
 ) -> None:
@@ -168,7 +169,7 @@ def serve(
             limit=max_readers,
             idle=idle_timeout,
             copy_limit=max_copy_size * 1_000_000,
-            command=command,
+            command=marimo_command(command, notebook.resolve()),
             arguments=marimo_arguments,
             json_output=json_output,
         ),

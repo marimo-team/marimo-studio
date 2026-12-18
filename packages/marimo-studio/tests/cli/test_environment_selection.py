@@ -11,7 +11,9 @@ import pytest
 
 import marimo_studio._cli.environment as environment_module
 from marimo_studio._cli.environment import (
+    SANDBOX_ENV,
     environment_command,
+    marimo_command,
     provider_bootstrap_required,
 )
 from marimo_studio._workspace.installation import InvokingDistribution
@@ -377,3 +379,65 @@ def test_export_marker_controls_the_invoking_export_source(
 
     assert ("--python", sys.executable) in pairwise(command)
     assert (("--with-editable", str(export)) in pairwise(command)) is not marker_matches
+
+
+def _script(tmp_path: Path, dependencies: str, extra: str = "") -> Path:
+    notebook = tmp_path / "analysis.py"
+    notebook.write_text(
+        f'# /// script\n# requires-python = ">=3.11"\n# dependencies = {dependencies}\n'
+        f"{extra}# ///\nimport marimo\n",
+        encoding="utf-8",
+    )
+    return notebook
+
+
+def test_marimo_starts_in_the_notebook_s_script_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(SANDBOX_ENV, raising=False)
+    notebook = _script(
+        tmp_path,
+        '["marimo==0.26.0", "pandas", "marimo-studio==0.0.1"]',
+        '#\n# [tool.uv]\n# index-url = "https://pypi.example/simple"\n',
+    )
+
+    command = marimo_command(None, notebook)
+
+    assert command[:2] == ("uv", "run")
+    assert command[-2:] == ("--", "marimo")
+    flags = list(command[2:-2])
+    assert [
+        flags[index + 1] for index, flag in enumerate(flags) if flag == "--with"
+    ] == [
+        "marimo==0.26.0",
+        "pandas",
+    ]
+    assert ("--python", ">=3.11") in pairwise(flags)
+    assert ("--index-url", "https://pypi.example/simple") in pairwise(flags)
+
+
+@pytest.mark.parametrize(
+    "dependencies", ['["pandas"]', None], ids=["without-marimo", "without-block"]
+)
+def test_marimo_comes_from_path_without_a_script_that_lists_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dependencies: str | None
+) -> None:
+    monkeypatch.delenv(SANDBOX_ENV, raising=False)
+    notebook = (
+        _script(tmp_path, dependencies)
+        if dependencies is not None
+        else tmp_path / "plain.py"
+    )
+    notebook.touch()
+
+    assert marimo_command(None, notebook) == ("marimo",)
+
+
+def test_marimo_comes_from_path_inside_the_notebook_s_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(SANDBOX_ENV, "1")
+    notebook = _script(tmp_path, '["marimo"]')
+
+    assert marimo_command(None, notebook) == ("marimo",)
+    assert marimo_command(("uvx", "marimo"), notebook) == ("uvx", "marimo")
