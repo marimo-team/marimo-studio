@@ -17,6 +17,7 @@ from marimo_studio._notebook.records import (
     ValueRequest,
 )
 from marimo_studio._views.create import prepare_view
+from marimo_studio.errors import ProtocolError
 
 from ..helpers import replace_app_shell
 from .commands_test_support import (
@@ -266,8 +267,30 @@ def test_runtime_validation_reports_a_marimo_command_missing_from_path(
     )
 
     payload = json.loads(result.stdout)
+    (issue,) = payload["issues"]
     assert result.exit_code == 1
-    assert "'no-such-marimo' is not on PATH" in json.dumps(payload)
+    assert "'no-such-marimo' is not on PATH" in issue["message"]
+    assert "--marimo" in issue["advice"]
+    assert "projected" not in issue["advice"]
+
+
+def test_runtime_validation_advises_on_the_host_a_run_could_not_reach(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project_doubled(notebook_path)
+
+    class Unreachable(Runner):
+        async def __call__(self, path: Path, **_options: object) -> NotebookRun:
+            raise ProtocolError("The marimo host failed: 500 Internal error")
+
+    result = _validate(
+        notebook_path, Unreachable(), monkeypatch, "--level", "runtime", "--json"
+    )
+
+    (issue,) = json.loads(result.stdout)["issues"]
+    assert (result.exit_code, issue["code"]) == (1, "protocol-error")
+    assert "marimo host" in issue["advice"]
+    assert "projected" not in issue["advice"]
 
 
 def test_runtime_validation_refuses_a_timeout_above_the_limit(

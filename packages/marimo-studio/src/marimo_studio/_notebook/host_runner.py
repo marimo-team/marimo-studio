@@ -75,7 +75,12 @@ class HostNotebookRunner:
                         path, tuple(dict.fromkeys(values))
                     )
         except (HostError, msgspec.MsgspecError) as error:
-            raise ProtocolError(f"The marimo host failed: {error}") from error
+            failure = ProtocolError(f"The marimo host failed: {error}")
+            failure.public_hint = (
+                "Fix the cause the marimo host names, then rerun. A 409 problem "
+                "describes the notebook's current state on that host."
+            )
+            raise failure from error
         raise RuntimeTimeoutError(
             f"The notebook run and its value reads exceeded {timeout:g} seconds"
         )
@@ -161,7 +166,12 @@ class _Run:
                 )
             failure = await until_ready(frames, start.runtime)
         if failure is not None:
-            raise ProtocolError(f"The notebook's runtime did not start: {failure}")
+            error = ProtocolError(f"The notebook's runtime did not start: {failure}")
+            error.public_hint = (
+                "Fix what stopped the runtime, such as the notebook's script "
+                "dependencies under marimo's --sandbox, then rerun."
+            )
+            raise error
 
 
 def _ordered(snapshot: Snapshot) -> tuple[protocol.Cell, ...]:

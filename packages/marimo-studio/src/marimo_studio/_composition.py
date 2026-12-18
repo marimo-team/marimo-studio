@@ -728,8 +728,10 @@ async def _open_session(http: httpx.AsyncClient, link: str) -> None:
 
 
 def _missing_program(program: str) -> ConfigurationError:
-    return ConfigurationError(
-        f"{program!r} is not on PATH. Pass --marimo the full command that runs marimo."
+    return _hinted(
+        f"{program!r} is not on PATH.",
+        "Pass --marimo the full command that runs marimo with the notebook's "
+        'packages, such as --marimo "uv run --with marimo --with pandas marimo".',
     )
 
 
@@ -771,8 +773,14 @@ class HostStartupError(MarimoStudioError):
         self.cause = cause
         self.host_code = host_code
         self.host_status = host_status
-        if host_code == "unsupported-protocol":
-            self.public_hint = NoHostRecordError.public_hint
+        self.public_hint = (
+            NoHostRecordError.public_hint
+            if host_code == "unsupported-protocol"
+            else (
+                "Run the --marimo command with `edit NOTEBOOK` to see why marimo "
+                "did not start, then fix the command or the notebook's packages."
+            )
+        )
 
     def diagnostic_details(self) -> dict[str, object]:
         details: dict[str, object] = {"command": self.command, "cause": self.cause}
