@@ -9,8 +9,15 @@ Every `marimo-studio` command accepts `--json`. On success, stdout receives one
 sorted-key JSON document and stderr receives JSON Lines diagnostics and
 progress events:
 
-```console
-marimo-studio view build dashboard --target analysis.py --json
+```sh
+# dashboard  Existing view name
+# --target   Notebook for this view
+# --json     Write the build result to stdout
+
+marimo-studio view build \
+  dashboard \
+  --target analysis.py \
+  --json
 ```
 
 ```json
@@ -23,8 +30,8 @@ marimo-studio view build dashboard --target analysis.py --json
 }
 ```
 
-Results carry `"schema": 1`, except the startup summaries printed by `open` and
-`serve` (documented in [CLI](cli.md)).
+Results carry `"schema": 1`, except the startup summaries printed by `demo`,
+`open`, and `serve` (see [CLI](cli.md)).
 
 ## Failures
 
@@ -85,7 +92,8 @@ per step:
 }
 ```
 
-[Export progress](python-api.md#export-progress) lists every `event.kind`.
+See [Export progress](python-api.md#export-progress) for every `event.kind`
+value.
 
 ## Exit statuses
 
@@ -116,10 +124,10 @@ with that status and emits `notebook-environment-error`.
 | `last-view`                       | 3    | Removing the view would leave zero views                                                                         |
 | `view-in-use`                     | 3    | Another process holds an artifact lease (`details.processes` lists PIDs)                                         |
 | `view-rename-error`               | 3    | View directory could not move                                                                                    |
-| `view-deletion-error`             | 3    | View removal failed or left files (`details.recovery` or `details.cleanup` names path)                           |
+| `view-deletion-error`             | 3    | View removal failed or left files (`details.recovery` or `details.cleanup` names the path)                       |
 | `view-generation-conflict`        | 3    | View changed since it was read (`transient: true`)                                                               |
 | `workspace-generation-conflict`   | 3    | View catalog changed since it was read (`transient: true`)                                                       |
-| `workspace-mutation-incomplete`   | 3    | Catalog mutation did not finish cleanly (`details.recovery` names recovery path)                                 |
+| `workspace-mutation-incomplete`   | 3    | Catalog mutation did not finish cleanly (`details.recovery` names the recovery path)                             |
 | `workspace-not-initialized`       | 3    | Notebook is configured and needs its first view                                                                  |
 | `publication-held`                | 3    | Active publication hold blocks builds (`details` holds `owner` and `expiry`)                                     |
 | `provider-not-found`              | 3    | No installed provider has that key                                                                               |
@@ -152,24 +160,25 @@ output.
 `validate` emits each issue on stderr with `status` set to `"fail"` or
 `"warn"`:
 
-| Code                                                                                                                   | Condition                                                        |
-| ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `runtime-assets`                                                                                                       | Studio browser assets are missing from the installation          |
-| `validation-page-unavailable`                                                                                          | View page could not be built for validation                      |
-| `validation-source-changed`, `validation-source-unavailable`                                                           | Source changed or disappeared during validation                  |
-| `projection-cell-not-found`, `projection-cell-ambiguous`                                                               | `<marimo-cell>` name matches zero cells or multiple cells        |
-| `projection-output-variable-not-found`, `projection-output-variable-ambiguous`                                         | Zero or multiple cells define an output host's variable          |
-| `projection-value-variable-not-found`, `projection-value-variable-ambiguous`                                           | Zero or multiple cells define a value host's variable            |
-| `projection-target-empty`, `projection-target-invalid`, `projection-target-too-large`, `projection-unpaired-surrogate` | Selector breaks the [selector grammar](projections.md#selectors) |
-| `projection-site-invalid`                                                                                              | Host targets are empty, duplicated, or exceed limits             |
-| `cell-disabled`                                                                                                        | Placed cell or an upstream dependency is disabled                |
-| `cell-runtime-incomplete`                                                                                              | Placed cell did not finish running                               |
-| `cell-execution-error`                                                                                                 | Placed cell or variable-defining cell raised an exception        |
-| `projected-cell-empty`                                                                                                 | Placed cell displayed no output                                  |
-| `missing-variable`, `value-path-unavailable`                                                                           | Value or output host variable or path has no runtime value       |
-| `value-too-large`, `not-json-serializable`                                                                             | Value exceeds 1,000,000 bytes or has no JSON representation      |
-| `output-too-large`, `output-format-error`                                                                              | Output exceeds 5,000,000 bytes or failed rendering               |
-| `runtime-check-failed`                                                                                                 | Runtime validation check itself failed                           |
+| Code                                                                                                                   | Condition                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `runtime-assets`                                                                                                       | Studio browser assets are missing from the installation                           |
+| `validation-page-unavailable`                                                                                          | View page could not be built for validation                                       |
+| `validation-source-changed`, `validation-source-unavailable`                                                           | Source changed or disappeared during validation                                   |
+| `projection-cell-not-found`, `projection-cell-ambiguous`                                                               | `<marimo-cell>` name matches zero cells or multiple cells                         |
+| `projection-output-variable-not-found`, `projection-output-variable-ambiguous`                                         | Zero or multiple cells define an output host's variable                           |
+| `projection-value-variable-not-found`, `projection-value-variable-ambiguous`                                           | Zero or multiple cells define a value host's variable                             |
+| `projection-target-empty`, `projection-target-invalid`, `projection-target-too-large`, `projection-unpaired-surrogate` | Selector breaks the [selector grammar](projections.md#selectors)                  |
+| `projection-site-invalid`                                                                                              | Host targets are empty, duplicated, or exceed limits                              |
+| `cell-disabled`                                                                                                        | The cell your view references or one of its dependencies is disabled              |
+| `cell-runtime-incomplete`                                                                                              | The cell your view references did not finish running                              |
+| `cell-execution-error`                                                                                                 | The cell you referenced or the cell that defines the variable raised an exception |
+| `projected-cell-empty`                                                                                                 | The cell ran but displayed no output                                              |
+| `missing-variable`                                                                                                     | The kernel has no current value for the variable                                  |
+| `value-path-unavailable`                                                                                               | The selector points to a missing field or item                                    |
+| `value-too-large`, `not-json-serializable`                                                                             | Value exceeds 1,000,000 bytes or has no JSON representation                       |
+| `output-too-large`, `output-format-error`                                                                              | Output exceeds 5,000,000 bytes or failed rendering                                |
+| `runtime-check-failed`                                                                                                 | Runtime validation check itself failed                                            |
 
 `doctor --dependencies` emits `missing-distribution`, `version-mismatch`,
 `unverified-source`, `unknown-extra`, `invalid-dependency`, `missing-import`,
@@ -178,7 +187,7 @@ output.
 
 ## Build diagnostics {#build-diagnostics}
 
-Builds record diagnostics shown in `view inspect` and the Studio shell's Source
+Builds record diagnostics shown in `view inspect` and the Studio shell's Code
 pane. A failed `view build` exits with `view-project-error` carrying the first
 error diagnostic.
 
@@ -215,7 +224,7 @@ error diagnostic.
 | `render-unknown`, `renderer-missing`                                                                                    | Render host names no declared render, or provider lacks `render()`          |
 | `render-input-unavailable`, `render-value-not-json`, `render-target-not-allowed`                                        | Render read an unavailable or disallowed result                             |
 | `render-values-too-large`, `render-outputs-too-large`, `render-too-large`                                               | Render inputs or output files exceed budgets                                |
-| `render-failed`, `render-results-unavailable`                                                                           | Render failed or ran without notebook results                               |
+| `render-failed`, `render-results-unavailable`                                                                           | The provider failed to render the file or could not read its inputs         |
 | `render-regions-invalid`, `render-regions-limited`                                                                      | Render regions broke validation rules or exceeded 4,096 regions             |
 
 Built-in provider codes:
@@ -234,19 +243,19 @@ Built-in provider codes:
 
 `export-error` sets `details.code` to one of:
 
-| `details.code`               | Condition                                                                  |
-| ---------------------------- | -------------------------------------------------------------------------- |
-| `record-timeout`             | Recording one state exceeded `--record-timeout`                            |
-| `unsupported-operation`      | View capabilities omit an operation required by the page or recording plan |
-| `not-found`                  | Host or plan names a variable the notebook does not define                 |
-| `invalid-control`            | Plan names a non-control variable or a value rejected by the control       |
-| `value-rejected`             | Control did not settle at the value given in the plan                      |
-| `too-large`                  | Recorded member exceeds `limits` in `states.yaml`                          |
-| `invalid-request`            | View transform or rules failed to load                                     |
-| `nondeterministic`           | Transform, rules, or representation produced differing bytes for one value |
-| `read-failed`                | Transform, rule, or value code raised an exception                         |
-| `render-results-unavailable` | View declares renders without readable notebook results                    |
-| Render diagnostic code       | Provider render failed during recording                                    |
+| `details.code`               | Condition                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------- |
+| `record-timeout`             | Recording one state exceeded `--record-timeout`                                 |
+| `unsupported-operation`      | View capabilities omit an operation required by the page or recording plan      |
+| `not-found`                  | Host or plan names a variable the notebook does not define                      |
+| `invalid-control`            | Plan names a non-control variable or a value rejected by the control            |
+| `value-rejected`             | Control did not settle at the value given in the plan                           |
+| `too-large`                  | Recorded member exceeds `limits` in `states.yaml`                               |
+| `invalid-request`            | View transform or rules failed to load                                          |
+| `nondeterministic`           | Transform, rules, or representation produced differing bytes for one value      |
+| `read-failed`                | Transform, rule, or value code raised an exception                              |
+| `render-results-unavailable` | The provider needs server-side inputs. Use a server kernel or a recorded export |
+| Render diagnostic code       | Provider render failed during recording                                         |
 
 marimo-export's recorder emits `unsupported-operation` through `read-failed`
 plus host error codes such as `conflict` when the notebook changes during
@@ -281,7 +290,7 @@ Studio's HTTP servers return errors as `application/problem+json` containing
 | `urn:marimo-studio:problem:file-too-large`                | 413    | Output file exceeds Studio's size limit                                                                |
 | `urn:marimo-studio:problem:too-many-attempts`             | 429    | `serve` rate-limits an address after 10 wrong passwords within 60 seconds (`Retry-After` set)          |
 | `urn:marimo:problem:internal`                             | 500    | marimo failed to answer, Studio is stopping, all reader slots are full on an API call, or server error |
-| `urn:marimo-studio:problem:read-failed`                   | 500    | Value read transform, rule, or value code raised                                                       |
+| `urn:marimo-studio:problem:read-failed`                   | 500    | Value read transform, rule, or value code raised an exception                                          |
 | `urn:marimo:problem:unsupported-operation`                | 501    | Studio does not serve the operation for this host                                                      |
 
 When all `serve` reader slots are occupied, API calls return `500 internal` and

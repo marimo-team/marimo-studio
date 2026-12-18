@@ -22,28 +22,57 @@
   <a href="https://pypi.org/project/marimo-studio/"><img alt="Python 3.10 through 3.14" src="https://img.shields.io/badge/python-3.10%E2%80%933.14-blue.svg"></a>
 </p>
 
-**Design what readers see. Keep the analysis in [marimo](https://marimo.io/).**
-Lay out any page around your notebook with the web and document tools you
-already know. Placed results stay in step with the notebook, and the page ships
-live or as static files.
+**Build custom views from cell outputs and Python variables in your [marimo](https://marimo.io/) kernel.**
 
-Each page is a **view**: an ordinary project folder beside the notebook that
-you or a coding agent can edit with any tool. Views place whole cells, single
-outputs, or values by name, and readers drive the notebook's controls from the
-page. Publish a view as static files with recorded control states, or serve it
-with a private notebook session for each reader. Starters include HTML, React,
-Svelte, [Quarto](https://quarto.org/), [Typst](https://typst.app/), and
-[LaTeX](https://www.latex-project.org/), and a Python
+Present the same results in a web page, a slide deck, or a report. When
+you change a control, marimo reruns the cells that depend on it and Studio
+updates each live view that uses their results.
+
+Try an editable dashboard with [uv](https://docs.astral.sh/uv/getting-started/installation/).
+
+```console
+uvx marimo-studio demo
+```
+
+Open the Studio link and move **Target** to **125**. Change `revenue = 120`
+to `revenue = 130` in the Python editor and press **Shift+Enter**.
+The dashboard updates to **$5k above target**.
+
+[Try it in your browser](https://marimo-team.github.io/marimo-studio/guide/getting-started)
+or [open your own notebook](https://marimo-team.github.io/marimo-studio/guide/work-in-studio#open-a-notebook).
+
+Try [The Coin Lab](https://marimo-team.github.io/marimo-studio/guide/sites#try-the-coin-lab)
+to compare results from separate notebooks on the same page.
+
+```sh
+uvx marimo-studio demo \
+  --multi-notebook  # Start theory.py and lab.py on separate hosts
+```
+
+Set **Heads probability** to **75%**. The adjustable coin averages **7.5**
+heads in ten flips while the fair coin stays at **5**.
+
+## Build a view
+
+Keep your Python code in the notebook and edit each view in a folder beside
+it. Studio connects through marimo’s
+[host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host).
+You choose which variables each view can read and which actions it can take.
+
+Start with HTML, React, Svelte, Reveal.js, Observable Notebook Kit,
+[Quarto](https://quarto.org/), [Typst](https://typst.app/), or
+[LaTeX](https://www.latex-project.org/). To use another build tool, write a
 [view provider](https://marimo-team.github.io/marimo-studio/guide/view-providers)
-adds any other build tool.
+in Python.
 
 > [!NOTE]
-> Studio is experimental and changing rapidly. Pin `marimo-studio` and
-> third-party view providers in saved projects.
+> Studio is experimental. In saved projects, specify the versions of
+> `marimo-studio` and third-party view providers you’ve tested.
 
-## Notebook results on a page
+## Use the same plot in a page and a report
 
-Two cells from a notebook that solves a quadratic program:
+In the [quadratic program example](https://marimo-team.github.io/marimo-studio/examples/quadratic-programs),
+these cells compute a solution and draw a plot.
 
 ```python
 @app.cell
@@ -59,14 +88,15 @@ def level_curves(bowl, draw_problem, region, solution):
     return (problem_figure,)
 ```
 
-An HTML page places the figure and the optimal value by name:
+In HTML, use `problem_figure` to display the plot and `solution.value` to
+insert the optimal value into a sentence.
 
 ```html
 <marimo-output value="problem_figure"></marimo-output>
 <p>The optimal value is <strong mo-value="solution.value"></strong>.</p>
 ```
 
-A Typst report places the same two results in a PDF:
+Use the same variables in a Typst report.
 
 ```typst
 #import "marimo.typ": marimo_output, marimo_value
@@ -75,9 +105,6 @@ A Typst report places the same two results in a PDF:
 The optimal value is #marimo_value("solution.value", default: 0).
 ```
 
-The notebook computes both results, and each view renders them in its own
-format:
-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/figures/output-value-wide-dark.webp">
@@ -85,52 +112,28 @@ format:
   </picture>
 </p>
 
-The page shows the figure with marimo's own output renderer. The PDF draws it
-as a vector graphic at the width the Typst source specifies.
+In the browser, you see the plot as marimo renders it. In the PDF, you get
+a vector graphic at the width you set in Typst.
 
-Read [What is Studio?](https://marimo-team.github.io/marimo-studio/what-is-studio)
-for what Studio adds over a custom host-protocol client,
-[How Studio works](https://marimo-team.github.io/marimo-studio/how-studio-works)
-for the gateway and overlay model, and
-[Quadratic programs](https://marimo-team.github.io/marimo-studio/examples/quadratic-programs)
-to inspect both views beside the notebook.
+[Try the interactive lab](https://marimo-team.github.io/marimo-studio/what-is-studio)
+or [see how Studio updates a live view](https://marimo-team.github.io/marimo-studio/how-studio-works).
 
-## Get started
+## Work with a coding agent
 
-Open a marimo notebook with Studio using [uv](https://docs.astral.sh/uv/):
-
-```console
-uvx marimo-studio open analysis.py --marimo "uv run --no-project --with marimo==0.26.0 marimo"
-```
-
-`open` attaches to a running marimo host that serves the notebook, or starts
-`marimo edit --headless` with `--marimo` (add `--with <pkg>` for packages the
-notebook imports), and prints a Studio link. Open the link, click **Add view**,
-choose **HTML document**, and edit the view beside Preview.
-
-Install `marimo-studio` beside marimo to open the Studio shell in a dock inside
-marimo's own editor:
-
-```console
-uv run --no-project --with marimo==0.26.0 --with marimo-studio marimo edit analysis.py
-```
-
-To build views with a coding agent, paste this request into Claude Code, Codex,
-or another terminal agent:
+Replace `analysis.py` with your notebook’s filename
+and paste this request into Claude Code, Codex, or another terminal agent.
 
 ```text
-Run `uvx --with marimo-studio agent-plugins read marimo-studio` and create
-a scrollytelling report and a slide deck explaining calculus basics.
+Run `uvx --with marimo-studio agent-plugins read marimo-studio` and build
+a view from the cell outputs and variables in analysis.py. Preview the
+view and check that it updates when the cells rerun.
 ```
 
-[Getting started](https://marimo-team.github.io/marimo-studio/guide/getting-started)
-builds a first view step by step, and
-[Work with coding agents](https://marimo-team.github.io/marimo-studio/guide/coding-agents)
-covers the agent workflow.
+[Work with a coding agent](https://marimo-team.github.io/marimo-studio/guide/coding-agents).
 
 ## Examples
 
-Each example notebook ships with four views:
+Open an example to compare different ways to explore the same data.
 
 - [Quadratic programs](https://marimo-team.github.io/marimo-studio/examples/quadratic-programs):
   a Reveal.js lecture, an HTML explainer, a Svelte and D3 lab, and a Typst
@@ -145,28 +148,30 @@ Each example notebook ships with four views:
   a Notebook Kit monitor, a pdfcn PDF report, a LaTeX journal paper, and a
   Recharts model review.
 
-## Serve or export a view
+## Share a view
 
-Serve live views to readers behind a password, with one marimo host per reader:
+To [export the dashboard](https://marimo-team.github.io/marimo-studio/guide/export),
+run this command in `studio-demo/`. For your own project, use the name
+you chose when you created the view.
 
-```console
-uvx marimo-studio serve analysis.py --token-password-file password.txt \
-  --marimo "uv run --no-project --with marimo==0.26.0 marimo"
+```sh
+kernel="marimo>=0.26.0"  # Run the notebook with marimo
+view=dashboard           # View created by marimo-studio demo
+target=analysis.py       # Read results from this notebook
+output=dist/dashboard    # Write the static site here
+
+uvx --with "$kernel" \
+  marimo-studio view export \
+  "$view" \
+  --target "$target" \
+  --output "$output"
 ```
 
-Or export the `dashboard` view as a folder of static files:
+Publish the contents of `dist/dashboard/` on an HTTPS site. Readers can try
+every target you recorded in `states.yaml`.
 
-```console
-uvx marimo-studio view export dashboard --target analysis.py --output dist/dashboard \
-  --marimo "uv run --no-project --with marimo==0.26.0 marimo"
-```
-
-An export records each state listed in `states.yaml` as a
-[marimo-export](https://marimo-team.github.io/marimo-export/) recording and
-keeps the notebook source private. Setting `host = "browser"` in the notebook's
-Studio configuration runs the notebook in each reader's browser with Pyodide
-instead. See [Export a view](https://marimo-team.github.io/marimo-studio/guide/export)
-and [Serve views to readers](https://marimo-team.github.io/marimo-studio/guide/serve).
+For new calculations, [serve a private kernel for each reader](https://marimo-team.github.io/marimo-studio/guide/serve)
+or [run Python in the browser](https://marimo-team.github.io/marimo-studio/guide/export#the-notebook-in-the-browser).
 
 ## Documentation
 

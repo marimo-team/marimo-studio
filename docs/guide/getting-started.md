@@ -1,148 +1,99 @@
 ---
 title: Get started
-description: Install marimo-studio, create an HTML view for a marimo notebook, and watch a slider update a value on the page.
+pageClass: studio-start-page
+description: Run Studio locally, edit a Python notebook, and arrange its results in an HTML view.
 ---
+
+<script setup>
+import { withBase } from "vitepress"
+</script>
 
 # Get started
 
-Create a `dashboard` [view](../reference/glossary.md#view) for a
-[marimo](https://marimo.io/) notebook, open it, and drag a slider that updates
-a number on the page. You need [uv](https://docs.astral.sh/uv/) and Python 3.10
-through 3.14.
+This dashboard is a **view** of a Python notebook. Move **Target** to
+**125**, then back to **120**. Watch how the message changes.
 
-## 1. Install `marimo-studio` {#install-studio-and-marimo}
+<llm-exclude>
 
-```console
-uv tool install marimo-studio
-```
+<iframe
+  class="studio-demo"
+  title="Try the monthly revenue dashboard"
+  :src="withBase('/examples/demo/dashboard/index.html')"
+></iframe>
 
-The commands on this page run marimo 0.26.0 through `uv run`, so marimo needs
-no separate install. [Compatibility](../reference/compatibility.md#marimo)
-lists supported versions.
+</llm-exclude>
 
-## 2. Write a notebook
+## Run Studio locally {#run-it-locally}
 
-Save this notebook as `analysis.py`:
-
-```python
-# /// script
-# requires-python = ">=3.10,<3.15"
-#
-# [tool.marimo.runtime]
-# watcher_on_save = "autorun"
-# ///
-
-import marimo
-
-app = marimo.App()
-
-
-@app.cell
-def _():
-    import marimo as mo
-    return (mo,)
-
-
-@app.cell
-def sales_summary(mo):
-    summary = mo.md("## Revenue is on target")
-    summary
-    return (summary,)
-
-
-if __name__ == "__main__":
-    app.run()
-```
-
-The function name `sales_summary` is the cell name the view places.
-`watcher_on_save = "autorun"` reruns changed cells whenever `analysis.py` is
-saved.
-
-## 3. Create the view
+Run this command in a terminal to open the notebook and its view side
+by side. Studio creates both in a new `studio-demo/` folder.
 
 ```console
-marimo-studio view create dashboard --target analysis.py
+uvx marimo-studio demo
 ```
 
-Studio writes a [view project](../reference/glossary.md#view-project) beside
-the notebook and adds `[tool.marimo-studio]` to `analysis.py`:
+`uvx` comes with [uv](https://docs.astral.sh/uv/getting-started/installation/).
+It downloads Studio and [marimo](https://marimo.io/), the Python notebook
+editor, on the first run.
 
-```text
-analysis.py
-studio/analysis/
-  dashboard/
-    view.toml     provider and capabilities
-    index.html    page source
-    AGENTS.md     instructions for coding agents
-```
+Follow **Open Studio at** in your terminal. **Notebook** is where you
+edit Python. **Preview** shows the view as you work.
 
-`index.html` already places every named output cell with a
-[host](../reference/glossary.md#host):
+## Edit the notebook {#change-the-calculation}
+
+The notebook defines the slider and calculates the message. Try changing
+the revenue while keeping the target fixed.
+
+1. In **Preview**, set **Target** to **125**. You’ll see **$5k below target**.
+2. In **Notebook**, change `revenue = 120` to `revenue = 130`.
+3. Press <kbd>Shift</kbd>+<kbd>Enter</kbd> to run the cell.
+
+Preview now shows **$5k above target**. Move the slider to **130**.
+marimo reruns the calculation with your new revenue and the view shows
+**On target**.
+
+## Edit the view {#make-the-view-yours}
+
+The view controls where each result appears. To put the slider above
+the message, choose **Code** in the toolbar and open `index.html`.
+In a narrow window, choose **Code**, then **Preview** to see your edit.
+
+The HTML refers to Python variables by name. Move the `target` line
+above the `result` line at the end of `<main>`.
 
 ```html
-<marimo-cell name="sales_summary"></marimo-cell>
+<marimo-output value="target"></marimo-output>
+<p mo-value="result" aria-live="polite"></p>
 ```
 
-Commit `studio/` with `analysis.py`. Build artifacts go under
-`__marimo__/studio/analysis/`.
+Studio saves the HTML as you type. Preview shows the new layout with
+the slider still at **130**.
 
-## 4. Open Studio
+::: details Stop and reopen the demo
 
-```console
-marimo-studio open analysis.py --marimo "uv run --no-project --with marimo==0.26.0 marimo" -- --watch
+Save the notebook, then press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal
+to stop Studio. To reopen the project, run this command in the folder
+that contains `studio-demo/`.
+
+```sh
+# uvx                      Run Studio with marimo
+# studio-demo/analysis.py  Notebook saved by the demo
+
+uvx --with "marimo>=0.26.0" \
+  marimo-studio open \
+  studio-demo/analysis.py
 ```
 
-`--marimo` names the command that starts the
-[marimo host](../reference/glossary.md#marimo-host), and flags after `--` pass
-to `marimo edit`. Studio starts marimo, runs every cell once, binds OS-picked
-loopback ports, and prints one-time sign-in links:
+:::
 
-```text
-Open Studio at http://127.0.0.1:54197/open#key=eAbUfEVDbmeUMXwa415BfNSBbm5RCUtABKAU1r1lWD8
-  view dashboard http://127.0.0.1:54196/_studio/open?view=dashboard#key=Dov9z04Fr5pGhnUMF-5rvvMTnKidBsiMoS-77wEYmvU
-  notebook http://127.0.0.1:54195/?access_token=q3VrZ8x1mTn0bLcY5wPa
-Serving the Studio API at http://127.0.0.1:54196/api/marimo/v1
-  record /Users/you/.local/state/marimo/hosts-v1/9c6f6591-2568-4f7c-bd84-edb06d05aee6.json
-Press Ctrl+C to stop.
-```
+## Add a view to your notebook {#use-your-own-notebook}
 
-Open the `Open Studio at` link in a browser. The Studio shell opens with the
-Notebook pane beside Preview showing **Revenue is on target**.
+[Open your notebook in Studio](work-in-studio.md#open-a-notebook) and
+give a cell with an output a name. Save the notebook, then choose
+**Add view** → **HTML document** → **Create view**.
 
-![The Studio shell with Preview of the dashboard view above its Source](/screenshots/studio-shell.png)
+Preview shows the outputs of your named cells. Open **Code**
+to arrange them on the page.
 
-## 5. Wire a live control and value
-
-Add two cells to `analysis.py` above `if __name__ == "__main__":`, then save:
-
-```python
-@app.cell
-def target_control(mo):
-    target = mo.ui.slider(50, 150, value=100, label="Target")
-    target
-    return (target,)
-
-
-@app.cell
-def _(target):
-    revenue = {"actual": 120, "target": target.value}
-    return (revenue,)
-```
-
-Click **Edit view source** in the toolbar and add two lines below the
-`sales_summary` host in `index.html`:
-
-```html
-<marimo-cell name="target_control"></marimo-cell>
-<p>Target: <span mo-value="revenue.target"></span></p>
-```
-
-Source saves when you stop typing, and Preview reloads with the slider and
-**Target: 100**. Drag the slider. marimo reruns the dependent cell, and
-**Target** updates on the page with no rebuild.
-
-Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal to stop Studio and the
-marimo process it started.
-
-To share the result, [export the view](export.md) as static files or
-[serve it to readers](serve.md).
+To put results from different notebooks on the same page,
+[try the multi-notebook demo](sites.md#try-the-coin-lab).

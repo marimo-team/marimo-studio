@@ -5,14 +5,15 @@ description: The host elements of a view page, value names and selectors, value 
 
 # Hosts, states, and events
 
-Studio's page runtime defines four [host](glossary.md#host) elements that bind
-a view page to notebook cells, outputs, values, and rendered files:
+Choose a [host element](glossary.md#host) for what you want to display.
+Use the cell’s function name for its full output. To render a variable or
+read its data, use a selector such as `summary` or `summary.total`.
 
 | Host                              | Renders                                                      | Events            |
 | --------------------------------- | ------------------------------------------------------------ | ----------------- |
 | `<marimo-cell name="...">`        | A cell's output, console output, and error                   | `marimo-cell-*`   |
 | `<marimo-output value="...">`     | One value rendered by marimo's renderer or as an image       | `marimo-output-*` |
-| `<marimo-output render="...">`    | Files a view provider compiles from notebook results         | `marimo-output-*` |
+| `<marimo-output render="...">`    | Files a provider generates using cell outputs or variables   | `marimo-output-*` |
 | any element with `mo-value="..."` | A value written as text and exposed on `element.marimoValue` | `marimo-value-*`  |
 
 ```html
@@ -24,38 +25,41 @@ a view page to notebook cells, outputs, values, and rendered files:
 </main>
 ```
 
-Usage examples live in [Place results on a page](../guide/view-pages.md).
+See [Display outputs and variables](../guide/view-pages.md) for examples.
 
 ## Attributes {#attributes}
 
-| Attribute                 | Applies to                            | Contract                                                                                                                               |
-| ------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                    | `<marimo-cell>`                       | Cell function name. Changing it retargets the host                                                                                     |
-| `value`                   | `<marimo-output>`                     | A [value name](#value-names)                                                                                                           |
-| `accept`                  | `<marimo-output value>`               | Up to 32 image types from `image/svg+xml`, `image/png`, `image/jpeg`, `image/gif`, separated by spaces or commas. Read once on connect |
-| `render`                  | `<marimo-output>`                     | Project-relative path of a provider render source, such as `main.typ`                                                                  |
-| `mo-value`                | Any element                           | A [value name](#value-names). Changing it retargets the host                                                                           |
-| `data-marimo-allow="*"`   | `<marimo-output value>`, `[mo-value]` | Permits page code to switch the target to any selector at runtime. Rejected by `view export`                                           |
-| `data-marimo-studio-site` | Any host                              | Reserved. Written by Studio during builds                                                                                              |
+| Attribute                 | Applies to                                             | Contract                                                                                                                               |
+| ------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `source`                  | `<marimo-cell>`, `<marimo-output value>`               | Notebook name in the view’s [source declarations](configuration.md#site)                                                               |
+| `mo-source`               | Any element with `mo-value`                            | Notebook that supplies the value                                                                                                       |
+| `name`                    | `<marimo-cell>`                                        | Cell function name. Changing it retargets the host                                                                                     |
+| `value`                   | `<marimo-output>`                                      | A [value name](#value-names)                                                                                                           |
+| `accept`                  | `<marimo-output value>`                                | Up to 32 image types from `image/svg+xml`, `image/png`, `image/jpeg`, `image/gif`, separated by spaces or commas. Read once on connect |
+| `render`                  | `<marimo-output>`                                      | Project-relative path of a provider render source, such as `main.typ`                                                                  |
+| `mo-value`                | Any element                                            | A [value name](#value-names). Changing it retargets the host                                                                           |
+| `data-marimo-allow="*"`   | `<marimo-cell>`, `<marimo-output value>`, `[mo-value]` | Allows a dynamic cell name or selector. Recorded exports require fixed targets                                                         |
+| `data-marimo-studio-site` | Any host                                               | Reserved. Written by Studio during builds                                                                                              |
 
 `render` cannot appear with `value`, `accept`, or `data-marimo-allow`. A host
 cannot be nested inside another host.
 
 ## Value names {#value-names}
 
-A value host or output host names either a
+For `mo-value` and `<marimo-output value>`, use a
 [declared value](glossary.md#declared-value) from `view.toml` (such as
 `order-counts`) or a [selector](#selectors). When a `mo-value` host and a
 `<marimo-output>` host show the same name, each requests it in its own media
 types (`name` for `mo-value`, `name@display` or `name@<types>` for
 `<marimo-output>`). A declared value name matches
 `[A-Za-z_][A-Za-z0-9_-]{0,127}` and takes precedence over a selector of the
-same text. [Configuration](configuration.md#view-toml) defines `[values.NAME]`,
-and [Read and transform values](../guide/values.md) shows usage.
+same text. See [Configuration](configuration.md#view-toml) for the
+`[values.NAME]` schema and [Read and transform values](../guide/values.md) for
+usage examples.
 
 ### Selectors {#selectors}
 
-A selector names a notebook variable and a path into its value:
+A selector starts with a Python variable and can include a path into its value.
 
 ```text
 summary
@@ -72,9 +76,10 @@ steps, at most 4,096 UTF-8 bytes in total:
 | `[index]` | Sequence item by non-negative integer without leading zeros   |
 | `["key"]` | Mapping key written as a JSON string in double quotes         |
 
-A view reads only the values declared in `view.toml` or named by its hosts'
-selectors: declaring `summary.orders` grants neither `summary` nor
-`summary.region`.
+By default, your view can read the values declared in `view.toml` and the
+exact selectors in its HTML. Declaring `summary.orders` grants access to
+the order count alone. To read `summary.region`, declare it separately.
+For a variable picker, see [dynamic selectors](../guide/values.md#dynamic-selectors-with-data-marimo-allow).
 
 ### Parts of a declared value
 
@@ -130,7 +135,7 @@ Each host reflects its lifecycle on `data-state`:
 | `loading`    | Waiting for a result. Host is empty                        |
 | `stale`      | Showing the previous result while a new one arrives        |
 | `ready`      | Showing the current result                                 |
-| `missing`    | Target cell or variable does not exist. Host is empty      |
+| `missing`    | No result yet. Preview flags missing cell outputs          |
 | `error`      | Showing an error and setting `data-marimo-diagnostic-code` |
 
 Busy hosts set `aria-busy="true"`: `<marimo-cell>` while `connecting` or
@@ -161,14 +166,16 @@ author-defined `data-marimo-lens-*` attributes.
 
 | Value        | Condition                                                                    |
 | ------------ | ---------------------------------------------------------------------------- |
-| `connecting` | Before the notebook's first state arrives                                    |
+| `connecting` | At least one active source is waiting for its first state                    |
 | `loading`    | While reconnecting, or while any host is `connecting`, `loading`, or `stale` |
 | `ready`      | Every host is `ready`, `missing`, or `error`                                 |
-| `error`      | The connection failed permanently                                            |
+| `error`      | A source connection failed permanently                                       |
 
 `globalThis.marimoStudio.ready()` resolves when `<html data-marimo-studio-state>`
 is `ready`. `globalThis.marimoStudio.diagnostics()` returns up to 200 current
-problems shaped as `{ code, message, hint, severity, scope, target }`.
+[diagnostics](page-api.md). On a site, the `source` field
+identifies the affected notebook. Other notebooks can keep updating while
+that source reconnects.
 
 On an exported page with recorded states, `<html>` also sets
 `data-marimo-studio-swapping` while switching states and
@@ -194,48 +201,51 @@ All host events bubble and cross shadow roots (`bubbles: true`,
 | `marimo-value-updated`  | `[mo-value]`, every value including the first | `{ selector, value }`                              |
 | `marimo-value-error`    | `[mo-value]`                                  | `{ selector, code, message, hint }`                |
 
-`document` dispatches `marimo-studio:runtime-ready` whenever the notebook
-connection becomes live, and `marimo-studio:idle` whenever `<html
-data-marimo-studio-state>` becomes `ready`.
-[Page API](page-api.md#render-records) defines `RenderRecord` and
+`document` dispatches `marimo-studio:runtime-ready` whenever a notebook
+connection becomes live. On a site, `event.detail.source` gives its name.
+The `marimo-studio:idle` event fires when the whole page becomes `ready`.
+See [Page API](page-api.md#render-records) for `RenderRecord` and
 `RenderErrorDetail`.
 
 ## Codes {#codes}
 
 Hosts write these codes to `data-marimo-diagnostic-code` and error event
-details. The [Page API](page-api.md) rejects `StudioError` with the same codes.
+details. Methods in the [Page API](page-api.md) reject with `StudioError`
+carrying the same codes.
 
-| Code                                                                                      | Condition                                                                                                                         |
-| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `cell-name-missing`                                                                       | `<marimo-cell>` lacks a `name` attribute                                                                                          |
-| `duplicate-cell-host`                                                                     | Another host already displays this cell                                                                                           |
-| `duplicate-output-host`                                                                   | Another output host already displays this target                                                                                  |
-| `output-accept-conflict`                                                                  | Another output host displays this target with a different `accept` list                                                           |
-| `execution-failed`                                                                        | The cell raised an exception. The host shows the error and traceback                                                              |
-| `execution-cancelled`                                                                     | The cell run was cancelled                                                                                                        |
-| `execution-skipped`                                                                       | marimo skipped the cell run                                                                                                       |
-| `forbidden`                                                                               | The view's `capabilities` grant leaves out the operation                                                                          |
-| `projection-target-not-allowed`                                                           | The view does not declare this value                                                                                              |
-| `projection-target-empty`                                                                 | Empty selector                                                                                                                    |
-| `projection-target-invalid`                                                               | Name is neither a declared value nor a valid [selector](#selectors)                                                               |
-| `projection-target-too-large`                                                             | Selector exceeds 4,096 bytes or 64 steps                                                                                          |
-| `projection-unpaired-surrogate`                                                           | Selector contains an unpaired UTF-16 surrogate                                                                                    |
-| `projection-accept-invalid`                                                               | `accept` lists an unsupported media type or more than 32 entries                                                                  |
-| `value-not-found`                                                                         | No current value at the selector or declared JSON Pointer                                                                         |
-| `value-missing`                                                                           | No cell binds the variable (`notebook.value()`)                                                                                   |
-| `value-unavailable`, `output-media-unavailable`                                           | Value has no acceptable representation, or its transform, rules, or representation is nondeterministic. Message ends with the fix |
-| `value-too-large`, `output-too-large`                                                     | Value or output exceeds its byte or item limit                                                                                    |
-| `value-size-mismatch`, `value-decode-failed`                                              | Returned bytes failed decoding or size verification                                                                               |
-| `value-changed`                                                                           | Variable revision kept changing across read retries                                                                               |
-| `render-host-invalid`                                                                     | Render host also sets `value`                                                                                                     |
-| `render-unknown`                                                                          | View declares no render for that source path                                                                                      |
-| `render-results-unavailable`                                                              | Page runs the notebook in the browser, where server-side renders have no results                                                  |
-| `render-file-unavailable`                                                                 | Rendered file fetch failed. Reload the page                                                                                       |
-| `render-host-unavailable`                                                                 | Page could not load its render host module, as after a redeploy. Reload the page                                                  |
-| `render-failed`                                                                           | Provider render failed. Host exposes its diagnostics                                                                              |
-| `unknown-cell`                                                                            | `notebook.run()` named a cell absent from the notebook                                                                            |
-| `invalid-request`                                                                         | `notebook.run()` received an empty list, or the view's transform or rules failed to load                                          |
-| `closed`                                                                                  | Method called after `notebook.close()`                                                                                            |
-| `unauthorized`                                                                            | Page session ended. Open a new launch link                                                                                        |
-| `no-runtime`, `unsupported-operation`, `conflict`, `not-found`, `internal`, `read-failed` | Host protocol problem passed through from the gateway                                                                             |
-| `connection-failed`                                                                       | Notebook could not be reached                                                                                                     |
+| Code                                                                                      | Condition                                                                                                                               |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `source-required`                                                                         | The page has several sources. Select one with `source`, `mo-source`, or `connect(name)`.                                                |
+| `unknown-source`                                                                          | The selected notebook name is missing from the page's `view.toml`.                                                                      |
+| `invalid-source`                                                                          | The page's connection settings are incomplete or malformed.                                                                             |
+| `cell-name-missing`                                                                       | `<marimo-cell>` lacks a `name` attribute                                                                                                |
+| `duplicate-output-host`                                                                   | Another output host already displays this target                                                                                        |
+| `output-accept-conflict`                                                                  | Another output host displays this target with a different `accept` list                                                                 |
+| `execution-failed`                                                                        | The cell raised an exception. The host shows the error and traceback                                                                    |
+| `execution-cancelled`                                                                     | The cell run was cancelled                                                                                                              |
+| `execution-skipped`                                                                       | marimo skipped the cell run                                                                                                             |
+| `forbidden`                                                                               | The notebook or the view's grant excludes the operation                                                                                 |
+| `projection-target-not-allowed`                                                           | The view does not declare this value                                                                                                    |
+| `projection-target-empty`                                                                 | Empty selector                                                                                                                          |
+| `projection-target-invalid`                                                               | Name is neither a declared value nor a valid [selector](#selectors)                                                                     |
+| `projection-target-too-large`                                                             | Selector exceeds 4,096 bytes or 64 steps                                                                                                |
+| `projection-unpaired-surrogate`                                                           | Selector contains an unpaired UTF-16 surrogate                                                                                          |
+| `projection-accept-invalid`                                                               | `accept` lists an unsupported media type or more than 32 entries                                                                        |
+| `value-not-found`                                                                         | No current value at the selector or declared JSON Pointer                                                                               |
+| `value-missing`                                                                           | No cell binds the variable (`notebook.value()`)                                                                                         |
+| `value-unavailable`, `output-media-unavailable`                                           | The notebook disallows value reads, the value has no acceptable representation, or the transform or rules produced inconsistent results |
+| `value-too-large`, `output-too-large`                                                     | Value or output exceeds its byte or item limit                                                                                          |
+| `value-size-mismatch`, `value-decode-failed`                                              | Returned bytes failed decoding or size verification                                                                                     |
+| `value-changed`                                                                           | The variable or its revision changed during the read                                                                                    |
+| `render-host-invalid`                                                                     | Render host also sets `value`                                                                                                           |
+| `render-unknown`                                                                          | View declares no render for that source path                                                                                            |
+| `render-results-unavailable`                                                              | Page runs the notebook in the browser, where server-side renders have no results                                                        |
+| `render-file-unavailable`                                                                 | Rendered file fetch failed. Reload the page                                                                                             |
+| `render-host-unavailable`                                                                 | Page could not load its render host module, as after a redeploy. Reload the page                                                        |
+| `render-failed`                                                                           | Provider render failed. Host exposes its diagnostics                                                                                    |
+| `unknown-cell`                                                                            | `notebook.run()` named a cell absent from the notebook                                                                                  |
+| `invalid-request`                                                                         | `notebook.run()` received an empty list, or the view's transform or rules failed to load                                                |
+| `closed`                                                                                  | Method called after `notebook.close()`                                                                                                  |
+| `unauthorized`                                                                            | Page session ended. Open a new launch link                                                                                              |
+| `no-runtime`, `unsupported-operation`, `conflict`, `not-found`, `internal`, `read-failed` | Host protocol problem passed through from the gateway                                                                                   |
+| `connection-failed`                                                                       | Notebook could not be reached                                                                                                           |

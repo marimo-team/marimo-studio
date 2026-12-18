@@ -5,11 +5,12 @@ description: How Studio acts as a client of a marimo host and a host for each vi
 
 # The host protocol and Studio
 
-Studio reaches a [marimo](https://marimo.io/) notebook through marimo's
-[host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host):
-HTTP operations and
+When you change a control in a live view, Studio sends the new value to
+[marimo](https://marimo.io/) and receives updates as the kernel reruns cells.
+The [host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host)
+carries these requests and updates over HTTP operations and
 [server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events)
-(SSE) at `/api/marimo/v1`. Studio plays two roles at once:
+(SSE) at `/api/marimo/v1`.
 
 - **A [client](../reference/glossary.md#client) of the marimo host.** Studio
   connects to `marimo edit`, follows the notebook's
@@ -17,8 +18,8 @@ HTTP operations and
   [operations](../reference/glossary.md#operation) over HTTP.
 - **A host for each view.** Studio's [gateway](../reference/glossary.md#gateway)
   exposes the same protocol at `/<view>/api/marimo/v1` on each view's origin,
-  narrowed to that view's [grant](../reference/glossary.md#grant), plus a small
-  set of [experimental operations](../reference/glossary.md#experimental-operation) for
+  narrowed to that view's [grant](../reference/glossary.md#grant), plus
+  [experimental operations](../reference/glossary.md#experimental-operation) for
   values, widgets, and [Lens](../reference/glossary.md#lens).
 
 ```text
@@ -30,13 +31,20 @@ Studio gateway (client of marimo, host for each view, narrows by grant)
     ▲
     │ narrowed /<view>/api/marimo/v1 per view origin
     ▼
-view page (places cells, outputs, and values in the browser)
+view page (displays cell outputs and reads variables)
 ```
+
+On a [site](../guide/sites.md), each notebook has its own address under
+the page. For example, `/compare/sources/lab/api/marimo/v1` serves the lab
+notebook. The theory notebook has a separate stream and cursor. If the
+lab reconnects, the page can keep showing the theory results.
 
 ## The notebook model
 
-The host protocol gives hosts and clients one model of a reactive notebook.
-The marimo host owns every object in this tree:
+A notebook combines the source you edit with the results the host retains.
+Its [kernel](../reference/glossary.md#kernel) runs the cells and holds the
+variables they define. In the protocol, `runtime` describes the attached
+kernel.
 
 ```text
 notebook
@@ -54,7 +62,7 @@ notebook
   It keeps its identity when its **[runtime](../reference/glossary.md#runtime)**
   restarts.
 - A **[run](../reference/glossary.md#run)** groups one cycle of reactive work,
-  such as moving a slider or calling `runtime.run`. Each cell evaluated in that
+  such as changing a control or calling `runtime.run`. Each cell evaluated in that
   run has its own **[execution](../reference/glossary.md#execution)** with its
   own **[output](../reference/glossary.md#output)**, console entries, and bound
   variables.
@@ -90,8 +98,8 @@ the view reopens the stream with `Last-Event-ID: 96`. If the host cannot resume
 from that cursor, it sends `reset`, and the view discards its local records and
 reads a fresh snapshot.
 
-Step through five stream moments, including how Studio's gateway handles its
-own emulated runs:
+Compare **Resume** and **Reset**. Both recover the same cell, but the host
+sends a fresh snapshot when the cursor has expired.
 
 <llm-exclude>
 
@@ -150,12 +158,12 @@ grant, and returns the revision-stamped value or a media handle.
 Studio's Values, Widgets, and Lens features add these experimental operations.
 The `studio.value.read` grant also authorizes the media handle route.
 
-| Operation            | Purpose                                                             |
-| -------------------- | ------------------------------------------------------------------- |
-| `studio.value.read`  | Read a declared value or selector as JSON, Arrow IPC, or rich media |
-| `studio.widget.send` | Update a control value, send an anywidget message, or invoke a hook |
-| `studio.widget.read` | Read current control values and open widget models after `reset`    |
-| `studio.lens.read`   | Read the notebook's Lens dock during local authoring                |
+| Operation            | Purpose                                                                 |
+| -------------------- | ----------------------------------------------------------------------- |
+| `studio.value.read`  | Read a declared value or selector as JSON, Arrow IPC, or rendered media |
+| `studio.widget.send` | Update a control value, send an anywidget message, or invoke a hook     |
+| `studio.widget.read` | Read current control values and open widget models after `reset`        |
+| `studio.lens.read`   | Read the notebook's Lens dock during local authoring                    |
 
 When Studio connects to a marimo host, it reads the upstream `operations` list
 and serves each operation one of three ways:
@@ -169,5 +177,5 @@ and serves each operation one of three ways:
    adapt, for example by rendering controls as disabled.
 
 When marimo ships one of these operations, Studio forwards it and view pages
-keep working unchanged. [Studio API](../reference/studio-api.md) lists the
+keep working unchanged. See [Studio API](../reference/studio-api.md) for the
 exact endpoints.

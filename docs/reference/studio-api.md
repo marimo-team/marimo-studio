@@ -5,12 +5,11 @@ description: The narrowed host protocol and experimental operations served to vi
 
 # Studio API
 
-Studio's [gateway](glossary.md#gateway) serves the narrowed marimo host
-protocol with Studio's experimental operations, the workspace API for the
-Studio shell, and a per-view revision stream. Exported views replay the same
-protocol answers from static files
-([The host protocol and Studio](../concepts/host-protocol.md),
-[Grants and capabilities](../concepts/grants-and-capabilities.md)).
+Use the [host protocol](../concepts/host-protocol.md) to follow cell
+updates and request operations. Studio’s [gateway](glossary.md#gateway)
+checks your view’s [grant](../concepts/grants-and-capabilities.md) before
+it forwards a request. The Studio shell uses the workspace API to edit
+view projects. Recorded exports replay saved responses.
 
 | Surface                                   | Route                                                                               | Clients                                      | Specification                                                                                                                                                                             |
 | ----------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -47,7 +46,7 @@ marimo host and narrows the surface per view:
   gateway carry a private per-process request-key prefix, and the relay drops
   their events.
 
-### Stable operations granted by capabilities
+### Operations granted by capabilities
 
 Every view receives the catalog stream (`GET /events`, operation `events`) and
 its notebook stream (`GET /notebooks/{notebook_id}/events`, operation
@@ -63,11 +62,12 @@ its notebook stream (`GET /notebooks/{notebook_id}/events`, operation
 | `execute`  | `runtime.execute` (also permits `runtime.interrupt` and `runtime.cancel`)                                    | `POST /notebooks/{notebook_id}/runtime/execute`                                                                                                                                                                                                                   |
 
 An empty `capabilities = []` list grants only the event streams.
+`marimo-studio serve` withholds `edit` and `execute` even if you grant them in `view.toml`.
 
 ## Experimental operations {#experimental-operations}
 
-Studio's Values, Widgets, and Lens features add the following routes to the
-host protocol. The media handle route shares the `studio.value.read` grant.
+Studio's Values, Widgets, and Lens features add these routes to the host
+protocol. The media handle route shares the `studio.value.read` grant.
 
 | Operation            | Method and route                                            | Behavior                                                                             | Full specification                                                                                                            |
 | -------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -166,7 +166,7 @@ data rule:
 `open`, `serve`, and the `browser` result host return the same problem members
 from marimo-export's
 [read problem table](https://github.com/marimo-team/marimo-export/tree/main/protocols/recording#read-problems).
-An export records `404`, `406`, and `413` inside the state (keeping `type`,
+A recorded export stores `404`, `406`, and `413` inside the state (keeping `type`,
 `title`, `status`, and `detail`), while every other read problem fails the
 export. Pages map `not-acceptable` and `nondeterministic` to
 `value-unavailable` and `too-large` to `value-too-large`.
@@ -222,7 +222,7 @@ new revision publishes.
 
 ## Exported view recordings
 
-An exported view contains a
+With the default `host = "server"`, `view export` writes a
 [marimo-export recording](https://github.com/marimo-team/marimo-export/tree/main/protocols/recording):
 `recording.json`, one document per recorded state, and media files addressed by
 their SHA-256 digest. Studio adds two extensions:
@@ -236,6 +236,6 @@ their SHA-256 digest. Studio adds two extensions:
 
 ## Problems
 
-Every API answers errors as `application/problem+json`.
-[HTTP problems](errors-and-json.md#http-problems) lists every problem type and
+Every API returns errors as `application/problem+json`. See
+[HTTP problems](errors-and-json.md#http-problems) for every problem type and
 status code.

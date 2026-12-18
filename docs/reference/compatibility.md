@@ -10,20 +10,27 @@ between minor releases.
 
 ## marimo {#marimo}
 
-Studio connects to marimo over marimo's
+Studio connects to marimo through its
 [host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host)
-v1 at `/api/marimo/v1`. The `marimo-studio` package imports nothing from
-marimo and does not depend on it. Pass the marimo executable with `--marimo`
-to `open`, `serve`, `validate`, `notebook inspect`, and `view export`.
+at `/api/marimo/v1`. You can install Studio and marimo in separate
+environments. Use `--marimo` with `open`, `serve`, `validate`,
+`notebook inspect`, or `view export` to choose the environment for the kernel.
 
-Studio is built and tested against marimo `0.26.0`. Run it with
-[uv](https://docs.astral.sh/uv/), adding the packages your notebook imports:
+For example, use [uv](https://docs.astral.sh/uv/) to run marimo with Polars
+if your notebook imports it.
 
-```console
-marimo-studio open analysis.py --marimo "uv run --no-project --with marimo==0.26.0 --with polars marimo"
+```sh
+# analysis.py  Notebook to open
+# --marimo     Include Polars in the kernel
+
+marimo-studio open \
+  analysis.py \
+  --marimo \
+    "uv run --no-project --with marimo>=0.26.0 --with polars marimo"
 ```
 
-A project's own `marimo` installation works as well when it is version `0.26.0`.
+If your project already provides `marimo` on `PATH`, you can omit `--marimo`.
+The examples request `marimo>=0.26.0`. Studio’s test suite runs against 0.26.0.
 
 If `--marimo` publishes no usable discovery record, Studio exits with
 `no-host-record`. If the host publishes a record but rejects or fails to answer
@@ -32,17 +39,17 @@ error code and HTTP status when available.
 
 ## Supported environment
 
-| Component                                           | Requirement                                                                                                           |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Python                                              | 3.10 through 3.14                                                                                                     |
-| marimo                                              | 0.26.0                                                                                                                |
-| [uv](https://docs.astral.sh/uv/)                    | Required when Studio prepares or reruns inside a notebook's environment                                               |
-| [Deno](https://docs.deno.com/)                      | 2.9.5 or newer (from `marimo-studio[deno]`), for React, Reveal.js, Svelte, and Notebook Kit views                     |
-| [Quarto](https://quarto.org/)                       | 1.9.38 or newer, for Quarto views                                                                                     |
-| [Typst](https://typst.app/)                         | Python `typst` package 0.15 or newer (from `marimo-studio[typst]`), for Typst views                                   |
-| [Tectonic](https://tectonic-typesetting.github.io/) | 0.15 or newer, for LaTeX views                                                                                        |
-| [pixi](https://pixi.prefix.dev/)                    | Optional, 0.80 or newer, for notebooks in a pixi workspace or using `# /// script` pixi metadata                      |
-| Browsers                                            | Current Chromium. Exported pages require an HTTP server, and `browser` result-host pages require HTTPS or `localhost` |
+| Component                                           | Requirement                                                                                       |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Python                                              | 3.10 through 3.14                                                                                 |
+| marimo                                              | 0.26.0 or newer                                                                                   |
+| [uv](https://docs.astral.sh/uv/)                    | Required when Studio prepares or reruns inside a notebook's environment                           |
+| [Deno](https://docs.deno.com/)                      | 2.9.5 or newer (from `marimo-studio[deno]`), for React, Reveal.js, Svelte, and Notebook Kit views |
+| [Quarto](https://quarto.org/)                       | 1.9.38 or newer, for Quarto views                                                                 |
+| [Typst](https://typst.app/)                         | Python `typst` package 0.15 or newer (from `marimo-studio[typst]`), for Typst views               |
+| [Tectonic](https://tectonic-typesetting.github.io/) | 0.15 or newer, for LaTeX views                                                                    |
+| [pixi](https://pixi.prefix.dev/)                    | Optional, 0.80 or newer, for notebooks in a pixi workspace or using `# /// script` pixi metadata  |
+| Browsers                                            | Current Chromium. Serve recorded and browser exports over HTTPS or on `localhost`                 |
 
 On Windows, builds and exports require
 [Win32 long paths](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation)
@@ -74,23 +81,23 @@ workspace onto supported local storage before opening it.
 
 ## Third-party view providers
 
-Pin `marimo-studio` in a provider package to the minor line you test against,
-such as `marimo-studio>=0.4,<0.5`.
+In your provider package, declare the range of Studio versions you test
+against, such as `marimo-studio>=0.4,<0.5`.
 
 `BuildRequest.cache_root` is the shared
 [provider cache](provider-api.md#provider-caches). Key entries by inputs and
 tool versions, and tolerate concurrent inspections and builds across views.
 
-[Present a starter in the New view dialog](provider-api.md#present-a-starter-in-the-new-view-dialog)
-and [Offer starter settings](provider-api.md#offer-starter-settings) specify
+See [Present a starter in the New view dialog](provider-api.md#present-a-starter-in-the-new-view-dialog)
+and [Offer starter settings](provider-api.md#offer-starter-settings) for
 optional starter presentation and settings fields. Verify providers against
 each supported Studio minor release with
 [`check_provider()`](provider-api.md#check-provider).
 
-The [View provider API](provider-api.md) defines process execution,
-cancellation, build inputs, output validation, and conformance limits. Provider
-code and child commands run with the current user's filesystem, environment,
-and network authority.
+See [View provider API](provider-api.md) for process execution, cancellation,
+build inputs, output validation, and conformance limits. Provider code and
+child commands run with the current user's filesystem, environment, and network
+authority.
 
 ## Support and security
 

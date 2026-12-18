@@ -184,7 +184,7 @@ const targets: ReadonlyArray<ReadTarget> = [
           null,
           2,
         ),
-        note: "Studio runs count_by_region inside the notebook runtime and returns the JSON object.",
+        note: "The kernel runs count_by_region and returns the counts as JSON.",
       },
       display: {
         status: "406 Not Acceptable",
@@ -335,7 +335,7 @@ const targets: ReadonlyArray<ReadTarget> = [
           null,
           2,
         ),
-        note: "A matplotlib Figure is a graphic, not JSON or Arrow data. Use <marimo-output> or request image/svg+xml.",
+        note: "To display this matplotlib figure, use <marimo-output> or request image/svg+xml.",
       },
       json: {
         status: "406 Not Acceptable",
@@ -396,7 +396,7 @@ const targets: ReadonlyArray<ReadTarget> = [
           2,
         ),
         followup: "GET /dashboard/api/marimo/v1/notebooks/nb-1/studio/media/m-94d0e2",
-        note: "Requesting image/svg+xml exports the matplotlib figure as vector SVG, ready for <marimo-output accept> or Typst and LaTeX renders.",
+        note: "Request image/svg+xml to use a vector graphic in your page or report.",
       },
     },
   },
@@ -450,7 +450,7 @@ const targets: ReadonlyArray<ReadTarget> = [
           null,
           2,
         ),
-        note: "The gateway rejects undeclared names before contacting the notebook runtime.",
+        note: "The gateway rejects the request before it reaches the kernel.",
       },
       svg: {
         status: "403 Forbidden",
@@ -465,7 +465,7 @@ const targets: ReadonlyArray<ReadTarget> = [
           null,
           2,
         ),
-        note: "The gateway rejects undeclared names before contacting the notebook runtime.",
+        note: "The gateway rejects the request before it reaches the kernel.",
       },
     },
   },
@@ -529,10 +529,8 @@ const requestLine = computed(
     </div>
 
     <figcaption>
-      Choose a value name and an <code>accept</code> list to trace how
-      <code>studio.value.read</code>
-      resolves declarations, negotiates media types, returns media handles, and rejects undeclared
-      names.
+      Try <code>secret_token</code> with any media type. The view never declared that name, so the
+      gateway returns <code>403 Forbidden</code>.
     </figcaption>
   </figure>
 </template>

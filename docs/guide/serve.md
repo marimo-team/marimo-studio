@@ -5,50 +5,58 @@ description: Serve live views with marimo-studio serve, giving each reader a ded
 
 # Serve views to readers
 
-Run `marimo-studio serve` to serve live views to multiple readers on one
-origin, giving each reader a dedicated
-[marimo host](../reference/glossary.md#marimo-host) on a private copy of the
-notebook's directory behind a password:
+Give each reader a private [kernel](../reference/glossary.md#kernel)
+on your server. Readers can change controls and rerun cells independently.
+If they only need the results you’ve already computed, [export a view](export.md).
 
-```console
-marimo-studio serve analysis.py --token-password-file readers.txt \
-  --marimo "uv run --no-project --with marimo==0.26.0 marimo"
+To try the reader experience on your machine, run the command beside
+`analysis.py`. For the [demo](getting-started.md), run `cd studio-demo` first.
+Use [uv](https://docs.astral.sh/uv/) to run Studio and marimo together.
+
+Save a shared password in `../readers.txt`, outside the notebook folder.
+Restrict access to the file. On macOS or Linux, run `chmod 600 ../readers.txt`.
+
+```sh
+# uvx                    Run Studio with marimo
+# analysis.py            Private copy per reader
+# --token-password-file  Reader password file
+
+uvx --with "marimo>=0.26.0" \
+  marimo-studio serve \
+  analysis.py \
+  --token-password-file ../readers.txt
 ```
 
-```text
-Serving the views to readers at http://127.0.0.1:58026/
-  view dashboard http://127.0.0.1:58026/dashboard/
-  listening 127.0.0.1:58026
-  sign in the password in readers.txt
-  readers at most 4, each reclaimed after 600 s without a page open
-Press Ctrl+C to stop.
-```
+Open the reader link in the terminal and sign in. Change a control, then
+open the link in a private browser window and sign in again. The second
+session starts with the original values.
 
-Before listening, Studio builds every view for production (or reuses current
-production builds) and serves those artifacts without watching source files.
-`--port` defaults to `0`, letting the operating system pick an available port.
+Studio builds the views before it starts serving. Restart the command to
+publish edits. By default the link works on your machine. Review
+[security](#security) and [reverse proxy setup](#behind-a-reverse-proxy)
+before giving other people access.
+
+For a [site](sites.md), pass the directory containing `studio.toml` to
+`serve`. Studio records shared results before opening the site. A private
+kernel starts when the reader first requests that notebook. Pages in the
+same session share its state.
 
 ## Reader authentication
 
-`--token-password-file` points to a file containing one shared password
-(leading and trailing whitespace is trimmed). Readers enter it once on the
-**Sign in to read these views** page:
-
-```console
-printf '%s\n' 'correct horse battery staple' > readers.txt
-chmod 600 readers.txt
-```
+Readers enter the password from `--token-password-file` on the
+**Sign in to read these views** page. Studio trims leading and trailing
+whitespace from the password file.
 
 Signed-in browsers hold an `HttpOnly` cookie signed with an ephemeral key drawn
 at startup, so restarting `serve` signs readers out. Pass `--no-token` for
 unauthenticated access instead. `serve` requires exactly one of
 `--token-password-file` or `--no-token`.
 
-## Each reader's notebook
+## How Studio isolates readers {#each-reader-s-notebook}
 
 When a reader opens a view, Studio starts `marimo edit` using `--marimo` (and
 any arguments after `--`) on a private copy of the notebook's directory and
-runs every cell once. Multiple tabs in the same browser share that process.
+runs every cell once. Tabs in the same browser session share the kernel and its variables.
 
 - **Isolated working copy.** The copy includes the notebook and project files
   such as `data/`. Files written inside the copy stay private to that reader
@@ -67,10 +75,11 @@ runs every cell once. Multiple tabs in the same browser share that process.
   grants. `serve` withholds `edit` and `execute` from every reader.
 - **Capacity and idle timeout.** A reader's process stops after
   `--idle-timeout` seconds (600 by default) with no page open. `--max-readers`
-  (4 by default) caps concurrent processes: a new reader reclaims the
+  (4 by default) caps concurrent readers. A new reader reclaims the
   longest-idle slot, or receives **Every reader place is taken** (`503` with
   `Retry-After: 60`) if every slot has an open page. Size `--max-readers` to
-  the memory footprint of one notebook kernel.
+  the memory required by each reader. On a site, budget for every private
+  kernel a reader can have open at once. Each has its own idle timeout.
 
 `serve` refuses notebooks configured with `host = "browser"`. Export those
 views and host the static files instead
@@ -98,10 +107,17 @@ Keep `--host 127.0.0.1` and terminate HTTPS at a reverse proxy. Pass `--origin`
 with the public scheme, host, and port so Studio accepts requests and sets
 `Secure` cookies:
 
-```console
-marimo-studio serve analysis.py --origin https://notebooks.example.com \
-  --token-password-file readers.txt \
-  --marimo "uv run --no-project --with marimo==0.26.0 marimo"
+```sh
+# uvx                    Run Studio with marimo
+# analysis.py            Private copy per reader
+# --origin               Public site address
+# --token-password-file  Reader password file
+
+uvx --with "marimo>=0.26.0" \
+  marimo-studio serve \
+  analysis.py \
+  --origin https://notebooks.example.com \
+  --token-password-file ../readers.txt
 ```
 
 Read the OS-picked `listening` address from `serve` (or `serve --json`) and
@@ -131,10 +147,19 @@ proxy configurations:
 
 - **Proxy keeps the prefix.** Pass `--base-url /occupancy`:
 
-  ```console
-  marimo-studio serve analysis.py --origin https://notebooks.example.com \
-    --base-url /occupancy --token-password-file readers.txt \
-    --marimo "uv run --no-project --with marimo==0.26.0 marimo"
+  ```sh
+  # uvx                    Run Studio with marimo
+  # analysis.py            Private copy per reader
+  # --origin               Public site address
+  # --base-url             Path kept by the proxy
+  # --token-password-file  Reader password file
+
+  uvx --with "marimo>=0.26.0" \
+    marimo-studio serve \
+    analysis.py \
+    --origin https://notebooks.example.com \
+    --base-url /occupancy \
+    --token-password-file ../readers.txt
   ```
 
   ```text

@@ -1,39 +1,68 @@
 ---
 title: Export a view
-description: Export a view as static files using either recorded notebook results with marimo-export or Python running in each reader's browser with Pyodide.
+description: Publish a static site with recorded data or run Python in each reader’s browser with Pyodide.
 ---
 
 # Export a view
 
-Run `marimo-studio view export` to write a view as a self-contained folder of
-static files that any web server can host below any path:
+Share your view as a folder of static files. Readers can open it in a
+browser and try the control settings you [record](recorded-states.md).
+For new calculations, choose a [browser export](#the-notebook-in-the-browser)
+or [serve the view](serve.md).
 
-```console
-marimo-studio view export dashboard --target analysis.py --output dist/dashboard \
-  --marimo "uv run --no-project --with marimo==0.26.0 marimo"
+If you followed [Get started](getting-started.md), run `cd studio-demo` first.
+Use [uv](https://docs.astral.sh/uv/) to export the dashboard. For your own
+project, replace `dashboard` with the name you chose when you created the view.
+
+```sh
+# uvx        Run Studio with marimo
+# dashboard  Created by marimo-studio demo
+# --target   Read results from this notebook
+# --output   Write the site here
+
+uvx --with "marimo>=0.26.0" \
+  marimo-studio view export \
+  dashboard \
+  --target analysis.py \
+  --output dist/dashboard
 ```
+
+To preview the export locally, start a web server in the output folder.
+
+```sh
+# --directory  Serve the exported folder
+# --bind       Keep the preview local
+
+python -m http.server \
+  --directory dist/dashboard \
+  --bind 127.0.0.1
+```
+
+Open the address printed in your terminal and try the controls.
+The demo includes every slider setting in `states.yaml`. For a view
+without a recording plan, readers see the initial result and the controls
+stay disabled.
+
+Publish the contents of `dist/dashboard/` together on an HTTPS site.
+Use `--force` to replace an existing export.
+
+::: details What Studio saves
+
+Studio runs a copy of your notebook in a private kernel and records the data
+your view uses with [marimo-export](https://marimo-team.github.io/marimo-export/).
+Your live session and `__marimo__/session/` stay untouched.
 
 ```text
 dist/dashboard/
-  recording.json          recording manifest: states and catalog
-  states/<sha256>.json    one recorded state
-  media/<sha256>          recorded values and rendered files, keyed by SHA-256
-  index.html              view entry document
-  _marimo-studio/assets/  page runtime and marimo's output renderer
-  @file/...               files referenced by recorded outputs
+  index.html              page to open
+  recording.json          available states
+  states/                 results for each control setting
+  media/                  recorded data and rendered files
+  _marimo-studio/assets/  scripts and styles
+  @file/                  files referenced by outputs
 ```
 
-Studio builds the view for production, starts a dedicated marimo host on a
-private copy of the notebook's directory (leaving any live `open` session and
-`__marimo__/session/` untouched), runs every cell, records what the page reads
-with [marimo-export](https://marimo-team.github.io/marimo-export/), and stops
-marimo. Pass `--force` to overwrite a non-empty `--output` directory.
-
-Serve the folder over HTTP on `localhost` or over HTTPS:
-
-```console
-python -m http.server --directory dist/dashboard
-```
+:::
 
 The page verifies every recorded file's SHA-256 hash using
 [Web Crypto](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto),
@@ -46,10 +75,10 @@ which browsers expose only in a
 
 `host` under `[tool.marimo-studio]` sets how the exported page runs:
 
-| `host` setting       | Export contents                                                            | What readers get                                    |
-| -------------------- | -------------------------------------------------------------------------- | --------------------------------------------------- |
-| `"server"` (default) | Recorded results replayed by the `snapshot` result host, no Python runtime | Recorded states only, notebook source stays private |
-| `"browser"`          | Notebook source and marimo wheel, executed by the `browser` result host    | Live Python in their browser via Pyodide            |
+| `host` setting       | Export contents                                                            | What readers get                               |
+| -------------------- | -------------------------------------------------------------------------- | ---------------------------------------------- |
+| `"server"` (default) | Recorded results replayed by the `snapshot` result host, no Python runtime | Recorded states, cell code excluded by default |
+| `"browser"`          | Notebook source and marimo wheel, executed by the `browser` result host    | Live Python in their browser via Pyodide       |
 
 ## Recorded results
 
@@ -59,12 +88,13 @@ initial values. Controls show their recorded values and stay disabled, and
 `view.toml` to record multiple control combinations so readers can switch
 between them ([Record states for an export](recorded-states.md)).
 
-Studio records through the same server path that serves live pages, so each
-[declared value](values.md) keeps its name, media type, transform hash, and
-rules, producing the same results and error codes live and exported. The export
-folder is a standard
+The recording excludes cell code by default. Setting `include_code: true`
+in [`states.yaml`](../reference/configuration.md#states-yaml) includes
+the source. Check the recorded data and files before publishing.
+
+To inspect the export in Python, open the
 [marimo-export recording](https://marimo-team.github.io/marimo-export/reference/recording)
-with the page beside it:
+with `open_recording`.
 
 ```python
 from marimo_export import open_recording
@@ -78,7 +108,7 @@ print(recording.state().read_names)
 Recording constraints:
 
 - **Declared reads only.** Views containing a `data-marimo-allow="*"` host fail
-  export with `export-error`. Only outputs of cells placed by `<marimo-cell>`
+  export with `export-error`. Only outputs of cells displayed by `<marimo-cell>`
   hosts are recorded.
 - **Per-state problems.** An unbound variable emits a `value-missing` warning.
   A missing pointer, unacceptable media type, or oversized value records as
@@ -135,8 +165,8 @@ kernel and display `render-results-unavailable`.
 
 ## External scripts and network access
 
-Exported pages preserve external `https:` scripts, fonts, map tiles, and data
-URLs referenced by the view source. Studio embeds a content security policy
+Exported pages preserve external `https:` scripts, stylesheets, fonts, images,
+and data URLs referenced by the view source. Studio embeds a content security policy
 `<meta>` tag allowing `https:` origins.
 
 ## Export from Python
@@ -153,7 +183,7 @@ async def main() -> None:
     result = await view.export(
         Path("dist/dashboard"),
         force=True,
-        marimo=["uv", "run", "--no-project", "--with", "marimo==0.26.0", "marimo"],
+        marimo=["uv", "run", "--no-project", "--with", "marimo>=0.26.0", "marimo"],
     )
     print(result.entrypoint, result.files, result.size)
 

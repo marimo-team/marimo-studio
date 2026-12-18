@@ -5,49 +5,37 @@ description: Pick a built-in starter for a view, including HTML, React, Reveal.j
 
 # Choose a format
 
-Pick a [starter](../reference/glossary.md#starter) to set a view's
-[format](../reference/glossary.md#format) and initial
-[view project](../reference/glossary.md#view-project) files, either in the
-**New view** dialog or with `marimo-studio view create --starter`:
+Choose **Add view** in Studio and pick a [starter](../reference/glossary.md#starter).
+Each starter creates the files for a view and connects it to your kernel.
 
-```console
-marimo-studio view create report --target analysis.py --starter marimo-studio/vanilla:default
-```
+| I want to build                       | Start with                           |
+| ------------------------------------- | ------------------------------------ |
+| A web page                            | [HTML](#html)                        |
+| An app with reusable components       | [React or Svelte](#web-apps)         |
+| A slide deck                          | [Reveal.js](#web-apps)               |
+| A page with reactive JavaScript cells | [Observable Notebook Kit](#web-apps) |
+| An article in Markdown                | [Quarto](#quarto)                    |
+| A PDF that updates with the data      | [Typst](#typst) or [LaTeX](#latex)   |
 
-| Starter                              | Output                                                   | Extra setup            |
-| ------------------------------------ | -------------------------------------------------------- | ---------------------- |
-| `marimo-studio/vanilla:default`      | Plain HTML page with inline CSS and JavaScript           | None                   |
-| `marimo-studio/react:default`        | React app written in TypeScript                          | `marimo-studio[deno]`  |
-| `marimo-studio/react:reveal`         | [Reveal.js](https://revealjs.com/) web slide deck        | `marimo-studio[deno]`  |
-| `marimo-studio/svelte:default`       | Svelte app built with Vite                               | `marimo-studio[deno]`  |
-| `marimo-studio/notebook-kit:default` | Observable notebook of JavaScript and HTML cells         | `marimo-studio[deno]`  |
-| `marimo-studio/quarto:default`       | [Quarto](https://quarto.org/) Markdown document          | Quarto 1.9.38 or newer |
-| `marimo-studio/typst:default`        | PDF typeset with [Typst](https://typst.app/)             | `marimo-studio[typst]` |
-| `marimo-studio/latex:default`        | PDF typeset with [LaTeX](https://www.latex-project.org/) | Tectonic 0.15 or newer |
-
-The first six starters build an interactive browser
-[page](../reference/glossary.md#page) whose controls stay live. Typst and LaTeX
-starters compile a PDF [render](../reference/glossary.md#render) inside Studio,
-recompile whenever a notebook result it reads changes, and display the PDF with
-a download link.
-
-Start with HTML for a single page, React or Svelte for component trees and
-bundled npm packages, or Typst and LaTeX for print and PDF distribution. Load
-any browser visualization library (such as D3, Mosaic, Three.js, or Observable
-Plot) through script tags in HTML or npm dependencies in React, Svelte, and
-Notebook Kit. To integrate another framework or build tool, write or install a
-[view provider](view-providers.md).
+The commands use [uv](https://docs.astral.sh/uv/) to run Studio beside
+`analysis.py`. Replace that filename with your notebook’s name.
+For a different build tool, [add a view provider](view-providers.md).
 
 ## HTML
 
-```console
-marimo-studio view create report --target analysis.py
+```sh
+# report    New view name
+# --target  Add the view to this notebook
+
+uvx marimo-studio view create \
+  report \
+  --target analysis.py
 ```
 
-Creates `index.html` (with every named output cell placed) and `AGENTS.md`, and
-loads pinned [UnoCSS](https://unocss.dev/) and
-[Iconify Icon](https://iconify.design/docs/iconify-icon/) scripts from jsDelivr.
-Write CSS and JavaScript inline or link local files directly:
+Edit `index.html` to arrange the outputs of your named cells. The starter
+loads [UnoCSS](https://unocss.dev/) for styling and
+[Iconify Icon](https://iconify.design/docs/iconify-icon/) for icons from
+jsDelivr. Write CSS and JavaScript inline or link local files directly.
 
 ```html
 <link rel="stylesheet" href="./style.css" />
@@ -59,38 +47,62 @@ For CSS imports, asset URLs inside CSS, or bundled npm modules, use React or
 Svelte. The HTML build rejects `<base href>` because Studio serves the page
 under the view's own route.
 
-## React, Reveal.js, Svelte, and Notebook Kit
+## React, Reveal.js, Svelte, and Notebook Kit {#web-apps}
 
-These starters bundle JavaScript with [Deno](https://docs.deno.com/) via the
-`marimo-studio[deno]` extra:
-
-```console
-uv tool install 'marimo-studio[deno]'
-```
-
-In a Python project, run `uv add 'marimo-studio[deno]'` and invoke Studio via
-`uv run`. `view create` also adds `marimo-studio[deno]` to the notebook's
-inline dependencies so `view build` and `view export` resolve it.
+These starters use [Deno](https://docs.deno.com/) to bundle JavaScript.
+Choose the tab for your format. The `deno` extra supplies the build tool.
 
 ::: code-group
 
-```console [React]
-marimo-studio view create operations --target analysis.py \
+```sh [React]
+# uvx         Include Deno for the build
+# operations  New view name
+# --target    Add the view to this notebook
+# --starter   React app starter
+
+uvx --from "marimo-studio[deno]" \
+  marimo-studio view create \
+  operations \
+  --target analysis.py \
   --starter marimo-studio/react:default
 ```
 
-```console [Reveal.js]
-marimo-studio view create briefing --target analysis.py \
+```sh [Reveal.js]
+# uvx        Include Deno for the build
+# briefing   New view name
+# --target   Add the view to this notebook
+# --starter  Reveal.js slide deck
+
+uvx --from "marimo-studio[deno]" \
+  marimo-studio view create \
+  briefing \
+  --target analysis.py \
   --starter marimo-studio/react:reveal
 ```
 
-```console [Svelte]
-marimo-studio view create explorer --target analysis.py \
+```sh [Svelte]
+# uvx        Include Deno for the build
+# explorer   New view name
+# --target   Add the view to this notebook
+# --starter  Svelte app starter
+
+uvx --from "marimo-studio[deno]" \
+  marimo-studio view create \
+  explorer \
+  --target analysis.py \
   --starter marimo-studio/svelte:default
 ```
 
-```console [Notebook Kit]
-marimo-studio view create monitor --target analysis.py \
+```sh [Notebook Kit]
+# uvx        Include Deno for the build
+# monitor    New view name
+# --target   Add the view to this notebook
+# --starter  Notebook Kit page
+
+uvx --from "marimo-studio[deno]" \
+  marimo-studio view create \
+  monitor \
+  --target analysis.py \
   --starter marimo-studio/notebook-kit:default
 ```
 
@@ -106,28 +118,38 @@ marimo-studio view create monitor --target analysis.py \
   cells in `src/index.html`. Place hosts in `type="text/html"` cells and read
   values into Observable's reactive graph with `marimoValue(host)`.
 
-Add an npm package inside the view project with Studio's Deno binary:
+To add an npm package, run Deno inside the view project.
 
-```console
-uv run -- deno add --frozen=false --save-exact npm:d3@7
+```sh
+# --frozen  Let Deno update deno.lock
+# npm:d3@7  Use version 7 of D3
+
+uvx deno add \
+  --frozen=false \
+  npm:d3@7
 ```
 
 Pass `--package-json` for Svelte and Notebook Kit views (which track
 dependencies in `package.json`) and commit the updated lockfile. Studio builds
-with `--frozen` to lock package versions. Outside a uv project, run
-`python -m deno` with Studio's Python environment.
+with `--frozen` to lock package versions.
 
 ## Quarto
 
 Install [Quarto](https://quarto.org/) 1.9.38 or newer (for example with
 `pixi global install quarto`), then create a view:
 
-```console
-marimo-studio view create article --target analysis.py \
+```sh
+# article    New view name
+# --target   Add the view to this notebook
+# --starter  Quarto document starter
+
+uvx marimo-studio view create \
+  article \
+  --target analysis.py \
   --starter marimo-studio/quarto:default
 ```
 
-Place notebook results in `index.qmd` using the `marimo` shortcode. Put `cell`
+Use the `marimo` shortcode in `index.qmd` to display a cell or read a Python variable. Put `cell`
 and `output` shortcodes on their own lines between blank lines, and `value`
 shortcodes inline:
 
@@ -137,19 +159,26 @@ Rooms in use today: {{< marimo value="summary.rooms" >}}.
 {{< marimo cell="occupancy_chart" >}}
 ```
 
-Studio invokes Quarto with `--no-execute`, so Python blocks inside `index.qmd`
-never execute. Keep Python in the notebook and place results via shortcodes.
+Keep Python in your notebook. Studio runs Quarto with `--no-execute`,
+so it skips code blocks in `index.qmd`.
+
 See the **Bulletin** view of [Earthquake watch](../examples/earthquakes.md).
 
 ## Typst
 
-Install the [Typst](https://typst.app/docs/) compiler via `marimo-studio[typst]`
-(or combine extras with `uv tool install 'marimo-studio[deno,typst]'`), then
-create a view:
+Run Studio with the [Typst](https://typst.app/docs/) compiler to create
+a PDF report.
 
-```console
-uv tool install 'marimo-studio[typst]'
-marimo-studio view create report --target analysis.py \
+```sh
+# uvx        Include the Typst compiler
+# report     New view name
+# --target   Add the view to this notebook
+# --starter  Typst report starter
+
+uvx --from "marimo-studio[typst]" \
+  marimo-studio view create \
+  report \
+  --target analysis.py \
   --starter marimo-studio/typst:default
 ```
 
@@ -176,9 +205,17 @@ Studio compiles [LaTeX](https://www.latex-project.org/) with
 [Tectonic](https://tectonic-typesetting.github.io/). Install Tectonic 0.15 or
 newer on `PATH` (for example with [pixi](https://pixi.prefix.dev/)):
 
-```console
+```sh
+# pixi       Install the LaTeX compiler
+# paper      New view name
+# --target   Add the view to this notebook
+# --starter  LaTeX document starter
+
 pixi global install tectonic
-marimo-studio view create paper --target analysis.py \
+
+uvx marimo-studio view create \
+  paper \
+  --target analysis.py \
   --starter marimo-studio/latex:default
 ```
 
@@ -197,18 +234,18 @@ Rooms in use on \marimodate{summary.day}: \marimonum{summary.rooms}.
 `\marimonum` formats numbers via [siunitx](https://ctan.org/pkg/siunitx),
 `\marimodate` formats dates via [datetime2](https://ctan.org/pkg/datetime2),
 and `\marimorows` repeats a table row for each row of a dataframe. Missing
-values print `??`, missing figures reserve a frame of their declared size, and
-the first compile downloads needed TeX packages, which can take a few minutes.
+values print `??`, and missing figures reserve a frame of their declared size.
+The first compile downloads needed TeX packages, which can take a few minutes.
 See the **Journal paper** view of
 [Building occupancy](../examples/occupancy.md).
 
 ## When PDFs render
 
-| Mode                               | What Typst and LaTeX views show                     |
-| ---------------------------------- | --------------------------------------------------- |
-| `marimo-studio open` and `serve`   | A PDF recompiled whenever a result it reads changes |
-| `marimo-studio view export`        | One precompiled PDF for each recorded state         |
-| A notebook with `host = "browser"` | A `render-results-unavailable` error                |
+| Mode                               | What Typst and LaTeX views show             |
+| ---------------------------------- | ------------------------------------------- |
+| `marimo-studio open` and `serve`   | A PDF that updates when its inputs change   |
+| `marimo-studio view export`        | One precompiled PDF for each recorded state |
+| A notebook with `host = "browser"` | A `render-results-unavailable` error        |
 
 To generate a PDF inside the browser on every result host including Pyodide,
 draw it in page code from `mo-value` data with a JavaScript PDF library, as the
@@ -217,11 +254,14 @@ with [pdfcn](https://github.com/shadcn-labs/pdfcn).
 
 ## List installed starters
 
-```console
-marimo-studio starters --target analysis.py
+```sh
+# --target  Check tools available to this notebook
+
+uvx marimo-studio starters \
+  --target analysis.py
 ```
 
-Prints every installed starter ID, provider, availability status, and required
-setup. Pass `--json` to include the files each starter creates. See
+This command prints every installed starter ID, provider, availability status,
+and required setup. Pass `--json` to include the files each starter creates. See
 [Built-in view providers](../reference/built-in-providers.md) for every
 starter's files and options.

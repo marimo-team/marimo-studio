@@ -1,6 +1,6 @@
 ---
 title: Earthquake watch
-description: Compare a scrolling story, an operations map, a briefing deck, and a Quarto bulletin backed by one weekly earthquake notebook.
+description: Filter a week of earthquake data by magnitude and review status, explore a map, and compare the findings in slides and a bulletin.
 sidebar: false
 aside: false
 outline: false
@@ -9,52 +9,60 @@ pageClass: studio-example-page
 
 # Earthquake watch
 
+Explore a week of earthquakes recorded by the
+[U.S. Geological Survey](https://earthquake.usgs.gov/).
 [`earthquakes.py`](https://github.com/marimo-team/marimo-studio/blob/main/examples/earthquakes.py)
-loads a pinned USGS weekly feed with [Polars](https://pola.rs/), computes daily
-activity, logarithmic magnitude comparisons, a frequency-magnitude fit, and
-filtered event tables, and exposes one shared `seismic_analysis` value.
+uses [Polars](https://pola.rs/), a Python library for working with tables, to
+group events by day and measure how often earthquakes of each magnitude occur.
 
-## Compare the views
+<StudioExample id="compare-the-views" family="earthquakes" />
 
-<StudioExample family="earthquakes" />
+Scroll through **Story** to compare the strongest earthquakes with the
+ones people reported feeling. Point to a circle on the map or tap it,
+then follow the link below the map to open the USGS record.
 
-Scroll **Story** to step through the map sequence. In **Operations**, raise the
-minimum magnitude: the map, priority list, and summary switch among 138
-recorded states covering the magnitude and review-status controls.
+In **Operations**, raise the minimum magnitude and compare the remaining
+events with the priority list. The magnitude and review filters cover
+138 recorded combinations.
 
-In **Briefing**, a [Reveal.js](https://revealjs.com/) presentation, drag the
-comparison slider to recompute amplitude and energy ratios, change the catalog
-filter to update the count and epicenter map, and adjust the frequency
-threshold to compare cumulative counts against the fit. The lesson sliders
-filter notebook-computed rows in the browser, while the catalog controls switch
-recorded states. Press <kbd>Esc</kbd> for the Reveal slide overview.
+In **Briefing**, drag the comparison slider to see how a change in magnitude
+affects amplitude and energy. The slider uses data already in your browser.
+The catalog filters load recorded states. Press <kbd>Esc</kbd> to see all
+slides in the [Reveal.js](https://revealjs.com/) presentation.
 
-**Bulletin** is a long-form [Quarto](https://quarto.org/) article with an
-abstract, table of contents, cross-references, callouts, margin notes, and
-citations. Inline numbers read directly from the notebook, the magnitude and
-frequency sections place the notebook's controls, and
-[Observable Plot](https://observablehq.com/plot/) draws the epicenter map,
-daily activity, and Gutenberg-Richter figures from `seismic_analysis`.
+In **Bulletin**, adjust the magnitude and frequency controls and compare
+the counts with the fitted curve. The article uses [Quarto](https://quarto.org/)
+for publishing and [Observable Plot](https://observablehq.com/plot/) to
+draw the maps and charts using `seismic_analysis`.
 
-Open `earthquakes.py` in the view caption to inspect the calculations and
-controls.
+Open `earthquakes.py` below the view to see how Python computes the
+counts and fits the curve.
 
 ## Run locally
 
 From a repository clone prepared as described in
 [Run an example locally](index.md#run-an-example-locally):
 
-```console
-pixi run uv run marimo-studio open examples/earthquakes.py \
-  --marimo "uv run --no-project --with marimo==0.26.0 --with-requirements $PWD/examples/earthquakes.py marimo"
+```sh
+# notebook  Notebook to open
+# pixi      Use the project’s tools
+# --marimo  Use the notebook’s packages
+
+notebook=examples/earthquakes.py
+pixi run uv run \
+  marimo-studio open "$notebook" \
+  --marimo \
+    "uv run --no-project --with-requirements '$PWD/$notebook' marimo"
 ```
 
 Studio opens `story`, the default view. Switch among `story`, `operations`,
 `briefing`, and `bulletin`. `bulletin` builds with `quarto` from the
 repository's [pixi](https://pixi.prefix.dev/) environment. The notebook fetches
 the pinned [GeoJSON](https://geojson.org/) feed from `raw.githubusercontent.com`,
-and [MapLibre](https://maplibre.org/), Observable Plot, and Reveal.js load
-their declared fonts, styles, or modules in the browser.
+and the browser needs access to jsDelivr for the story’s fonts,
+[World Atlas](https://github.com/topojson/world-atlas) coastlines,
+and Observable Plot. [MapLibre](https://maplibre.org/) draws the Operations
+map, and Reveal.js loads the slide controls in the browser.
 
 ## Read the source
 

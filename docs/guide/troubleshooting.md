@@ -1,36 +1,39 @@
 ---
 title: Troubleshoot Studio
-description: Match symptoms from marimo-studio open, view pages, builds, Source conflicts, exports, or serve to their cause and fix.
+description: Match symptoms from marimo-studio open, view pages, builds, Code conflicts, exports, or serve to their cause and fix.
 ---
 
 # Troubleshoot Studio
 
-Find the message you see below for its cause and fix. Add `--json` to any
-command to get diagnostics with a stable `code`
-([Errors and JSON](../reference/errors-and-json.md)):
-
-```console
-marimo-studio view build dashboard --target analysis.py --json
-```
+Start with what you see in the terminal or in Preview. For a command that
+fails, add [`--json`](../reference/errors-and-json.md) to get its error code.
 
 ## Studio does not start
 
-**`The marimo command ... failed during discovery`** (`no-host-record`). The
-marimo process exited or failed to write its discovery record before the
-deadline. Check the startup stderr and confirm `--marimo` runs marimo 0.26.0.
-See [Getting started](getting-started.md#install-studio-and-marimo).
+**Studio can’t find marimo, or marimo exits during startup.** Try running
+Studio and marimo together with [uv](https://docs.astral.sh/uv/).
+
+```sh
+# uvx          Run Studio with marimo
+# analysis.py  Notebook to open
+
+uvx --with "marimo>=0.26.0" \
+  marimo-studio open \
+  analysis.py
+```
+
+If you see `no-host-record`, check the first error marimo printed. Include
+[packages your notebook imports](work-in-studio.md#open-a-notebook)
+with `--with`.
 
 **`The marimo host did not become ready`** (`host-startup-error`). Read the
 underlying error printed after the message. Run with `--json` to inspect the
 host error code and HTTP status.
 
-**`'marimo' is not on PATH`.** No `marimo` executable is installed in the
-current environment. Pass the full command via `--marimo`.
-
 **`Studio could not run the notebook's cells: ...`, and hosts stay `missing`.**
 Studio started marimo, but the initial cell run failed. Do not pass `--sandbox`
-after `--`, and add every package the notebook imports to `--marimo` with
-`--with`.
+after `--`. If an import failed, add the package with `--with` before
+`marimo-studio` in the command.
 
 ## A page does not show results
 
@@ -38,62 +41,74 @@ after `--`, and add every package the notebook imports to `--marimo` with
 and expires when Studio stops. Open a fresh link from the terminal or click
 **Open preview in new tab** in **Workspace options**.
 
-**A host stays `missing`.** No notebook cell matches `name` or no cell defines
-the requested variable. Run `marimo-studio validate <view> --target analysis.py`
-to list unresolved hosts and `marimo-studio notebook inspect --target analysis.py`
-to inspect cell names.
+**A host stays `missing`.** For `<marimo-cell>`, check the cell’s function
+name with `uvx marimo-studio notebook inspect --target analysis.py`. For
+`<marimo-output value>` or `mo-value`, check that the variable exists in
+the kernel and the selector points to a field it contains.
+[Validate the page](view-pages.md#validate-the-page) against a live run.
 
 **`projection-target-not-allowed`.** Page code called `notebook.value()` for a
 name or selector that neither `view.toml` nor any host declares. Declare it in
 `view.toml`, add a hidden `mo-value` host, or add `data-marimo-allow="*"` on a
-host when selectors are chosen dynamically. See
-[Declared values and selectors](values.md).
+host when selectors are chosen dynamically, as shown in
+[Read and transform values](values.md).
 
-**`forbidden`.** `view.toml` does not grant the capability the request needs
-(such as `values` for `notebook.value()` or `run` for `notebook.run()`). See
-[Grants and capabilities](../concepts/grants-and-capabilities.md).
+**`forbidden` or `value-unavailable`.** Check the notebook's `operations`
+and the source's [grant](../concepts/grants-and-capabilities.md) in
+`view.toml`. For example, `notebook.value()` needs the `values` capability
+and the notebook must allow `studio.value.read`. If the operation is
+available, check which media types the value can provide.
 
 **Output text does not match the page theme.** marimo reads the theme from
 `<body>` and `<html>`, so a page that paints its dark background on an inner
 element reads as light. Set `color-scheme` on `:root` or a `dark` class on
-`<body>`. See
-[Follow light and dark](styling.md#follow-light-and-dark).
+`<body>` ([Follow light and dark](styling.md#follow-light-and-dark)).
 
-**Controls are disabled.** The view omits `controls`, Studio attached to an
-already-running `marimo edit` process instead of starting one, or `marimo edit`
-started with `--no-token`. See
-[How controls behave on a page](../concepts/grants-and-capabilities.md#controls-on-a-page).
+**Controls are disabled.** In a static export, [record the settings](recorded-states.md)
+you want readers to try. For a live view, check that `view.toml` grants
+[`controls`](../concepts/grants-and-capabilities.md#controls-on-a-page).
+If Studio attached to an existing editor or you started marimo with
+`--no-token`, stop the editor and [open the notebook in Studio](work-in-studio.md#open-a-notebook).
 
 ## A build fails
 
 Preview keeps the last published revision and overlays the build diagnostic
 with its file and line. Inspect builds from the CLI:
 
-```console
-marimo-studio view build dashboard --target analysis.py
-marimo-studio view inspect dashboard --target analysis.py
+```sh
+# dashboard  View to rebuild
+# --target   Notebook for this view
+
+uvx marimo-studio view build \
+  dashboard \
+  --target analysis.py
+
+uvx marimo-studio view inspect \
+  dashboard \
+  --target analysis.py
 ```
 
 **`View provider '...' is unavailable`.** A required extra or external binary
 is missing: `marimo-studio[deno]` (React, Reveal.js, Svelte, Notebook Kit),
 `marimo-studio[typst]` (Typst), Quarto 1.9.38+ (Quarto), or Tectonic 0.15+
-(LaTeX). Run `marimo-studio starters` or see [Choose a format](formats.md).
+(LaTeX). Run `marimo-studio starters` or check setup commands in
+[Choose a format](formats.md).
 
-**`value-not-acceptable`.** A host reads a declared value in media types that
-disagree with the declaration's `accept` list in `view.toml`. Remember that
-`<marimo-output>` without `accept` requests `"*/*"`, and entries match by exact
-equality. See [Declared values and selectors](values.md#media-types-and-dataframes).
+**`value-not-acceptable`.** None of the requested media types match the `accept` list in `view.toml`. `<marimo-output>`
+without `accept` requests `"*/*"`, and entries match by exact equality
+([Read and transform values](values.md#media-types-and-dataframes)).
 
 **`publication-held`.** An active `view hold` freezes the published revision.
 Release it with `marimo-studio view release` using its token or wait for it to
 expire.
 
 **`prepared-states-invalid`.** `states.yaml` does not match the recording plan
-schema. See [Configuration](../reference/configuration.md#states-yaml).
+schema. Check every allowed field in
+[Configuration](../reference/configuration.md#states-yaml).
 
-## Source shows a conflict
+## Code shows a conflict
 
-A file changed on disk while you had unsaved edits in Source. Click **Compare**
+A file changed on disk while you had unsaved edits in Code. Click **Compare**
 to review both versions, then choose **Use saved version** or **Overwrite saved
 version with my edits**. In the CLI, `source-conflict`,
 `view-generation-conflict`, and `workspace-generation-conflict` mean the file
@@ -121,10 +136,11 @@ or `localhost`, and every file is verified against its SHA-256 hash. Editing
 files inside the export directory invalidates the recording. Re-export into an
 empty directory.
 
-**A control does nothing on an exported page.** `states.yaml` omits that
-control or skips its current value (export warns with
-`prepared-states-skip-control-values`). See
-[Record states for an export](recorded-states.md).
+**An exported control is disabled or the view stops updating.** Controls
+omitted from `states.yaml` stay disabled. If you move a slider to an unrecorded step,
+the page keeps showing the last recorded data. Look for
+`prepared-states-skip-control-values`, then [add the missing settings](recorded-states.md)
+and export again.
 
 **`render-results-unavailable`.** Typst and LaTeX renders require server-side
 results and cannot run under `host = "browser"`. Use `host = "server"` for
@@ -138,8 +154,8 @@ port readers open.
 
 **Pages lose their path prefix or return 404.** Omit `--base-url` when the
 reverse proxy strips the prefix, and pass `--base-url` when the proxy forwards
-the prefix unchanged. See
-[Serve below a path prefix](serve.md#serve-below-a-path-prefix).
+the prefix unchanged
+([Serve below a path prefix](serve.md#serve-below-a-path-prefix)).
 
 **Every reader place is taken.** All `--max-readers` slots have open pages.
 Raise `--max-readers` or wait for a reader to close their pages.

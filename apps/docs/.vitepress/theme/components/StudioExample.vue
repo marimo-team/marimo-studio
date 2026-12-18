@@ -8,6 +8,7 @@ import { closeIcon, expandIcon, externalLinkIcon } from "./studio-icons.ts";
 
 const props = defineProps<{
   family: string;
+  initial?: string;
 }>();
 
 const example = documentationExampleFamilies.find(({ slug }) => slug === props.family);
@@ -15,7 +16,7 @@ if (!example) {
   throw new Error(`Unknown documentation example family: ${props.family}`);
 }
 
-const selectedKey = ref(example.views[0].key);
+const selectedKey = ref<string>(props.initial ?? example.views[0].key);
 const loaded = ref(false);
 const frame = ref<HTMLIFrameElement>();
 // Only a tab choice changes the frame source. Navigation inside the frame
@@ -48,6 +49,12 @@ const select = (key: string): void => {
   loaded.value = false;
   frameSrc.value = documentHref(key);
 };
+
+watch(selectedKey, (key) => {
+  const url = new URL(window.location.href);
+  url.searchParams.set("view", key);
+  window.history.replaceState(window.history.state, "", url);
+});
 
 const selectFromKeyboard = (event: KeyboardEvent, key: string): void => {
   const currentIndex = tabs.findIndex((tab) => tab.key === key);
@@ -89,13 +96,13 @@ const followPhone = (): void => {
 const expand = async (): Promise<void> => {
   expanded.value = true;
   await nextTick();
-  closeButton.value?.focus();
+  closeButton.value?.focus({ preventScroll: true });
 };
 
 const collapse = async (): Promise<void> => {
   expanded.value = false;
   await nextTick();
-  expandButton.value?.focus();
+  expandButton.value?.focus({ preventScroll: true });
 };
 
 const collapseOnEscape = (event: KeyboardEvent): void => {
@@ -176,6 +183,7 @@ const markLoaded = (): void => {
           </button>
         </template>
       </nav>
+      <span class="studio-example__prompt" aria-live="polite">{{ selected.prompt }}</span>
       <a
         class="studio-example__open"
         :href="href"
@@ -236,7 +244,7 @@ const markLoaded = (): void => {
     <figcaption>
       <span class="studio-example__technologies" role="group" aria-label="Technologies used">
         <template v-for="(technology, index) in selected.technologies" :key="technology.name">
-          <span v-if="index > 0" aria-hidden="true"> · </span>
+          <span v-if="index > 0" aria-hidden="true">, </span>
           <a
             :href="technology.projectUrl"
             target="_blank"
@@ -276,7 +284,7 @@ const markLoaded = (): void => {
   height: calc(100dvh - var(--vp-nav-height) - 2rem);
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
-  margin: 2.5rem 0 3rem;
+  margin: 1.5rem 0 2rem;
   scroll-margin-top: calc(var(--vp-nav-height) + 1rem);
 }
 
@@ -316,7 +324,7 @@ const markLoaded = (): void => {
   font-weight: 500;
   line-height: 20px;
   white-space: nowrap;
-  text-decoration: underline 1px transparent;
+  text-decoration: underline 2px transparent;
   text-underline-offset: 7px;
   touch-action: manipulation;
 }
@@ -327,7 +335,14 @@ const markLoaded = (): void => {
 
 .studio-example__rail button[aria-selected="true"] {
   color: var(--vp-c-text-1);
-  text-decoration-color: currentColor;
+  text-decoration-color: var(--studio-link);
+}
+
+.studio-example__prompt {
+  flex: 1;
+  color: var(--vp-c-text-2);
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 .studio-example__open {
@@ -427,14 +442,29 @@ figcaption a:hover {
   }
 
   .studio-example__rail {
-    gap: 0.5rem;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    padding-bottom: 0.5rem;
   }
 
-  /* Labels can outgrow a phone width. The faded edge shows that the tabs scroll. */
+  .studio-example__prompt {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .studio-example--expanded .studio-example__prompt {
+    display: none;
+  }
+
   .studio-example__rail nav {
-    gap: 1rem;
-    padding-right: 1.5rem;
-    mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 0 0.875rem;
+  }
+
+  figcaption {
+    flex-wrap: wrap;
+    gap: 0.375rem 1rem;
   }
 
   .studio-example__open {
@@ -442,8 +472,26 @@ figcaption a:hover {
   }
 }
 
-/* Tabs and the open link take a thumb on any touch screen, such as a phone
-   held sideways. */
+@media (max-width: 359px) {
+  .studio-example__rail nav {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+  }
+
+  .studio-example__rail nav button {
+    text-align: left;
+  }
+
+  figcaption {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .studio-example__sources {
+    justify-content: space-between;
+  }
+}
+
 @media (max-width: 720px), (pointer: coarse) {
   .studio-example__rail button {
     min-height: 2.75rem;
