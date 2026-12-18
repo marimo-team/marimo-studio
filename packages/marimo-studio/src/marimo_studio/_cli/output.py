@@ -190,6 +190,8 @@ def render_view_setup(result: ViewSetupResult) -> None:
         echo(f"  {light_blue('create')} {path}")
     for path in result.updated:
         echo(f"  {light_blue('update')} {path}")
+    for key, before, after in result.header_changes:
+        echo(f"    {key}: {before!r} -> {after!r}")
 
 
 def render_view_inspection(result: ViewInspection) -> None:

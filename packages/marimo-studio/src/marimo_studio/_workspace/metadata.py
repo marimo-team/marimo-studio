@@ -80,6 +80,40 @@ def _read_source(path: Path) -> str:
         raise ConfigurationError(f"Notebook is not UTF-8 text: {path}") from error
 
 
+def script_header_changes(
+    path: Path, before: str, after: str
+) -> tuple[tuple[str, object, object], ...]:
+    """The PEP 723 settings that differ between two sources of the notebook
+    at `path`: `dependencies`, `requires-python`, and each
+    `[tool.marimo-studio]` key, as (key, before, after) with None for an
+    absent value."""
+    old, new = (_document(source, path) or {} for source in (before, after))
+
+    def studio(document: Mapping[str, Any]) -> Mapping[str, Any]:
+        tool = document.get("tool")
+        config = tool.get("marimo-studio") if isinstance(tool, Mapping) else None
+        return config if isinstance(config, Mapping) else {}
+
+    keys = [("dependencies", old.get("dependencies"), new.get("dependencies"))]
+    keys.append(
+        ("requires-python", old.get("requires-python"), new.get("requires-python"))
+    )
+    for key in dict.fromkeys((*studio(old), *studio(new))):
+        keys.append(
+            (f"tool.marimo-studio.{key}", studio(old).get(key), studio(new).get(key))
+        )
+    return tuple(
+        (key, _plain(previous), _plain(current))
+        for key, previous, current in keys
+        if _plain(previous) != _plain(current)
+    )
+
+
+def _plain(value: object) -> object:
+    unwrap = getattr(value, "unwrap", None)
+    return unwrap() if callable(unwrap) else value
+
+
 def read_notebook_metadata(path: Path) -> TOMLDocument | None:
     """Return a notebook's PEP 723 document."""
     return _document(_read_source(path), path)
