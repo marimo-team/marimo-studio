@@ -10,7 +10,7 @@ import { afterEach, expect, test } from "vite-plus/test";
 
 import type { Mounted } from "./shell.tsx";
 
-import { document, view } from "./fixtures.ts";
+import { build, document, view } from "./fixtures.ts";
 import { mount } from "./shell.tsx";
 
 let mounted: Mounted | undefined;
@@ -148,4 +148,38 @@ test("undo takes back the author's edit and keeps another writer's version", asy
     fireEvent.keyDown(editor.contentDOM, { key: "y", code: "KeyY", ctrlKey: true });
   redo();
   expect(editor.state.doc.toString()).toBe(agent);
+});
+
+test("a diagnostic's place opens on a removed draft's tab and keeps its undo history", async () => {
+  const shell = await mount({ views: [report], documents: [manifest, index], builds: [build()] });
+  mounted = shell;
+  await shell.run(
+    shell.server.answer(
+      { kind: "accept", body: { view: "report", url: "http://127.0.0.1:9/_studio/open#key=k" } },
+      "view.launch",
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Code", pressed: false }));
+  fireEvent.click(await screen.findByRole("tab", { name: "index.html" }));
+  await shell.run(
+    shell.server.answer(
+      { kind: "accept", body: { ...index, content: "<main>\n<h1>Sales</h1>\n</main>" } },
+      "document.read",
+    ),
+  );
+  const editor = EditorView.findFromDOM(await screen.findByLabelText("index.html source"))!;
+  type(editor, "<p>draft</p>");
+  await act(() =>
+    shell.run(shell.server.send({ event: "document.removed", data: { id: index.id } })),
+  );
+  const tab = await screen.findByRole("tab", { name: "index.html" });
+  await waitFor(() => expect(tab).toHaveAccessibleDescription(/^Removed from disk/));
+
+  // The failed build names index.html at line 2, column 1.
+  fireEvent.click(screen.getAllByRole("button", { name: "Open index.html:2:1 in Source" })[0]);
+
+  await waitFor(() => expect(editor.state.selection.main.head).toBe("<main>\n".length));
+  expect(tab).toHaveAttribute("aria-selected", "true");
+  fireEvent.keyDown(editor.contentDOM, { key: "z", code: "KeyZ", ctrlKey: true });
+  expect(editor.state.doc.toString()).toBe("<main>\n<h1>Sales</h1>\n</main>");
 });
