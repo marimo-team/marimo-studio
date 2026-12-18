@@ -3,7 +3,7 @@ from __future__ import annotations
 import subprocess
 import sys
 from dataclasses import dataclass
-from importlib.metadata import PackageNotFoundError, version
+from importlib.metadata import version
 from itertools import pairwise
 from pathlib import Path
 
@@ -203,54 +203,6 @@ dependencies = [
 
     with pytest.raises(ConfigurationError, match="different target Python"):
         environment_command(_Target(tmp_path, notebook), ["python", "-V"])
-
-
-@pytest.mark.supported_python
-def test_installed_external_extra_requires_bootstrap() -> None:
-    assert not environment_module._installed_requirement_satisfies(
-        f"packaging[provider]=={version('packaging')}"
-    )
-
-
-@pytest.mark.deno
-def test_installed_deno_extra_checks_its_exact_dependency(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    studio_version = version("marimo-studio")
-    assert environment_module._installed_requirement_satisfies(
-        f"marimo-studio[deno]=={studio_version}"
-    )
-    installed_version = environment_module.version
-
-    def mismatched_deno(distribution: str) -> str:
-        if distribution == "deno":
-            return "0"
-        return installed_version(distribution)
-
-    monkeypatch.setattr(environment_module, "version", mismatched_deno)
-
-    assert not environment_module._installed_requirement_satisfies(
-        f"marimo-studio[deno]=={studio_version}"
-    )
-
-
-@pytest.mark.deno
-def test_installed_recommended_extra_checks_the_extras_it_includes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    studio_version = version("marimo-studio")
-    installed_version = environment_module.version
-
-    def without_deno(distribution: str) -> str:
-        if distribution == "deno":
-            raise PackageNotFoundError(distribution)
-        return installed_version(distribution)
-
-    monkeypatch.setattr(environment_module, "version", without_deno)
-
-    assert not environment_module._installed_requirement_satisfies(
-        f"marimo-studio[recommended]=={studio_version}"
-    )
 
 
 def test_project_and_notebook_reject_conflicting_exact_studio_versions(

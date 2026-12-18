@@ -21,7 +21,7 @@ import tempfile
 from collections.abc import Callable, Generator, Mapping, MutableMapping
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
-from importlib.metadata import PackageNotFoundError, metadata, requires, version
+from importlib.metadata import metadata
 from io import StringIO
 from pathlib import Path
 from threading import Event, Thread
@@ -40,6 +40,9 @@ from packaging.version import Version
 
 from marimo_studio._providers.host.identity import (
     BUILTIN_PROVIDER_REQUIREMENTS,
+)
+from marimo_studio._providers.host.installation import (
+    requirement_installed as _installed_requirement_satisfies,
 )
 from marimo_studio._workspace.config import (
     discover_studio_definition,
@@ -351,73 +354,6 @@ def _bootstrap_requirements(
         marker_environment,
         uses_declared_source,
     )
-
-
-def _installed_requirement_satisfies(
-    value: str, seen: frozenset[str] = frozenset()
-) -> bool:
-    requirement = Requirement(value)
-    if requirement.url is not None:
-        return False
-    try:
-        installed = Version(version(requirement.name))
-    except PackageNotFoundError:
-        return False
-    if requirement.specifier and not requirement.specifier.contains(
-        installed,
-        prereleases=True,
-    ):
-        return False
-    if not requirement.extras:
-        return True
-    if canonicalize_name(requirement.name) != _STUDIO_DISTRIBUTION:
-        return False
-    base_environment = {key: str(value) for key, value in default_environment().items()}
-    base_environment["extra"] = ""
-    declared = [Requirement(value) for value in requires(requirement.name) or ()]
-    optional = []
-    for extra in sorted(requirement.extras):
-        extra_environment = {**base_environment, "extra": extra}
-        selected = [
-            dependency
-            for dependency in declared
-            if dependency.marker is not None
-            and not dependency.marker.evaluate(
-                environment=base_environment,
-                context="requirement",
-            )
-            and dependency.marker.evaluate(
-                environment=extra_environment,
-                context="requirement",
-            )
-        ]
-        if not selected:
-            return False
-        optional.extend(selected)
-    for dependency in optional:
-        if dependency.url is not None:
-            return False
-        # An extra such as `recommended` can require Studio's own extras.
-        if (
-            dependency.extras
-            and canonicalize_name(dependency.name) == _STUDIO_DISTRIBUTION
-        ):
-            nested = ",".join(sorted(dependency.extras))
-            if nested in seen or not _installed_requirement_satisfies(
-                str(dependency), seen | {nested}
-            ):
-                return False
-            continue
-        try:
-            dependency_version = Version(version(dependency.name))
-        except PackageNotFoundError:
-            return False
-        if dependency.specifier and not dependency.specifier.contains(
-            dependency_version,
-            prereleases=True,
-        ):
-            return False
-    return True
 
 
 def provider_bootstrap_required(target: EnvironmentTarget) -> bool:
