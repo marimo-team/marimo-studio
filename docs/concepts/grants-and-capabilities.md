@@ -163,6 +163,12 @@ The page applies the new control value immediately and holds it for up to 10
 seconds while marimo confirms it. If the notebook rejects the value or the
 request fails, the control reverts to the notebook's value.
 
+marimo's own editor, in the Notebook pane or around the `marimo edit` dock,
+keeps showing a control at its earlier value after a view moves it, while
+its outputs follow the new value. The Notebook pane then offers **Reload
+notebook**, and the dock offers **Reload editor**, to bring marimo's editor
+up to date.
+
 If the notebook withdraws write access, the page cancels pending edits and
 shows the last confirmed values. Controls become interactive again when
 access returns.

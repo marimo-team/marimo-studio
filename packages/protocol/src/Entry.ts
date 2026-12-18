@@ -100,3 +100,16 @@ export const FRAME_SHOWN = "marimo.studio.frame-shown";
 export interface FrameShown {
   readonly type: typeof FRAME_SHOWN;
 }
+
+/**
+ * The `type` of the message a served view's page in a frame posts to the
+ * window that frames it each time a control value it sent reaches the
+ * runtime. marimo tells no other client about that value, so a marimo
+ * editor open on the same notebook keeps showing the control's earlier
+ * value until it reloads. The Studio shell follows it to say so.
+ */
+export const CONTROLS_SENT = "marimo.studio.controls-sent";
+
+export interface ControlsSent {
+  readonly type: typeof CONTROLS_SENT;
+}

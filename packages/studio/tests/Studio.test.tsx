@@ -89,6 +89,29 @@ describe("views", () => {
     expect(posted).toHaveBeenCalledWith({ type: Entry.FRAME_SHOWN }, new URL(frame.src).origin);
   });
 
+  test("a control sent from Preview marks the Notebook pane behind until it reloads", async () => {
+    const shell = await open({ views: [report] });
+    await answerLaunch(shell, "report");
+    const frame = await screen.findByTitle<HTMLIFrameElement>("report view");
+    const notebookFrame = () => globalThis.document.querySelector('iframe[title="Notebook"]');
+    const editor = notebookFrame();
+    expect(editor).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Reload notebook" })).toBeNull();
+
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        source: frame.contentWindow,
+        origin: new URL(frame.src).origin,
+        data: { type: Entry.CONTROLS_SENT },
+      }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Reload notebook" }));
+
+    expect(screen.queryByRole("button", { name: "Reload notebook" })).toBeNull();
+    expect(notebookFrame()).not.toBe(editor);
+  });
+
   test("switching views opens the chosen view with a launch of its own", async () => {
     const shell = await open({
       views: [report, view({ name: "summary", etag: "s1", default: false })],

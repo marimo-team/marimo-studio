@@ -116,6 +116,12 @@ Edits apply optimistically and
 revert unless a read or runtime message confirms them within ten seconds
 (`packages/outputs/src/internal/WidgetUpdates.ts`).
 
+A served view's page posts `Entry.CONTROLS_SENT` to the window that frames it
+after the host accepts a control value (`announcing` in `composition.ts`).
+marimo's editor keeps its own controls at their earlier values after another
+client sets them, so the shell marks the Notebook pane, or the dock, behind
+until marimo's editor reloads.
+
 ## Lens dock
 
 `src/dock/Dock.ts` mounts the notebook's Lens dock while the notebook lists
