@@ -23,6 +23,7 @@ import { AtomRegistry } from "effect/reactivity";
 import type { Source } from "./Sources.ts";
 
 import { Connection } from "./Connection.ts";
+import { notice } from "./Notice.ts";
 import { Claims } from "./outputs/Claims.ts";
 import { Readiness } from "./Readiness.ts";
 import * as RenderRecords from "./renders/Records.ts";
@@ -226,7 +227,7 @@ const transport = ({ name, browser }: SourceEntry, recorded: Recording | null) =
   return session(new URL("api/marimo/v1/", sourceRoot(name)));
 };
 
-export const readiness = new Readiness(document.documentElement);
+export const readiness = new Readiness(document.documentElement, notice(window));
 const makeSource = (entry: SourceEntry, recorded: Recording | null): Source => {
   const { name, snapshot, values, cells, code = false } = entry;
   // The renderer of a named notebook keeps its files and styles to itself.
@@ -248,6 +249,7 @@ const makeSource = (entry: SourceEntry, recorded: Recording | null): Source => {
       readiness,
       grant: { cells: cells === undefined ? null : new Set(cells), code },
       source: name,
+      hosted: recorded === null && entry.browser === undefined,
       dock: name === null ? document.body : null,
     }),
   };

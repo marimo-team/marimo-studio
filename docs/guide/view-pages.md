@@ -192,14 +192,21 @@ for the full list of methods and errors.
 ## Wait until the page is ready
 
 `<html data-marimo-studio-state>` transitions through `connecting`, `loading`,
-`ready`, and `error`. Individual hosts carry `data-state`: `connecting`,
-`loading`, `updating` (while a rerun is in flight), `ready`, `missing`, or
-`error`. A host whose cell was edited or whose inputs changed since it ran carries
-`data-freshness="outdated"`. Await full page readiness before measuring or screenshotting:
+`reconnecting`, `ready`, and `error`. Individual hosts carry `data-state`:
+`connecting`, `loading`, `updating` (while a rerun is in flight), `ready`,
+`missing`, or `error`. A host whose cell was edited or whose inputs changed
+since it ran carries `data-freshness="outdated"`. Await full page readiness
+before measuring or screenshotting:
 
 ```js
 await globalThis.marimoStudio.ready();
 ```
+
+When the notebook's host stops answering, the page keeps its results, says
+so in a notice at the bottom of the viewport, and picks the notebook up
+again when it answers. To place or style that notice, add an element with
+`data-marimo-studio-notice`, as
+[Connection notice](../reference/projections.md#connection-notice) shows.
 
 See [Hosts, states, and events](../reference/projections.md) for every state,
 attribute, and event.

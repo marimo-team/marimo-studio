@@ -163,4 +163,5 @@ const scrollPhases: Readonly<Record<ScrollPhase, Readonly<Record<ScrollEvent, Sc
 };
 const restoringPhases: ReadonlySet<ScrollPhase> = new Set(["restoring", "shown-restoring"]);
 
-const isFrameShown = Schema.is(Schema.Struct({ type: Schema.Literal(Entry.FRAME_SHOWN) }));
+/** Whether a message says that this page's frame is the one on screen in Studio's Preview. */
+export const isFrameShown = Schema.is(Schema.Struct({ type: Schema.Literal(Entry.FRAME_SHOWN) }));
