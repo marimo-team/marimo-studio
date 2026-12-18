@@ -446,11 +446,18 @@ class ViewInUseError(MarimoStudioError):
     code = "view-in-use"
     status_code = 409
 
+    public_hint = (
+        "A running `marimo-studio open` or `serve` serves the view. Rename or "
+        "remove it from that Studio's shell, which works while it serves, or "
+        "stop that process, then retry."
+    )
+
     def __init__(self, name: str, processes: tuple[int, ...]) -> None:
         label = "process" if len(processes) == 1 else "processes"
         holders = ", ".join(str(process) for process in processes)
         super().__init__(
-            f"View {name!r} is in use by {label} {holders}. Stop the {label} and retry."
+            f"View {name!r} is in use by {label} {holders}, which serve"
+            f"{'s' if len(processes) == 1 else ''} its published build."
         )
         self.name = name
         self.processes = processes

@@ -435,6 +435,7 @@ def test_deletion_rejects_artifact_lease_owned_by_another_process(
         with pytest.raises(ViewInUseError) as in_use:
             delete_view(load_studio(notebook_path), "operations")
         assert in_use.value.processes == (int(ready.read_text(encoding="utf-8")),)
+        assert "shell" in in_use.value.public_hint
         assert project.root.is_dir()
         release.write_text("release\n", encoding="utf-8")
         assert holder.result(timeout=5) == "released"
