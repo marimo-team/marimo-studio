@@ -10,7 +10,7 @@ import anyio
 
 from marimo_studio._artifacts.records import ViewArtifact
 from marimo_studio._artifacts.retention import ArtifactLease
-from marimo_studio._host.grant import Grant
+from marimo_studio._host.grant import READER_OPERATIONS, Grant
 from marimo_studio._protocol import workspace
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio._workspace_api.feed import Feed
@@ -57,8 +57,16 @@ class PublishedViews:
 def grant_for(artifact: ViewArtifact, source: str | None = None) -> Grant:
     """What the view may do with one notebook it reads."""
     return Grant.for_view(
-        artifact.sources[source].capabilities, artifact.source_values(source)
+        artifact.sources[source].capabilities,
+        artifact.source_values(source),
+        artifact.source_cells(source),
     )
+
+
+def recorded_grant(artifact: ViewArtifact, source: str | None = None) -> Grant:
+    """What the recording of one notebook holds: what a reader of the page
+    receives, since anyone who opens the page can read it."""
+    return grant_for(artifact, source).within(READER_OPERATIONS)
 
 
 def source_root(source: str | None) -> PurePosixPath:

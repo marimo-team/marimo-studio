@@ -48,14 +48,17 @@ from marimo_studio._delivery.pages.assets import (
 from marimo_studio._delivery.pages.browser import BrowserWheel
 from marimo_studio._delivery.pages.html import Navigation
 from marimo_studio._delivery.progress import StaticExportProgress
-from marimo_studio._delivery.published import PublishedViews, grant_for, source_root
+from marimo_studio._delivery.published import (
+    PublishedViews,
+    recorded_grant,
+    source_root,
+)
 from marimo_studio._delivery.recording import (
     FRESH,
     RECORD_TIMEOUT,
     Source,
     record_source,
 )
-from marimo_studio._delivery.view_host import published
 from marimo_studio._delivery.workflow import (
     OpenSource,
     Plans,
@@ -762,12 +765,16 @@ async def _lacking(attachment: Attachment) -> Lacking | None:
 async def _check_running(
     attachment: Attachment, view: str, *, renders: bool, hint: str
 ) -> None:
-    """Raise `ExportError` unless the running notebook has the results `view`
-    shows. A render reads values, which need a live runtime."""
-    lacking = await _lacking(attachment)
-    if lacking == "results":
+    """Raise `ExportError` unless the running notebook is idle with the results
+    `view` shows. A render reads values, which need a live runtime. The host is
+    asked, since a view's own stream leaves scratch runs out."""
+    assert attachment.notebook is not None
+    snapshot = await attachment.host.notebook(attachment.notebook)
+    if not snapshot.has_results:
         raise ExportError("The running notebook has no results to record", hint=hint)
-    if renders and lacking == "runtime":
+    if snapshot.busy:
+        raise ExportError("The running notebook has unfinished work", hint=hint)
+    if renders and not snapshot.has_live_results:
         raise ExportError(
             f"The running notebook has no live runtime to render {view} from",
             hint=hint,
@@ -1311,13 +1318,13 @@ def _recordings(
                 hint=fresh,
             )
         assert attachment.notebook is not None and attachment.client is not None
-        surface = attachment.surface(f"view:{view}", grant_for(artifact, name))
+        surface = attachment.surface(f"view:{view}", recorded_grant(artifact, name))
         yield Source(
             attachment.host,
             attachment.client,
             attachment.notebook,
             surface.access.grant,
-            published(surface.decide, errors=name is None),
+            partial(surface.rule, attachment.host),
             attachment.rendering,
             fresh=fresh,
         )

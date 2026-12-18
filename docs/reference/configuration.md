@@ -158,7 +158,7 @@ accept = ["application/json"]
 | -------------- | -------------------- | -------- | ------------------------------------------------------------------------------------------------------------ |
 | `schema`       | `2`                  | Yes      | Manifest schema version                                                                                      |
 | `provider`     | `"<package>/<name>"` | Yes      | Provider key that inspects and builds the view                                                               |
-| `capabilities` | Array of strings     | Yes      | Distinct words from `values`, `controls`, `run`, `edit`, `execute`. `[]` makes a read-only view              |
+| `capabilities` | Array of strings     | Yes      | Distinct words from `values`, `controls`, `run`, `edit`, `execute`, `code`. `[]` makes a read-only view      |
 | `title`        | String               | No       | Name of the view in navigation. Defaults to one made from its folder name                                    |
 | `options`      | Table                | No       | Provider options containing JSON scalars, finite numbers, arrays, or tables. Unknown keys fail validation    |
 | `values`       | Table of tables      | No       | Up to 256 declared values. Each name matches `[A-Za-z_][A-Za-z0-9_-]{0,127}`                                 |
@@ -238,16 +238,16 @@ matrix:
 | `states`        | Mapping of state name to `{control: value}`     | Omitted                                   | Named control combinations. Controls omitted from a state keep their notebook default                                      |
 | `matrix`        | Mapping of control name to list of values       | Omitted                                   | Cartesian product of combinations, named `matrix-000000`, `matrix-000001`, and so on with sorted keys                      |
 | `widgets`       | Boolean                                         | Recorded when the view reads widget state | `true` requires widget state in the recording. `false` omits it. A recording holds the state of the widgets the page shows |
-| `include_code`  | Boolean                                         | `false`                                   | Include cell source code in the recording                                                                                  |
 | `limits`        | `manifest_bytes`, `member_bytes`, `total_bytes` | `16 MiB`, `64 MiB`, `512 MiB`             | Byte budgets enforced by the recorder                                                                                      |
 
 A view that [uses another notebook](../guide/several-notebooks.md) records it as
 `states.NAME.yaml` says, in the same folder as `states.yaml`. Studio records each
 notebook on its own.
 
-Name the cells and values a recorded page can show. A wildcard
-(`data-marimo-allow="*"`) leaves the set of results open, so Studio refuses
-the recording. Some widgets, including [AnyWidget](https://anywidget.dev/)
+Name the values a recorded page can show. A wildcard
+(`data-marimo-allow="*"`) on a value or output host leaves the set of results
+open, so Studio refuses the recording. On a `<marimo-cell>` it records every
+cell's output. Some widgets, including [AnyWidget](https://anywidget.dev/)
 components, store model data for the whole kernel. If the recorder cannot
 isolate that data for the page, use a private kernel or set `widgets: false`
 in the plan when the page can work with static output.
@@ -256,8 +256,8 @@ Use the variable that holds the control as the key. For a slider, supply
 a number. For a dropdown, supply a one-item list.
 
 Studio rejects `states.yaml` keys owned elsewhere in a view project (`ordinary`,
-`reads`, `outputs`, `rules`) with `prepared-states-invalid` at that key's line.
-Declare value rules in `view.toml` under `rules = ["rules.py"]` so live pages
+`reads`, `outputs`, `rules`, `include_code`) with `prepared-states-invalid` at that key's line.
+A recording holds cell source when `capabilities` lists `code`. Declare value rules in `view.toml` under `rules = ["rules.py"]` so live pages
 and exports share them.
 
 Studio checks the plan’s structure at build time and validates the settings

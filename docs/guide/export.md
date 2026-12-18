@@ -75,10 +75,10 @@ which browsers expose only in a
 
 `host` under `[tool.marimo-studio]` sets how the exported page runs:
 
-| `host` setting       | Export contents                                                            | What readers get                               |
-| -------------------- | -------------------------------------------------------------------------- | ---------------------------------------------- |
-| `"server"` (default) | Recorded results replayed by the `snapshot` result host, no Python runtime | Recorded states, cell code excluded by default |
-| `"browser"`          | Notebook source and marimo wheel, executed by the `browser` result host    | Live Python in their browser via Pyodide       |
+| `host` setting       | Export contents                                                            | What readers get                            |
+| -------------------- | -------------------------------------------------------------------------- | ------------------------------------------- |
+| `"server"` (default) | Recorded results replayed by the `snapshot` result host, no Python runtime | Recorded states, cell code only with `code` |
+| `"browser"`          | Notebook source and marimo wheel, executed by the `browser` result host    | Live Python in their browser via Pyodide    |
 
 ## Recorded results
 
@@ -88,9 +88,11 @@ initial values. Controls show their recorded values and stay disabled, and
 `view.toml` to record multiple control combinations so readers can switch
 between them ([Record states for an export](recorded-states.md)).
 
-The recording excludes cell code by default. Setting `include_code: true`
-in [`states.yaml`](../reference/configuration.md#states-yaml) includes
-the source. Check the recorded data and files before publishing.
+The recording holds what the page receives live, as
+[What a page receives](../concepts/grants-and-capabilities.md#what-a-page-receives)
+lists: the outputs of the cells the page shows, the values it declares,
+and cell source when `capabilities` in `view.toml` lists `code`. Check the
+recorded data and files before publishing.
 
 To inspect the export in Python, open the
 [marimo-export recording](https://marimo-team.github.io/marimo-export/reference/recording)
@@ -110,10 +112,8 @@ Recording constraints:
 - **Declared reads only.** Views containing a `data-marimo-allow="*"` host fail
   export with `export-error`. Only outputs of cells displayed by `<marimo-cell>`
   hosts are recorded.
-- **Failed cells.** The page shows a failed cell's exception and traceback, so
-  the recording holds them. A failed cell of
-  [another notebook](several-notebooks.md) says only that it failed. The recording
-  leaves out variable previews and the app's configuration.
+- **Failed cells.** The page shows a failed cell's exception name and message, so
+  the recording holds them, and its traceback with `code`.
 - **Per-state problems.** An unbound variable emits a `value-missing` warning,
   for a page host and for a value a PDF reads. A missing pointer, unacceptable
   media type, or oversized value records as `404`, `406`, or `413` and emits

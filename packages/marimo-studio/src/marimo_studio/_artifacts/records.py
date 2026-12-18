@@ -163,6 +163,20 @@ def view_values(declared: Values, sites: Iterable[ArtifactSite]) -> Values:
     return Values(values, declared.rules, any_selector=any_selector)
 
 
+def view_cells(sites: Iterable[ArtifactSite]) -> frozenset[str] | None:
+    """The names of the cells one notebook's page hosts show, or None when a
+    host picks its cell at runtime. `sites` are the notebook's own, as
+    `source_sites` gives them."""
+    names: set[str] = set()
+    for site in page_sites(sites):
+        if site.kind != "cell":
+            continue
+        if isinstance(site.targets, str):
+            return None
+        names.update(site.targets)
+    return frozenset(names)
+
+
 @dataclass(frozen=True)
 class ViewArtifact:
     """One immutable browser artifact published beneath a view project.
@@ -190,6 +204,10 @@ class ViewArtifact:
     def source_values(self, source: str | None) -> Values:
         """The values the page reads from one notebook."""
         return view_values(self.sources[source].values, self.source_sites(source))
+
+    def source_cells(self, source: str | None) -> frozenset[str] | None:
+        """The cells the page shows of one notebook, or None for any."""
+        return view_cells(self.source_sites(source))
 
     @property
     def renders(self) -> Mapping[PurePosixPath, tuple[str | None, ...]]:
