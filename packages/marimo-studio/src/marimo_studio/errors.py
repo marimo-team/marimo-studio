@@ -60,6 +60,27 @@ class ViewProjectMissingError(ConfigurationError):
         return {"view": self.name, "path": str(self.root)}
 
 
+class ReplacedConfigurationError(ConfigurationError):
+    """The notebook or view project uses a setting this release replaced.
+
+    ``hint`` names the exact edit, and ``fields`` the replaced settings in
+    ``path``.
+    """
+
+    code = "replaced-configuration"
+
+    def __init__(
+        self, message: str, *, path: Path, fields: tuple[str, ...], hint: str
+    ) -> None:
+        super().__init__(message)
+        self.path = path
+        self.fields = fields
+        self.public_hint = hint
+
+    def diagnostic_details(self) -> dict[str, object]:
+        return {"path": str(self.path), "fields": list(self.fields)}
+
+
 class NotebookSourceError(ConfigurationError):
     """The saved notebook source is not a readable marimo notebook.
 

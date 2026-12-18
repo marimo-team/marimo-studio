@@ -316,6 +316,14 @@ def resolve_projection(
             read = in_types(declared, accept).read
         root = read.variable
         variable = graph.variables.get(root)
+        if variable is None and site.kind == "output" and root in graph.cell_targets:
+            raise ProjectionResolutionError(
+                "projection-output-variable-not-found",
+                f"Notebook variable {root!r} does not resolve in the notebook. "
+                f"{root!r} names a cell, whose output "
+                f'<marimo-cell name="{root}"> places, or '
+                f'{{{{< marimo cell="{root}" >}}}} in a Quarto document.',
+            )
         producer = _unique_ref(
             variable.producers if variable is not None else (),
             target=root,
