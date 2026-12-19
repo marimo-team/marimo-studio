@@ -25,6 +25,7 @@ from marimo_studio._host.errors import (
     Closed,
     HostError,
     TimedOut,
+    Unauthorized,
     Uncertain,
     Unreachable,
     problem_error,
@@ -256,6 +257,8 @@ class MarimoHost:
             headers=headers,
             body=request.body or None,
         ) as response:
+            if response.status_code == 401:
+                raise Unauthorized("The host refused Studio's token")
             yield Reply(
                 response.status_code,
                 tuple(

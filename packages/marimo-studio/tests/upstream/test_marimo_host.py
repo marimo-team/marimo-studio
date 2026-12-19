@@ -17,6 +17,7 @@ from marimo_studio._host.errors import (
     FileTooLarge,
     Rejected,
     TimedOut,
+    Unauthorized,
     Unreachable,
     Unsupported,
 )
@@ -301,6 +302,28 @@ async def test_a_problem_below_500_is_a_rejection() -> None:
         await execute(upstream)
 
     assert isinstance(rejected.value.problem, protocol.NoRuntimeProblem)
+
+
+_REFUSED_TOKEN = problem(
+    401,
+    {
+        "type": "urn:marimo:problem:unauthorized",
+        "status": 401,
+        "title": "Unauthorized",
+        "detail": "Send the host record's token as a bearer",
+    },
+)
+
+
+async def test_a_refused_token_is_unauthorized_on_every_call() -> None:
+    async with host(_REFUSED_TOKEN) as upstream:
+        with pytest.raises(Unauthorized):
+            await execute(upstream)
+        with pytest.raises(Unauthorized):
+            await upstream.catalog()
+        with pytest.raises(Unauthorized):
+            async with upstream.forward(Forward("GET", "/events")):
+                pass
 
 
 async def test_a_problem_of_an_unknown_type_is_a_rejection() -> None:

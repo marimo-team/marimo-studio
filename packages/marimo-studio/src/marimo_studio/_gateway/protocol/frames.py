@@ -13,6 +13,8 @@ relayed stream. A client sees only the events of Studio's contract:
   notification becomes a `custom` widget message for a client that reaches
   `studio.widget.read` or `studio.widget.send`, keeping its cursor. Every
   other `marimo` event is dropped.
+- A `custom` event of another type reaches only a client whose grant is
+  whole, since its producer defines what it carries.
 - On a surface limited to one notebook, `notebook`, `runtime`, and
   `attachment` records of other notebooks are dropped, and so is the removal
   of another notebook. A view's catalog stream is stricter: a `CatalogScope`
@@ -20,7 +22,8 @@ relayed stream. A client sees only the events of Studio's contract:
   attachments, with their known removals.
 - `host`, `project`, and `notebook` records are rewritten with the
   `operations` the client reaches. Every other member keeps its bytes.
-- Every other frame, `ready` and `reset` included, is forwarded untouched.
+- Every frame then passes `disclosure.disclose`, which rewrites it to the
+  content the client's grant shows. `ready` and `reset` pass untouched.
 
 Each scoped catalog tracks ownership for id-only removals. A frame the
 gateway cannot read for these checks is dropped.
@@ -32,6 +35,7 @@ from collections.abc import Iterable
 
 import msgspec
 
+from marimo_studio._gateway.protocol.disclosure import Results, disclose
 from marimo_studio._gateway.protocol.grants import (
     WIDGETS,
     Access,
@@ -242,12 +246,15 @@ def relay(
     notebook: str | None = None,
     own: OwnAttachments | None = None,
     catalog: CatalogScope | None = None,
+    results: Results | None = None,
 ) -> Frame | None:
     """The frame to send downstream in place of `frame`, or None to drop it.
 
     `notebook`, when given, is the only notebook the client may see. `own`
     collects the ids of Studio's own attachments across relays. `catalog`,
     when given, limits a view's catalog stream to its known records.
+    `results` follows a notebook stream's cells and executions for
+    `disclose`.
     """
     if frame.event == "marimo":
         translated = _widget_message(frame)
@@ -259,7 +266,10 @@ def relay(
             message = msgspec.json.decode(frame.data, type=_CustomMessage)
         except msgspec.DecodeError:
             return None
-        if message.custom.type == WIDGET_MESSAGE and not follows_widgets(access):
+        if message.custom.type != WIDGET_MESSAGE:
+            if not access.grant.whole:
+                return None
+        elif not follows_widgets(access):
             return None
     if _REQUEST_ID in frame.data:
         try:
@@ -291,8 +301,11 @@ def relay(
     elif notebook is not None and not _shows(frame, notebook):
         return None
     if frame.event in NARROWED:
-        return _narrowed(frame, access)
-    return frame
+        narrowed = _narrowed(frame, access)
+        if narrowed is None:
+            return None
+        frame = narrowed
+    return disclose(frame, access.grant, results)
 
 
 def follows_widgets(

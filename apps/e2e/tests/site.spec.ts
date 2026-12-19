@@ -200,6 +200,47 @@ test("a discovered forecast restores its retained output alongside the live Coin
   expect(observedSite.unexpectedRequests).toEqual([]);
 });
 
+test("a page reports its notebook host going away and picks it up again when it returns", async ({
+  page,
+  observedSite,
+}) => {
+  test.setTimeout(240_000);
+  const root = page.locator("html");
+  const forecast = page
+    .frameLocator('marimo-cell[source="forecast"][name="coin_bias"] iframe')
+    .getByRole("heading", { name: "Forecast: 6 heads" });
+  const notice = page.locator("[data-marimo-studio-notice]");
+  const connection = () =>
+    page.evaluate(() =>
+      marimoStudio
+        .diagnostics()
+        .filter(({ scope, source }) => scope === "runtime" && source === "forecast")
+        .map(({ code, severity }) => ({ code, severity })),
+    );
+  await page.goto(observedSite.url);
+  await expect(forecast).toBeVisible();
+
+  await observedSite.stopHost();
+
+  await expect(root).toHaveAttribute("data-marimo-studio-state", "reconnecting", {
+    timeout: 15_000,
+  });
+  await expect(notice).toContainText("lost its connection to the notebook");
+  await expect(forecast).toBeVisible();
+  await expect(root).toHaveAttribute("data-marimo-studio-state", "error", { timeout: 45_000 });
+  expect(await connection()).toEqual([{ code: "host-unavailable", severity: "error" }]);
+
+  await observedSite.startHost();
+
+  await expect(root).not.toHaveAttribute("data-marimo-studio-state", "error", {
+    timeout: 30_000,
+  });
+  await expect
+    .poll(connection, { timeout: 30_000 })
+    .not.toContainEqual(expect.objectContaining({ code: "host-unavailable" }));
+  await expect(forecast).toBeVisible();
+});
+
 test("readers share the recorded theory and keep separate live lab values", async ({
   browser,
   page,

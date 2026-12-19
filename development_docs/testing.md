@@ -10,7 +10,7 @@ package. This page maps each suite to what it protects and how to run it.
 | Protocol conformance         | `packages/marimo-studio/tests/protocol`, `protocols/studio`              | `node scripts/protocol.ts check`                 |
 | Live, on pinned marimo hosts | Tests marked `marimo_host`                                               | `node scripts/test-python.ts --profile live`     |
 | Frontend unit and contract   | `packages/*/tests/`, `apps/browser/tests/`, `apps/e2e/unit/`, `scripts/` | `pnpm test:frontend`                             |
-| TLA+ model checks            | [Live editing and notebook streams](#model-checks)                       | `pnpm --filter @marimo-studio/model-check test`  |
+| TLA+ model checks            | [Live editing, notebook streams, and controls](#model-checks)            | `pnpm --filter @marimo-studio/model-check test`  |
 | Frontend models              | `packages/*/tests/*.system.ts`, `packages/*/tests/*.tear.ts`             | `pnpm test:tear`                                 |
 | Browser acceptance           | `apps/e2e/tests/*.spec.ts`                                               | `pnpm e2e`                                       |
 | Distribution                 | `packages/marimo-studio/tests/distribution/`                             | `pnpm package`                                   |
@@ -162,6 +162,7 @@ server or host, as an `it.prop` or `it.effect.prop` of `@effect/vitest`:
 | An author's draft changes only by their own action, and conflicts resolve  | `packages/studio/tests/Document.test.ts`                        |
 | A new widget subscriber starts from a read and a bounded replay            | `packages/notebook/tests/Widgets.test.ts`                       |
 | Every `ready()` call resolves once the page settles in `ready`             | `packages/presentation/tests/readiness.test.ts`                 |
+| A connection reports down, lost, recovered, and idle as its history says   | `packages/presentation/tests/connection-lifecycle.test.ts`      |
 | Hosts sharing a value read each retry on their own                         | `packages/presentation/tests/value-reads.test.ts`               |
 | One Lens dock, of the stream's runtime, read while a Lens can appear       | `packages/presentation/tests/dock-lifecycle.test.ts`            |
 | A render host shows its record's ready bundle, one event per entry         | `packages/presentation/tests/render-lifecycle.test.ts`          |
@@ -183,10 +184,11 @@ fails with the counterexample it reported.
 ## Model checks
 
 Run the [TLA+](https://lamport.azurewebsites.net/tla/tla.html) models when
-changing how Studio saves edits, replaces a preview, or follows a notebook
-stream. The [tla](https://github.com/aidenybai/tla-ts) checker runs on Node
+changing how Studio saves edits, replaces a preview, narrows a grant after a
+failed build, follows a notebook stream, or shows a control's value. The
+[tla](https://github.com/aidenybai/tla-ts) checker runs on Node
 and explores every order of actions within each model's bounds.
-`pnpm test:frontend` runs both models in CI.
+`pnpm test:frontend` runs every model in CI.
 
 ```console
 pnpm --filter @marimo-studio/model-check test
@@ -232,6 +234,23 @@ and require the specific invariant or progress property to fail. Drive the
 same failure through [the browser](../apps/e2e/tests/shell.spec.ts) when
 the order of network replies or frame loads matters.
 
+### Grants after a failed build
+
+[`Grants.tla`](../tests/model-check/Grants.tla) models a page's grant while
+an agent rewrites `view.toml` under `open`: writes that the build may fail
+on, a manifest Studio cannot read, builds that publish or keep the last
+publication, and the page's open streams. `GrantWithinDisk` and
+`StreamsWithinDisk` require that once a build settles, neither a request nor
+an open stream holds a capability the file on disk withholds.
+`FailureKeepsNamed` requires a failed build whose file names every published
+capability to keep the grant. Each action names the code it stands for,
+`_build_sync`, `_narrowing`, `served_grant`, and `ViewOrigin._stream_grant`.
+The [test](../tests/model-check/grants.test.ts) checks the model, reaches
+a narrowed page and its reopened stream, and requires each broken variant,
+set through `Mutation`, to violate the invariant it names.
+[`test_failed_build_grant.py`](../packages/marimo-studio/tests/gateway/test_failed_build_grant.py)
+drives the same edits through a view's origin.
+
 ### Notebook streams
 
 `HostStream.tla` models a page that follows a notebook stream: the host's
@@ -253,6 +272,33 @@ Each action names the code it stands for. When a change touches
 skill to bring the model in line and check it again. `pnpm --filter
 @marimo-studio/model-check model` runs the checker on its own and prints a
 counterexample as a numbered list of states.
+
+### Controls
+
+Two pages can set one control at nearly the same time. marimo applies the
+values in order, and each page learns the result only by reading the widget
+state after the run a value causes. No read says which request its value
+came from, so a page compares values with its own pending edits.
+
+[`Controls.tla`](../tests/model-check/Controls.tla) models the pages' sends,
+the host's answers, the runtime applying values in order, the reads after
+each run, and `WidgetUpdates`, which decides what each page's control shows.
+`Converged` requires every page to show the runtime's value once nothing is
+on its way and every wait has ended. `Prompt` requires it before the waits
+end too, unless the runtime's value is one of the page's own pending
+values. `OwnValueStays` keeps a page that alone sets the control on its
+newest value while the runtime catches up.
+
+[`controls.test.ts`](../tests/model-check/controls.test.ts) checks the
+model, replays checker traces through each page's `WidgetUpdates`, and
+breaks one guard per `Mutation` value. The model's pages all show the
+control. Which pages read a control at all is a rule with no timing, and
+`gateway/test_disclosure_properties.py` checks it beside the other content
+a grant names. Run the checker on its own with:
+
+```console
+pnpm --filter @marimo-studio/model-check exec tla Controls.tla -config Controls.cfg -noTE
+```
 
 ## Frontend models
 

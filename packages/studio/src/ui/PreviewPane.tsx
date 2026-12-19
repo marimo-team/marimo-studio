@@ -118,6 +118,8 @@ const decodeViewShown = Schema.decodeUnknownOption(
   }),
 );
 
+const isControlsSent = Schema.is(Schema.Struct({ type: Schema.Literal(Entry.CONTROLS_SENT) }));
+
 /** Tell the page in `frame` that its frame is the one on screen. */
 const announceShown = (frame: HTMLIFrameElement) => {
   const message: Entry.FrameShown = { type: Entry.FRAME_SHOWN };
@@ -140,12 +142,14 @@ const Frames = ({
   preview,
   onOpen,
   onShow,
+  onControls,
 }: {
   view: State.View;
   build: State.BuildStatus;
   preview: Preview.Interface;
   onOpen: (path: string) => void;
   onShow: (view: string) => void;
+  onControls: () => void;
 }) => {
   const model = useAtomValue(preview.model);
   const status = statusOf(view, build, model);
@@ -156,6 +160,10 @@ const Frames = ({
         ([, element]) => element.contentWindow === event.source,
       );
       if (!entry || !fromViews(event.origin, entry[1].src)) {
+        return;
+      }
+      if (isControlsSent(event.data)) {
+        onControls();
         return;
       }
       const shown = decodeViewShown(event.data);
@@ -182,7 +190,7 @@ const Frames = ({
     };
     window.addEventListener("message", follow);
     return () => window.removeEventListener("message", follow);
-  }, [onShow, preview, view.name, view.revision, model]);
+  }, [onShow, onControls, preview, view.name, view.revision, model]);
   const shownKey = model.shown?.key;
   useLayoutEffect(() => {
     const frame = shownKey === undefined ? undefined : elements.current.get(shownKey);
@@ -233,12 +241,15 @@ export const PreviewPane = ({
   view,
   onOpen,
   onShow,
+  onControls,
 }: {
   records: State.State;
   view: State.View;
   onOpen: (path: string) => void;
   /** A preview frame shows the page of view `view`. */
   onShow: (view: string) => void;
+  /** A control value a preview page sent reached the runtime. */
+  onControls: () => void;
 }) => {
   const shell = useShell();
   const preview = useAtomValue(shell.preview(view.name));
@@ -246,7 +257,14 @@ export const PreviewPane = ({
   return (
     <div className="studio-pane-content studio-preview-content">
       {AsyncResult.isSuccess(preview) ? (
-        <Frames view={view} build={build} preview={preview.value} onOpen={onOpen} onShow={onShow} />
+        <Frames
+          view={view}
+          build={build}
+          preview={preview.value}
+          onOpen={onOpen}
+          onShow={onShow}
+          onControls={onControls}
+        />
       ) : null}
     </div>
   );

@@ -169,7 +169,7 @@ accept = ["application/json"]
 | `schema`       | `2`                  | Yes        | Manifest schema version                                                                                                                            |
 | `provider`     | `"<package>/<name>"` | Yes        | Provider key that inspects and builds the view                                                                                                     |
 | `sources`      | Table of tables      | Site pages | Each `[sources.NAME]` declares its own `capabilities`, optional `values` and `rules`. Put these fields at the top level for a standalone notebook. |
-| `capabilities` | Array of strings     | Per source | Distinct words from `values`, `controls`, `run`, `edit`, `execute`. `[]` makes a read-only view                                                    |
+| `capabilities` | Array of strings     | Per source | Distinct words from `values`, `controls`, `run`, `edit`, `execute`, `code`. `[]` makes a read-only view                                            |
 | `options`      | Table                | No         | Provider options containing JSON scalars, finite numbers, arrays, or tables. Unknown keys fail validation                                          |
 | `values`       | Table of tables      | No         | Up to 256 declared values. Each name matches `[A-Za-z_][A-Za-z0-9_-]{0,127}`                                                                       |
 | `rules`        | Array of paths       | No         | Project-relative `.py` files (at most 1 MiB UTF-8 each) defining top-level `register(rules)` for value reads                                       |
@@ -239,22 +239,22 @@ matrix:
 | `states`        | Mapping of state name to `{control: value}`     | Omitted                                   | Named control combinations. Controls omitted from a state keep their notebook default                 |
 | `matrix`        | Mapping of control name to list of values       | Omitted                                   | Cartesian product of combinations, named `matrix-000000`, `matrix-000001`, and so on with sorted keys |
 | `widgets`       | Boolean                                         | Recorded when the view reads widget state | `true` requires widget state in the recording. `false` omits it                                       |
-| `include_code`  | Boolean                                         | `false`                                   | Include cell source code in the recording                                                             |
 | `limits`        | `manifest_bytes`, `member_bytes`, `total_bytes` | `16 MiB`, `64 MiB`, `512 MiB`             | Byte budgets enforced by the recorder                                                                 |
 
 For a [site](../guide/sites.md), put `states.NAME.yaml` beside `studio.toml`
 for each source you want to control in a recording. For example,
 `states.lab.yaml` records the lab's settings on pages that use it. Studio
 records each source independently. Pages that use a plan with controls
-need the `controls` capability for that source. Site recordings exclude
-cell code, so leave `include_code` at its default.
+need the `controls` capability for that source. A recording holds cell
+source when the source's `capabilities` list `code`.
 
 Name the cells and values a recorded page can show. A wildcard
 (`data-marimo-allow="*"`) leaves the set of results open, so Studio refuses
-the recording. Some widgets, including [AnyWidget](https://anywidget.dev/)
-components, store model data for the whole kernel. If the recorder cannot
-isolate that data for the page, use a private kernel or set `widgets: false`
-in the source plan when the page can work with static output.
+the recording. A recording holds the widget state of the controls and
+[AnyWidget](https://anywidget.dev/) models that the cells the page shows
+render, with the controls the plan sets, and nothing of other widgets in the
+kernel. Set `widgets: false` in
+the source plan when the page can work with static output.
 
 Use the variable that holds the control as the key. For a slider, supply
 a number. For a dropdown, supply a one-item list.

@@ -86,19 +86,108 @@ test("a reloaded page shows the slider at the value last set", async ({ studio }
   await page.close();
 });
 
-test("a view without controls renders them read-only and asks for no widget state", async ({
+/**
+ * What `page`'s session reads of the notebook: the notebook stream up to
+ * `ready` and the widget state, through the view's own API.
+ */
+const disclosed = (page: Page, view: string) =>
+  page.evaluate(async (api) => {
+    const readUntilReady = async (path: string) => {
+      const response = await fetch(path);
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      let text = "";
+      while (!text.includes("event: ready")) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        text += decoder.decode(value, { stream: true });
+      }
+      await reader.cancel();
+      return text;
+    };
+    const catalog = await readUntilReady(`${api}/events?kinds=notebook`);
+    const notebook = /"notebook":\{"id":"([^"]+)"/.exec(catalog)![1];
+    const stream = await readUntilReady(`${api}/notebooks/${notebook}/events`);
+    const widgets = await fetch(`${api}/notebooks/${notebook}/runtime/studio/widgets`);
+    return { stream, widgets: await widgets.json() };
+  }, `/${view}/api/marimo/v1`);
+
+test("a view without controls shows a control at the value another page set", async ({
   studio,
 }) => {
-  const page = await studio.context.newPage();
-  const requests: Array<string> = [];
-  page.on("request", (request) => requests.push(new URL(request.url()).pathname));
-  await page.goto(studio.url("native"));
-  await expect(page.locator(host("level"))).toHaveAttribute("data-state", "ready");
+  const page = await studio.open("controls");
+  const reader = await studio.open("readonly");
+  await settled(reader);
+  const value = await step(page);
 
-  await expect(page.locator(`${host("level")} marimo-ui-element`)).toHaveAttribute(
-    "aria-disabled",
-    "true",
+  await expect(threshold(reader)).toHaveText(`Threshold ${value}`);
+  await expect(slider(reader)).toHaveAttribute("aria-valuenow", String(value));
+  await reader.reload();
+  await expect(slider(reader)).toHaveAttribute("aria-valuenow", String(value));
+
+  // The page reads the state of controls its cells render, the slider among
+  // them, and nothing of the cells it does not show: the Level slider, the
+  // counter widget, and the identity cell's text. The runtime reports the
+  // values of controls that were set.
+  const shown = await reader
+    .locator("marimo-ui-element")
+    .evaluateAll((elements) => elements.map((element) => element.getAttribute("object-id")));
+  const { stream, widgets } = await disclosed(reader, "readonly");
+  const read = Object.keys(widgets.values);
+  expect(read.length).toBeGreaterThan(0);
+  expect(read.filter((id) => !shown.includes(id))).toEqual([]);
+  expect(widgets.models).toEqual([]);
+  for (const marker of ["Level", "count is", "Euler"]) {
+    expect(stream).not.toContain(marker);
+  }
+  await page.close();
+  await reader.close();
+});
+
+test("a view without controls disables every kind of control for every input", async ({
+  studio,
+}) => {
+  const page = await studio.open("readonly");
+  const kinds = page.locator(host("kinds"));
+  await expect(kinds).toHaveAttribute("data-state", "ready");
+  const parts = [
+    kinds.getByRole("slider", { name: "Kind slider" }),
+    kinds.getByRole("slider", { name: "Minimum" }),
+    kinds.getByRole("slider", { name: "Maximum" }),
+    kinds.getByRole("textbox", { name: /Kind number/ }),
+    kinds.getByRole("combobox", { name: "Kind dropdown" }),
+    kinds.getByRole("button", { name: "Kind tags" }),
+    kinds.getByRole("radio", { name: "fast" }),
+    kinds.getByRole("checkbox", { name: "Kind check" }),
+    kinds.getByRole("switch", { name: "Kind toggle" }),
+    kinds.getByRole("textbox", { name: "Kind note" }),
+    kinds.getByRole("spinbutton", { name: /year/ }),
+    kinds.getByRole("button", { name: "Kind press" }),
+  ];
+  for (const part of parts) {
+    await expect(part).toBeDisabled();
+  }
+  await expect(kinds.getByRole("slider", { name: "Kind slider" })).toHaveAttribute(
+    "aria-valuenow",
+    "20",
   );
-  expect(requests.filter((path) => path.includes("/studio/widgets"))).toStrictEqual([]);
+  await expect(kinds.getByRole("combobox", { name: "Kind dropdown" })).toHaveValue("All");
+
+  const thumb = slider(page);
+  await thumb.focus();
+  await page.keyboard.press("ArrowRight");
+  const box = await thumb.boundingBox();
+  if (box !== null) {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2);
+    await page.mouse.up();
+  }
+  await kinds.getByRole("checkbox", { name: "Kind check" }).click({ force: true });
+
+  await expect(thumb).toHaveAttribute("aria-valuenow", String(await settled(page)));
+  await expect(kinds.getByRole("checkbox", { name: "Kind check" })).not.toBeChecked();
   await page.close();
 });

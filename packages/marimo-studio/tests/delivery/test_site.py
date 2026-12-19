@@ -226,7 +226,7 @@ if __name__ == "__main__":""",
 @pytest.mark.marimo_host
 @pytest.mark.xdist_group("marimo-host")
 @pytest.mark.skipif(os.name != "posix", reason="live hosts are verified on POSIX")
-async def test_site_export_refuses_unscoped_widget_models(
+async def test_site_export_records_no_widget_model_its_pages_do_not_show(
     course_path: Path, tmp_path: Path
 ) -> None:
     lab = course_path / "lab.py"
@@ -254,20 +254,6 @@ if __name__ == "__main__":""",
     output = tmp_path / "published"
     command = (*MARIMO[:-1], "--with", "anywidget", "marimo")
     env = environment(tmp_path / "state")
-    with pytest.raises(ExportError, match="cannot record widget models") as error:
-        await _composition.export_site(
-            course_path,
-            output,
-            force=False,
-            command=command,
-            environment=env,
-        )
-
-    assert "widgets: false in states.lab.yaml" in error.value.public_hint
-    assert not output.exists()
-
-    plan = course_path / "states.lab.yaml"
-    plan.write_text(f"widgets: false\n{plan.read_text()}")
     await _composition.export_site(
         course_path, output, force=False, command=command, environment=env
     )
@@ -275,4 +261,10 @@ if __name__ == "__main__":""",
     for page in ("compare", "lesson"):
         recording = open_recording(output / page / "sources/lab")
         assert len(recording.states) == 13
-        assert recording.state().snapshot().widgets is None
+        widgets = recording.state().snapshot().widgets
+        assert widgets is None or not widgets.models
+    assert [
+        path
+        for path in output.rglob("*")
+        if path.is_file() and b"WIDGET_TRAIT" in path.read_bytes()
+    ] == []

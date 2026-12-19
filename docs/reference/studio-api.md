@@ -50,18 +50,21 @@ marimo host and narrows the surface per view:
 
 Every view receives the catalog stream (`GET /events`, operation `events`) and
 its notebook stream (`GET /notebooks/{notebook_id}/events`, operation
-`notebook.events`), which never appear in `operations`. Each capability word in
-`view.toml` adds its operations to the view's grant:
+`notebook.events`), which never appear in `operations`. Every view also holds
+`studio.widget.read` (`GET /notebooks/{notebook_id}/runtime/studio/widgets`),
+so a control in a cell the view shows renders at the value the runtime holds.
+Each capability word in `view.toml` adds its operations to the view's grant:
 
-| Capability | Granted operations                                                                                           | Routes                                                                                                                                                                                                                                                            |
-| ---------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `values`   | `studio.value.read` (and media handles)                                                                      | `GET /notebooks/{notebook_id}/studio/values/{name}`, `GET /notebooks/{notebook_id}/studio/media/{media_id}`                                                                                                                                                       |
-| `controls` | `studio.widget.send`, `studio.widget.read`, and `studio.lens.read` (under `open` and the `marimo edit` dock) | `POST /notebooks/{notebook_id}/runtime/studio/widgets/send`, `GET /notebooks/{notebook_id}/runtime/studio/widgets`, `GET /notebooks/{notebook_id}/studio/lens`                                                                                                    |
-| `run`      | `runtime.start`, `runtime.run`, `runtime.interrupt`, `runtime.cancel`, `input.reply`                         | `PUT /notebooks/{notebook_id}/runtime`, `POST /notebooks/{notebook_id}/runtime/runs`, `POST /notebooks/{notebook_id}/runtime/interrupt`, `DELETE /notebooks/{notebook_id}/runtime/runs/{run_id}`, `POST /notebooks/{notebook_id}/runtime/inputs/{input_id}/reply` |
-| `edit`     | `notebook.edit`, `notebook.save`                                                                             | `POST /notebooks/{notebook_id}/edits`, `POST /notebooks/{notebook_id}/save`                                                                                                                                                                                       |
-| `execute`  | `runtime.execute` (also permits `runtime.interrupt` and `runtime.cancel`)                                    | `POST /notebooks/{notebook_id}/runtime/execute`                                                                                                                                                                                                                   |
+| Capability | Granted operations                                                                    | Routes                                                                                                                                                                                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `values`   | `studio.value.read` (and media handles)                                               | `GET /notebooks/{notebook_id}/studio/values/{name}`, `GET /notebooks/{notebook_id}/studio/media/{media_id}`                                                                                                                                                       |
+| `controls` | `studio.widget.send` and `studio.lens.read` (under `open` and the `marimo edit` dock) | `POST /notebooks/{notebook_id}/runtime/studio/widgets/send`, `GET /notebooks/{notebook_id}/studio/lens`                                                                                                                                                           |
+| `run`      | `runtime.start`, `runtime.run`, `runtime.interrupt`, `runtime.cancel`, `input.reply`  | `PUT /notebooks/{notebook_id}/runtime`, `POST /notebooks/{notebook_id}/runtime/runs`, `POST /notebooks/{notebook_id}/runtime/interrupt`, `DELETE /notebooks/{notebook_id}/runtime/runs/{run_id}`, `POST /notebooks/{notebook_id}/runtime/inputs/{input_id}/reply` |
+| `edit`     | `notebook.edit`, `notebook.save`                                                      | `POST /notebooks/{notebook_id}/edits`, `POST /notebooks/{notebook_id}/save`                                                                                                                                                                                       |
+| `execute`  | `runtime.execute` (also permits `runtime.interrupt` and `runtime.cancel`)             | `POST /notebooks/{notebook_id}/runtime/execute`                                                                                                                                                                                                                   |
 
-An empty `capabilities = []` list grants only the event streams.
+An empty `capabilities = []` list grants the event streams and
+`studio.widget.read`.
 `marimo-studio serve` withholds `edit` and `execute` even if you grant them in `view.toml`.
 
 ## Experimental operations {#experimental-operations}
@@ -192,6 +195,12 @@ Content-Type: application/json
 mount and after every stream `reset`. Live widget notifications arrive on the
 notebook event stream as `custom` events of type `studio.widget-message`
 for clients permitted either widget operation.
+
+A view's read and its widget messages cover the controls and widget models
+that outputs of the cells its page shows render. A model the runtime opens
+while its cell runs reaches the page through the read that follows the run.
+The result of a function call reaches views holding `studio.widget.send`.
+A view with `edit` or `execute` receives every control and message.
 
 Both operations answer `409 no-runtime` when no runtime is active, `404` for an
 unknown notebook, `501` when unoffered, and `403` when denied.

@@ -468,7 +468,7 @@ async def test_without_a_password_the_first_page_starts_a_session(
 
     assert page.status_code == 200
     assert "set-cookie" in page.headers
-    assert api.path == notebook.name
+    assert api.name == notebook.stem
 
 
 async def test_an_api_request_without_a_session_is_unauthorized(
@@ -900,7 +900,7 @@ async def test_with_a_base_url_the_gateway_answers_below_it_alone(
     assert page.status_code == 200
     assert outside.status_code == 404
     assert health.json() == {"status": "healthy"}
-    assert record.path == notebook.name
+    assert record.name == notebook.stem
     cookie = next(iter(http.cookies.jar))
     assert cookie.path == "/occupancy/"
 

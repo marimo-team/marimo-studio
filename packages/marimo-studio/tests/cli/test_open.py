@@ -431,6 +431,45 @@ async def test_open_serves_a_notebook_and_releases_everything_on_interrupt(
 @pytest.mark.anyio
 @pytest.mark.marimo_host
 @pytest.mark.xdist_group("marimo-host")
+async def test_open_reports_and_exits_when_the_marimo_it_started_stops(
+    tmp_path: Path,
+) -> None:
+    notebook = notebook_in(tmp_path)
+    state = tmp_path / "state"
+    records = state / "marimo" / "hosts-v1"
+    arguments = [*STUDIO, "open", str(notebook), "--marimo", shlex.join(MARIMO)]
+
+    with anyio.fail_after(DEADLINE):
+        async with await anyio.open_process(
+            [*arguments, "--json"], env=environment(state), stderr=subprocess.PIPE
+        ) as process:
+            try:
+                served = await result_of(process)
+                trusted = await anyio.to_thread.run_sync(read_records, records)
+                (marimo,) = [
+                    record for path, record in trusted if path != Path(served["record"])
+                ]
+                os.kill(marimo.pid, signal.SIGKILL)
+                code = await process.wait()
+            finally:
+                if process.returncode is None:
+                    process.send_signal(signal.SIGINT)
+                    await process.wait()
+            assert process.stderr is not None
+            output = b"".join([chunk async for chunk in process.stderr])
+            diagnostics = [json.loads(line) for line in output.decode().splitlines()]
+
+    (stopped,) = [d for d in diagnostics if d["code"] == "host-stopped"]
+    assert stopped["severity"] == "error"
+    assert stopped["exit_code"] == code != 0
+    assert processes_of(state) == []
+    assert records_in(state) == []
+
+
+@posix
+@pytest.mark.anyio
+@pytest.mark.marimo_host
+@pytest.mark.xdist_group("marimo-host")
 async def test_open_links_the_notebook_editor_of_the_marimo_it_starts(
     tmp_path: Path,
 ) -> None:
@@ -504,6 +543,19 @@ async def test_open_reports_read_only_controls_when_attaching(
                 if as_json:
                     served = await result_of(process)
                     assert served["controls"] is False
+                    assert process.stderr is not None
+                    lines = b""
+                    async for chunk in process.stderr:
+                        lines += chunk
+                        if b"controls-read-only" in lines and lines.endswith(b"\n"):
+                            break
+                    (warning,) = [
+                        event
+                        for event in map(json.loads, lines.decode().splitlines())
+                        if event["code"] == "controls-read-only"
+                    ]
+                    assert warning["severity"] == "warning"
+                    assert "let Studio start" in warning["details"]["hint"]
                 else:
                     assert process.stderr is not None
                     output = b""
@@ -615,8 +667,7 @@ async def test_a_view_link_opens_the_view_and_its_narrowed_api(
     assert session.status_code == 204
     assert document.status_code == 200
     assert "/_studio/assets/runtime.js" in document.text
-    assert served_notebook.path is not None
-    assert Path(served_notebook.path).name == "athletes.py"
+    assert served_notebook.name == "athletes"
     assert "runtime.run" in served_notebook.operations
     assert "notebook.edit" not in served_notebook.operations
     assert started.is_success
@@ -904,7 +955,7 @@ async def test_the_shell_opens_a_view_in_a_frame_with_a_view_session_alone(
     assert launch_page.status_code == 200
     assert document.status_code == 200
     assert 'data-marimo-studio-revision="' in document.text
-    assert [Path(item.path or "").name for item in listed] == ["athletes.py"]
+    assert [item.name for item in listed] == ["athletes"]
     assert (read_from_page.status_code, write_from_page.status_code) == (403, 403)
     assert (read.status_code, write.status_code) == (401, 401)
     assert (notebook.parent / "studio/athletes/overview/view.toml").exists()

@@ -30,6 +30,10 @@ const PROBLEM_TYPE = /^urn:(?:marimo|marimo-studio):problem:/;
 const hints = new Map([
   ["unauthorized", "Open a view link that `marimo-studio open` printed again."],
   ["forbidden", "Check the notebook’s operations and the source’s grant in `view.toml`."],
+  [
+    "host-unauthorized",
+    "Update the host’s token in the site’s configuration, then open the site again.",
+  ],
 ]);
 
 const isPageError = Schema.is(PageError);

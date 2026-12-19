@@ -38,7 +38,6 @@ from marimo_studio._delivery.published import grant_for
 from marimo_studio._delivery.recording import (
     RECORD_TIMEOUT,
     Snapshot,
-    cells_of,
     reads_of,
     record_view,
 )
@@ -158,6 +157,7 @@ async def export_view(
         artifact = lease.artifact
         step("build_finished", artifact.artifact_revision)
         reads = reads_of(artifact.sites, artifact.declared)
+        grant = grant_for(artifact)
         plan = (
             await anyio.to_thread.run_sync(load_plan, project.root) or RecordingPlan()
         )
@@ -201,7 +201,10 @@ async def export_view(
                         view,
                         staging,
                         reads=reads,
-                        cells=cells_of(artifact.sites),
+                        cells=None
+                        if grant.cells is None
+                        else tuple(sorted(grant.cells)),
+                        code=grant.code,
                         plan=plan,
                         renders=()
                         if artifact.template is None

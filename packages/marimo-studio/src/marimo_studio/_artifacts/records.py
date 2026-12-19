@@ -154,6 +154,21 @@ def view_values(
     return Values(values, declared.rules, any_selector=any_selector)
 
 
+def view_cells(
+    sites: Iterable[ArtifactSite], *, notebook: str | None = None
+) -> frozenset[str] | None:
+    """The names of the cells one notebook source's page hosts show, or None
+    when a host picks its cell at runtime."""
+    names: set[str] = set()
+    for site in page_sites(sites):
+        if site.notebook != notebook or site.kind != "cell":
+            continue
+        if site.targets is None:
+            return None
+        names.update(site.targets)
+    return frozenset(names)
+
+
 @dataclass(frozen=True)
 class ViewArtifact:
     """One immutable browser artifact published beneath a view project.
@@ -182,9 +197,17 @@ class ViewArtifact:
     def values(self) -> Values:
         return view_values(self.declared, self.sites)
 
+    @property
+    def cells(self) -> frozenset[str] | None:
+        return view_cells(self.sites)
+
     def source_values(self, alias: str) -> Values:
         """The values a named source's page reads, in that source alone."""
         return view_values(self.sources[alias].values, self.sites, notebook=alias)
+
+    def source_cells(self, alias: str) -> frozenset[str] | None:
+        """The cells a named source's page shows, in that source alone."""
+        return view_cells(self.sites, notebook=alias)
 
     def to_dict(self) -> dict[str, Any]:
         return {

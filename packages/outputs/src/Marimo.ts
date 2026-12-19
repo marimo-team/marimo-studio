@@ -8,10 +8,12 @@
  * Controls and widgets send through `Widgets`, and the widget state and
  * messages it follows feed marimo's registries, so a control shows the
  * runtime's value whenever it mounts. A value the page just sent stays shown
- * until a read reports it, the runtime sends a newer one, or `CONFIRM_WAIT`
- * passes. While their requests cannot reach the runtime, controls show as
- * disabled, report `aria-disabled`, and ignore pointer and keyboard input.
- * They stay focusable, so assistive technology still reads their state.
+ * while the runtime catches up on it. Another writer's value replaces it once
+ * the host answers the send, and `CONFIRM_WAIT` after that answer the control
+ * shows the value the runtime last reported. While their requests cannot
+ * reach the runtime, controls render as marimo renders a control made with
+ * `disabled=True`, report `aria-disabled`, and ignore pointer and keyboard
+ * input. Assistive technology still reads each control's label and value.
  *
  * Theme the output with `--marimo-cell-*` custom properties on the host or
  * any ancestor. marimo's light or dark theme follows the page: a `dark` or
@@ -36,8 +38,9 @@ import { load, loadIn } from "./internal/load.ts";
 import { WidgetUpdates } from "./internal/WidgetUpdates.ts";
 
 /**
- * How long a value the page sent stays shown while no read confirms it.
- * After that, a different value a read reported meanwhile replaces it.
+ * How long after the host answers a send its value stays shown while no read
+ * confirms it. After that, a different value a read reported since the edit
+ * replaces it.
  */
 export const CONFIRM_WAIT = "10 seconds";
 
@@ -58,6 +61,38 @@ const REFUSED_INPUT = [
   "paste",
   "pointerdown",
 ];
+
+/** The attribute marimo's plugins read for `disabled=True`. */
+const DISABLED_ATTRIBUTE = "data-disabled";
+
+/** The ARIA roles of the parts of a control a reader operates. */
+const WIDGET_ROLES: ReadonlySet<string> = new Set([
+  "button",
+  "checkbox",
+  "combobox",
+  "listbox",
+  "option",
+  "radio",
+  "searchbox",
+  "slider",
+  "spinbutton",
+  "switch",
+  "tab",
+  "textbox",
+]);
+
+/** The `marimo-ui-element` that holds `element`, across shadow roots. */
+const controlOf = (element: Element): Element | null => {
+  let node: Node | null = element;
+  while (node !== null) {
+    if (node instanceof Element && node.localName === "marimo-ui-element") {
+      return node;
+    }
+    const root = node.getRootNode();
+    node = node.parentNode ?? (root instanceof ShadowRoot ? root.host : null);
+  }
+  return null;
+};
 
 /** Marks a mount's container, the one host in the sheet that is a block. */
 const OUTPUT_ATTRIBUTE = "data-marimo-output";
@@ -169,9 +204,47 @@ const followOutput = (root: ShadowRoot, container: HTMLElement) => {
   const sheets = root.adoptedStyleSheets;
   const seen = new WeakSet<ShadowRoot>();
   const marked = new WeakMap<EventTarget, ReadonlyArray<string>>();
+  // Each plugin element this adapter disabled, with the `data-disabled` it had.
+  const disabled = new WeakMap<Element, string | null>();
+  // The widget-role elements this adapter marked `aria-disabled`.
+  const exposed = new WeakSet<Element>();
   let writes: Widgets.Writes = null;
+  // marimo's plugins re-read their `data-*` attributes when one changes, and
+  // `data-disabled` is the attribute marimo writes for `disabled=True`.
+  const disable = (element: Element, on: boolean) => {
+    const previous = disabled.get(element);
+    if (on && previous === undefined) {
+      disabled.set(element, element.getAttribute(DISABLED_ATTRIBUTE));
+      element.setAttribute(DISABLED_ATTRIBUTE, "true");
+    } else if (!on && previous !== undefined) {
+      disabled.delete(element);
+      if (previous === null) {
+        element.removeAttribute(DISABLED_ATTRIBUTE);
+      } else {
+        element.setAttribute(DISABLED_ATTRIBUTE, previous);
+      }
+    }
+  };
+  // A disabled plugin can still report a widget role, such as a slider
+  // thumb, as enabled, so mark it for assistive technology.
+  const expose = (element: Element) => {
+    const control = controlOf(element);
+    const refused = control !== null && marked.has(control);
+    if (
+      refused &&
+      !element.hasAttribute("aria-disabled") &&
+      !("disabled" in element && element.disabled === true)
+    ) {
+      element.setAttribute("aria-disabled", "true");
+      exposed.add(element);
+    } else if (!refused && exposed.has(element)) {
+      element.removeAttribute("aria-disabled");
+      exposed.delete(element);
+    }
+  };
   const mark = (control: Element) => {
-    const plugin = control.firstElementChild?.localName;
+    const element = control.firstElementChild;
+    const plugin = element?.localName;
     const id = control.getAttribute("object-id") ?? "";
     // These plugins wrap content, which can include links and other controls.
     const passive = plugin === undefined || plugin === "marimo-lazy" || plugin === "marimo-routes";
@@ -179,6 +252,9 @@ const followOutput = (root: ShadowRoot, container: HTMLElement) => {
       writes !== null &&
       (writes.controls === null || (plugin !== "marimo-anywidget" && writes.controls.has(id)));
     const owned = marked.get(control);
+    if (element !== null) {
+      disable(element, !passive && !allowed && plugin !== "marimo-anywidget");
+    }
     if (passive || allowed) {
       if (owned !== undefined) {
         for (const attribute of owned) {
@@ -204,6 +280,8 @@ const followOutput = (root: ShadowRoot, container: HTMLElement) => {
   const visitElement = (element: Element) => {
     if (element.localName === "marimo-ui-element") {
       mark(element);
+    } else if (WIDGET_ROLES.has(element.getAttribute("role") ?? "")) {
+      expose(element);
     }
     const nested = element.shadowRoot;
     if (nested === null || !element.localName.startsWith("marimo-")) {
@@ -374,7 +452,11 @@ const follow = Effect.fnUntraced(function* (
         Effect.tap(() =>
           receipt === null
             ? Effect.void
-            : Effect.forkIn(Effect.delay(settle(local, receipt.expire), CONFIRM_WAIT), scope),
+            : settle(local, receipt.answer).pipe(
+                Effect.andThen(
+                  Effect.forkIn(Effect.delay(settle(local, receipt.expire), CONFIRM_WAIT), scope),
+                ),
+              ),
         ),
       );
     });

@@ -100,7 +100,8 @@ receipts.
 
 Live widget messages come from the notebook stream: the relay rewrites
 marimo's widget notifications into `studio.widget-message` custom
-events, one for one.
+events, one for one. The gateway, not the capability, decides which views
+read which controls: see the [gateway](gateway.md).
 
 ## Lens
 
@@ -157,6 +158,7 @@ through `_host`.
 | Attached hosts advertise no widget operations | `gateway/test_widgets.py`                                                                         |
 | Emulation stays off other clients' streams    | `gateway/test_frames.py`, `gateway/test_widgets_live.py`, `gateway/test_live.py`                  |
 | Views with `controls` reach the Lens dock     | `gateway/test_lens.py`                                                                            |
+| A view reads the controls its cells render    | `gateway/test_widgets.py`, `gateway/test_disclosure.py`, `gateway/test_disclosure_properties.py`  |
 | A read says whether marimo-lens imports       | `gateway/test_lens.py`, `gateway/test_lens_live.py`                                               |
 | The Lens program raises no `ImportError`      | `capabilities/test_lens.py`                                                                       |
 | A live Lens read answers and stays private    | `gateway/test_lens_live.py`                                                                       |

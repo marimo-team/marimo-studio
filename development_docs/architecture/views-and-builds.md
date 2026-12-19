@@ -149,7 +149,13 @@ catalog when configuration or view folders change, and builds each view
 whose inputs differ from the publication it serves. Builds run one at a
 time per view. A change during a build marks the view pending, so a burst of
 edits makes one build. A publication swaps the view's lease in one
-assignment. A failed build keeps the last one.
+assignment. A failed build keeps the last one, and `_build_sync` reads the
+capability words the `view.toml` on disk names, none when Studio cannot read
+it. When those words withhold one the publication grants, the view records
+them as `named` and publishes its record, and `Published.named` carries them
+to the gateway. `served_grant` in `_delivery/published.py` narrows the
+publication's grant to them, and `ViewOrigin._stream_grant` ends each open
+stream whose grant changed. The next publication clears `named`.
 
 A served entry document carries `data-marimo-studio-revision`
 (`_delivery/pages/html.py`). The page follows `/<view>/_studio/events`
