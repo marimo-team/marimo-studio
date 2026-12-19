@@ -446,6 +446,62 @@ def _check_diagnostic(
     )
 
 
+def _download_dependencies(
+    project: ViewProject,
+    work: Path,
+    main: PurePosixPath,
+    config: PurePosixPath,
+    lockfile: PurePosixPath,
+    execution: _deno.DenoExecution,
+) -> ProjectDiagnostic | None:
+    """Fetch the locked module graph and the bundler into the provider cache
+    under the download limit, so the check and the bundle that follow find
+    them there. A command that fails leaves the error to the later step that
+    reports it with its source location."""
+    bundler = work / ".marimo-studio-bundler"
+    bundler.mkdir(exist_ok=True)
+    (bundler / "empty.js").write_text("", encoding="utf-8")
+    for arguments, operation in (
+        (
+            (
+                "install",
+                f"--config={work.joinpath(*config.parts)}",
+                f"--lock={work.joinpath(*lockfile.parts)}",
+                "--frozen",
+                "--node-modules-dir=none",
+                "--entrypoint",
+                main.as_posix(),
+            ),
+            "download locked dependencies",
+        ),
+        (
+            (
+                "bundle",
+                "--no-config",
+                "--no-lock",
+                "--platform=browser",
+                f"--outdir={bundler / 'out'}",
+                str(bundler / "empty.js"),
+            ),
+            "download the bundler",
+        ),
+    ):
+        _completed, diagnostic = command(
+            _LABEL,
+            project,
+            arguments,
+            cwd=work,
+            code="react-download-failed",
+            operation=operation,
+            execution=execution,
+            network_environment=True,
+            downloads=True,
+        )
+        if diagnostic is not None:
+            return diagnostic
+    return None
+
+
 def _build_react(
     request: BuildRequest,
     execution: _deno.DenoExecution,
@@ -463,6 +519,11 @@ def _build_react(
             None,
             (failure(_LABEL, "react-staging-failed", "stage source", str(error)),),
         )
+    downloaded = _download_dependencies(
+        request.project, work, main, config, lockfile, execution
+    )
+    if downloaded is not None:
+        return BuildResult(None, (downloaded,))
     graph_diagnostics = _module_graph_diagnostics(
         request.project,
         work,

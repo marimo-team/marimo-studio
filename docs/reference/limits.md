@@ -103,6 +103,7 @@ Studio bounds provider records to protect the host process:
 | Provider process result, request | 16 MiB, 128 MiB                                                                                                   |
 | Starters                         | 256 starters, up to 4,096 cell targets, 32 settings of up to 64 choices, 1 MiB preview (6 MiB total), 16 KiB icon |
 | Provider command                 | 120 seconds                                                                                                       |
+| Provider downloads               | 600 seconds                                                                                                       |
 | Inspection                       | 120 seconds                                                                                                       |
 | Tool install                     | 600 seconds                                                                                                       |
 

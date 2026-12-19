@@ -22,6 +22,7 @@ record is published on the feed.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import AsyncGenerator, Callable, Mapping
@@ -37,7 +38,11 @@ import anyio
 from marimo_studio._artifacts.paths import digest_secure_file
 from marimo_studio._artifacts.repository import read_artifact_state
 from marimo_studio._artifacts.retention import ArtifactLease, lease_published_artifact
-from marimo_studio._processes.cancellation import run_provider_operation
+from marimo_studio._processes.cancellation import (
+    ProviderActivity,
+    observe_provider_activity,
+    run_provider_operation,
+)
 from marimo_studio._protocol import workspace
 from marimo_studio._views.build import PROJECT_CHANGING, build_view_project_sync
 from marimo_studio._views.project_inspection import resolve_studio
@@ -327,8 +332,12 @@ class Development:
         """Poll every view now, publish what changed, and build what is stale."""
         self._require_open()
         async with self._refreshing:
-            polled = await anyio.to_thread.run_sync(
-                _poll, {name: view.producer for name, view in self._views.items()}
+            # Polling may inspect a changed view, so it runs as a provider
+            # operation that closing the loop cancels.
+            polled = await run_provider_operation(
+                partial(
+                    _poll, {name: view.producer for name, view in self._views.items()}
+                )
             )
             for name, kinds in polled.items():
                 self._owed.setdefault(name, set()).update(kinds)
@@ -404,7 +413,9 @@ class Development:
         assert self._studio is not None
         studio = self._studio
         project = studio.views[name]
-        producer = await anyio.to_thread.run_sync(SourceChangeProducer, studio, name)
+        producer = await run_provider_operation(
+            partial(SourceChangeProducer, studio, name)
+        )
         lease = await anyio.to_thread.run_sync(_published, project)
         view = _View(name, project, producer, lease, {}, ())
         view.settled.set()
@@ -465,18 +476,30 @@ class Development:
             id=workspace.BuildId(f"{self.feed.position}-{self._builds}"),
             view=workspace.ViewName(view.name),
             started_at=_now(),
-            state=workspace.BuildRunning(),
+            state=workspace.BuildRunning(activity="building"),
         )
         changes: list[Change] = []
         if view.build is not None:
             changes.append(Removed("build", view.build.id))
         view.build = build
         self.feed.publish([*changes, build])
+        loop = asyncio.get_running_loop()
+
+        def observe(activity: ProviderActivity) -> None:
+            # Provider threads report here, and the record changes on the loop,
+            # which may already have closed when a build outlives the server.
+            if activity in ("building", "downloading"):
+                with suppress(RuntimeError):
+                    loop.call_soon_threadsafe(
+                        self._show_activity, view, build.id, activity
+                    )
+
         try:
-            with view.scope:
+            with view.scope, observe_provider_activity(observe):
                 built = _Built(None, ())
                 while view.pending:
                     view.pending = False
+                    self._show_activity(view, build.id, "building")
                     built = await run_provider_operation(
                         partial(_build_sync, view.project),
                         discard=lambda result: (
@@ -546,6 +569,31 @@ class Development:
         finally:
             view.scope = None
             view.settled.set()
+
+    def _show_activity(
+        self,
+        view: _View,
+        build: workspace.BuildId,
+        activity: workspace.BuildActivity,
+    ) -> None:
+        """Publish what build `build` of `view` spends its time on, while it
+        is the view's running build."""
+        current = view.build
+        if (
+            current is None
+            or current.id != build
+            or not isinstance(current.state, workspace.BuildRunning)
+            or current.state.activity == activity
+        ):
+            return
+        view.build = workspace.Build(
+            id=current.id,
+            view=current.view,
+            started_at=current.started_at,
+            state=workspace.BuildRunning(activity=activity),
+        )
+        if self._views.get(view.name) is view:
+            self.feed.publish([view.build])
 
     async def _resolve(self, view: _View) -> None:
         """Bring the build record's unresolved targets up to date with the

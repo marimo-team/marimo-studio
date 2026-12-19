@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+import threading
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from time import monotonic
+from typing import Literal
 
+from marimo_studio._processes.cancellation import ProviderActivity
 from marimo_studio._processes.operation import (
     ProviderCancellation,
     ProviderCommandError,
@@ -17,6 +20,15 @@ from marimo_studio._processes.supervisor import ProcessCleanupError, ProcessSupe
 from marimo_studio._processes.tools import tool_environment
 
 DEFAULT_PROVIDER_COMMAND_TIMEOUT = 120.0
+PROVIDER_DOWNLOAD_TIMEOUT = 600.0
+"""How long the download commands of one provider request may run in all."""
+
+_Phase = Literal["building", "downloading"]
+_RunnerState = Literal["idle", "building", "downloading", "exhausted"]
+_EXHAUSTED: dict[_Phase, ProviderActivity] = {
+    "building": "build-exhausted",
+    "downloading": "downloads-exhausted",
+}
 
 
 def _positive_finite_timeout(value: object) -> float:
@@ -32,28 +44,51 @@ def _positive_finite_timeout(value: object) -> float:
     return float(value)
 
 
+def _limit_message(phase: _Phase, limit: float) -> str:
+    if phase == "downloading":
+        return f"Provider downloads ran past their {limit:g} second limit"
+    return f"Provider build commands ran past their {limit:g} second budget"
+
+
 class _SupervisedProviderRunner:
+    """Run one request's commands one at a time within two time budgets.
+
+    Commands marked as downloads share the download limit, and every other
+    command shares the build budget. `_state` is `idle` between commands,
+    names the budget of the command that runs, and ends in `exhausted` once a
+    budget runs out, after which every command fails with that budget's error.
+    """
+
     def __init__(
         self,
         root: Path,
         cancellation: ProviderCancellation,
         command_timeout: float,
         *,
+        report: Callable[[ProviderActivity], None] | None,
         owns_process_tree: bool,
     ) -> None:
         self._root = root.resolve()
         self._cancellation = cancellation
-        self._limit = _positive_finite_timeout(command_timeout)
-        self._remaining = self._limit
+        self._limits: dict[_Phase, float] = {
+            "building": _positive_finite_timeout(command_timeout),
+            "downloading": PROVIDER_DOWNLOAD_TIMEOUT,
+        }
+        self._remaining = dict(self._limits)
+        self._report = report
         self._owns_process_tree = owns_process_tree
+        self._lock = threading.Lock()
+        self._state: _RunnerState = "idle"
+        self._exhausted: ProviderCommandError | None = None
 
     def run(
         self,
         command: Sequence[str],
         *,
         cwd: Path,
-        timeout: float = 120.0,
+        timeout: float | None = None,
         environment: Mapping[str, str] | None = None,
+        downloads: bool = False,
     ) -> ProviderCommandResult:
         if not command or any(
             not isinstance(item, str) or not item for item in command
@@ -68,17 +103,11 @@ class _SupervisedProviderRunner:
             raise ProviderCommandError(
                 f"Provider working directory is outside the view snapshot: {cwd}"
             ) from error
-        requested_timeout = _positive_finite_timeout(timeout)
+        requested = None if timeout is None else _positive_finite_timeout(timeout)
         if self._cancellation.cancelled:
             raise ProviderCommandError("Provider operation was cancelled")
-        if self._remaining <= 0:
-            raise ProviderCommandError(
-                "Provider commands exceeded their "
-                f"{self._limit:g} second aggregate budget",
-                timed_out=True,
-            )
-        selected_timeout = min(requested_timeout, self._remaining)
-        aggregate_limited = selected_timeout == self._remaining
+        phase: _Phase = "downloading" if downloads else "building"
+        selected, budget_limited = self._start(phase, requested)
         supervisor = (
             ProcessSupervisor()
             if self._owns_process_tree
@@ -89,26 +118,29 @@ class _SupervisedProviderRunner:
             tool_environment() if environment is None else dict(environment)
         )
         started = monotonic()
+        timed_out = False
         try:
             completed = supervisor.run(
                 list(command),
-                selected_timeout,
+                selected,
                 cwd=working_directory,
                 env=child_environment,
             )
+            timed_out = completed.timed_out
         except (OSError, ProcessCleanupError) as error:
             raise ProviderCommandError(str(error)) from error
         finally:
-            self._remaining = max(0.0, self._remaining - (monotonic() - started))
             unregister()
-        if completed.timed_out:
-            message = (
-                "Provider commands exceeded their "
-                f"{self._limit:g} second aggregate budget"
-                if aggregate_limited
-                else f"Provider command exceeded its {requested_timeout:g} second limit"
+            self._finish(
+                phase, monotonic() - started, exhausted=timed_out and budget_limited
             )
-            raise ProviderCommandError(message, timed_out=True)
+        if timed_out:
+            if budget_limited:
+                raise _copy(self._exhausted)
+            raise ProviderCommandError(
+                f"Provider command exceeded its {requested:g} second limit",
+                timed_out=True,
+            )
         if completed.output_too_large:
             raise ProviderCommandError(
                 "Provider command produced more output than Studio accepts"
@@ -121,18 +153,75 @@ class _SupervisedProviderRunner:
             completed.stderr.decode(errors="replace"),
         )
 
+    def _start(self, phase: _Phase, requested: float | None) -> tuple[float, bool]:
+        """Enter `phase` and return the command's time limit, and whether the
+        phase's remaining budget sets it."""
+        with self._lock:
+            if self._state == "exhausted":
+                raise _copy(self._exhausted)
+            if self._state != "idle":
+                raise ProviderCommandError(
+                    "Provider commands in one request run one at a time"
+                )
+            remaining = self._remaining[phase]
+            if remaining > 0:
+                self._state = phase
+            else:
+                self._exhaust(phase)
+        if remaining <= 0:
+            self._tell(_EXHAUSTED[phase])
+            raise _copy(self._exhausted)
+        if phase == "downloading":
+            self._tell("downloading")
+        if requested is None or remaining <= requested:
+            return remaining, True
+        return requested, False
+
+    def _finish(self, phase: _Phase, elapsed: float, *, exhausted: bool) -> None:
+        with self._lock:
+            self._remaining[phase] = max(0.0, self._remaining[phase] - elapsed)
+            if exhausted:
+                self._exhaust(phase)
+            else:
+                self._state = "idle"
+        if exhausted:
+            self._tell(_EXHAUSTED[phase])
+        elif phase == "downloading":
+            self._tell("building")
+
+    def _exhaust(self, phase: _Phase) -> None:
+        self._state = "exhausted"
+        self._exhausted = ProviderCommandError(
+            _limit_message(phase, self._limits[phase]), timed_out=True
+        )
+
+    def _tell(self, activity: ProviderActivity) -> None:
+        if self._report is not None:
+            self._report(activity)
+
+
+def _copy(error: ProviderCommandError | None) -> ProviderCommandError:
+    assert error is not None
+    return ProviderCommandError(str(error), timed_out=error.timed_out)
+
 
 def create_provider_runner(
     root: Path,
     cancellation: ProviderCancellation,
     command_timeout: float = DEFAULT_PROVIDER_COMMAND_TIMEOUT,
     *,
+    report: Callable[[ProviderActivity], None] | None = None,
     owns_process_tree: bool = True,
 ) -> ProviderRunner:
-    """Create one supervised command runner confined to ``root``."""
+    """Create one supervised command runner confined to ``root``.
+
+    ``report`` receives the request's activity as its commands move between
+    the download limit and the build budget.
+    """
     return _SupervisedProviderRunner(
         root,
         cancellation,
         command_timeout,
+        report=report,
         owns_process_tree=owns_process_tree,
     )
