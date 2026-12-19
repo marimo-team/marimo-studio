@@ -6,13 +6,16 @@ import json
 import math
 import os
 import sys
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib.machinery import PathFinder
 from importlib.metadata import EntryPoint
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TypeVar, cast
+from time import monotonic
+from typing import TypeVar, cast, get_args
 
 from marimo_studio._filesystem.errors import (
     ConcurrentChangeError,
@@ -20,6 +23,12 @@ from marimo_studio._filesystem.errors import (
     UnsafePathError,
 )
 from marimo_studio._filesystem.files import FileTree
+from marimo_studio._processes.cancellation import (
+    ProviderActivity,
+    ProviderOperationControl,
+    current_provider_operation,
+)
+from marimo_studio._processes.provider_runner import PROVIDER_DOWNLOAD_TIMEOUT
 from marimo_studio._processes.supervisor import ProcessCleanupError, ProcessSupervisor
 from marimo_studio._processes.tools import tool_environment
 from marimo_studio.view_providers import (
@@ -38,6 +47,7 @@ from marimo_studio.view_providers import (
 )
 
 from .codec import (
+    ACTIVITY_LOG,
     LAUNCHER_PROCESS_ENV,
     availability_from_payload,
     build_result_from_payload,
@@ -56,6 +66,9 @@ from .codec import (
 _RESULT_LIMIT = 16 * 1024 * 1024
 _REQUEST_LIMIT = 128 * 1024 * 1024
 _PROVIDER_OPERATION_OVERHEAD = 10.0
+_ACTIVITY_POLL = 0.2
+_ACTIVITY_READ_LIMIT = 64 * 1024
+_ACTIVITIES = frozenset(get_args(ProviderActivity))
 _PROJECTION_AUTHORIZATION_ENV = "_MARIMO_STUDIO_PROJECTION_AUTHORIZATION_KEY"
 DEFAULT_PROVIDER_EXTENSION_TIMEOUT = 10.0
 _Decoded = TypeVar("_Decoded")
@@ -108,7 +121,7 @@ def inspect_in_provider_process(
         _run_provider_process(
             payload,
             request.cancellation,
-            _operation_timeout(request.command_timeout),
+            _command_limit(request.command_timeout),
         )
     )
 
@@ -138,7 +151,7 @@ def build_in_provider_process(
         _run_provider_process(
             payload,
             request.cancellation,
-            _operation_timeout(request.command_timeout),
+            _command_limit(request.command_timeout),
         )
     )
 
@@ -165,7 +178,7 @@ def render_in_provider_process(
         _run_provider_process(
             payload,
             request.cancellation,
-            _operation_timeout(request.command_timeout),
+            _command_limit(request.command_timeout),
         )
     )
 
@@ -184,7 +197,7 @@ def describe_in_provider_process(
                 "request": {},
             },
             cancellation,
-            timeout,
+            _TimeLimit(timeout),
         )
     )
 
@@ -203,7 +216,7 @@ def availability_in_provider_process(
                 "request": {},
             },
             cancellation,
-            timeout,
+            _TimeLimit(timeout),
         )
     )
 
@@ -222,7 +235,7 @@ def starters_in_provider_process(
                 "request": {},
             },
             cancellation,
-            timeout,
+            _TimeLimit(timeout),
         )
     )
 
@@ -245,19 +258,62 @@ def create_in_provider_process(
             },
         },
         cancellation,
-        timeout,
+        _TimeLimit(timeout),
         decoder=starter_plan_from_payload,
     )
     return cast(StarterPlan, value)
 
 
-def _operation_timeout(command_timeout: float) -> float:
+class _TimeLimit:
+    """The time one provider operation may take, from its creation on.
+
+    The worker's runner stops commands that outlast the build budget or the
+    download limit. This stops a worker that hangs in the provider's own code.
+    Time while the worker reports `downloading` spends `downloads`, for an
+    operation that has any, and all other time spends `timeout`. The operation
+    ends once either runs out.
+    """
+
+    def __init__(self, timeout: float, downloads: float = 0.0) -> None:
+        self._limits = {False: timeout, True: downloads}
+        self._left = dict(self._limits)
+        self._downloading = False
+        self._since = monotonic()
+        # The relay reports the activity while the launcher waits.
+        self._lock = threading.Lock()
+
+    def report(self, activity: ProviderActivity) -> None:
+        with self._lock:
+            self._charge()
+            self._downloading = activity == "downloading" and self._limits[True] > 0
+
+    def ran_out(self) -> bool:
+        with self._lock:
+            self._charge()
+            return self._left[self._downloading] <= 0
+
+    @property
+    def message(self) -> str:
+        limit = f"{self._limits[self._downloading]:g} second limit"
+        if self._downloading:
+            return f"Provider downloads ran past their {limit}"
+        return f"Provider operation exceeded its {limit}"
+
+    def _charge(self) -> None:
+        now = monotonic()
+        self._left[self._downloading] -= now - self._since
+        self._since = now
+
+
+def _command_limit(command_timeout: float) -> _TimeLimit:
+    """The limit of an operation whose commands share `command_timeout`, with
+    room for the worker to start, stop a command, and answer."""
     timeout = command_timeout + _PROVIDER_OPERATION_OVERHEAD
     if not math.isfinite(timeout):
         raise ProviderOperationError(
             "Provider command timeout leaves no room for operation cleanup"
         )
-    return timeout
+    return _TimeLimit(timeout, PROVIDER_DOWNLOAD_TIMEOUT + _PROVIDER_OPERATION_OVERHEAD)
 
 
 def _provider_environment() -> dict[str, str]:
@@ -307,7 +363,7 @@ def _write_request(path: Path, payload: dict[str, object]) -> None:
 def _run_provider_process(
     payload: dict[str, object],
     cancellation: ProviderCancellation,
-    timeout: float,
+    limit: _TimeLimit,
     *,
     decoder: Callable[[object, Path], _Decoded] | None = None,
 ) -> object | _Decoded:
@@ -327,19 +383,22 @@ def _run_provider_process(
                 environment.pop("PYTHONPATH", ""), provider["entry_point"]
             )
             try:
-                completed = supervisor.run(
-                    [
-                        sys.executable,
-                        "-m",
-                        "marimo_studio._providers.host.operations.worker",
-                        str(request_path),
-                        str(response_path),
-                        *paths,
-                    ],
-                    timeout,
-                    cwd=root,
-                    env=environment,
-                )
+                with _relay_activity(
+                    root / ACTIVITY_LOG, limit, current_provider_operation()
+                ):
+                    completed = supervisor.run(
+                        [
+                            sys.executable,
+                            "-m",
+                            "marimo_studio._providers.host.operations.worker",
+                            str(request_path),
+                            str(response_path),
+                            *paths,
+                        ],
+                        limit.ran_out,
+                        cwd=root,
+                        env=environment,
+                    )
             except (OSError, ProcessCleanupError) as error:
                 if cancellation.cancelled:
                     raise ProviderOperationCancelled(
@@ -349,9 +408,7 @@ def _run_provider_process(
             if cancellation.cancelled:
                 raise ProviderOperationCancelled("Provider operation was cancelled")
             if completed.timed_out:
-                raise ProviderOperationError(
-                    f"Provider operation exceeded its {timeout:g} second limit"
-                )
+                raise ProviderOperationError(limit.message)
             if completed.output_too_large:
                 raise ProviderOperationError(
                     "Provider operation produced too much output"
@@ -393,6 +450,48 @@ def _run_provider_process(
             return decoded
     finally:
         unregister()
+
+
+@contextmanager
+def _relay_activity(
+    log: Path, limit: _TimeLimit, operation: ProviderOperationControl | None
+) -> Generator[None]:
+    """Report each activity the worker appends to `log` to `limit` and
+    `operation`, in order, while the worker runs and once more after it exits."""
+    stopped = threading.Event()
+    read = 0
+
+    def relay() -> None:
+        nonlocal read
+        try:
+            with log.open("rb") as stream:
+                stream.seek(read)
+                # Provider code can write to the log, so each poll reads a
+                # bounded tail of it.
+                chunk = stream.read(_ACTIVITY_READ_LIMIT)
+        except OSError:
+            return
+        complete = chunk[: chunk.rfind(b"\n") + 1]
+        read += len(complete)
+        for line in complete.decode(errors="replace").splitlines():
+            if line in _ACTIVITIES:
+                activity = cast(ProviderActivity, line)
+                limit.report(activity)
+                if operation is not None:
+                    operation.report(activity)
+
+    def poll() -> None:
+        while not stopped.wait(_ACTIVITY_POLL):
+            relay()
+
+    poller = threading.Thread(target=poll, name="studio-provider-activity")
+    poller.start()
+    try:
+        yield
+    finally:
+        stopped.set()
+        poller.join()
+        relay()
 
 
 def _read_response(path: Path) -> bytes:

@@ -136,6 +136,7 @@ def install_dependencies(
         operation="install locked dependencies",
         execution=execution,
         network_environment=True,
+        downloads=True,
     )
     if diagnostic is not None:
         return diagnostic

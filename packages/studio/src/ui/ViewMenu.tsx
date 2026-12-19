@@ -229,7 +229,11 @@ export const ViewMenu = ({
                   title={view.revision ?? "Not published"}
                 >
                   <span>{view.provider}</span>{" "}
-                  <span className="studio-view-build">{BUILD_LABELS[build.kind]}</span>{" "}
+                  <span className="studio-view-build">
+                    {build.kind === "running" && build.activity === "downloading"
+                      ? "Downloading"
+                      : BUILD_LABELS[build.kind]}
+                  </span>{" "}
                   <span className="studio-visually-hidden">{view.revision ?? "Not published"}</span>
                 </span>
               </button>

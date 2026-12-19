@@ -94,13 +94,19 @@ class ProviderCommandResult:
 
 
 class ProviderRunner(Protocol):
-    """Run child commands inside one view snapshot with cancellation."""
+    """Run child commands inside one view snapshot with cancellation.
+
+    A command with ``downloads=True`` fetches dependencies into a cache that
+    later requests reuse. It spends the request's download limit, and every
+    other command spends the request's ``command_timeout``.
+    """
 
     def run(
         self,
         command: Sequence[str],
         *,
         cwd: Path,
-        timeout: float = 120.0,
+        timeout: float | None = None,
         environment: Mapping[str, str] | None = None,
+        downloads: bool = False,
     ) -> ProviderCommandResult: ...

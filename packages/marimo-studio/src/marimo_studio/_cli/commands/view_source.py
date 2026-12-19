@@ -10,7 +10,12 @@ from typing import BinaryIO, cast
 
 import click
 
-from marimo_studio._cli.diagnostics import json_option, run_in_environment
+from marimo_studio._cli.activity import provider_downloads
+from marimo_studio._cli.diagnostics import (
+    diagnostics,
+    json_option,
+    run_in_environment,
+)
 from marimo_studio._cli.environment import (
     EnvironmentTarget,
     provider_bootstrap_required,
@@ -82,7 +87,10 @@ def build(notebook: Path | None, view: str, profile: str, json_output: bool) -> 
     """Build a view's page. `open`, `serve`, and `export` build as needed."""
     path = resolve_workspace(notebook)
     _bootstrap_provider_environment(resolve_environment_target(notebook, path))
-    result = asyncio.run(build_view(path, view, profile=cast(BuildProfile, profile)))
+    with provider_downloads(diagnostics(), view):
+        result = asyncio.run(
+            build_view(path, view, profile=cast(BuildProfile, profile))
+        )
     if json_output:
         echo_json(result.to_dict())
         return

@@ -122,8 +122,15 @@ export const BuildOutcome = Schema.Union([BuildSucceeded, BuildFailed]).annotate
   identifier: "BuildOutcome",
 });
 
+export const BuildActivity = Schema.Literals(["building", "downloading"]).annotate({
+  description:
+    "What a running build spends its time on. `downloading` while its\nprovider fetches the dependencies it keeps for later builds, under a\nlimit of its own, and `building` otherwise.\n",
+  identifier: "BuildActivity",
+});
+
 export const BuildRunning = Schema.Struct({
   status: Schema.Literal("running"),
+  activity: BuildActivity,
 }).annotate({ identifier: "BuildRunning" });
 
 export const BuildCompleted = Schema.Struct({

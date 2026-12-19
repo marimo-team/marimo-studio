@@ -170,7 +170,7 @@ export const build = (state: State, name: string): Build | undefined =>
 /** Where a view's latest build is, as the shell reports it. */
 export type BuildStatus =
   | { readonly kind: "unbuilt" }
-  | { readonly kind: "running" }
+  | { readonly kind: "running"; readonly activity: typeof Api.BuildActivity.Type }
   | { readonly kind: "succeeded"; readonly diagnostics: ReadonlyArray<Diagnostic> }
   | { readonly kind: "failed"; readonly diagnostics: ReadonlyArray<Diagnostic> }
   /** The view's project folder was removed from disk. */
@@ -185,7 +185,7 @@ export function buildStatus(build: Build | undefined): BuildStatus {
   }
   const state = build.state;
   if (state.status === "running") {
-    return { kind: "running" };
+    return { kind: "running", activity: state.activity };
   }
   if (state.diagnostics.some(({ code }) => code === VIEW_PROJECT_MISSING)) {
     return { kind: "removed", diagnostics: state.diagnostics };

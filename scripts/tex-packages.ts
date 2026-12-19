@@ -1,8 +1,8 @@
 /**
  * Download the TeX packages the repository's LaTeX documents use into
  * Tectonic's cache. Tectonic fetches each package on a document's first
- * compile, which can outlast a LaTeX view's 120 second build budget and its 60
- * second render deadline. This compiles the LaTeX starter's packages and every
+ * compile, which can outlast a LaTeX view's download limit on a slow link and
+ * the 60 second render deadline of the provider tests. This compiles the LaTeX starter's packages and every
  * example LaTeX view once, without a time limit, through `pixi run`, which
  * provides Tectonic. `TECTONIC_CACHE_DIR` selects the cache directory.
  *

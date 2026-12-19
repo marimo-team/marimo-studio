@@ -196,8 +196,8 @@ in print.
 ## Write the document
 
 Use any LaTeX class and package. Tectonic downloads the packages a document
-uses on its first compile and keeps them, so that compile needs network
-access and can outlast a build, which then reports `latex-compile-unfinished`.
+uses on its first compile and keeps them, so that build needs network access.
+A build that runs out of its download limit reports `provider-download-limit`.
 Build the view again to continue, or run `tectonic -X compile main.tex` once in
 this folder to download the packages without a time limit. Add images,
 bibliographies, classes, and more `.tex` files to this project. Every file here

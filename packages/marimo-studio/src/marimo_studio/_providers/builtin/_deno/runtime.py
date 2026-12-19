@@ -108,13 +108,17 @@ class DenoExecution:
         timeout: float | None = None,
         environment: Mapping[str, str] | None = None,
         network_environment: bool = False,
+        downloads: bool = False,
     ) -> ProviderCommandResult:
+        """Run Deno with `arguments`. `downloads` marks a command that only
+        fetches dependencies into the provider cache."""
         return self._run(
             tuple(arguments),
             cwd=cwd,
             timeout=timeout,
             environment=environment,
             network_environment=network_environment,
+            downloads=downloads,
         )
 
     def _run(
@@ -125,6 +129,7 @@ class DenoExecution:
         timeout: float | None,
         environment: Mapping[str, str] | None,
         network_environment: bool,
+        downloads: bool,
     ) -> ProviderCommandResult:
         working_directory = cwd.resolve()
         try:
@@ -147,19 +152,13 @@ class DenoExecution:
         if environment is not None:
             child_environment.update(environment)
         try:
-            if timeout is None:
-                completed = self._runner.run(
-                    [self._binary, *arguments],
-                    cwd=working_directory,
-                    environment=child_environment,
-                )
-            else:
-                completed = self._runner.run(
-                    [self._binary, *arguments],
-                    timeout=timeout,
-                    cwd=working_directory,
-                    environment=child_environment,
-                )
+            completed = self._runner.run(
+                [self._binary, *arguments],
+                timeout=timeout,
+                cwd=working_directory,
+                environment=child_environment,
+                downloads=downloads,
+            )
         except ProviderCommandError as error:
             raise DenoExecutionError(str(error)) from error
         if self._cancellation.cancelled:
