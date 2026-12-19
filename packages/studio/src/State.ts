@@ -94,13 +94,20 @@ export const views = (state: State): ReadonlyArray<View> =>
   [...state.views.values()].toSorted((a, b) => a.name.localeCompare(b.name));
 
 /**
- * The view the shell shows: `chosen` while it exists, else the default view,
- * else the first view by name. Null for a notebook without views.
+ * The view the shell shows: the first of `preferred` that exists, else the
+ * default view, else the first view by name. Null for a notebook without
+ * views.
  */
-export function shown(state: State, chosen: string | null): View | null {
+export function shown(state: State, ...preferred: ReadonlyArray<string | null>): View | null {
   const named = (name: string | null | undefined) =>
     name === null || name === undefined ? undefined : state.views.get(name);
-  return named(chosen) ?? named(state.workspace?.default_view) ?? views(state)[0] ?? null;
+  for (const name of preferred) {
+    const view = named(name);
+    if (view !== undefined) {
+      return view;
+    }
+  }
+  return named(state.workspace?.default_view) ?? views(state)[0] ?? null;
 }
 
 /** The documents of view `name`, in the order the stream listed them. */
@@ -125,6 +132,11 @@ export function sourceDocuments(
     ...[...held.values()].filter(({ view, path }) => view === name && !paths.has(path)),
   ];
 }
+
+/** The document a view's Source pane opens first: its first editable page source. */
+export const firstDocument = (documents: ReadonlyArray<Document>): Document | undefined =>
+  documents.find((document) => document.path !== "view.toml" && document.access === "edit") ??
+  documents[0];
 
 /**
  * `held` after the model of the document at `path` in view `name` changes:

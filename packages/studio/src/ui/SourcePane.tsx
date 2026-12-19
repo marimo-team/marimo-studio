@@ -46,13 +46,6 @@ const revealTab = (tab: HTMLElement): void => {
   }
 };
 
-/** The document a view's Source pane opens first: its first editable page source. */
-export const firstDocument = (
-  documents: ReadonlyArray<State.Document>,
-): State.Document | undefined =>
-  documents.find((document) => document.path !== "view.toml" && document.access === "edit") ??
-  documents[0];
-
 const tabFor = (paths: ReadonlyArray<string>, current: string, key: string): string | undefined => {
   const index = paths.indexOf(current);
   if (index < 0) {
@@ -365,15 +358,8 @@ export const SourcePane = ({
   const listed = new Set<string>(State.documents(records, view.name).map(({ path }) => path));
   const [chosen, choose] = useAtom(shell.tab(view.name));
   const openLocation = useOpenLocation(view.name);
-  const active = documents.find((document) => document.path === chosen) ?? firstDocument(documents);
-  // The pane keeps showing the document it opened until the author picks
-  // another, so a file another writer adds or renames moves nobody.
-  const shownPath = active?.path ?? null;
-  useEffect(() => {
-    if (chosen === null && shownPath !== null) {
-      choose(shownPath);
-    }
-  }, [choose, chosen, shownPath]);
+  const active =
+    documents.find((document) => document.path === chosen) ?? State.firstDocument(documents);
   const status = State.buildStatus(State.build(records, view.name));
   const [diagnostic] =
     active === undefined ? State.diagnostics(status) : State.diagnostics(status, active.path);

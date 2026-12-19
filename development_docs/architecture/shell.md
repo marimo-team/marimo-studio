@@ -36,9 +36,12 @@ is hidden.
 
 `open` prints a Studio link whose launch key the `/open` page redeems for a
 cookie on the Studio origin. The shell then follows the workspace stream.
-The shell shows the view in `?view=`, else the view it showed first, else
-the default view, so `marimo-studio view default` moves nobody who is
-already looking at a view. Selecting a view launches it: `view.launch`
+The shell shows the view in `?view=`, else the view it holds open, `opened`
+in `Shell.ts`. That is the default view when the workspace stream first lists
+a view, and the default view again once another writer removes it. The
+step that applies each change of the records keeps it, so
+`marimo-studio view default` moves nobody who is already looking at a
+view. Selecting a view launches it: `view.launch`
 returns a link with a fresh key
 on the view's origin, and the preview frame opens it. The shell document's
 `frame-src` admits `http://127.0.0.1:*` and `http://localhost:*`, since a view created after the
@@ -59,7 +62,8 @@ A concurrent change answers `412` with the current document for comparison.
 first, Studio keeps the draft and shows the new comparison.
 
 Code keeps showing the document it opened until the author picks another
-tab. A document with unsaved edits, a write in flight, or a conflict keeps
+tab. `Shell.tab(view)` holds that document's path from the step that first
+lists one. A document with unsaved edits, a write in flight, or a conflict keeps
 its tab when another writer removes or renames its file. `Shell.held` keeps
 the last record of each such document, the tab reads **Removed from disk**,
 and the draft stays until the author discards it. A version from disk
