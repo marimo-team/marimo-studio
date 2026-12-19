@@ -6,9 +6,11 @@ import os
 import secrets
 import signal
 import subprocess
+import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
+from dataclasses import dataclass
 from typing import Any, Protocol, cast
 
 TERMINATION_TIMEOUT = 2.0
@@ -55,6 +57,7 @@ def create_process_owner(
         launch_environment,
         owner_token=owner_token,
         group_token=group_token,
+        launched=_task_counters(),
     )
 
 
@@ -112,10 +115,12 @@ class _PosixProcessOwner(_ProcessOwnerBase):
         *,
         owner_token: str | None,
         group_token: str,
+        launched: _TaskCounters | None = None,
     ) -> None:
         super().__init__(launch_environment)
         self._owner_token = owner_token
         self._group_token = group_token
+        self._launched = launched
 
     def terminate(self) -> None:
         process = self._attached_process()
@@ -134,11 +139,12 @@ class _PosixProcessOwner(_ProcessOwnerBase):
             raise group_error
 
     def owns_process_group(self, group: int) -> bool:
-        """Return whether ``group`` has live members this owner launched.
+        """Return whether ``group`` is this owner's to signal.
 
-        An unreaped leader proves the group is this owner's, so descendants
-        that cleared their environment are covered. After the leader is
-        reaped, every live member must carry this owner's nonce.
+        An unreaped leader proves the group is this owner's without listing
+        processes, so descendants that cleared their environment are covered.
+        After the leader is reaped, the group must have live members, and
+        every one must carry this owner's nonce.
         """
         try:
             import psutil
@@ -146,13 +152,13 @@ class _PosixProcessOwner(_ProcessOwnerBase):
             raise OSError(
                 "Process group verification requires the installed psutil runtime."
             ) from error
+        if self._leader_holds_group(psutil, group):
+            return True
         owner = os.getuid() if hasattr(os, "getuid") else None
         for _attempt in range(3):
             processes = _live_process_group_members(psutil, group)
             if processes is None or not processes:
                 return False
-            if self._leader_holds_group(psutil, group):
-                return True
             matches = [
                 _process_matches_token(
                     psutil,
@@ -247,8 +253,14 @@ class _PosixProcessOwner(_ProcessOwnerBase):
 
     def _matching_detached_processes(self, psutil: Any) -> list[Any]:
         owner = os.getuid() if hasattr(os, "getuid") else None
+        created = self._created_since_launch()
+        processes = (
+            psutil.process_iter(("pid", "uids"))
+            if created is None
+            else _processes(psutil, created)
+        )
         matches = []
-        for process in psutil.process_iter(("pid", "uids")):
+        for process in processes:
             match = _process_matches_token(
                 psutil,
                 process,
@@ -259,6 +271,101 @@ class _PosixProcessOwner(_ProcessOwnerBase):
             if match:
                 matches.append(process)
         return matches
+
+    def _created_since_launch(self) -> list[int] | None:
+        """Return the PIDs Linux assigned since this owner's launch.
+
+        A process that carries the owner nonce descends from the launched
+        process, so it was created after the launch. Linux assigns the PIDs of
+        a namespace in increasing order and wraps at ``pid_max``, so its PID
+        lies after the namespace's last PID at launch and at most its last PID
+        now. Each new task moves the allocator one PID, plus one for each PID
+        in use that it skips. A task keeps at most three PIDs in use, its
+        own, its process group's, and its session's, and the tasks alive
+        during the command are at most those alive at launch plus the new
+        ones. Fewer than ``(cycle - 3 * tasks) / 4`` new tasks therefore
+        cannot carry the allocator around past the launch position.
+
+        Returns None, so the caller lists every process, where Linux offers
+        no counters, where ``/proc`` numbers another PID namespace, or where
+        the launched process falls outside the range the counters report.
+        """
+        launched = self._launched
+        process = self._process
+        if launched is None or process is None:
+            return None
+        now = _task_counters()
+        if now is None:
+            return None
+        pid_max = launched.pid_max
+        forks = now.forks - launched.forks
+        # PIDs below 300 return to use only after the first wrap.
+        cycle = pid_max - 300
+        if forks < 1 or 4 * forks + 3 * launched.tasks >= cycle:
+            return None
+        span = (now.last_pid - launched.last_pid) % pid_max
+
+        def created(pid: int) -> bool:
+            return 0 < (pid - launched.last_pid) % pid_max <= span
+
+        if not created(process.pid):
+            return None
+        try:
+            names = os.listdir("/proc")
+        except OSError:
+            return None
+        return [int(name) for name in names if name.isdigit() and created(int(name))]
+
+
+@dataclass(frozen=True)
+class _TaskCounters:
+    """Linux's task counters, from ``/proc/loadavg`` and ``/proc/stat``."""
+
+    last_pid: int
+    """The PID this PID namespace assigned last."""
+    tasks: int
+    """The tasks that exist on the machine."""
+    forks: int
+    """The tasks the machine has created since boot."""
+    pid_max: int
+
+
+def _task_counters() -> _TaskCounters | None:
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        # A /proc mounted for another PID namespace numbers other processes.
+        if os.readlink("/proc/self") != str(os.getpid()):
+            return None
+        with open("/proc/loadavg", "rb") as stream:
+            load = stream.read().split()
+        with open("/proc/stat", "rb") as stream:
+            forks = next(
+                int(line.split()[1])
+                for line in stream
+                if line.startswith(b"processes ")
+            )
+        with open("/proc/sys/kernel/pid_max", "rb") as stream:
+            pid_max = int(stream.read())
+        return _TaskCounters(
+            last_pid=int(load[4]),
+            tasks=int(load[3].split(b"/")[1]),
+            forks=forks,
+            pid_max=pid_max,
+        )
+    except (OSError, ValueError, IndexError, StopIteration):
+        return None
+
+
+def _processes(psutil: Any, pids: Iterable[int]) -> Iterable[Any]:
+    """Yield the processes ``pids`` name, with the fields ``process_iter`` reads."""
+    for pid in pids:
+        try:
+            process = psutil.Process(pid)
+            process.info = process.as_dict(attrs=["pid", "uids"])
+        except psutil.Error:
+            continue
+        yield process
 
 
 class _WindowsProcessOwner(_ProcessOwnerBase):
@@ -432,23 +539,39 @@ def _wait_for_process_group_exit(
     process: subprocess.Popen[bytes],
     timeout: float,
 ) -> bool:
+    """Wait until no process of ``process``'s group runs.
+
+    The leader is reaped once it exits. Its group ID then stays assigned only
+    while another member exists, so a signal probe answers for the whole group
+    without listing processes. Members that exited and wait for a parent to
+    reap them keep the probe succeeding, so ``ps`` decides that case at
+    growing intervals. Darwin answers the probe with ``EPERM`` for such
+    members, and ``ps`` decides at once.
+    """
     if _KILL_PROCESS_GROUP is None:
         return process.poll() is not None
     deadline = time.monotonic() + timeout
+    probes = 0
     while True:
-        try:
-            _KILL_PROCESS_GROUP(process.pid, 0)
-        except ProcessLookupError:
-            return True
-        except PermissionError:
-            if _process_group_has_live_members(process.pid) is False:
+        if process.poll() is not None:
+            probes += 1
+            try:
+                _KILL_PROCESS_GROUP(process.pid, 0)
+            except ProcessLookupError:
                 return True
-        else:
-            if _process_group_has_live_members(process.pid) is False:
-                return True
+            except PermissionError:
+                if _process_group_has_live_members(process.pid) is False:
+                    return True
+            else:
+                if (
+                    probes >= 4
+                    and probes & (probes - 1) == 0
+                    and _process_group_has_live_members(process.pid) is False
+                ):
+                    return True
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            return False
+            return _process_group_has_live_members(process.pid) is False
         time.sleep(min(0.01, remaining))
 
 
