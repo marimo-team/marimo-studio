@@ -209,6 +209,11 @@ class DevelopmentLoop(PortalMachine):
         return function(*args)
 
     async def run_provider_operation(self, operation: Any, **_kwargs: Any) -> Any:
+        if operation.func != self.build_sync:
+            # Inspections run as provider operations too, which, unlike a
+            # worker thread, stop when their caller is cancelled.
+            await self.gate(shield=False)
+            return operation()
         (project,) = operation.args
         self.building[project.name] += 1
         if self.building[project.name] > 1:

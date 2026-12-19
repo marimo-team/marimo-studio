@@ -53,7 +53,9 @@ pnpm bootstrap                 # Prepare the workspace and browser assets
 4. `pnpm install --frozen-lockfile`, `pnpm build`, and Playwright Chromium
    installation.
 
-Re-run `pnpm bootstrap` after `marimo` changes in `package.json`. See
+Re-run `pnpm bootstrap` after `marimo` changes in `package.json`. Root
+scripts warn when `node_modules` no longer matches `pnpm-lock.yaml`. Run
+`pnpm install` then, or `pnpm bootstrap` when `marimo` changed. See
 [Upstream relationship](upstream.md) for what reads the checkout and where
 [marimo-export](https://github.com/marimo-team/marimo-export) comes from.
 

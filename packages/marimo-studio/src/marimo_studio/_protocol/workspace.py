@@ -64,6 +64,14 @@ class BooleanSetting(Struct, frozen=True, tag_field="kind", tag="boolean"):
     label: str
 
 
+BuildActivity: TypeAlias = Annotated[
+    Literal["building", "downloading"],
+    Meta(
+        description="What a running build spends its time on. `downloading` while its\nprovider fetches the dependencies it keeps for later builds, under a\nlimit of its own, and `building` otherwise.\n"
+    ),
+]
+
+
 class BuildFailed(Struct, frozen=True, tag_field="kind", tag="failed"):
     pass
 
@@ -84,7 +92,7 @@ else:
 
 
 class BuildRunning(Struct, frozen=True, tag_field="status", tag="running"):
-    pass
+    activity: BuildActivity
 
 
 if TYPE_CHECKING:

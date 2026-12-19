@@ -540,6 +540,7 @@ class ViteProvider(ReportProvider):
             [deno, "install", "--frozen"],
             cwd=work,
             environment={**os.environ, **cache},
+            downloads=True,
         )
         check("deno install", result)
 
@@ -590,10 +591,12 @@ provider = ViteProvider()
 
 `DENO_DIR` keeps Deno's downloads in `request.cache_root`, which every view
 of the provider shares, so only the first build downloads Vite and Lit.
-`request.runner.run()` stops a command when Studio cancels the build, and all
-commands in one build share a 120-second budget. `check()` turns a nonzero exit
-into a `ProviderError` that `marimo-studio view build` prints with the end of
-the command's error output.
+`downloads=True` marks `deno install` as a download command. It runs under a
+600 second download limit while the shell shows **Downloading dependencies**,
+and Vite keeps the whole 120 second build budget. `request.runner.run()` stops
+a command when Studio cancels the build. `check()` turns a nonzero exit into a
+`ProviderError` that `marimo-studio view build` prints with the end of the
+command's error output.
 
 ### Sandbox the build
 

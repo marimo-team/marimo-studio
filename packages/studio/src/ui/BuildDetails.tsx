@@ -17,12 +17,13 @@ import { useDisclosureMenu } from "./useDisclosureMenu.ts";
 const DISPLAY = {
   unbuilt: { phase: "unbuilt", label: "Not built", icon: CircleDashedIcon },
   running: { phase: "building", label: "Building", icon: LoaderCircleIcon },
+  downloading: { phase: "building", label: "Downloading dependencies", icon: LoaderCircleIcon },
   failed: { phase: "failed", label: "Build failed", icon: CircleXIcon },
   removed: { phase: "failed", label: "Removed from disk", icon: CircleXIcon },
   succeeded: { phase: "published", label: "Up to date", icon: CircleCheckIcon },
   problems: { phase: "warning", label: "Published with problems", icon: CircleAlertIcon },
 } as const satisfies Record<
-  State.BuildStatus["kind"] | "problems",
+  State.BuildStatus["kind"] | "downloading" | "problems",
   { readonly phase: string; readonly label: string; readonly icon: LucideIcon }
 >;
 
@@ -42,6 +43,11 @@ export const relationship = (
         ? "The view's folder was removed. Preview still shows its last successful version."
         : "The view's folder was removed.";
     case "running":
+      if (status.activity === "downloading") {
+        return published
+          ? "Preview stays available while the provider downloads dependencies. Studio keeps them for later builds."
+          : "The provider is downloading dependencies for the first preview. Studio keeps them for later builds.";
+      }
       return published
         ? "Preview stays available while the update builds."
         : "Studio is building the view's first preview.";
@@ -66,6 +72,9 @@ export const buildLabel = (status: State.BuildStatus, published: boolean, proble
 
 // A view published before this Studio started has a revision and no build yet.
 const shownKind = (status: State.BuildStatus, published: boolean, problems: number) => {
+  if (status.kind === "running" && status.activity === "downloading") {
+    return "downloading";
+  }
   const kind = status.kind === "unbuilt" && published ? "succeeded" : status.kind;
   return kind === "succeeded" && (problems > 0 || State.diagnostics(status).length > 0)
     ? "problems"

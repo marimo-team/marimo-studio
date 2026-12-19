@@ -8,14 +8,17 @@ import signal
 import sys
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from importlib.machinery import ModuleSpec, SourceFileLoader
 from importlib.metadata import EntryPoint
 from pathlib import Path, PurePosixPath
 from types import CodeType, ModuleType
 from typing import cast
 
-from marimo_studio._processes.cancellation import provider_cancellation
+from marimo_studio._processes.cancellation import (
+    ProviderActivity,
+    provider_cancellation,
+)
 from marimo_studio._processes.operation import ProviderCommandError
 from marimo_studio._processes.provider_runner import create_provider_runner
 from marimo_studio._providers.host.conformance import (
@@ -43,6 +46,7 @@ from marimo_studio.view_providers import (
 )
 
 from .codec import (
+    ACTIVITY_LOG,
     LAUNCHER_PROCESS_ENV,
     availability_payload,
     build_result_payload,
@@ -152,10 +156,22 @@ def _load_provider(
     )
 
 
+_Report = Callable[[ProviderActivity], None]
+
+
+def _activity_log(path: Path) -> _Report:
+    def report(activity: ProviderActivity) -> None:
+        with path.open("a", encoding="utf-8") as log:
+            log.write(f"{activity}\n")
+
+    return report
+
+
 def _invoke(
     payload: object,
     transfer_root: Path,
     cancellation: ProviderCancellation,
+    report: _Report,
 ) -> object:
     root = _record(payload, {"schema", "operation", "provider", "request"}, "request")
     if root["schema"] != 1:
@@ -206,15 +222,15 @@ def _invoke(
         return starter_plan_payload(plan, transfer_root)
     if operation == "inspect":
         return inspection_payload(
-            _inspect(implementation, conformance, request_data, cancellation)
+            _inspect(implementation, conformance, request_data, cancellation, report)
         )
     if operation == "build":
         return build_result_payload(
-            _build(implementation, conformance, request_data, cancellation)
+            _build(implementation, conformance, request_data, cancellation, report)
         )
     if operation == "render":
         return render_result_payload(
-            _render(implementation, conformance, request_data, cancellation)
+            _render(implementation, conformance, request_data, cancellation, report)
         )
     raise ValueError("Provider operation is unsupported")
 
@@ -224,6 +240,7 @@ def _inspect(
     conformance: ProviderConformance,
     value: object,
     cancellation: ProviderCancellation,
+    report: _Report,
 ) -> ProjectInspection:
     data = _record(value, {"project", "cache_root", "command_timeout"}, "inspection")
     project = project_from_payload(data["project"])
@@ -235,6 +252,7 @@ def _inspect(
                 project.root,
                 cancellation,
                 timeout,
+                report=report,
                 owns_process_tree=False,
             ),
             cancellation,
@@ -250,6 +268,7 @@ def _build(
     conformance: ProviderConformance,
     value: object,
     cancellation: ProviderCancellation,
+    report: _Report,
 ) -> BuildResult:
     data = _record(
         value,
@@ -288,6 +307,7 @@ def _build(
                 project.root,
                 cancellation,
                 timeout,
+                report=report,
                 owns_process_tree=False,
             ),
             timeout,
@@ -301,6 +321,7 @@ def _render(
     conformance: ProviderConformance,
     value: object,
     cancellation: ProviderCancellation,
+    report: _Report,
 ) -> RenderResult:
     data = _record(
         value,
@@ -333,6 +354,7 @@ def _render(
                 template_root,
                 cancellation,
                 timeout,
+                report=report,
                 owns_process_tree=False,
             ),
             timeout,
@@ -378,6 +400,7 @@ def main() -> int:
                 json.loads(request_path.read_text(encoding="utf-8")),
                 response_path.parent / "transfer",
                 cancellation,
+                _activity_log(response_path.parent / ACTIVITY_LOG),
             )
         response: dict[str, object] = {"schema": 1, "ok": True, "value": value}
     except BaseException as error:

@@ -87,7 +87,11 @@ allowBuilds:
   esbuild: true
 
 minimumReleaseAge: 20160
-verifyDepsBeforeRun: install
+# The workspace installs `vendor/host-protocol`, which `pnpm bootstrap` builds
+# before its own install. Installing before a script runs would fail in a fresh
+# clone and would record a stale vendored build after a marimo pin change, so
+# scripts only warn when `node_modules` is out of date.
+verifyDepsBeforeRun: warn
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
 onlyBuiltDependencies: []

@@ -75,6 +75,24 @@ core uses it: paths, limits, document identity, diagnostics, and sites.
 `_filesystem/budgets.py` bounds build inputs to 4,096 files, 64 MiB each, and
 512 MiB in all, and outputs to 4,096 files, 128 MiB each, and 1 GiB in all.
 
+### Command budgets
+
+`_processes/provider_runner.py` runs a request's commands one at a time
+within two budgets: a 600 second download limit for commands a provider marks
+with `downloads=True`, and `command_timeout` for every other command. Its
+`_state` names the budget of the running command and ends in `exhausted` once
+either budget runs out. The runner reports the request's activity to the
+`ProviderOperationControl` in `_processes/cancellation.py`, whose `activity`
+field moves between `building` and `downloading` and ends in
+`downloads-exhausted` or `build-exhausted`. An installed provider's worker
+appends each activity to a log beside its response, and the launcher relays
+the lines to the control. `observe_provider_activity` hands each operation an
+observer: `Development` turns it into the `activity` of a running build
+record, and `view build` and `view export` print `provider-downloading`.
+`_fail_build` in `_views/build.py` leads a failed build's diagnostics with
+`provider-download-limit` or `provider-build-limit` when the control ended
+exhausted.
+
 ### Provider environments
 
 A Studio command re-enters the environment that owns its target

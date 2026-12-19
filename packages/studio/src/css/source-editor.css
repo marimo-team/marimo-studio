@@ -164,7 +164,7 @@
 
 .studio-source-details-popover {
   left: auto;
-  max-width: calc(100vw - 1rem);
+  max-width: min(28rem, calc(100vw - 1rem));
   min-width: min(22rem, calc(100vw - 1rem));
   right: 0;
   width: max-content;
