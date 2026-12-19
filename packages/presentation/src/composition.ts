@@ -444,17 +444,8 @@ export function followRevisions(window: Window): void {
   ) {
     return;
   }
+  const reload = Revisions.keepScroll(window);
   viewStream().runFork(
-    Effect.scoped(
-      Effect.andThen(
-        Revisions.follow({ loaded, reload: () => Revisions.reloadKeepingScroll(window) }),
-        Effect.never,
-      ),
-    ),
+    Effect.scoped(Effect.andThen(Revisions.follow({ loaded, reload }), Effect.never)),
   );
-  const scroll = Revisions.takeScroll(window);
-  if (scroll !== null) {
-    Revisions.followRestoredPosition(window, scroll);
-    void readiness.ready().then(() => window.scrollTo(...scroll));
-  }
 }

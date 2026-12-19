@@ -108,10 +108,19 @@ Commands draw their `Idempotency-Key` from `SecureRandom` and keep it for a
 HTTP. `ViewStream.ts` follows
 `<root>/_studio/events` for render records and the view's revision, and
 `Revisions.ts` reloads a top-level page when its view publishes another
-revision. A reloaded page turns off the browser's scroll anchoring and
-scrolls back to its saved position each time its content resizes, until
-the person scrolls, so content that renders above the position after load
-leaves it in place.
+revision, and keeps the person's place across the reload and across
+Preview's frames. A place is the chain of elements that span the viewport's
+top edge, each found by its `id` or else by its index and tag, with the
+distance from its top to the edge. It is saved in session storage under the
+page's path. The next page holds the deepest of those elements that it
+still has at that distance, up to the element's height: it turns off the
+browser's scroll anchoring and scrolls to the place each time its body
+resizes, until the person scrolls. Any scroll the hold did not make, such
+as a wheel over a cell's own frame, is the person's. `previewScroll` holds
+the place saved now in each Preview frame, again when the frame shows, and
+saves the frame's own place once the frame is on screen and the person
+scrolls it. `keepScroll` holds the place a reloaded page's predecessor
+saved, and turns off the browser's own scroll restoration for that reload.
 
 `src/connection/Lifecycle.ts` holds each connection's lifecycle as one
 tagged state: `Connecting`, `Live`, `Idle` and `Stopped` for a live notebook
@@ -198,6 +207,6 @@ modules from `@marimo-studio/hosts` and `@marimo-studio/outputs`, which
 | One Lens dock, of the runtime the stream reports          | `packages/presentation/tests/dock-lifecycle.test.ts`, `lens-dock.test.ts`                                                        |
 | Selectors, host names, and accept lists match the gateway | `packages/protocol/tests/values/names.test.ts`                                                                                   |
 | Revision reloads                                          | `packages/presentation/tests/revisions.test.ts`                                                                                  |
-| A reload keeps the place a person scrolled to             | `apps/e2e/tests/shell.spec.ts`                                                                                                   |
+| A reload and a Preview frame keep the person's place      | `packages/presentation/tests/revisions.test.ts`, `preview-scroll-properties.test.ts`, `apps/e2e/tests/shell.spec.ts`             |
 | Cells, values, outputs, controls, reconnects in Chromium  | `apps/e2e/tests/cells.spec.ts`, `values.spec.ts`, `outputs.spec.ts`, `controls.spec.ts`, `reconnect.spec.ts`, `page-api.spec.ts` |
 | A page loses and recovers a site's host in Chromium       | `apps/e2e/tests/site.spec.ts`                                                                                                    |

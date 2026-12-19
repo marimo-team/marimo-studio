@@ -575,8 +575,13 @@ build runs in each:
 | Secure context   | A loopback address or HTTPS                                                                                                                      | `crypto.subtle` and `navigator.clipboard` are undefined over plain HTTP on another host |
 
 Under `marimo-studio open`, a view's page that is open on its own reloads when
-the view publishes a new revision, and keeps its scroll position. A page in the
-shell's Preview frame is replaced by Preview instead.
+the view publishes a new revision. A page in the shell's Preview frame is
+replaced by Preview instead. Either way the new page opens at the reader's
+place: the element at the top of the viewport, at the same distance into it.
+The page holds that element there while outputs above it render, until the
+reader scrolls. Studio finds the element again by its `id`, or else by its
+position among its parent's elements, so an `id` on each long section keeps
+the place when an edit adds elements before it.
 
 ## Render files with Python data {#render-files-from-notebook-results}
 
