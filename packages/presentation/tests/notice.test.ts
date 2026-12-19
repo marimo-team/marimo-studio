@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "vite-plus/test";
 import type { Diagnostic } from "../src/Readiness.ts";
 
 import { notice } from "../src/Notice.ts";
+import { Readiness } from "../src/Readiness.ts";
 
 const lost: Diagnostic = {
   code: "host-unavailable",
@@ -43,5 +44,30 @@ describe("the page's notice", () => {
     expect(document.querySelectorAll("[data-marimo-studio-notice]")).toHaveLength(1);
     expect(own.textContent).toBe(lost.message);
     expect(own.dataset.severity).toBe("warning");
+  });
+
+  test("shows a lost connection and an unrecorded setting in one element", async () => {
+    const root = document.createElement("html");
+    const readiness = new Readiness(root, notice(document));
+    const report = readiness.connect();
+    report("failed", lost);
+    readiness.unrecorded(true);
+    await Promise.resolve();
+
+    expect(document.querySelectorAll("[data-marimo-studio-notice]")).toHaveLength(1);
+    expect(
+      [...status()!.querySelectorAll("[data-marimo-diagnostic-code]")].map((line) =>
+        line.getAttribute("data-marimo-diagnostic-code"),
+      ),
+    ).toEqual(["host-unavailable", "state-unrecorded"]);
+    expect(readiness.diagnostics().map(({ code }) => code)).toEqual([
+      "host-unavailable",
+      "state-unrecorded",
+    ]);
+
+    readiness.unrecorded(false);
+    report("live", null);
+    await Promise.resolve();
+    expect(status()?.hidden).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { useAtom, useAtomSet } from "@effect/atom-react";
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { DatabaseIcon, PlusIcon } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 
@@ -13,7 +13,7 @@ import { NewView } from "./NewView.tsx";
 import { EditorBehind, NotebookPane } from "./NotebookPane.tsx";
 import { Panes, useGeometry } from "./Panes.tsx";
 import { PreviewPane } from "./PreviewPane.tsx";
-import { SourcePane } from "./SourcePane.tsx";
+import { SourcePane, useOpenLocation } from "./SourcePane.tsx";
 import { Sources } from "./Sources.tsx";
 import { ViewMenu } from "./ViewMenu.tsx";
 import { WorkspaceMenu } from "./WorkspaceMenu.tsx";
@@ -50,7 +50,7 @@ const ViewPreview = ({
 }) => {
   const shell = useShell();
   const choose = useAtomSet(shell.chosen);
-  const chooseTab = useAtomSet(shell.tab(view.name));
+  const openLocation = useOpenLocation(view.name);
   const showView = useCallback(
     (name: string) => {
       if (name !== view.name && State.views(records).some((item) => item.name === name)) {
@@ -63,13 +63,43 @@ const ViewPreview = ({
     <PreviewPane
       records={records}
       view={view}
-      onOpen={(path) => {
-        chooseTab(path);
+      onOpen={(location) => {
+        openLocation(location);
         onSource();
       }}
       onShow={showView}
       onControls={onControls}
     />
+  );
+};
+
+/**
+ * The view's build, what the notice of the page on screen in Preview says,
+ * and how many other problems that page reports.
+ */
+const ViewStatus = ({ view, build }: { view: State.View; build: State.BuildStatus }) => {
+  const shell = useShell();
+  const reported = useAtomValue(shell.page(view.name));
+  const notices = reported.filter(({ scope }) => scope === "runtime");
+  const problems = reported.length - notices.length;
+  const page = [
+    ...notices.map(({ message }) => message),
+    ...(problems === 0
+      ? []
+      : [`The page reports ${problems} ${problems === 1 ? "problem" : "problems"}`]),
+  ]
+    .map((part) => `. ${part.replace(/\.$/, "")}`)
+    .join("");
+  return (
+    <span
+      className="studio-visually-hidden"
+      data-state={build.kind}
+      role="status"
+      aria-label="View status"
+    >
+      {buildLabel(build, view.revision !== null, reported.length)}
+      {page}
+    </span>
   );
 };
 
@@ -217,14 +247,7 @@ export const Studio = ({
           geometry={geometry}
           onLayout={setLayout}
         />
-        <span
-          className="studio-visually-hidden"
-          data-state={build.kind}
-          role="status"
-          aria-label="View status"
-        >
-          {buildLabel(build)}
-        </span>
+        <ViewStatus view={view} build={build} />
         {close}
       </header>
     );

@@ -2,6 +2,7 @@ import * as Entry from "@marimo-studio/protocol/Entry";
 import * as Api from "@marimo-studio/protocol/Workspace";
 import * as Problems from "@marimo-team/host-protocol/Problems";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { EditorView } from "@uiw/react-codemirror";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
 import type { Mounted } from "./shell.tsx";
@@ -175,6 +176,30 @@ describe("views", () => {
     );
   });
 
+  test("a new default view moves nobody who is looking at a view", async () => {
+    const shell = await open({
+      workspace: workspace({ default_view: "report" }),
+      views: [report, view({ name: "draft", etag: "d41", default: false })],
+    });
+    await answerLaunch(shell, "report");
+    expect(await screen.findByLabelText("Switch view: report")).toBeInTheDocument();
+    await act(() =>
+      shell.run(
+        shell.server.send(
+          {
+            event: "workspace",
+            id: "c-2",
+            data: { workspace: workspace({ default_view: "draft" }) },
+          },
+          { event: "view", id: "c-3", data: { view: { ...report, default: false } } },
+          { event: "view", id: "c-4", data: { view: view({ name: "draft", default: true }) } },
+        ),
+      ),
+    );
+    expect(screen.getByLabelText("Switch view: report")).toBeInTheDocument();
+    expect(await shell.run(shell.server.waiting)).toEqual([]);
+  });
+
   test("renames the shown view and keeps showing it under its new name", async () => {
     const shell = await open({ views: [report, draft] });
     await answerLaunch(shell, "report");
@@ -265,6 +290,27 @@ describe("new views", () => {
     expect(request.operation).toBe("starter.list");
     expect(await screen.findByRole("dialog", { name: "New view" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create view" })).toBeInTheDocument();
+  });
+
+  test("the Name field states its rule and says what is wrong in Studio's words", async () => {
+    const shell = await open({ views: [report] });
+    await answerLaunch(shell, "report");
+    fireEvent.click(await screen.findByRole("button", { name: "Add view" }));
+    await shell.run(
+      shell.server.answer({ kind: "accept", body: read(Api.StarterList, "starter-list.json") }),
+    );
+    const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
+    expect(name).toHaveAccessibleDescription(
+      "Lowercase letters, digits, and hyphens, starting with a letter. For example: sales-summary.",
+    );
+    expect(name).not.toHaveAttribute("placeholder");
+
+    fireEvent.change(name, { target: { value: "My Summary" } });
+    expect(name.validationMessage).toContain("lowercase letters, digits, and hyphens");
+    fireEvent.change(name, { target: { value: "" } });
+    expect(name.validationMessage).toBe("Enter a name for the view.");
+    fireEvent.change(name, { target: { value: "my-summary" } });
+    expect(name).toBeValid();
   });
 
   test("a notebook without views offers to add its first view", async () => {
@@ -461,6 +507,36 @@ describe("builds", () => {
     expect(screen.queryByTitle("report view")).toBeNull();
   });
 
+  test("a view whose folder was removed says so and how to bring it back", async () => {
+    const removed = build({
+      state: {
+        status: "completed",
+        completed_at: "2026-11-23T12:01:01Z",
+        outcome: { kind: "failed" },
+        diagnostics: [
+          {
+            code: "view-project-missing",
+            severity: "error",
+            message: "View 'report' has no project folder. studio/sales/report was removed.",
+            hint: "Run `marimo-studio view create report` to start the view again.",
+            source: null,
+          },
+        ],
+      },
+    });
+    const shell = await open({ views: [report, draft], builds: [removed] });
+    await answerLaunch(shell, "report");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The view's folder was removed");
+    expect(alert).toHaveTextContent("marimo-studio view create report");
+    expect(alert).not.toHaveTextContent("could not reach");
+    fireEvent.click(screen.getByLabelText("Switch view: report"));
+    const list = screen.getByRole("group", { name: "Views" });
+    expect(
+      within(list).getByRole("button", { name: "report, default" }),
+    ).toHaveAccessibleDescription("vanilla Removed from disk sha256:5d2e0c11");
+  });
+
   test("a failed build keeps the last preview and opens the document it names in Source", async () => {
     const shell = await open({
       views: [report],
@@ -484,12 +560,106 @@ describe("builds", () => {
     );
     const read_ = await shell.run(
       shell.server.answer(
-        { kind: "accept", body: { ...document(), content: "<h1>Sales</h1>" } },
+        { kind: "accept", body: { ...document(), content: "<main>\n<h1>Sales</h1>\n</main>" } },
         "document.read",
       ),
     );
     expect(read_).toMatchObject({ operation: "document.read", params: { path: "index.html" } });
+    // The diagnostic's location, line 2 column 1, is the start of `<h1>`.
+    await waitFor(() => expect(cursorOf(screen.getByRole("textbox"))).toBe("<main>\n".length));
+  });
+
+  test("a published view whose build warns is not up to date", async () => {
+    // A notebook change left a target of the view without a producer.
+    const warned = build({
+      state: {
+        status: "completed",
+        completed_at: "2026-11-23T12:01:01Z",
+        outcome: { kind: "succeeded", revision: "sha256:5d2e0c11" },
+        diagnostics: [
+          {
+            code: "projection-target-missing",
+            severity: "warning",
+            message: "index.html: <marimo-cell> names “summary”, which no cell defines",
+            hint: "Name a cell the notebook defines.",
+            source: { path: "index.html", line: 2, column: 1 },
+          },
+        ],
+      },
+    });
+    await open({
+      views: [report],
+      documents: [document({ id: "report/index.html", path: "index.html" })],
+      builds: [warned],
+    });
+
+    const status = await screen.findByRole("status", { name: "View status" });
+    expect(status).toHaveTextContent("Published with problems");
+    expect(status).not.toHaveTextContent("Up to date");
+  });
+
+  test("Preview lists the problems the page on screen reports, and opens their place", async () => {
+    const shell = await open({
+      views: [report],
+      documents: [document({ id: "report/index.html", path: "index.html" })],
+    });
+    await answerLaunch(shell, "report");
+    const frame = await screen.findByTitle<HTMLIFrameElement>("report view");
+    const origin = new URL(frame.src).origin;
+    const post = (data: unknown) =>
+      fireEvent(window, new MessageEvent("message", { source: frame.contentWindow, origin, data }));
+    post({ type: Entry.VIEW_SHOWN, view: report.name, revision: report.revision });
+    await waitFor(() => expect(screen.queryByText("Preparing preview")).toBeNull());
+
+    post({
+      type: Entry.PAGE_DIAGNOSTICS,
+      revision: report.revision,
+      diagnostics: [
+        {
+          code: "value-missing",
+          message: "No notebook value for “total_next_halff”.",
+          hint: "Check the variable name and run the cell that defines it.",
+          severity: "warning",
+          scope: "value",
+          target: "total_next_halff",
+        },
+        {
+          code: "page-script-error",
+          message: "TypeError: rows is undefined",
+          severity: "error",
+          scope: "page",
+          location: { url: `${origin}/report/`, line: 3, column: 7 },
+        },
+        {
+          code: "host-unavailable",
+          message: "This page lost its connection to the notebook and is reconnecting.",
+          severity: "warning",
+          scope: "runtime",
+        },
+      ],
+    });
+
+    // The page's notice shows the lost connection inside the frame, so the
+    // list leaves it out and the status names it once.
+    const problems = await screen.findByRole("group", { name: "Page problems" });
+    expect(problems).toHaveTextContent("The page reports 2 problems");
+    expect(problems).toHaveTextContent("No notebook value for “total_next_halff”.");
+    expect(problems).not.toHaveTextContent("lost its connection");
+    expect(screen.getByRole("status", { name: "View status" })).toHaveTextContent(
+      "Published with problems. This page lost its connection to the notebook and is reconnecting. The page reports 2 problems",
+    );
+    fireEvent.click(
+      within(problems).getByRole("button", { name: "Open index.html:3:7 in Source" }),
+    );
+    expect(await screen.findByRole("tab", { name: "index.html" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 });
+
+/** The cursor's offset in the CodeMirror editor that holds `content`. */
+const cursorOf = (content: HTMLElement): number | undefined =>
+  EditorView.findFromDOM(content)?.state.selection.main.head;
 
 const document_ = globalThis.document;

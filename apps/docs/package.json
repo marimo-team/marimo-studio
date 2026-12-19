@@ -4,10 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm test && pnpm examples && vitepress build && pnpm verify",
+    "build": "pnpm test && pnpm examples && pnpm guide-examples && vitepress build && pnpm verify",
     "dev": "portless",
     "dev:server": "node scripts/serve-docs.ts dev",
     "examples": "node scripts/export-examples.ts",
+    "guide-examples": "node scripts/guide-examples.ts",
     "preview": "portless run --name preview.docs.marimo-studio pnpm run preview:server",
     "preview:server": "node scripts/serve-docs.ts preview",
     "test": "vp test scripts",

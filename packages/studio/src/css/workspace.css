@@ -127,6 +127,37 @@
   gap: 0.5rem;
 }
 
+/* The page's own problems sit over the bottom of the page, which stays usable above them. */
+.studio-page-problems {
+  position: absolute;
+  inset: auto 1rem 1rem auto;
+  width: min(26rem, calc(100% - 2rem));
+  max-height: min(60%, 28rem);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--studio-border);
+  border-inline-start: 3px solid var(--studio-warning);
+  border-radius: 4px;
+  background: var(--studio-background);
+  color: var(--studio-foreground);
+}
+
+.studio-page-problems summary {
+  cursor: pointer;
+  padding: 0.5rem 0.75rem;
+  font-weight: 500;
+}
+
+.studio-page-problems-list {
+  overflow: auto;
+  padding: 0 0.75rem;
+  border-top: 1px solid var(--studio-border);
+}
+
+.studio-page-problems-list .studio-diagnostic + .studio-diagnostic {
+  border-top: 1px solid var(--studio-border);
+}
+
 .studio-arrange-chrome {
   align-items: center;
   background: var(--studio-background);

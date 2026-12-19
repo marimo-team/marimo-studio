@@ -71,6 +71,36 @@
   content: "No output for “" attr(name) "”. Check the cell name and run it in marimo.";
 }
 
+:where([data-marimo-studio-preview] marimo-output[data-state="missing"])::before {
+  display: block;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid #be791b;
+  color: #703e07;
+  background: #fff8ed;
+  content: "No notebook value for “" attr(value)
+    "”. Check the variable name and run the cell that defines it.";
+}
+
+:where([data-marimo-studio-preview] [mo-value][data-state="missing"])::after,
+:where([data-marimo-studio-preview] [mo-value][data-state="error"])::after {
+  padding: 0 0.25em;
+  border-radius: 0.2em;
+  color: #703e07;
+  background: #fff8ed;
+  font-size: 0.875em;
+  font-weight: 400;
+}
+
+:where([data-marimo-studio-preview] [mo-value][data-state="missing"])::after {
+  content: "No notebook value for “" attr(mo-value) "”";
+}
+
+:where([data-marimo-studio-preview] [mo-value][data-state="error"])::after {
+  color: #7a271a;
+  background: #fef3f2;
+  content: attr(mo-value) ": " attr(data-marimo-error);
+}
+
 :where([data-marimo-studio-notice] p) {
   margin: 0;
 }
@@ -79,7 +109,7 @@
   position: fixed;
   inset: auto 1rem 1rem;
   z-index: 2147483000;
-  max-width: 36rem;
+  max-width: min(36rem, calc(100vw - 2rem));
   margin: 0 auto;
   padding: 0.5rem 0.75rem;
   border-left: 3px solid #be791b;
@@ -99,4 +129,18 @@
 
 :where([data-marimo-studio-notice][hidden]) {
   display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :where([data-marimo-studio-notice="runtime"]) {
+    border-left-color: #f0b35a;
+    color: #fbe3bd;
+    background: #3a2a12;
+  }
+
+  :where([data-marimo-studio-notice="runtime"][data-severity="error"]) {
+    border-left-color: #f97066;
+    color: #fecdca;
+    background: #55160c;
+  }
 }

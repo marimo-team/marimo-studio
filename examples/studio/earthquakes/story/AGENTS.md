@@ -72,7 +72,7 @@ prefer versioned imports when the same source must rebuild consistently.
 ## Work within the HTML project
 
 - Keep document structure, styles, and browser behavior in `index.html`.
-- Keep projection hosts inside `#app-shell`.
+- Keep hosts inside `#app-shell`.
 - Inline project-owned CSS, JavaScript, images, and fonts with the document.
   External HTTP URLs and `data:` URLs remain available.
 - Use browser APIs for focused interaction. Choose the React or Svelte starter

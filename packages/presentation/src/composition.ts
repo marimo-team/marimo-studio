@@ -150,6 +150,12 @@ const SWAPPING_ATTRIBUTE = "data-marimo-studio-swapping";
  */
 const UNRECORDED_ATTRIBUTE = "data-marimo-studio-unrecorded";
 
+/** The page's notice also tells readers the results show the last recorded state. */
+const showUnrecorded = (unrecorded: boolean) => {
+  document.documentElement.toggleAttribute(UNRECORDED_ATTRIBUTE, unrecorded);
+  readiness.unrecorded(unrecorded);
+};
+
 let activeSwap: ViewTransition | undefined;
 
 /**
@@ -201,7 +207,7 @@ const recordingFor = (source: string | null, recording: URL): Recording => {
           } else {
             missingStates.delete(source);
           }
-          document.documentElement.toggleAttribute(UNRECORDED_ATTRIBUTE, missingStates.size > 0);
+          showUnrecorded(missingStates.size > 0);
         });
         return page;
       }));
@@ -383,6 +389,7 @@ export function announceView(window: Window): void {
   const message: Entry.ViewShown = { type: Entry.VIEW_SHOWN, view, revision };
   root.setAttribute("data-marimo-studio-preview", "");
   Revisions.previewScroll(window);
+  reportDiagnostics(window, revision);
   // The gateway places the runtime before the page's own module scripts.
   window.document.addEventListener(
     "DOMContentLoaded",
@@ -390,6 +397,32 @@ export function announceView(window: Window): void {
     { once: true },
   );
 }
+
+/**
+ * Post the page's diagnostics to the Studio shell once the shell says the
+ * page's frame is on screen, and again each time they change. The page
+ * answers only the origin of the shell's own message.
+ */
+function reportDiagnostics(window: Window, revision: string): void {
+  let stop: (() => void) | null = null;
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent || !isFrameShown(event.data) || stop !== null) {
+      return;
+    }
+    const shell = event.origin;
+    stop = readiness.follow((diagnostics) => {
+      const message: Entry.PageDiagnostics = {
+        type: Entry.PAGE_DIAGNOSTICS,
+        revision,
+        diagnostics,
+      };
+      window.parent.postMessage(message, shell);
+    });
+  });
+}
+
+const isFrameShown = (data: unknown): boolean =>
+  typeof data === "object" && data !== null && "type" in data && data.type === Entry.FRAME_SHOWN;
 
 /**
  * Reload the page when its view publishes a revision other than the one its
@@ -411,16 +444,8 @@ export function followRevisions(window: Window): void {
   ) {
     return;
   }
+  const reload = Revisions.keepScroll(window);
   viewStream().runFork(
-    Effect.scoped(
-      Effect.andThen(
-        Revisions.follow({ loaded, reload: () => Revisions.reloadKeepingScroll(window) }),
-        Effect.never,
-      ),
-    ),
+    Effect.scoped(Effect.andThen(Revisions.follow({ loaded, reload }), Effect.never)),
   );
-  const scroll = Revisions.takeScroll(window);
-  if (scroll !== null) {
-    void readiness.ready().then(() => window.scrollTo(...scroll));
-  }
 }

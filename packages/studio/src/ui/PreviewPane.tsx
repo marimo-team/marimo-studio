@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import * as Entry from "@marimo-studio/protocol/Entry";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -34,6 +34,15 @@ const statusOf = (
       message: model.phase.message,
       diagnostics: [],
       retry: true,
+    };
+  }
+  if (build.kind === "removed") {
+    return {
+      kind: "failed",
+      heading: "The view's folder was removed",
+      message: relationship(build, view.revision !== null),
+      diagnostics: State.diagnostics(build),
+      retry: false,
     };
   }
   if (build.kind === "failed") {
@@ -74,7 +83,7 @@ const StatusPanel = ({
   status: Status;
   rendered: boolean;
   onRetry: () => void;
-  onOpen: (path: string) => void;
+  onOpen: (location: State.SourceLocation) => void;
 }) => {
   const failed = status.kind === "failed";
   return (
@@ -107,6 +116,102 @@ const StatusPanel = ({
         ) : null}
       </div>
     </div>
+  );
+};
+
+const PageDiagnostic = Schema.Struct({
+  code: Schema.String,
+  message: Schema.String,
+  hint: Schema.optional(Schema.String),
+  severity: Schema.Literals(["error", "warning"]),
+  scope: Schema.Literals(["runtime", "page", "cell", "output", "value"]),
+  source: Schema.optional(Schema.String),
+  target: Schema.optional(Schema.String),
+  location: Schema.optional(
+    Schema.Struct({ url: Schema.String, line: Schema.Number, column: Schema.Number }),
+  ),
+});
+
+const decodePageDiagnostics = Schema.decodeUnknownOption(
+  Schema.Struct({
+    type: Schema.Literal(Entry.PAGE_DIAGNOSTICS),
+    revision: Schema.String,
+    diagnostics: Schema.Array(PageDiagnostic),
+  }),
+);
+
+/**
+ * Where in view `view`'s source a page script raised an error: the path of
+ * the page's URL below the view's root on the frame's origin. A URL that
+ * names a folder names its `index.html`.
+ */
+const sourceOf = (
+  location: Entry.PageDiagnostic["location"],
+  frame: string,
+  view: string,
+): State.SourceLocation | null => {
+  if (location === undefined || location.line < 1) {
+    return null;
+  }
+  const url = new URL(location.url, frame);
+  const root = `/${encodeURIComponent(view)}/`;
+  if (url.origin !== new URL(frame).origin || !url.pathname.startsWith(root)) {
+    return null;
+  }
+  const path = decodeURIComponent(url.pathname.slice(root.length));
+  return {
+    path: path === "" || path.endsWith("/") ? `${path}index.html` : path,
+    line: location.line,
+    column: Math.max(location.column, 1),
+  };
+};
+
+/** A page's problem as the shell shows a diagnostic, naming the host it concerns. */
+export const pageDiagnostic = (
+  diagnostic: Entry.PageDiagnostic,
+  frame: string,
+  view: string,
+): State.Diagnostic => {
+  const { target, message } = diagnostic;
+  return {
+    code: diagnostic.code,
+    severity: diagnostic.severity,
+    message:
+      target === undefined || target === "" || message.includes(target)
+        ? message
+        : `${target}: ${message}`,
+    hint: diagnostic.hint ?? "",
+    source: sourceOf(diagnostic.location, frame, view),
+  };
+};
+
+/** The problems the page on screen reports, below its frame. */
+const PageProblems = ({
+  diagnostics,
+  onOpen,
+}: {
+  diagnostics: ReadonlyArray<State.Diagnostic>;
+  onOpen: (location: State.SourceLocation) => void;
+}) => {
+  if (diagnostics.length === 0) {
+    return null;
+  }
+  const count = diagnostics.length;
+  return (
+    <details className="studio-page-problems" open aria-label="Page problems">
+      <summary>
+        The page reports {count} {count === 1 ? "problem" : "problems"}
+      </summary>
+      <div className="studio-page-problems-list">
+        {diagnostics.map((diagnostic, index) => (
+          <Diagnostic
+            key={`${diagnostic.code}:${diagnostic.message}:${index}`}
+            diagnostic={diagnostic}
+            onOpen={onOpen}
+          />
+        ))}
+      </div>
+    </details>
   );
 };
 
@@ -147,10 +252,12 @@ const Frames = ({
   view: State.View;
   build: State.BuildStatus;
   preview: Preview.Interface;
-  onOpen: (path: string) => void;
+  onOpen: (location: State.SourceLocation) => void;
   onShow: (view: string) => void;
   onControls: () => void;
 }) => {
+  const shell = useShell();
+  const [problems, setProblems] = useAtom(shell.page(view.name));
   const model = useAtomValue(preview.model);
   const status = statusOf(view, build, model);
   const elements = useRef(new Map<number, HTMLIFrameElement>());
@@ -166,11 +273,18 @@ const Frames = ({
         onControls();
         return;
       }
+      const [key, frame] = entry;
+      const reported = decodePageDiagnostics(event.data);
+      if (Option.isSome(reported)) {
+        if (key === model.shown?.key && event.origin === new URL(frame.src).origin) {
+          setProblems(reported.value.diagnostics);
+        }
+        return;
+      }
       const shown = decodeViewShown(event.data);
       if (Option.isNone(shown)) {
         return;
       }
-      const [key, frame] = entry;
       if (key === model.shown?.key) {
         // A page that loads inside the visible frame, after a link or a
         // reload, is on screen from its first message.
@@ -190,14 +304,17 @@ const Frames = ({
     };
     window.addEventListener("message", follow);
     return () => window.removeEventListener("message", follow);
-  }, [onShow, onControls, preview, view.name, view.revision, model]);
+  }, [onShow, onControls, preview, setProblems, view.name, view.revision, model]);
   const shownKey = model.shown?.key;
   useLayoutEffect(() => {
+    // The page in the frame now on screen reports its own problems.
+    setProblems([]);
     const frame = shownKey === undefined ? undefined : elements.current.get(shownKey);
     if (frame !== undefined) {
       announceShown(frame);
     }
-  }, [shownKey]);
+  }, [setProblems, shownKey]);
+  const frameUrl = model.shown?.url;
   return (
     <>
       {Preview.frames(model).map((frame) => (
@@ -220,6 +337,15 @@ const Frames = ({
           inert={frame !== model.shown}
         />
       ))}
+      {status === null && frameUrl !== undefined ? (
+        <PageProblems
+          diagnostics={problems
+            // The page's own notice shows its `runtime` diagnostics.
+            .filter((problem) => problem.scope !== "runtime")
+            .map((problem) => pageDiagnostic(problem, frameUrl, view.name))}
+          onOpen={onOpen}
+        />
+      ) : null}
       {status === null ? null : (
         <StatusPanel
           status={status}
@@ -245,7 +371,7 @@ export const PreviewPane = ({
 }: {
   records: State.State;
   view: State.View;
-  onOpen: (path: string) => void;
+  onOpen: (location: State.SourceLocation) => void;
   /** A preview frame shows the page of view `view`. */
   onShow: (view: string) => void;
   /** A control value a preview page sent reached the runtime. */

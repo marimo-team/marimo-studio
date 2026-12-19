@@ -337,6 +337,28 @@ layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
     }),
   );
 
+  it.effect("clears a failed read once the file returns to the version the editor holds", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      const record = (revision: string) => ({
+        event: "document",
+        data: { document: document({ id: "report/index.html", path: "index.html", revision }) },
+      });
+      yield* server.send(record("sha256:16"));
+      yield* server.answer({
+        kind: "reject",
+        problem: Problems.InvalidRequestProblem.make({
+          detail: "index.html in view 'report' must be UTF-8 text.",
+        }),
+      });
+      yield* until(registry, model, "error");
+      yield* server.send(record("sha256:e3b0c442"));
+      const reread = yield* server.answer({ kind: "accept", body: disk() });
+      expect(reread.operation).toBe("document.read");
+      yield* until(registry, model, "saved");
+    }),
+  );
+
   it.effect("keeps unsaved edits as a conflict when the document changes on disk", () =>
     Effect.gen(function* () {
       const { server, registry, document: model } = yield* open;

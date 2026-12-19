@@ -112,7 +112,7 @@ def runtime_tags(url: str) -> str:
         Markup(imports)
     ]
     module = script({"type": "module", "src": url, "data-marimo-studio-runtime": True})
-    return f"{import_map}\n{module}"
+    return f"{import_map}{module}"
 
 
 class _Head(HTMLParser):
@@ -218,10 +218,11 @@ def site_document(
         ROOT_ATTRIBUTE: root,
         "data-marimo-studio-sources": json.dumps(dict(sources), separators=(",", ":")),
     }
-    tags = f"{runtime_tags(f'{root}..{RUNTIME_URL}')}\n<style>{_NAV_STYLE}</style>"
+    style = " ".join(_NAV_STYLE.split())
+    tags = f"{runtime_tags(f'{root}..{RUNTIME_URL}')}<style>{style}</style>"
     if revision is None:
         notice = script({"data-marimo-studio-runtime": True})[Markup(_FILE_NOTICE)]
-        tags = f"{tags}\n{notice}"
+        tags = f"{tags}{notice}"
     else:
         attributes[REVISION_ATTRIBUTE] = revision
     links = [
@@ -285,7 +286,7 @@ def _exported(
     variables: Mapping[str, str],
 ) -> str:
     notice = script({"data-marimo-studio-runtime": True})[Markup(_FILE_NOTICE)]
-    tags = f"{runtime_tags(f'./{EXPORT_ASSETS}/{RUNTIME_ENTRY}')}\n{notice}"
+    tags = f"{runtime_tags(f'./{EXPORT_ASSETS}/{RUNTIME_ENTRY}')}{notice}"
     attributes = {REVISION_ATTRIBUTE: revision, **host, **_variables(variables)}
     loaded = _inserted(document, tags, attributes)
     policy = meta(
@@ -312,7 +313,9 @@ def _inserted(
         offset = head.body_start
         document = f"{document[:offset]}{navigation}{document[offset:]}"
     offset = head.open_end
-    document = f"{document[:offset]}\n{tags}\n{document[offset:]}"
+    # The tags add no line, so a line a browser reports in the page is the
+    # line in the view's source.
+    document = f"{document[:offset]}{tags}{document[offset:]}"
     if not named:
         return document
     if head.html_start is None:
