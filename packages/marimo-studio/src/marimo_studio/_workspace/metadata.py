@@ -14,6 +14,7 @@ from packaging.utils import NormalizedName, canonicalize_name
 from tomlkit import TOMLDocument
 
 from marimo_studio._filesystem.files import FileTree
+from marimo_studio._workspace.installation import invoking_studio
 from marimo_studio._workspace.python_project import project_environment
 from marimo_studio._workspace.python_requirement import (
     intersect_python_requirements,
@@ -78,6 +79,46 @@ def _read_source(path: Path) -> str:
         return content.decode("utf-8")
     except UnicodeDecodeError as error:
         raise ConfigurationError(f"Notebook is not UTF-8 text: {path}") from error
+
+
+def script_header_changes(
+    path: Path, before: str, after: str
+) -> tuple[tuple[str, object, object], ...]:
+    """The PEP 723 settings that differ between two sources of the notebook
+    at `path`: `dependencies`, `requires-python`, and each
+    `[tool.marimo-studio]` key, as (key, before, after) with None for an
+    absent value."""
+    old, new = (_document(source, path) or {} for source in (before, after))
+
+    def studio(document: Mapping[str, Any]) -> Mapping[str, Any]:
+        tool = document.get("tool")
+        config = tool.get("marimo-studio") if isinstance(tool, Mapping) else None
+        return config if isinstance(config, Mapping) else {}
+
+    keys = [("dependencies", old.get("dependencies"), new.get("dependencies"))]
+    keys.append(
+        ("requires-python", old.get("requires-python"), new.get("requires-python"))
+    )
+    for key in dict.fromkeys((*studio(old), *studio(new))):
+        keys.append(
+            (f"tool.marimo-studio.{key}", studio(old).get(key), studio(new).get(key))
+        )
+    return tuple(
+        (key, _plain(previous), _plain(current))
+        for key, previous, current in keys
+        if _plain(previous) != _plain(current)
+    )
+
+
+def _plain(value: object) -> object:
+    unwrap = getattr(value, "unwrap", None)
+    return unwrap() if callable(unwrap) else value
+
+
+def script_metadata_source(path: Path, source: str) -> TOMLDocument | None:
+    """Return the PEP 723 document of `source`, the text of the notebook at
+    `path`."""
+    return _document(source, path)
 
 
 def read_notebook_metadata(path: Path) -> TOMLDocument | None:
@@ -462,6 +503,14 @@ def _package_python_requirement() -> str:
 
 
 def _package_requirement() -> str:
+    """Return the requirement that installs the running Studio again.
+
+    A Studio installed from a URL, such as a preview wheel, keeps that URL,
+    because the package index may not serve its version.
+    """
+    installed = invoking_studio()
+    if installed is not None and installed.editable is None and installed.url:
+        return installed.requirement
     package_version = metadata("marimo-studio")["Version"]
     if package_version is None:
         raise DependencyError("marimo-studio package metadata has no version")
@@ -473,8 +522,8 @@ def _studio_requirement(document: Mapping[str, Any]) -> str:
 
     An unconditional direct reference already names one build, which can differ
     from the release of the same version, so it stays. A version range or a
-    reference limited by an environment marker is pinned to the installed
-    release.
+    reference limited by an environment marker is pinned to the running
+    Studio.
     """
     dependencies = document.get("dependencies")
     for dependency in dependencies if isinstance(dependencies, list) else ():

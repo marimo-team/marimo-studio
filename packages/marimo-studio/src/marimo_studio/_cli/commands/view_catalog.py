@@ -16,6 +16,7 @@ from marimo_studio._cli.environment import (
 )
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.options import (
+    studio_option,
     target_option,
     view_name_argument,
 )
@@ -25,6 +26,7 @@ from marimo_studio._cli.output import (
     render_view_setup,
 )
 from marimo_studio._cli.targets import resolve_environment_target, resolve_notebook
+from marimo_studio._composition import unsaved_hosts
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._providers.host.identity import DEFAULT_STARTER_ID
 from marimo_studio._views.catalog import starter_settings
@@ -33,7 +35,33 @@ from marimo_studio._views.default_view import set_default_view
 from marimo_studio._views.records import ViewCatalog, ViewChoices
 from marimo_studio._views.remove import delete_view
 from marimo_studio._views.rename import rename_view
-from marimo_studio._workspace.config import load_studio, load_studio_definition
+from marimo_studio._workspace.config import (
+    discover_studio_definition,
+    load_studio,
+    load_studio_definition,
+)
+from marimo_studio._workspace.models import StudioDefinition
+from marimo_studio.errors import NotebookUnsavedError
+
+
+def _require_saved(notebook: Path, header: bool) -> None:
+    """Refuse a command that rewrites the notebook's script header while a
+    marimo editor holds unsaved changes to it, after waiting for marimo to
+    save. `header` says whether the command may rewrite the header."""
+    if not header:
+        return
+    hosts = asyncio.run(unsaved_hosts(notebook))
+    if hosts:
+        raise NotebookUnsavedError(notebook, hosts)
+
+
+def _header_holds_config(notebook: Path) -> StudioDefinition | None:
+    """The notebook's definition when its script header holds the Studio
+    configuration, or None when another file does."""
+    definition = discover_studio_definition(notebook)
+    if definition is None or not definition.uses_notebook_config:
+        return None
+    return definition
 
 
 def _stdin_is_interactive() -> bool:
@@ -120,6 +148,7 @@ def _setting_values(
     help="Serve the new view at the notebook's main route.",
 )
 @click.option("--dry-run", is_flag=True, help="Report changes without writing.")
+@studio_option
 @json_option
 def create(
     view_name: str,
@@ -145,6 +174,14 @@ def create(
         environment = include_provider_ids(environment, (provider_id,))
     if provider_bootstrap_required(environment):
         raise click.exceptions.Exit(run_in_environment(environment, sys.argv[1:]))
+    _require_saved(
+        notebook,
+        not dry_run
+        and (
+            discover_studio_definition(notebook) is None
+            or _header_holds_config(notebook) is not None
+        ),
+    )
     operation = partial(
         create_view,
         notebook,
@@ -184,6 +221,10 @@ def remove(
     ):
         raise click.exceptions.Exit(0)
     notebook = resolve_notebook(target)
+    configured = _header_holds_config(notebook)
+    _require_saved(
+        notebook, configured is not None and configured.default_view == view_name
+    )
     studio = asyncio.run(
         run_provider_operation(lambda: delete_view(load_studio(notebook), view_name))
     )
@@ -209,6 +250,10 @@ def rename(
 ) -> None:
     """Move one view and its project files to a new name."""
     notebook = resolve_notebook(target)
+    configured = _header_holds_config(notebook)
+    _require_saved(
+        notebook, configured is not None and configured.default_view == view_name
+    )
     studio = asyncio.run(
         run_provider_operation(
             lambda: rename_view(load_studio(notebook), view_name, new_name)
@@ -230,6 +275,10 @@ def rename(
 def default(view_name: str, target: Path | None, json_output: bool) -> None:
     """Serve one view at the notebook's main route."""
     notebook = resolve_notebook(target)
+    configured = _header_holds_config(notebook)
+    _require_saved(
+        notebook, configured is not None and configured.default_view != view_name
+    )
     studio = asyncio.run(
         run_provider_operation(
             lambda: set_default_view(load_studio_definition(notebook), view_name)

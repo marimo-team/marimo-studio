@@ -530,7 +530,8 @@ class ProviderConformance:
                         "error",
                         "Choose the notebook for this result."
                         if notebook is None
-                        else f"Unknown notebook source {notebook!r}.",
+                        else f"The view.toml of this page grants no notebook source "
+                        f"{notebook!r}.",
                         hint,
                         source,
                     )

@@ -388,6 +388,23 @@ class FakeHost:
         host that starts a private copy of a notebook does."""
         self._notebook(notebook_id).starts_as = other
 
+    def edit_unsaved(self, notebook_id: protocol.NotebookId) -> None:
+        """Accept a change marimo has not saved: the document's etag runs
+        ahead of its saved etag, as after a keystroke in marimo's editor."""
+        notebook = self._notebook(notebook_id)
+        notebook.document = msgspec.structs.replace(
+            notebook.document,
+            etag=protocol.Etag(f"etag-{secrets.token_hex(4)}"),
+            version=notebook.document.version + 1,
+        )
+
+    def save(self, notebook_id: protocol.NotebookId) -> None:
+        """Persist the document, as marimo's save or autosave does."""
+        notebook = self._notebook(notebook_id)
+        notebook.document = msgspec.structs.replace(
+            notebook.document, saved_etag=notebook.document.etag
+        )
+
     def start_slowly(self, notebook_id: protocol.NotebookId) -> None:
         """Keep the notebook's next runtime `starting` until `finish_start`,
         as marimo does while it installs a sandboxed notebook's packages. A

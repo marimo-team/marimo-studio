@@ -14,6 +14,7 @@ from marimo_studio._cli.environment import (
 )
 from marimo_studio._cli.print import echo, green, light_blue, red, yellow
 from marimo_studio._delivery.export import ExportResult
+from marimo_studio._delivery.site import SiteExportResult
 from marimo_studio._notebook.records import CellRun, InspectionResult
 from marimo_studio._upstream.port import HostStatus, Target, refusal
 from marimo_studio._views.overview import StudioOverview
@@ -90,33 +91,44 @@ def render_site(url: str, views: Sequence[tuple[str, str]]) -> None:
     """Write the default site page and each page's launch link."""
     echo(f"{green('Open')} {url}")
     for name, address in views:
-        echo(f"  {light_blue('page')} {name} {address}")
+        echo(f"  {light_blue('view')} {name} {address}")
     echo("Press Ctrl+C to stop.", err=True)
 
 
-def render_site_export(site: Path, output: Path) -> None:
+def render_site_export(result: SiteExportResult) -> None:
     """Write where the site's exported pages were published."""
-    echo(f"{green('Exported')} {site} to {output}")
+    output = result.output
+    echo(f"{green('Exported')} {result.site} to {output}")
+    echo(f"  {light_blue('pages')} {', '.join(result.pages)}")
+    echo(f"  {light_blue('files')} {result.files} ({result.size:,} bytes)")
     echo(
         "Serve the folder over HTTP to open it, for example with "
-        f"`python -m http.server --directory {output}`."
+        f"`python -m http.server --bind 127.0.0.1 --directory {output}`."
     )
 
 
 def render_site_targets(
-    targets: Sequence[Target], refused: Mapping[str, HostStatus] | None = None
+    targets: Sequence[Target],
+    refused: Mapping[str, HostStatus] | None = None,
+    causes: Mapping[str, str] | None = None,
 ) -> None:
-    """Write attachable notebooks without host credentials, then each
-    configured host that refused."""
+    """Write attachable notebooks without host credentials under a header,
+    then each configured host that refused, with its cause."""
     if not targets and not refused:
         echo("No running notebooks found. Start a local marimo host and try again.")
+    if targets:
+        echo("NAME HOST_ID NOTEBOOK_ID PATH")
     for target in targets:
         location = f" {target.path}" if target.path is not None else ""
+        relay = " (Studio gateway)" if target.gateway else ""
         echo(
-            f"{light_blue(target.name)} {target.host_id} {target.notebook_id}{location}"
+            f"{light_blue(target.name)} {target.host_id} {target.notebook_id}"
+            f"{location}{relay}"
         )
     for host_id, status in (refused or {}).items():
-        echo(f"{red(status)} {refusal(host_id, status)}", err=True)
+        cause = (causes or {}).get(host_id)
+        detail = f" {cause}." if cause else ""
+        echo(f"{red(status)} {refusal(host_id, status)}{detail}", err=True)
 
 
 def render_readers(
@@ -137,7 +149,7 @@ def render_readers(
     if password is None:
         echo(f"  {light_blue('sign in')} none: anyone who reaches {url} reads")
     else:
-        echo(f"  {light_blue('sign in')} the password in {password}")
+        echo(f"  {light_blue('sign in')} with the password in {password}")
     echo(
         f"  {light_blue('readers')} at most {max_readers}, each reclaimed after "
         f"{idle_timeout:g} s without a page open"
@@ -155,7 +167,7 @@ def render_export(result: ExportResult) -> None:
         echo(f"  {yellow('warning')} {warning.code}: {warning.message}")
     echo(
         "Serve the folder over HTTP to open it, for example with "
-        f"`python -m http.server --directory {result.output}`."
+        f"`python -m http.server --bind 127.0.0.1 --directory {result.output}`."
     )
 
 
@@ -178,6 +190,8 @@ def render_view_setup(result: ViewSetupResult) -> None:
         echo(f"  {light_blue('create')} {path}")
     for path in result.updated:
         echo(f"  {light_blue('update')} {path}")
+    for key, before, after in result.header_changes:
+        echo(f"    {key}: {before!r} -> {after!r}")
 
 
 def render_view_inspection(result: ViewInspection) -> None:
@@ -209,7 +223,12 @@ def render_view_inspection(result: ViewInspection) -> None:
         if diagnostic.hint:
             echo(f"      {light_blue('repair')} {diagnostic.hint}")
     if not result.diagnostics:
-        echo("    none")
+        echo(
+            "    none from source inspection. The build's errors are under latest "
+            "attempt."
+            if result.latest_build.phase == "failed"
+            else "    none"
+        )
     if result.build is not None:
         echo(
             f"  {light_blue('published')} {result.build.profile} "

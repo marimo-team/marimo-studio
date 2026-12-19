@@ -19,6 +19,7 @@ from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.input import read_source_input
 from marimo_studio._cli.options import (
     owner_generation_type,
+    studio_option,
     target_option,
     view_name_argument,
 )
@@ -64,6 +65,7 @@ def _manifest_unreadable(notebook: Path, view_name: str) -> bool:
 @click.command("inspect", cls=ColoredCommand)
 @view_name_argument
 @target_option
+@studio_option
 @json_option
 def inspect(
     view_name: str,
@@ -93,10 +95,11 @@ def inspect(
     render_view_inspection(result)
 
 
-@click.command("read", cls=ColoredCommand, hidden=True)
+@click.command("read", cls=ColoredCommand)
 @view_name_argument
 @click.argument("path")
 @target_option
+@studio_option
 @json_option
 def read(
     view_name: str,
@@ -127,7 +130,7 @@ def read(
     render_view_document(snapshot.document)
 
 
-@click.command("write", cls=ColoredCommand, hidden=True)
+@click.command("write", cls=ColoredCommand)
 @view_name_argument
 @click.argument("path")
 @target_option
@@ -159,6 +162,7 @@ def read(
     metavar="FILE|-",
     help="Read replacement UTF-8 content from a file or standard input.",
 )
+@studio_option
 @json_option
 def write(
     view_name: str,
@@ -201,6 +205,19 @@ def write(
     )
     document = asyncio.run(run_provider_operation(operation))
     if json_output:
-        echo_json({"schema": 1, **document.to_dict()})
+        owned = asyncio.run(
+            run_provider_operation(
+                partial(read_document_with_owner, notebook, view_name, document_path)
+            )
+        )
+        echo_json(
+            {
+                "schema": 1,
+                "path": document.path.as_posix(),
+                "revision": owned.document.revision,
+                "catalog_generation": owned.catalog_generation,
+                "view_generation": owned.view_generation,
+            }
+        )
         return
     render_document_write(document)

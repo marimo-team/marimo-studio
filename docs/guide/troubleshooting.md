@@ -31,9 +31,19 @@ underlying error printed after the message. Run with `--json` to inspect the
 host error code and HTTP status.
 
 **`Studio could not run the notebook's cells: ...`, and hosts stay `missing`.**
-Studio started marimo, but the initial cell run failed. Do not pass `--sandbox`
-after `--`. If an import failed, add the package with `--with` before
-`marimo-studio` in the command.
+Studio started marimo, but the initial cell run failed. If an import failed,
+add the package with `--with` before `marimo-studio` in the command. Under
+`-- --sandbox`, marimo installs the notebook's script block first, so a block
+that pins another Studio or marimo release can fail to resolve. The message
+names marimo's answer.
+
+**A command says another Studio runs it.** The notebook or its project
+declares a Studio, and the command runs that one
+([Which Studio runs a command](../reference/cli.md#which-studio-runs)). Add
+`--studio invoked` to run the Studio you started, or change the declaration
+with the command the message prints. A project made with Studio 0.4 reports
+`replaced-configuration` for each setting this release replaced, with the
+edit to make ([Upgrade from Studio 0.4.2](upgrade.md)).
 
 ## A page does not show results
 
@@ -96,7 +106,8 @@ element reads as light. Set `color-scheme` on `:root` or a `dark` class on
 you want readers to try. For a live view, check that `view.toml` grants
 [`controls`](../concepts/grants-and-capabilities.md#controls-on-a-page).
 If Studio attached to an existing editor or you started marimo with
-`--no-token`, stop the editor and [open the notebook in Studio](work-in-studio.md#open-a-notebook).
+`--no-token`, `open` says so with `attached-host` and the page reports
+`host-without-widgets`. Stop the editor and [open the notebook in Studio](work-in-studio.md#open-a-notebook).
 
 **marimo's editor shows a control at its old value after a view moved it.**
 The notebook's outputs follow the new value, but marimo tells no other client
@@ -161,6 +172,16 @@ expire.
 schema. Check every allowed field in
 [Configuration](../reference/configuration.md#states-yaml).
 
+**`project-changing`.** Files kept changing while Studio copied the view's
+project, as during an agent's burst of writes. Studio builds again once the
+writes stop, and Preview keeps the last published page meanwhile.
+
+**The view reads Removed from disk** (`view-project-missing`). The view's
+folder is gone while the notebook still names the view. Run
+`marimo-studio view create VIEW` to start it again, or pick another default
+with `marimo-studio view default VIEW`. A draft you were editing stays in its
+Code tab until you discard it.
+
 ## Code shows a conflict
 
 A file changed on disk while you had unsaved edits in Code. Click **Compare**
@@ -168,6 +189,14 @@ to review both versions, then choose **Use saved version** or **Overwrite saved
 version with my edits**. In the CLI, `source-conflict`,
 `view-generation-conflict`, and `workspace-generation-conflict` mean the file
 or catalog changed since your last read: run `view read --json` again and retry.
+
+**`notebook-unsaved`.** `view create`, `view default`, or renaming or
+removing the default view would rewrite the notebook's script header while
+marimo's editor holds unsaved cell edits. Save in marimo, then rerun the
+command ([Work with coding agents](coding-agents.md)).
+
+**`view-in-use`.** A running `open` or `serve` serves the view. Rename or
+remove it from that Studio's shell, or stop the process first.
 
 ## An export fails or looks wrong
 
@@ -184,7 +213,7 @@ statically declared reads. Replace the wildcard host with explicit hosts or
 
 **This page needs a web server.** Exported folders cannot load over `file://`.
 Serve the output directory over HTTP on `localhost` (for example
-`python -m http.server --directory dist/dashboard`) or over HTTPS.
+`python -m http.server --bind 127.0.0.1 --directory dist/dashboard`) or over HTTPS.
 
 **Exported page shows `not-found` for its notebook.** Web Crypto requires HTTPS
 or `localhost`, and every file is verified against its SHA-256 hash. Editing
@@ -196,6 +225,11 @@ omitted from `states.yaml` stay disabled. If you move a slider to an unrecorded 
 the page keeps showing the last recorded data. Look for
 `prepared-states-skip-control-values`, then [add the missing settings](recorded-states.md)
 and export again.
+
+**`browser-requirement-conflict`.** A notebook with `host = "browser"` pins a
+package version that Pyodide does not ship. Pin the version the message names,
+or widen the range to include it
+([The notebook in the browser](export.md#the-notebook-in-the-browser)).
 
 **`render-results-unavailable`.** Typst and LaTeX renders require server-side
 results and cannot run under `host = "browser"`. Use `host = "server"` for

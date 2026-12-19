@@ -17,6 +17,7 @@ from marimo_studio._notebook.records import (
     ValueRequest,
 )
 from marimo_studio._views.create import prepare_view
+from marimo_studio.errors import ProtocolError
 
 from ..helpers import replace_app_shell
 from .commands_test_support import (
@@ -59,12 +60,18 @@ class Runner:
         self.failures = dict(failures or {})
         self.commands: list[tuple[str, ...]] = []
         self.arguments: list[tuple[str, ...]] = []
+        self.targets: list[tuple[str, str] | None] = []
 
     def create(
-        self, command: Sequence[str], *, arguments: Sequence[str] = ()
+        self,
+        command: Sequence[str],
+        *,
+        arguments: Sequence[str] = (),
+        target: tuple[str, str] | None = None,
     ) -> Runner:
         self.commands.append(tuple(command))
         self.arguments.append(tuple(arguments))
+        self.targets.append(target)
         return self
 
     async def __call__(
@@ -157,6 +164,27 @@ def test_runtime_validation_passes_the_arguments_after_dashes_to_marimo_edit(
     assert runner.arguments == [("--sandbox",)]
 
 
+def test_runtime_validation_attaches_the_notebook_attach_names(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project_doubled(notebook_path)
+    runner = Runner()
+
+    result = _validate(
+        notebook_path,
+        runner,
+        monkeypatch,
+        "--level",
+        "runtime",
+        "--attach",
+        "host-a",
+        "nb-1",
+    )
+
+    assert result.exit_code == 0, result.output
+    assert runner.targets == [("host-a", "nb-1")]
+
+
 def test_failed_runtime_validation_exits_1_with_a_runtime_issue(
     notebook_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -239,8 +267,30 @@ def test_runtime_validation_reports_a_marimo_command_missing_from_path(
     )
 
     payload = json.loads(result.stdout)
+    (issue,) = payload["issues"]
     assert result.exit_code == 1
-    assert "'no-such-marimo' is not on PATH" in json.dumps(payload)
+    assert "'no-such-marimo' is not on PATH" in issue["message"]
+    assert "--marimo" in issue["advice"]
+    assert "projected" not in issue["advice"]
+
+
+def test_runtime_validation_advises_on_the_host_a_run_could_not_reach(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project_doubled(notebook_path)
+
+    class Unreachable(Runner):
+        async def __call__(self, path: Path, **_options: object) -> NotebookRun:
+            raise ProtocolError("The marimo host failed: 500 Internal error")
+
+    result = _validate(
+        notebook_path, Unreachable(), monkeypatch, "--level", "runtime", "--json"
+    )
+
+    (issue,) = json.loads(result.stdout)["issues"]
+    assert (result.exit_code, issue["code"]) == (1, "protocol-error")
+    assert "marimo host" in issue["advice"]
+    assert "projected" not in issue["advice"]
 
 
 def test_runtime_validation_refuses_a_timeout_above_the_limit(
@@ -260,3 +310,22 @@ def test_runtime_validation_refuses_a_timeout_above_the_limit(
 
     assert result.exit_code == 2
     assert "--runtime-timeout" in result.stderr
+
+
+def test_validation_reports_the_build_it_published_for_a_stale_view(
+    notebook_path: Path,
+) -> None:
+    _project_doubled(notebook_path)
+
+    def builds() -> list[str]:
+        result = CliRunner().invoke(
+            cli, ["validate", "--target", str(notebook_path), "--json"]
+        )
+        assert result.exit_code == 0, result.output
+        checks = json.loads(result.stdout)["evidence"]["static"]["checks"]
+        return [
+            check["name"] for check in checks if check["name"].startswith("view-build:")
+        ]
+
+    assert builds() == ["view-build:dashboard"]
+    assert builds() == []

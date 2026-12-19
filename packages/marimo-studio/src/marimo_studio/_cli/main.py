@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 
 import click
@@ -21,6 +22,7 @@ from marimo_studio._cli.diagnostics import (
 )
 from marimo_studio._cli.help import ColoredGroup
 from marimo_studio._cli.output import echo_error
+from marimo_studio._workspace.replaced import UPGRADE_PAGE
 from marimo_studio._workspace.tools import command_installs
 from marimo_studio.errors import MarimoStudioError
 
@@ -56,6 +58,51 @@ cli.add_command(starters)
 cli.add_command(status)
 cli.add_command(validate)
 cli.add_command(view)
+
+
+# Flags and commands of Studio 0.4 that this release replaced, by the command
+# path that received them.
+_REPLACED_ARGUMENTS = {
+    ("view export", "--runtime"): (
+        'Set host = "browser" in [tool.marimo-studio] where you passed '
+        '--runtime wasm. With host = "server", view export records the '
+        "notebook's states, as --runtime zero-python did."
+    ),
+    ("view export", "--prepare-timeout"): "Pass --record-timeout instead.",
+    ("view", "preflight"): (
+        "Run `marimo-studio validate VIEW --target NOTEBOOK --level runtime`."
+    ),
+    ("view", "preview"): (
+        "Run `marimo-studio open NOTEBOOK`, which prints a link to each view."
+    ),
+    ("view", "show"): "Run `marimo-studio open NOTEBOOK`.",
+    ("notebook", "bind"): (
+        "Name the cell in the notebook, as `def name(...)` after `@app.cell`, "
+        'and use that name in `<marimo-cell name="...">`.'
+    ),
+}
+
+
+def _replaced_hint(error: click.ClickException) -> str | None:
+    """Name the replacement of a flag or command of Studio 0.4."""
+    context = error.ctx if isinstance(error, click.UsageError) else None
+    if context is None:
+        return None
+    command = context.command_path.partition(" ")[2]
+    if isinstance(error, click.NoSuchOption):
+        argument = error.option_name
+    else:
+        match = re.fullmatch(r"No such command '(.+)'\.", error.message)
+        if match is None:
+            return None
+        argument = match.group(1)
+    hint = _REPLACED_ARGUMENTS.get((command, argument))
+    if hint is None:
+        return None
+    return (
+        f"`{command} {argument}` was replaced in this release. {hint} "
+        f"See {UPGRADE_PAGE}."
+    )
 
 
 def _show_click_error(error: click.ClickException) -> None:
@@ -138,13 +185,17 @@ def main() -> None:
                 click.echo(f"Hint: {hint}", err=True)
         raise SystemExit(error.exit_code) from None
     except click.ClickException as error:
+        replaced = _replaced_hint(error)
         if not diagnostics.emit(
             code="usage-error",
             message=error.format_message(),
             severity="error",
             exit_code=error.exit_code,
+            details=None if replaced is None else {"hint": replaced},
         ):
             _show_click_error(error)
+            if replaced is not None:
+                click.echo(f"Hint: {replaced}", err=True)
         raise SystemExit(error.exit_code) from None
     except click.exceptions.Exit as error:
         raise SystemExit(error.exit_code) from None

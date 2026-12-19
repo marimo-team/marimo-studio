@@ -184,7 +184,6 @@ def test_saved_view_sources_are_inspected_read_and_written(notebook: Path) -> No
         *target,
         stdin=updated,
     )
-    assert written["content"] == updated
     assert written["revision"] != document["revision"]
     reread = _studio("view", "read", "web", "src/app.css", *target)
     assert (reread["content"], reread["revision"]) == (updated, written["revision"])

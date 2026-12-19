@@ -8,9 +8,11 @@ from pathlib import Path
 import click
 
 from marimo_studio._cli.diagnostics import json_option
+from marimo_studio._cli.environment import marimo_command
 from marimo_studio._cli.help import ColoredGroup
 from marimo_studio._cli.options import (
     MarimoCommand,
+    attach_option,
     marimo_option,
     runtime_timeout_option,
     target_option,
@@ -58,6 +60,7 @@ def notebook() -> None:
 )
 @runtime_timeout_option
 @marimo_option
+@attach_option
 @json_option
 def inspect(
     target: Path | None,
@@ -68,7 +71,8 @@ def inspect(
     cell_selectors: tuple[str, ...],
     context: InspectionContext,
     runtime_timeout: float,
-    command: tuple[str, ...],
+    command: tuple[str, ...] | None,
+    attach: tuple[str, str] | None,
     json_output: bool,
     marimo_arguments: tuple[str, ...],
 ) -> None:
@@ -78,7 +82,8 @@ def inspect(
     variables it bound on a marimo host: a running host that serves the
     notebook, whose live results Studio reads as they are, or one the
     --marimo command starts with `marimo edit` and the arguments after
-    `--`, which runs every cell once.
+    `--`, which runs every cell once. When several running hosts serve the
+    notebook, --attach selects one.
     """
     notebook_path = resolve_notebook(target)
     if not notebook_path.is_file():
@@ -98,7 +103,9 @@ def inspect(
                 limit=limit,
                 runtime_timeout=runtime_timeout,
                 run_notebook=create_notebook_runner(
-                    command, arguments=marimo_arguments
+                    marimo_command(command, notebook_path),
+                    arguments=marimo_arguments,
+                    target=attach,
                 ),
             )
         )

@@ -7,7 +7,9 @@
  *
  * `wheels/marimo.json` names the wheel, its marimo version, and the Pyodide
  * distribution that release's frontend loads, at the CDN marimo's own frontend
- * loads it from. The Pyodide version comes from the release's checkout in
+ * loads it from, with the Python version and the package versions of that
+ * distribution's lockfile, so an export can check a notebook's pins against
+ * them. The Pyodide version comes from the release's checkout in
  * `.cache/marimo`, which `pnpm bootstrap` prepares. The browser build
  * empties the asset directory, so this runs after it.
  *
@@ -77,13 +79,40 @@ if (createHash("sha256").update(bytes).digest("hex") !== file.digests.sha256) {
   throw new Error(`${file.filename} does not match the SHA-256 PyPI lists for it.`);
 }
 
+const distribution = `https://cdn.jsdelivr.net/pyodide/v${pyodide}/full/`;
+const lockAnswer = await fetch(`${distribution}pyodide-lock.json`);
+if (!lockAnswer.ok) {
+  throw new Error(`Pyodide ${pyodide} has no lockfile: ${lockAnswer.status}.`);
+}
+// SAFETY: a Pyodide lockfile holds `info.python` and one record per package.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion
+const lock = (await lockAnswer.json()) as {
+  readonly info: { readonly python: string };
+  readonly packages: Readonly<
+    Record<
+      string,
+      { readonly name: string; readonly version: string; readonly package_type: string }
+    >
+  >;
+};
+// Python packages by their normalized name. Shared libraries are not
+// requirements a notebook declares.
+const packages = Object.fromEntries(
+  Object.values(lock.packages)
+    .filter(({ package_type }) => package_type === "package")
+    .map(({ name, version }) => [name.toLowerCase().replaceAll(/[-_.]+/g, "-"), version] as const)
+    .toSorted(([left], [right]) => left.localeCompare(right)),
+);
+
 rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
 writeFileSync(join(output, file.filename), bytes);
 const record = {
   version,
   wheel: file.filename,
-  pyodide: `https://cdn.jsdelivr.net/pyodide/v${pyodide}/full/`,
+  pyodide: distribution,
+  python: lock.info.python,
+  packages,
 };
 writeFileSync(join(output, "marimo.json"), `${JSON.stringify(record, null, 2)}\n`);
 console.log(`Downloaded ${file.filename} for Pyodide ${pyodide}.`);

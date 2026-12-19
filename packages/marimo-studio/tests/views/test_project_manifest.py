@@ -131,7 +131,7 @@ def test_a_written_manifest_loads_back(tmp_path: Path) -> None:
             tomlkit.dumps(
                 {"schema": 1, "provider": "third-party/json", "capabilities": []}
             ),
-            "schema must be 2",
+            "uses view.toml schema 1, which schema 2 replaced",
         ),
         (
             'schema = true\nprovider = "third-party/json"\ncapabilities = []\n',

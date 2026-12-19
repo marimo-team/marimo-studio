@@ -26,53 +26,10 @@ view's grant.
 | Show views or use Lens with the user                   | Run `marimo-studio open` and share the printed links. Read [lens](references/lens.md).   |
 | Share a view as static files                           | Run `marimo-studio view export` and hand over the output folder.                         |
 | Recover from a failed command, build, or browser check | Match the symptom in [gotchas](references/gotchas.md).                                   |
+| Edit a page of a `studio.toml` site                    | Read [sites](references/sites.md).                                                       |
 
 This page covers the core authoring workflow. Read the linked references only
 when the task needs their detail.
-
-## Inspect sources before editing a site
-
-A site’s `studio.toml` maps source names to notebooks and page names to
-`views/<page>/`. Each notebook can run on a separate host. Inspect the running
-notebooks before choosing a variable or cell.
-
-```sh
-project=studio-coin-lab  # Site directory or notebook file
-
-uvx marimo-studio site sources "$project" \
-  --json  # Read the latest host previews and execution status
-```
-
-Match `sources[].alias` and `items[].kind` with `items[].name`. Check
-`status` before relying on a `preview`. Previews are bounded text and can
-be empty. Inspection leaves offline notebooks stopped. Treat previews as
-private notebook data.
-
-Use `available` or `marimo-studio site targets "$project" --json` to find a
-running notebook. For a source selected at launch, pass the same
-`--bind NAME HOST_ID NOTEBOOK_ID` to `site sources` and `open`. Keep
-session IDs out of project files. A source with `host` and `notebook_id`
-reads a notebook on a host that `[hosts.NAME]` names by URL. Its token
-comes from `token_env` or `token_file`, so never write a token into the
-project. Studio starts nothing on such a host. When a host asks a question before
-a start, ask the user which option to pass with
-`--decide NAME DECISION OPTION`.
-
-Read the page's `view.toml` before editing. Each `[sources.NAME]` has
-its own capabilities. Use `[]` for cell outputs or `["values"]` for
-variable reads. Preserve existing grants. In The Coin Lab, the same name
-refers to different values depending on the source.
-
-```html
-<span mo-source="theory" mo-value="expected_heads"></span>
-<span mo-source="lab" mo-value="expected_heads"></span>
-<marimo-cell source="lab" name="probability_chart"></marimo-cell>
-```
-
-Edit the page files under `views/<page>/`. Run `marimo-studio open "$project"`
-and check the editor’s **Sources** sheet and live **Preview**. With `--json`,
-`studio` opens the editor and `url` opens the default page. Verify that a
-control changes the intended notebook and leaves the other results intact.
 
 ## Work from the saved notebook
 
@@ -133,7 +90,7 @@ uvx marimo-studio starters --target notebook.py
 Pass the starter ID to `view create --starter`. Pass starter settings as
 `--setting key=value` (for example `--setting paper=us-letter`), the display
 title as `--title`, and `--make-default` to serve the view at `/`. Build a
-slide deck from the starter titled `Reveal.js slides`. Resolve unavailable
+slide deck from the starter `marimo-studio/react:reveal`. Resolve unavailable
 requirements before building. The default starter creates an editable HTML
 page with notebook result hosts:
 
@@ -151,8 +108,12 @@ To rename a view or replace its starter, read
 [authoring](references/authoring.md#rename-or-replace-a-view).
 
 For a standalone notebook outside a Python project, creating the first view
-adds a [PEP 723](https://peps.python.org/pep-0723/) inline script header with
-`marimo-studio`. Declare notebook packages with
+adds a [PEP 723](https://peps.python.org/pep-0723/) inline script header, or
+updates the existing one: it adds the invoked `marimo-studio` as an exact
+version, or as its URL when it came from a preview wheel,
+narrows `requires-python` to the versions Studio supports, and writes
+`[tool.marimo-studio] default`. `view create --dry-run --json` lists the
+notebook under `updated`. Declare notebook packages with
 `uv add --script notebook.py <package>` and check missing declarations with
 `marimo-studio doctor --dependencies --target notebook.py`.
 
@@ -362,6 +323,10 @@ uvx marimo-studio validate "$view" \
   --level runtime  # Check the values in a running kernel
 ```
 
+`validate` checks the page that the current sources build. A view whose
+development build is stale is built and published first, and the result
+holds a `view-build:VIEW` check naming the new revision.
+
 Runtime validation checks that every projected cell ran and displayed output,
 every projected variable is bound, every value reads in the media types the
 page requests, and no producing cell failed. Failures carry codes such as
@@ -377,22 +342,35 @@ the Python API.
 - If a running marimo host already serves the notebook, `validate`,
   `notebook inspect`, and `open` attach to it and read its current results
   (ask the user to save unsaved edits first, or cells report
-  `cell-runtime-incomplete`).
-- Otherwise they start `marimo edit --headless` with `--marimo` (default
-  `marimo`) and run every cell once. `view export` always starts a private
-  host on a copy of the notebook folder.
-- Pass notebook packages in `--marimo` and extra marimo flags after `--`:
+  `cell-runtime-incomplete`). This works beside a running
+  `marimo-studio open`: Studio's own gateway record is never a candidate.
+- When several running hosts serve the notebook, the command fails with
+  `configuration-error` and a hint per host. Choose one with
+  `--attach HOST_ID NOTEBOOK_ID` from `marimo-studio site targets`.
+- Otherwise they start `marimo edit --headless` and run every cell once.
+  `view export` always starts a private host on a copy of the notebook
+  folder.
+- Without `--marimo`, a notebook whose PEP 723 script block lists `marimo`
+  runs in the environment uv builds from that block, so list the notebook's
+  packages there and pass no flag:
 
 ```sh
-view=dashboard                        # Name chosen with view create
-target=notebook.py                    # Notebook to inspect
-kernel="uv run --with polars marimo"  # Add Polars to the kernel
+uv add --script notebook.py marimo polars  # Declare the kernel's packages
 
-uvx marimo-studio validate "$view" \
-  --target "$target" \
+uvx marimo-studio validate dashboard --target notebook.py --level runtime
+```
+
+- For a notebook without such a block, `--marimo` defaults to `marimo` on
+  `PATH`. Pass the command that runs marimo with the notebook's packages,
+  and extra marimo flags after `--`:
+
+```sh
+kernel="uv run --with marimo --with polars marimo"  # marimo and its packages
+
+uvx marimo-studio validate dashboard \
+  --target notebook.py \
   --level runtime \
-  --marimo "$kernel" \
-  -- --sandbox  # Forward this option to marimo
+  --marimo "$kernel"
 ```
 
 `--runtime-timeout` bounds runtime validation and inspection (60 seconds by
@@ -408,7 +386,20 @@ uvx marimo-studio open notebook.py
 `open` builds any unbuilt views, rebuilds on source edits, and prints the
 Studio shell link plus one link per view (or one JSON object with `studio`
 and `views[].url` under `--json`). Give the user those links. Run it in the
-background and stop it with Ctrl+C or `SIGTERM`.
+background and stop it with Ctrl+C or `SIGTERM`. Runtime validation and
+inspection keep working while it runs.
+
+When the user already runs `marimo edit` on the notebook, `open` attaches to
+that kernel and shows the user's current state. Its views' controls are then
+read-only: `controls` is `false` and `controls_reason.code` is
+`attached-host`, and the pages report `host-without-widgets` in
+`marimoStudio.diagnostics()`. To change control values from a view, ask the
+user to stop their marimo, then run `open` so Studio starts marimo.
+
+`view create`, `view default`, and renaming or removing the default view
+rewrite the notebook's script header. When marimo's editor holds unsaved
+changes, the command waits a few seconds for marimo to save, then stops
+with `notebook-unsaved`. Ask the user to save, then rerun it.
 
 With `marimo-lens` installed in the notebook's environment, every view under
 `open` whose `view.toml` grants `controls` mounts the notebook's Lens dock

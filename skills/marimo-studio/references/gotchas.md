@@ -9,10 +9,20 @@ observe, then gives the cause and the next step.
 **`no-host-record`: the marimo command did not publish a host record.**
 `open`, `view export`, `validate --level runtime`, and
 `notebook inspect --runtime` start `marimo edit` with the `--marimo` command
-when no running marimo serves the notebook. That marimo must serve the host protocol at `/api/marimo/v1`. Pass
-`--marimo` a command that runs such a marimo in the notebook's environment,
-such as `--marimo "uv run marimo"`. `details.cause` holds marimo's own
-output.
+when no running marimo serves the notebook. That marimo must serve the host protocol at `/api/marimo/v1`. List
+marimo and the notebook's packages in its PEP 723 script block, which Studio
+then runs with uv, or pass `--marimo` a command that runs such a marimo in
+the notebook's environment, such as `--marimo "uv run marimo"`.
+`details.cause` holds marimo's own output.
+
+**`configuration-error`: several running marimo hosts serve the notebook.**
+The hint lists one `--attach HOST_ID NOTEBOOK_ID` per host. Pick the one
+the user works in. `marimo-studio site targets` lists them.
+
+**`notebook-unsaved`: marimo's editor holds unsaved changes.**
+The command would rewrite the notebook's script header, and marimo started
+with `--watch` reloads the file over unsaved cells. Ask the user to save in
+marimo, then rerun the command.
 
 **Runtime validation reports `cell-runtime-incomplete` with `The running notebook holds no cell with this cell's saved source`.**
 The user has the notebook open in marimo with unsaved edits. Ask them to
@@ -36,6 +46,15 @@ install it with `pixi global install tectonic`. When the reason says the
 notebook's pixi environment is unavailable, the rest of the reason is pixi's
 error. Check the result with
 `marimo-studio starters --target notebook.py --json`.
+
+**A command says another marimo-studio runs it (`studio-environment`).**
+The notebook's script block or its uv project declares a different Studio,
+and `status`, `validate`, `doctor`, and the `view` commands run the declared
+one through uv. The message names both versions and the declaring entry, and
+an error from the declared Studio carries `details.studio`. To try the
+invoked Studio without editing pins, add `--studio invoked`. To keep it,
+run the `uv add` command the hint prints. `marimo-studio doctor --target
+notebook.py --json` reports the same decision under `studio`.
 
 **A Studio command reports that the notebook uses a pixi workspace.**
 Studio runs inside the workspace environment and never re-enters it. Run the

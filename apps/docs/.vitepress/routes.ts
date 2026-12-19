@@ -37,6 +37,7 @@ export const routes = {
     recordedStates: "/guide/recorded-states",
     serve: "/guide/serve",
     troubleshooting: "/guide/troubleshooting",
+    upgrade: "/guide/upgrade",
   },
   referenceRoot: "/reference/",
   reference: {
@@ -98,6 +99,7 @@ export const deliveryItems = [
   { text: "Record states for an export", link: routes.guide.recordedStates },
   { text: "Serve views to readers", link: routes.guide.serve },
   { text: "Troubleshoot Studio", link: routes.guide.troubleshooting },
+  { text: "Upgrade from Studio 0.4.2", link: routes.guide.upgrade },
 ];
 
 export const guideItems = [...authoringItems, ...deliveryItems];

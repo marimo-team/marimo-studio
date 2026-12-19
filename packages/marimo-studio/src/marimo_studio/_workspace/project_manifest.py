@@ -18,6 +18,7 @@ from marimo_studio._workspace.locations import (
     VIEW_MANIFEST,
     CatalogLocations,
 )
+from marimo_studio._workspace.replaced import reject_replaced_manifest
 from marimo_studio._workspace.toml import read_toml
 from marimo_studio.errors import ConfigurationError, ViewProjectMissingError
 from marimo_studio.view_providers import (
@@ -165,6 +166,7 @@ def _source(value: object, alias: str, source: Path) -> ViewSource:
 
 def decode_view_manifest(data: dict[str, object], source: Path) -> ViewManifest:
     """Read one manifest, rejecting any field or schema Studio does not write."""
+    reject_replaced_manifest(data, source)
     unknown = sorted(
         set(data)
         - {

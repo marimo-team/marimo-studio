@@ -60,6 +60,62 @@ class ViewProjectMissingError(ConfigurationError):
         return {"view": self.name, "path": str(self.root)}
 
 
+class ReplacedConfigurationError(ConfigurationError):
+    """The notebook or view project uses a setting this release replaced.
+
+    ``hint`` names the exact edit, and ``fields`` the replaced settings in
+    ``path``.
+    """
+
+    code = "replaced-configuration"
+
+    def __init__(
+        self, message: str, *, path: Path, fields: tuple[str, ...], hint: str
+    ) -> None:
+        super().__init__(message)
+        self.path = path
+        self.fields = fields
+        self.public_hint = hint
+
+    def diagnostic_details(self) -> dict[str, object]:
+        return {"path": str(self.path), "fields": list(self.fields)}
+
+
+class BrowserRequirementError(ConfigurationError):
+    """The notebook pins a package version the browser runtime cannot install.
+
+    ``conflicts`` pairs each requirement with the version the runtime
+    provides.
+    """
+
+    code = "browser-requirement-conflict"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        path: Path,
+        runtime: str,
+        conflicts: tuple[tuple[str, str], ...],
+        hint: str,
+    ) -> None:
+        super().__init__(message)
+        self.path = path
+        self.runtime = runtime
+        self.conflicts = conflicts
+        self.public_hint = hint
+
+    def diagnostic_details(self) -> dict[str, object]:
+        return {
+            "path": str(self.path),
+            "runtime": self.runtime,
+            "conflicts": [
+                {"requirement": requirement, "provided": provided}
+                for requirement, provided in self.conflicts
+            ],
+        }
+
+
 class NotebookSourceError(ConfigurationError):
     """The saved notebook source is not a readable marimo notebook.
 
@@ -109,23 +165,28 @@ class ViewProjectError(ConfigurationError):
         line: int | None = None,
         column: int | None = None,
         hint: str | None = None,
+        diagnostic_code: str | None = None,
     ) -> None:
         super().__init__(message)
         self.source = source
         self.line = line
         self.column = column
+        self.diagnostic_code = diagnostic_code
         if hint is not None:
             self.public_hint = hint
 
     def diagnostic_details(self) -> dict[str, object]:
+        details: dict[str, object] = (
+            {} if self.diagnostic_code is None else {"diagnostic": self.diagnostic_code}
+        )
         if self.source is None:
-            return {}
+            return details
         source: dict[str, object] = {"path": str(self.source)}
         if self.line is not None:
             source["line"] = self.line
         if self.column is not None:
             source["column"] = self.column
-        return {"source": source}
+        return {**details, "source": source}
 
 
 class ProtocolError(ConfigurationError):
@@ -166,6 +227,11 @@ class DependencyError(ConfigurationError):
 
     code = "dependency-error"
     exit_code = 7
+
+    def __init__(self, message: str, *, hint: str | None = None) -> None:
+        super().__init__(message)
+        if hint is not None:
+            self.public_hint = hint
 
 
 class SourceNotFoundError(MarimoStudioError):
@@ -446,11 +512,18 @@ class ViewInUseError(MarimoStudioError):
     code = "view-in-use"
     status_code = 409
 
+    public_hint = (
+        "A running `marimo-studio open` or `serve` serves the view. Rename or "
+        "remove it from that Studio's shell, which works while it serves, or "
+        "stop that process, then retry."
+    )
+
     def __init__(self, name: str, processes: tuple[int, ...]) -> None:
         label = "process" if len(processes) == 1 else "processes"
         holders = ", ".join(str(process) for process in processes)
         super().__init__(
-            f"View {name!r} is in use by {label} {holders}. Stop the {label} and retry."
+            f"View {name!r} is in use by {label} {holders}, which serve"
+            f"{'s' if len(processes) == 1 else ''} its published build."
         )
         self.name = name
         self.processes = processes
@@ -508,6 +581,28 @@ class BrowserConfigurationTooLargeError(ExportError):
         )
 
 
+class NotebookUnsavedError(MarimoStudioError):
+    """A marimo editor holds unsaved changes to a notebook whose script
+    header a command would rewrite."""
+
+    code = "notebook-unsaved"
+    status_code = 409
+    transient = True
+    public_hint = "Save the notebook in marimo's editor, then rerun the command."
+
+    def __init__(self, notebook: Path, hosts: tuple[str, ...]) -> None:
+        super().__init__(
+            f"marimo's editor holds unsaved changes to {notebook.name}. This "
+            "command rewrites the notebook's script header, and an editor "
+            "started with --watch reloads the file and drops those changes."
+        )
+        self.notebook = notebook
+        self.hosts = hosts
+
+    def diagnostic_details(self) -> dict[str, object]:
+        return {"notebook": str(self.notebook), "hosts": list(self.hosts)}
+
+
 class NoHostRecordError(MarimoStudioError):
     """The marimo command started for a notebook published no host record."""
 
@@ -539,6 +634,7 @@ __all__ = [
     "MarimoStudioError",
     "NoHostRecordError",
     "NotebookSourceError",
+    "NotebookUnsavedError",
     "ProtocolError",
     "ProviderNotFoundError",
     "PublicationHeldError",

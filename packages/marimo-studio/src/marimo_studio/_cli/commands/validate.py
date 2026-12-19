@@ -16,11 +16,13 @@ from marimo_studio._cli.diagnostics import (
     json_option,
     run_in_environment,
 )
-from marimo_studio._cli.environment import provider_bootstrap_required
+from marimo_studio._cli.environment import marimo_command, provider_bootstrap_required
 from marimo_studio._cli.options import (
     MarimoCommand,
+    attach_option,
     marimo_option,
     runtime_timeout_option,
+    studio_option,
     target_option,
 )
 from marimo_studio._cli.output import echo_json, render_validation
@@ -46,13 +48,16 @@ from marimo_studio._views.validation.records import ValidationLevel
 )
 @runtime_timeout_option
 @marimo_option
+@attach_option
+@studio_option
 @json_option
 def validate(
     view_name: str | None,
     target: Path | None,
     level: str,
     runtime_timeout: float,
-    command: tuple[str, ...],
+    command: tuple[str, ...] | None,
+    attach: tuple[str, str] | None,
     json_output: bool,
     marimo_arguments: tuple[str, ...],
 ) -> None:
@@ -61,7 +66,8 @@ def validate(
     The runtime level runs the notebook on a marimo host: a running host that
     serves it, whose results Studio checks as they are when its runtime is
     live, or one the --marimo command starts with `marimo edit` and the
-    arguments after `--`. Notebook code runs with the current user's
+    arguments after `--`. When several running hosts serve the notebook,
+    --attach selects one. Notebook code runs with the current user's
     filesystem, environment, and network authority.
 
     When needed, Studio reruns the command through uv with requirements derived
@@ -82,7 +88,11 @@ def validate(
                 view=view_name,
                 runtime_timeout=runtime_timeout,
                 run_notebook=(
-                    create_notebook_runner(command, arguments=marimo_arguments)
+                    create_notebook_runner(
+                        marimo_command(command, studio.notebook),
+                        arguments=marimo_arguments,
+                        target=attach,
+                    )
                     if level == "runtime"
                     else None
                 ),

@@ -13,7 +13,10 @@ from marimo_studio._delivery.pages.browser import MAX_BYTES, BrowserWheel, confi
 from marimo_studio._host.grant import Grant
 from marimo_studio._protocol import browser
 from marimo_studio._workspace.project_manifest import encode_view_manifest
-from marimo_studio.errors import BrowserConfigurationTooLargeError
+from marimo_studio.errors import (
+    BrowserConfigurationTooLargeError,
+    BrowserRequirementError,
+)
 
 from ..helpers import empty_notebook_source
 
@@ -158,3 +161,44 @@ def test_a_configuration_above_its_limit_is_refused(notebook: Path) -> None:
         )
 
     assert raised.value.code == "browser-configuration-too-large"
+
+
+async def test_a_pin_the_browser_runtime_cannot_install_fails_the_export(
+    notebook: Path, tmp_path: Path
+) -> None:
+    notebook.write_text(
+        notebook.read_text(encoding="utf-8").replace(
+            '"polars>=1.33"', '"numpy==0.0.1", "polars>=1.33"'
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(BrowserRequirementError) as raised:
+        await export_view(
+            notebook, "report", tmp_path / "site", force=False, command=("false",)
+        )
+
+    error = raised.value
+    [(requirement, provided)] = error.conflicts
+    assert requirement == "numpy==0.0.1"
+    assert provided != "0.0.1"
+    assert error.runtime.startswith("Pyodide ")
+    assert f'"numpy=={provided}"' in error.public_hint
+    assert not (tmp_path / "site").exists()
+
+
+async def test_a_range_that_admits_the_browser_runtime_version_exports(
+    notebook: Path, tmp_path: Path
+) -> None:
+    notebook.write_text(
+        notebook.read_text(encoding="utf-8").replace(
+            '"polars>=1.33"', '"numpy>=1", "polars>=1.33"'
+        ),
+        encoding="utf-8",
+    )
+
+    result = await export_view(
+        notebook, "report", tmp_path / "site", force=False, command=("false",)
+    )
+
+    assert result.entrypoint.is_file()

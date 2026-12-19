@@ -413,7 +413,13 @@ layer(Node.layer)("preview publication", (it) => {
         expect(github.commentsOn(7)).toHaveLength(1);
         const body = github.commentsOn(7)[0]?.body ?? "";
         expect(body.startsWith(marker)).toBe(true);
+        const url = `${downloads}/${wheel("0.2.4a7.dev3")}`;
         expect(body).toContain(install("0.2.4a7.dev3"));
+        expect(body).toContain(`# dependencies = ["marimo-studio @ ${url}"]`);
+        expect(body).toContain(`[tool.uv.sources]\nmarimo-studio = { url = "${url}" }`);
+        expect(body).toContain(
+          `uvx --from "marimo-studio @ ${url}" marimo-studio status --target notebook.py --studio invoked`,
+        );
         expect(body).toContain("expires when the pull request closes");
       }),
   );

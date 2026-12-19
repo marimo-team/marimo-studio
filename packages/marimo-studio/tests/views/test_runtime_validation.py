@@ -351,23 +351,24 @@ def test_runtime_check_reports_a_value_whose_producer_failed(
 ) -> None:
     notebook = _broken_notebook(tmp_path)
     prepare_view(notebook)
-    _shell(load_studio(notebook), "dashboard", '<span mo-value="total"></span>')
-    (broken,) = inspect_notebook(notebook).cells
-    runner = Runner(
-        cells={broken.ref: failed("ValueError: bad input")},
-        values={
-            ValueRequest(ReadSpec("total", accept=PAGE_VALUE)): ValueFailure(
-                "missing", "The running notebook binds no variable 'total'"
-            )
-        },
+    _shell(
+        load_studio(notebook),
+        "dashboard",
+        '<span mo-value="total"></span><marimo-output value="total"></marimo-output>',
     )
+    (broken,) = inspect_notebook(notebook).cells
+    runner = Runner(cells={broken.ref: failed("ValueError: bad input")})
 
-    failure = _failures(_check_runtime(load_studio(notebook), runner))[
-        "runtime-value:total"
-    ]
+    failures = _failures(_check_runtime(load_studio(notebook), runner))
 
+    assert list(failures) == ["runtime-producer:broken"]
+    failure = failures["runtime-producer:broken"]
     assert failure.code == "cell-execution-error"
+    assert "Cell 'broken' at line" in failure.message
     assert "ValueError: bad input" in failure.message
+    assert "total" in failure.message
+    assert failure.details is not None
+    assert failure.details["target"] == "broken"
 
 
 def test_runtime_check_reports_a_variable_the_running_notebook_lacks(

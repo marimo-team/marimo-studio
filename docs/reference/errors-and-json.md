@@ -111,81 +111,128 @@ When Studio reruns a command inside a notebook's uv environment and that
 subprocess exits non-zero without emitting a Studio diagnostic, Studio exits
 with that status and emits `notebook-environment-error`.
 
+### Which Studio ran {#studio-environment}
+
+A command that runs through uv first emits an `info` diagnostic with code
+`studio-environment` (see
+[Which Studio runs a command](cli.md#which-studio-runs)):
+
+```json
+{
+  "code": "studio-environment",
+  "command": "view export",
+  "details": {
+    "declared_by": {
+      "entry": "marimo-studio = {url = \"https://example.com/marimo_studio-0.4.2-py3-none-any.whl\"} in [tool.uv.sources]",
+      "path": "/home/you/blog/pyproject.toml"
+    },
+    "hint": "Pass --studio invoked to run the invoked marimo-studio 0.4.3 in its own environment instead. To declare the invoked Studio, run `uv remove marimo-studio && uv add marimo-studio==0.4.3`.",
+    "invoked": { "version": "0.4.3" },
+    "runs": {
+      "source": "https://example.com/marimo_studio-0.4.2-py3-none-any.whl",
+      "version": "0.4.2"
+    }
+  },
+  "event": "diagnostic",
+  "message": "marimo-studio 0.4.2 runs this command instead of the invoked 0.4.3, because pyproject.toml declares it with marimo-studio = {url = \"https://example.com/marimo_studio-0.4.2-py3-none-any.whl\"} in [tool.uv.sources].",
+  "schema": 1,
+  "severity": "info"
+}
+```
+
+| `details` field | Value                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------- |
+| `invoked`       | `version` and, for a URL or source checkout install, `source` of the Studio you ran         |
+| `runs`          | `version` and `source` of the Studio that runs the command                                  |
+| `declared_by`   | `path` and `entry` of the declaration, present when it selects a different Studio           |
+| `adds`          | Requirements uv adds to the invoked Studio, present when the invoked Studio runs through uv |
+| `hint`          | How to run the invoked Studio instead, and the `uv add` command that declares it            |
+
+Every error a declared Studio reports carries `details.studio` with its
+`version` and `declared_by` path, so an agent can tell an error from an
+older declared release from one of the invoked release.
+
 ## Command errors
 
-| Code                              | Exit | Condition                                                                                                          |
-| --------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------ |
-| `configuration-error`             | 3    | Invalid configuration, `view.toml`, or file budget                                                                 |
-| `notebook-source-error`           | 3    | Notebook is not readable marimo source (`details.source` gives the line)                                           |
-| `view-project-error`              | 3    | View project or build breaks the view contract (carries the first diagnostic)                                      |
-| `view-not-found`                  | 3    | View does not exist (`details.available_views` lists existing views)                                               |
-| `view-project-missing`            | 3    | A view the notebook names has no project folder (`details.path`). Run `view create VIEW` or choose another default |
-| `view-exists`                     | 3    | A view or directory already uses that name                                                                         |
-| `invalid-view-name`               | 3    | View name breaks [naming rules](limits.md#names-and-files)                                                         |
-| `last-view`                       | 3    | Removing the view would leave zero views                                                                           |
-| `view-in-use`                     | 3    | Another process holds an artifact lease (`details.processes` lists PIDs)                                           |
-| `view-rename-error`               | 3    | View directory could not move                                                                                      |
-| `view-deletion-error`             | 3    | View removal failed or left files (`details.recovery` or `details.cleanup` names the path)                         |
-| `view-generation-conflict`        | 3    | View changed since it was read (`transient: true`)                                                                 |
-| `workspace-generation-conflict`   | 3    | View catalog changed since it was read (`transient: true`)                                                         |
-| `workspace-mutation-incomplete`   | 3    | Catalog mutation did not finish cleanly (`details.recovery` names the recovery path)                               |
-| `workspace-not-initialized`       | 3    | Notebook is configured and needs its first view                                                                    |
-| `publication-held`                | 3    | Active publication hold blocks builds (`details` holds `owner` and `expiry`)                                       |
-| `provider-not-found`              | 3    | No installed provider has that key                                                                                 |
-| `starter-not-found`               | 3    | No installed starter has that ID                                                                                   |
-| `source-not-found`                | 3    | View has no such source document                                                                                   |
-| `source-read-only`                | 3    | Provider marks the document read-only                                                                              |
-| `source-conflict`                 | 3    | Document changed since it was read (`details.revision` holds the current revision)                                 |
-| `invalid-source-encoding`         | 3    | Document is not valid UTF-8                                                                                        |
-| `invalid-source-content`          | 3    | Content breaks the document's validation rules                                                                     |
-| `source-too-large`                | 3    | Document exceeds 64 MiB                                                                                            |
-| `runtime-timeout`                 | 3    | Notebook run and reads exceeded `--runtime-timeout`                                                                |
-| `host-startup-error`              | 3    | Managed marimo host failed to launch or serve its catalog (`details.cause`, optional `host_code`, `host_status`)   |
-| `no-host-record`                  | 3    | `--marimo` published no discovery record within 60 seconds (`details.command`, `cause`)                            |
-| `host-stopped`                    | 3    | The marimo host `open` serves stopped (`details.notebook`, `started` says whether `open` started it)               |
-| `export-error`                    | 3    | Export failed (`details.code` refines the cause in [Export codes](#export-codes))                                  |
-| `browser-configuration-too-large` | 3    | Browser export configuration exceeds 16 MiB                                                                        |
-| `artifact-integrity-failed`       | 3    | Published files do not match their recorded digests                                                                |
-| `prepared-states-invalid`         | 3    | `states.yaml` is invalid or uses view-owned keys                                                                   |
-| `protocol-error`                  | 6    | Record from marimo or a provider violates its contract                                                             |
-| `dependency-error`                | 7    | Notebook environment could not be prepared                                                                         |
-| `invalid-inspection-request`      | 2    | `notebook inspect` received an invalid `--limit`, `--cell`, or `--context`                                         |
-| `usage-error`                     | 2    | Invalid CLI arguments or options                                                                                   |
-| `interrupted`                     | 130  | Command interrupted by signal                                                                                      |
+| Code                              | Exit | Condition                                                                                                                                                                                               |
+| --------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `configuration-error`             | 3    | Invalid configuration, `view.toml`, or file budget                                                                                                                                                      |
+| `notebook-source-error`           | 3    | Notebook is not readable marimo source (`details.source` gives the line)                                                                                                                                |
+| `replaced-configuration`          | 3    | `[tool.marimo-studio]` or `view.toml` uses a Studio 0.4 setting this release replaced. `details.fields` names them, and the hint gives each edit (see [Upgrade from Studio 0.4.2](../guide/upgrade.md)) |
+| `browser-requirement-conflict`    | 3    | A `host = "browser"` notebook pins a package version Pyodide cannot install. `details.conflicts` pairs each `requirement` with the version `provided`, and `details.runtime` names the Pyodide release  |
+| `view-project-error`              | 3    | View project or build breaks the view contract. Carries the first diagnostic, and `details.diagnostic` holds its code, as `view inspect` lists it                                                       |
+| `view-not-found`                  | 3    | View does not exist (`details.available_views` lists existing views)                                                                                                                                    |
+| `view-project-missing`            | 3    | A view the notebook names has no project folder (`details.path`). Run `view create VIEW` or choose another default                                                                                      |
+| `view-exists`                     | 3    | A view or directory already uses that name                                                                                                                                                              |
+| `invalid-view-name`               | 3    | View name breaks [naming rules](limits.md#names-and-files)                                                                                                                                              |
+| `last-view`                       | 3    | Removing the view would leave zero views                                                                                                                                                                |
+| `view-in-use`                     | 3    | A running `open` or `serve` serves the view (`details.processes` lists PIDs). Rename or remove it from that Studio's shell, or stop it                                                                  |
+| `view-rename-error`               | 3    | View directory could not move                                                                                                                                                                           |
+| `view-deletion-error`             | 3    | View removal failed or left files (`details.recovery` or `details.cleanup` names the path)                                                                                                              |
+| `view-generation-conflict`        | 3    | View changed since it was read (`transient: true`)                                                                                                                                                      |
+| `workspace-generation-conflict`   | 3    | View catalog changed since it was read (`transient: true`)                                                                                                                                              |
+| `workspace-mutation-incomplete`   | 3    | Catalog mutation did not finish cleanly (`details.recovery` names the recovery path)                                                                                                                    |
+| `workspace-not-initialized`       | 3    | Notebook is configured and needs its first view                                                                                                                                                         |
+| `publication-held`                | 3    | Active publication hold blocks builds (`details` holds `owner` and `expiry`)                                                                                                                            |
+| `provider-not-found`              | 3    | No installed provider has that key                                                                                                                                                                      |
+| `starter-not-found`               | 3    | No installed starter has that ID                                                                                                                                                                        |
+| `source-not-found`                | 3    | View has no such source document                                                                                                                                                                        |
+| `source-read-only`                | 3    | Provider marks the document read-only                                                                                                                                                                   |
+| `source-conflict`                 | 3    | Document changed since it was read (`details.revision` holds the current revision)                                                                                                                      |
+| `invalid-source-encoding`         | 3    | Document is not valid UTF-8                                                                                                                                                                             |
+| `invalid-source-content`          | 3    | Content breaks the document's validation rules                                                                                                                                                          |
+| `source-too-large`                | 3    | Document exceeds 64 MiB                                                                                                                                                                                 |
+| `runtime-timeout`                 | 3    | Notebook run and reads exceeded `--runtime-timeout`                                                                                                                                                     |
+| `host-startup-error`              | 3    | Managed marimo host failed to launch or serve its catalog (`details.cause`, optional `host_code`, `host_status`)                                                                                        |
+| `notebook-unsaved`                | 3    | marimo's editor holds unsaved changes to a notebook whose script header the command would change (`details.hosts`). Save in marimo, then rerun                                                          |
+| `no-host-record`                  | 3    | `--marimo` published no discovery record within 60 seconds (`details.command`, `cause`)                                                                                                                 |
+| `host-stopped`                    | 3    | The marimo host `open` serves stopped (`details.notebook`, `started` says whether `open` started it)                                                                                                    |
+| `export-error`                    | 3    | Export failed (`details.code` refines the cause in [Export codes](#export-codes))                                                                                                                       |
+| `browser-configuration-too-large` | 3    | Browser export configuration exceeds 16 MiB                                                                                                                                                             |
+| `artifact-integrity-failed`       | 3    | Published files do not match their recorded digests                                                                                                                                                     |
+| `prepared-states-invalid`         | 3    | `states.yaml` is invalid or uses view-owned keys                                                                                                                                                        |
+| `protocol-error`                  | 6    | marimo refused or failed a call, naming the problem's status, title, type, and detail, or a record violates its contract                                                                                |
+| `dependency-error`                | 7    | Notebook environment could not be prepared                                                                                                                                                              |
+| `invalid-inspection-request`      | 2    | `notebook inspect` received an invalid `--limit`, `--cell`, or `--context`                                                                                                                              |
+| `usage-error`                     | 2    | Invalid CLI arguments or options. For a flag or command of Studio 0.4 that this release replaced, `details.hint` names the replacement                                                                  |
+| `interrupted`                     | 130  | Command interrupted by signal                                                                                                                                                                           |
 
 Informational diagnostics: `next-command` suggests a follow-up command,
-`heartbeat` reports ongoing work, and `process-output` relays child process
-output.
+`heartbeat` reports ongoing work, `process-output` relays child process
+output, and [`studio-environment`](#studio-environment) names the Studio
+that runs a command through uv.
 
-`open --json` emits a `controls-read-only` warning after its links when it
-attached to a marimo host that gives Studio no editor credential. Pages then
-show controls read-only, at the value their cell rendered with, and
-`details.hint` says how to let Studio start marimo.
+When the views' controls are read-only, `open --json` emits a warning after
+its links whose code is the result's `controls_reason.code`: `attached-host`
+when it attached to a marimo host that gives Studio no editor credential, and
+`host-without-widgets` when the host offers no widget operation. Pages then
+show controls read-only, at the value their cell rendered with, and report
+`host-without-widgets`, since a page cannot tell who started its host.
 
 ## Validation codes
 
 `validate` emits each issue on stderr with `status` set to `"fail"` or
 `"warn"`:
 
-| Code                                                                                                                   | Condition                                                                         |
-| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `runtime-assets`                                                                                                       | Studio browser assets are missing from the installation                           |
-| `validation-page-unavailable`                                                                                          | View page could not be built for validation                                       |
-| `validation-source-changed`, `validation-source-unavailable`                                                           | Source changed or disappeared during validation                                   |
-| `projection-cell-not-found`, `projection-cell-ambiguous`                                                               | `<marimo-cell>` name matches zero cells or multiple cells                         |
-| `projection-output-variable-not-found`, `projection-output-variable-ambiguous`                                         | Zero or multiple cells define an output host's variable                           |
-| `projection-value-variable-not-found`, `projection-value-variable-ambiguous`                                           | Zero or multiple cells define a value host's variable                             |
-| `projection-target-empty`, `projection-target-invalid`, `projection-target-too-large`, `projection-unpaired-surrogate` | Selector breaks the [selector grammar](projections.md#selectors)                  |
-| `projection-site-invalid`                                                                                              | Host targets are empty, duplicated, or exceed limits                              |
-| `cell-disabled`                                                                                                        | The cell your view references or one of its dependencies is disabled              |
-| `cell-runtime-incomplete`                                                                                              | The cell your view references did not finish running                              |
-| `cell-execution-error`                                                                                                 | The cell you referenced or the cell that defines the variable raised an exception |
-| `projected-cell-empty`                                                                                                 | The cell ran but displayed no output                                              |
-| `missing-variable`                                                                                                     | The kernel has no current value for the variable                                  |
-| `value-path-unavailable`                                                                                               | The selector points to a missing field or item                                    |
-| `value-too-large`, `not-json-serializable`                                                                             | Value exceeds 1,000,000 bytes or has no JSON representation                       |
-| `output-too-large`, `output-format-error`                                                                              | Output exceeds 5,000,000 bytes or failed rendering                                |
-| `runtime-check-failed`                                                                                                 | Runtime validation check itself failed                                            |
+| Code                                                                                                                   | Condition                                                                                                                                                                                                                       |
+| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `runtime-assets`                                                                                                       | Studio browser assets are missing from the installation                                                                                                                                                                         |
+| `validation-page-unavailable`                                                                                          | View page could not be built for validation                                                                                                                                                                                     |
+| `validation-source-changed`, `validation-source-unavailable`                                                           | Source changed or disappeared during validation                                                                                                                                                                                 |
+| `projection-cell-not-found`, `projection-cell-ambiguous`                                                               | `<marimo-cell>` name matches zero cells or multiple cells                                                                                                                                                                       |
+| `projection-output-variable-not-found`, `projection-output-variable-ambiguous`                                         | Zero or multiple cells define an output host's variable                                                                                                                                                                         |
+| `projection-value-variable-not-found`, `projection-value-variable-ambiguous`                                           | Zero or multiple cells define a value host's variable                                                                                                                                                                           |
+| `projection-target-empty`, `projection-target-invalid`, `projection-target-too-large`, `projection-unpaired-surrogate` | Selector breaks the [selector grammar](projections.md#selectors)                                                                                                                                                                |
+| `projection-site-invalid`                                                                                              | Host targets are empty, duplicated, or exceed limits                                                                                                                                                                            |
+| `cell-disabled`                                                                                                        | The cell your view references or one of its dependencies is disabled                                                                                                                                                            |
+| `cell-runtime-incomplete`                                                                                              | The cell your view references did not finish running                                                                                                                                                                            |
+| `cell-execution-error`                                                                                                 | The cell you referenced or the cell that defines the variable raised an exception. A failed defining cell is reported once, as `runtime-producer:CELL` with its line in the notebook and the targets it leaves without a result |
+| `projected-cell-empty`                                                                                                 | The cell ran but displayed no output                                                                                                                                                                                            |
+| `missing-variable`                                                                                                     | The kernel has no current value for the variable                                                                                                                                                                                |
+| `value-path-unavailable`                                                                                               | The selector points to a missing field or item                                                                                                                                                                                  |
+| `value-too-large`, `not-json-serializable`                                                                             | Value exceeds 1,000,000 bytes or has no JSON representation                                                                                                                                                                     |
+| `output-too-large`, `output-format-error`                                                                              | Output exceeds 5,000,000 bytes or failed rendering                                                                                                                                                                              |
+| `runtime-check-failed`                                                                                                 | Runtime validation check itself failed                                                                                                                                                                                          |
 
 `doctor --dependencies` emits `missing-distribution`, `version-mismatch`,
 `unverified-source`, `unknown-extra`, `invalid-dependency`, `missing-import`,

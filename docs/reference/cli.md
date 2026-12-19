@@ -43,25 +43,107 @@ marimo-studio [--version] [-h] COMMAND [ARGS]...
 Pass the notebook path as `NOTEBOOK` to `open` and `serve`. For commands
 that list `--target`, use that option to select the Studio configuration.
 
-| Option          | Default         | Behavior                                                                                                                                                                                           |
-| --------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--target PATH` | Auto-discovered | Selects a notebook, project directory, or `pyproject.toml`. Without it, Studio searches the current directory and parents (see [Configuration](configuration.md#where-studio-finds-configuration)) |
-| `--json`        | Off             | Writes the result to stdout as one JSON document and diagnostics to stderr as JSON Lines (see [Errors and JSON](errors-and-json.md))                                                               |
-| `--marimo TEXT` | `marimo`        | Shell-style command string that starts marimo, such as `"uv run --no-project --with marimo>=0.26.0 marimo"`. Accepted by `open`, `serve`, `validate`, `notebook inspect`, and `view export`        |
-| `-h`, `--help`  |                 | Prints command help and exits with status 0                                                                                                                                                        |
+| Option                       | Default         | Behavior                                                                                                                                                                                                   |
+| ---------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--target PATH`              | Auto-discovered | Selects a notebook, project directory, or `pyproject.toml`. Without it, Studio searches the current directory and parents (see [Configuration](configuration.md#where-studio-finds-configuration))         |
+| `--json`                     | Off             | Writes the result to stdout as one JSON document and diagnostics to stderr as JSON Lines (see [Errors and JSON](errors-and-json.md))                                                                       |
+| `--marimo TEXT`              | See below       | Shell-style command string that starts marimo, such as `"uv run --no-project --with marimo>=0.26.0 marimo"`. Accepted by `open`, `serve`, `validate`, `notebook inspect`, `view export`, and `site export` |
+| `--studio declared\|invoked` | `declared`      | Selects [which Studio runs the command](#which-studio-runs). Accepted by `status`, `validate`, `doctor`, `view create`, `view build`, `view inspect`, `view read`, `view write`, and `view export`         |
+| `-h`, `--help`               |                 | Prints command help and exits with status 0                                                                                                                                                                |
 
-When Studio starts a marimo host with `--marimo`, it appends
+`open`, `validate --level runtime`, and `notebook inspect --runtime` reach a
+marimo host the same way. Studio reads marimo's discovery records and
+attaches to the one running host whose catalog lists the notebook file. A
+record that a running `marimo-studio open` publishes for its own gateway
+relays that host's notebook, so Studio passes over it when it selects by
+path, and `site targets` marks it as a gateway. When no running host serves
+the notebook, Studio starts one with `--marimo`. When several do, the
+command fails with `configuration-error` and a hint for each candidate.
+Select one with `--attach HOST_ID NOTEBOOK_ID`, using the IDs that
+[`site targets`](#site) lists. `--attach` never starts a host.
+
+Without `--marimo`, Studio starts marimo in the notebook's own environment
+when the notebook's [PEP 723](https://peps.python.org/pep-0723/) script
+block lists `marimo`. It runs
+`uv run --isolated --no-project --with REQUIREMENT... -- marimo` with each
+dependency of the block except `marimo-studio`, under the block's
+`requires-python` and `[tool.uv]` indexes, so a notebook installed with
+`uvx` or `uv tool` needs no flag. For any other notebook, and for a site,
+the command is `marimo` from `PATH`.
+
+When Studio starts a marimo host, it appends
 `edit NOTEBOOK --headless --skip-update-check` followed by any arguments after
 `--`, and runs the command in the notebook's directory. Give paths inside
 `--marimo` as absolute paths. Studio assigns a loopback address, port, and
 access token to each host it starts.
 
-`status`, `validate`, `view create`, `view build`, `view inspect`, `view read`,
-`view write`, and `view export` rerun through [uv](https://docs.astral.sh/uv/)
-when the target's views or script metadata declare requirements missing from
-the active environment, such as `marimo-studio[deno]`. Reading or writing
-`view.toml` with `view read` or `view write` stays in the active environment so
-a broken manifest can be repaired directly.
+### Which Studio runs a command {#which-studio-runs}
+
+`status`, `validate`, `doctor`, `view create`, `view build`, `view inspect`,
+`view read`, `view write`, and `view export` run the Studio that the target
+declares. The notebook's PEP 723 script block and its
+[uv](https://docs.astral.sh/uv/) project, a `pyproject.toml` with a
+`[project]` table, hold the declaration. A declared Studio is what makes the
+notebook reproducible, and it is what a sandboxed marimo kernel installs.
+`open`, `serve`, `site`, `notebook`, and `starters` run the invoked Studio.
+
+| The target declares                                           | Studio that runs                      | How it runs                                                                            |
+| ------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------- |
+| No `marimo-studio`, or `marimo-studio` without a version      | The invoked Studio                    | In place, or through `uv run` to add extras the views need                             |
+| A version range that includes the invoked version             | The invoked Studio                    | In place, or through `uv run` to add extras the views need                             |
+| A version range that excludes the invoked version             | The version uv resolves in that range | Through `uv run`                                                                       |
+| An exact version                                              | That version                          | In place when it is the invoked version, otherwise `uv run`                            |
+| A direct URL in `dependencies` or a `[tool.uv.sources]` entry | The build that reference names        | In place when the invoked Studio came from it, otherwise `uv run`                      |
+| A [pixi](https://pixi.sh/) workspace                          | The workspace's Studio                | In place inside `pixi run`. Elsewhere the command prints the `pixi run` command to use |
+
+A direct URL decides first, then an exact version, then a `[tool.uv.sources]`
+entry, then a range, across the script block and the uv project. A uv
+project's `uv.lock` sets what `uv run --frozen` installs when the declared
+Studio runs. A range that includes the invoked version keeps the invoked
+Studio, whatever version the lock records. Invoked from a source checkout,
+Studio adds the checkout with `--with-editable` when the declaration admits
+its version.
+
+When a command runs through uv, Studio says so on stderr before the work
+starts. With `--json`, the line is a `studio-environment` diagnostic (see
+[Errors and JSON](errors-and-json.md#studio-environment)). A command that
+keeps the invoked Studio prints one line:
+
+```console
+marimo-studio 0.4.3 runs this command through uv, which adds marimo-studio[deno]==0.4.3.
+```
+
+When the declaration selects another Studio, uv prepares it first, and the
+message names both versions and the entry that decided:
+
+```console
+$ uvx marimo-studio==0.4.3 view export site --target pid.py --output _site
+marimo-studio 0.4.2 runs this command instead of the invoked 0.4.3, because pyproject.toml declares it with marimo-studio = {url = "https://example.com/marimo_studio-0.4.2-py3-none-any.whl"} in [tool.uv.sources].
+Pass --studio invoked to run the invoked marimo-studio 0.4.3 in its own environment instead. To declare the invoked Studio, run `uv remove marimo-studio && uv add marimo-studio==0.4.3`.
+Error: Unsupported [tool.marimo-studio] field 'host': pid.py
+marimo-studio 0.4.2, which pyproject.toml declares, reported the error above. Pass --studio invoked to run the invoked marimo-studio 0.4.3 in its own environment instead.
+```
+
+The last line follows any error the declared Studio reports. With `--json`,
+each of its errors carries `details.studio` with its `version` and the
+`declared_by` file.
+
+Pass `--studio invoked` to run the invoked Studio in the Python environment
+it was installed in, without uv. Use it to try a build against a project
+without changing the project's pins. That environment must hold the extras
+and view providers the target's views use. marimo still starts as
+`--marimo` or the notebook's script block selects.
+
+To make the invoked Studio the declared one, run the command the message
+prints, such as `uv remove --script pid.py marimo-studio && uv add --script
+pid.py "marimo-studio @ URL"` for a script block. For a uv project it leaves
+out `--script` and also updates `uv.lock`. `uv add` writes the requirement,
+and for a URL the `[tool.uv.sources]` entry. `uv remove` goes first because
+`uv add` keeps an earlier version beside a new URL.
+
+`view read` and `view write` on `view.toml` stay in the invoked Studio so a
+broken manifest can be repaired directly. To pin Studio for an export in CI,
+see [Export in CI with a pinned Studio](../guide/export.md#export-in-ci).
 
 ## `demo` {#demo}
 
@@ -109,9 +191,14 @@ An offline notebook stays stopped. `available` lists other running notebooks.
 
 Use `site targets` to find the host and notebook IDs for an existing session.
 It lists the notebooks of local marimo hosts and, with `SITE`, of the hosts
-under `[hosts.NAME]` in that site's `studio.toml`. Each configured host that
+under `[hosts.NAME]` in that site's `studio.toml`, read without the site's
+pages, so it works while a page folder is incomplete. Text output starts
+with a `NAME HOST_ID NOTEBOOK_ID PATH` header. Each configured host that
 refuses appears on standard error with its status, `unauthorized`,
-`forbidden`, or `unavailable`, and in the JSON `refused` list:
+`forbidden`, or `unavailable`, and a `cause` that names its URL and what
+happened there, such as a `404` problem for a wrong path or no answer for a
+wrong port. It also appears in the JSON `refused` list, and the command
+then exits with status 1:
 
 ```json
 {
@@ -121,12 +208,16 @@ refuses appears on standard error with its status, `unauthorized`,
       "host_id": "hub",
       "notebook_id": "proj-vy3520knwts9dkne:nb-ts5q3espzb61mewp",
       "name": "Coin flips",
-      "path": null
+      "path": null,
+      "gateway": false
     }
   ],
   "refused": []
 }
 ```
+
+`gateway` is `true` for a notebook that a running `marimo-studio open`
+relays from the host that runs it. Bind the host that runs the notebook.
 
 Each `--bind` selects a running notebook for a source in this invocation.
 `HOST_ID` is a local host's ID or a configured host's name. Studio starts
@@ -134,7 +225,11 @@ nothing on a running host, except for a source named in `--decide`: it
 starts that source's runtime with the answers and runs every cell once. See
 [Build views over another host](../guide/other-hosts.md#host-questions).
 `serve` uses the site's delivery settings and [reader options](#serve).
-`site export` writes the pages and their recordings together. See
+`site export` writes the pages and their recordings together into an
+output directory outside the site folder. With `--json` it returns
+`schema`, `site`, `output`, `entrypoint`, `pages` (each `page` with its
+artifact `revision`), `files`, `bytes`, and `warnings`, the fields
+[`view export`](#view-export) returns where they mean the same thing. See
 [Combine notebooks in a site](../guide/sites.md).
 
 ## `open` {#open}
@@ -147,11 +242,12 @@ Serves the Studio shell, each view of `NOTEBOOK`, and the host API on loopback
 ports until interrupted with <kbd>Ctrl</kbd>+<kbd>C</kbd>, or until the marimo
 host serving `NOTEBOOK` stops.
 
-| Argument / Option | Type / Default | Behavior                                                           |
-| ----------------- | -------------- | ------------------------------------------------------------------ |
-| `NOTEBOOK`        | Required path  | Existing notebook file or directory                                |
-| `--marimo TEXT`   | `marimo`       | Command that starts marimo when no running host serves `NOTEBOOK`  |
-| `--json`          | Flag           | Prints origins, launch URLs, API URL, and host record path as JSON |
+| Argument / Option              | Type / Default | Behavior                                                                |
+| ------------------------------ | -------------- | ----------------------------------------------------------------------- |
+| `NOTEBOOK`                     | Required path  | Existing notebook file or directory                                     |
+| `--marimo TEXT`                | `marimo`       | Command that starts marimo when no running host serves `NOTEBOOK`       |
+| `--attach HOST_ID NOTEBOOK_ID` | Optional       | Attach to this running notebook (see [Shared options](#shared-options)) |
+| `--json`                       | Flag           | Prints origins, launch URLs, API URL, and host record path as JSON      |
 
 Studio attaches to a running [marimo host](glossary.md#marimo-host) serving
 `NOTEBOOK` through marimo's discovery records, or starts one with `--marimo`.
@@ -204,6 +300,8 @@ With `--json`:
 ```json
 {
   "api": "http://127.0.0.1:54196/api/marimo/v1",
+  "controls": true,
+  "controls_reason": null,
   "notebook": "http://127.0.0.1:54195/?access_token=...",
   "origins": { "studio": "http://127.0.0.1:54197" },
   "record": "/home/you/.local/state/marimo/hosts-v1/9c6f6591-2568-4f7c-bd84-edb06d05aee6.json",
@@ -217,6 +315,14 @@ With `--json`:
   ]
 }
 ```
+
+`controls` is `false` when the views' controls are read-only, and
+`controls_reason` then says why with a `code` and a `message`:
+`attached-host` when Studio attached to a marimo host it did not start,
+whose discovery record grants no widget access, and `host-without-widgets`
+when the host offers no operation that reads or sends widget state.
+With `--json`, `open` also writes a `warning` diagnostic with the same
+`code` to stderr, and without it prints the message once.
 
 When the marimo host's process stops, `open` reports `host-stopped`, closes
 its origins, removes its discovery records, and exits with status 3. Open
@@ -280,7 +386,7 @@ marimo-studio serve \
 Serving the views to readers at http://127.0.0.1:58026/
   view dashboard http://127.0.0.1:58026/dashboard/
   listening 127.0.0.1:58026
-  sign in the password in ../readers.txt
+  sign in with the password in ../readers.txt
   readers at most 4, each reclaimed after 600 s without a page open
 Press Ctrl+C to stop.
 ```
@@ -371,20 +477,26 @@ marimo-studio validate [OPTIONS] [VIEW] [-- MARIMO_ARGS]...
 
 Validates every configured view of the target notebook, or only `VIEW`.
 
-| Argument / Option         | Type / Default            | Behavior                                                            |
-| ------------------------- | ------------------------- | ------------------------------------------------------------------- |
-| `VIEW`                    | Optional view name        | Restrict validation to one view                                     |
-| `--target PATH`           | Auto-discovered           | Notebook, project directory, or `pyproject.toml`                    |
-| `--level static\|runtime` | `static`                  | Check saved source, or also check every host against a notebook run |
-| `--runtime-timeout FLOAT` | `60.0` (`0 < x <= 300.0`) | Seconds the notebook run and its value reads may take               |
-| `--marimo TEXT`           | `marimo`                  | Command that starts marimo for `--level runtime`                    |
-| `--json`                  | Flag                      | Writes the validation report to stdout and issues to stderr         |
+| Argument / Option              | Type / Default            | Behavior                                                            |
+| ------------------------------ | ------------------------- | ------------------------------------------------------------------- |
+| `VIEW`                         | Optional view name        | Restrict validation to one view                                     |
+| `--target PATH`                | Auto-discovered           | Notebook, project directory, or `pyproject.toml`                    |
+| `--level static\|runtime`      | `static`                  | Check saved source, or also check every host against a notebook run |
+| `--runtime-timeout FLOAT`      | `60.0` (`0 < x <= 300.0`) | Seconds the notebook run and its value reads may take               |
+| `--marimo TEXT`                | `marimo`                  | Command that starts marimo for `--level runtime`                    |
+| `--attach HOST_ID NOTEBOOK_ID` | Optional                  | Check this running notebook (see [Shared options](#shared-options)) |
+| `--json`                       | Flag                      | Writes the validation report to stdout and issues to stderr         |
 
 Use `--level static` to check cell names and variable definitions in the
 saved source. Use `--level runtime` to check that the kernel produces the
 outputs and values your view requests. Studio attaches to a running marimo
 host for the notebook or starts one with `--marimo`. The command exits
 with status 0 if all checks pass and 1 if any check fails.
+
+Validation checks the page that the current sources build. A view whose
+published development build is stale or missing is built and published
+first, and the static evidence then holds a `view-build:VIEW` check that
+names the revision it published.
 
 **Example:**
 
@@ -409,12 +521,19 @@ PASS runtime-assets: The Studio shell, page runtime, and output renderer are ava
 ## `doctor` {#doctor}
 
 ```console
-marimo-studio doctor [PROVIDER] [--target PATH] [--json]
-marimo-studio doctor --dependencies [--target PATH] [--json]
+marimo-studio doctor [PROVIDER] [--target PATH] [--studio declared|invoked] [--json]
+marimo-studio doctor --dependencies [--target PATH] [--studio declared|invoked] [--json]
 ```
 
 Checks installed view providers and tool availability, or compares declared and
 installed Python dependencies when `--dependencies` is passed.
+
+`--dependencies` checks the environment that runs the notebook's kernel.
+For a notebook whose PEP 723 script block lists dependencies, Studio reruns
+the check through uv in the environment it builds from that block. For
+other notebooks it checks the Python that runs Studio. The JSON report's
+`environment` is `script` or `current`, and `missing-distribution` and
+`missing-import` issues carry a `hint` for that environment.
 
 | Argument / Option | Type / Default | Behavior                                                                                    |
 | ----------------- | -------------- | ------------------------------------------------------------------------------------------- |
@@ -422,6 +541,24 @@ installed Python dependencies when `--dependencies` is passed.
 | `--dependencies`  | Flag           | Compare notebook, project, provider, and runtime dependencies                               |
 | `--target PATH`   | Optional path  | Include pixi tools for provider checks, or select the target for `--dependencies`           |
 | `--json`          | Flag           | Writes the provider or dependency report as JSON                                            |
+
+Without `--dependencies`, the report ends with a Studio section: the
+invoked Studio, the Studio the target declares, and which one runs commands
+for the target and why (see [Which Studio runs a command](#which-studio-runs)).
+`--json` adds it as `studio`, with `invoked` (`version`, optional `source`),
+`declared` (`path` and `entry`, or `null`), `runs` (`invoked` or
+`declared`), `reenters`, `reason`, and `adds`. `reason` is `installed`,
+`requirements`, `declared`, `invoked` for `--studio invoked`, or
+`environment` inside a pixi workspace.
+
+```console
+$ marimo-studio doctor --target pid.py
+...
+Studio
+  invoked   marimo-studio 0.4.3
+  declared  pyproject.toml: marimo-studio = {url = "https://example.com/marimo_studio-0.4.2-py3-none-any.whl"} in [tool.uv.sources]
+  runs      The declared Studio runs through uv, because the invoked Studio does not satisfy the declaration. Pass --studio invoked to run the invoked marimo-studio 0.4.3 in its own environment instead.
+```
 
 Exits with status 1 when `--dependencies` reports any issue, or when a named
 `PROVIDER` fails to load or is unavailable.
@@ -457,6 +594,7 @@ Lists saved cells of the target notebook with index, kind (`output` or
 | `--runtime`                    | Flag                      | Add latest execution status and bound variables from a marimo host |
 | `--runtime-timeout FLOAT`      | `60.0` (`0 < x <= 300.0`) | Seconds the runtime inspection may take                            |
 | `--marimo TEXT`                | `marimo`                  | Command that starts marimo when `--runtime` finds no running host  |
+| `--attach HOST_ID NOTEBOOK_ID` | Optional                  | Read this running notebook (see [Shared options](#shared-options)) |
 | `--json`                       | Flag                      | Writes the `InspectionResult` document to stdout                   |
 
 Add `--runtime` to see which cells ran and which variables the kernel
@@ -527,7 +665,18 @@ Created view dashboard at /home/you/studio/analysis/dashboard
   create /home/you/studio/analysis/dashboard/src/style.css
   create /home/you/studio/analysis/dashboard/view.toml
   update /home/you/analysis.py
+    tool.marimo-studio.default: None -> 'dashboard'
 ```
+
+When the command changes the notebook's PEP 723 script block, each changed
+setting follows the `update` line, and `--json` lists it in
+`header_changes` as `key`, `before`, and `after`. The first view of a
+standalone notebook adds the requirement that installs the invoked Studio
+again, narrows `requires-python` to the versions Studio supports, and sets
+`tool.marimo-studio.default`. The requirement is `marimo-studio==VERSION`,
+or `marimo-studio @ URL` for a Studio installed from a URL, such as a
+preview wheel, so uv and sandboxed kernels can install it. `--dry-run` reports the same changes without
+writing.
 
 **Errors:** `invalid-view-name`, `view-exists`, `starter-not-found`,
 `configuration-error`, `view-project-error`, `dependency-error`.
@@ -605,7 +754,7 @@ dashboard
   latest attempt published
 ```
 
-With `--json`, the output also includes `files`, `generation`,
+With `--json`, the output also includes `files`, `view_generation`,
 `catalog_generation`, and `publication_hold`.
 
 **Errors:** `view-not-found`, `configuration-error`.
@@ -654,16 +803,16 @@ marimo-studio view write VIEW PATH \
 Conditionally replaces one editable source document with UTF-8 content when the
 document revision, catalog generation, and view generation still match.
 
-| Argument / Option                 | Type     | Behavior                                                              |
-| --------------------------------- | -------- | --------------------------------------------------------------------- |
-| `VIEW`                            | Required | View name                                                             |
-| `PATH`                            | Required | Project-relative POSIX path of an editable source document            |
-| `--expected-revision REVISION`    | Required | Content revision from `view read --json`                              |
-| `--catalog-generation GENERATION` | Required | 64-character lowercase hex catalog generation from `view read --json` |
-| `--view-generation GENERATION`    | Required | 64-character lowercase hex view generation from `view read --json`    |
-| `--from FILE\|-`                  | Required | Replacement UTF-8 file path, or `-` to read from standard input       |
-| `--target PATH`                   | Optional | Notebook, project directory, or `pyproject.toml`                      |
-| `--json`                          | Flag     | Writes the updated document record to stdout                          |
+| Argument / Option                 | Type     | Behavior                                                                                                           |
+| --------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------ |
+| `VIEW`                            | Required | View name                                                                                                          |
+| `PATH`                            | Required | Project-relative POSIX path of an editable source document                                                         |
+| `--expected-revision REVISION`    | Required | Content revision from `view read --json`                                                                           |
+| `--catalog-generation GENERATION` | Required | 64-character lowercase hex catalog generation from `view read --json`                                              |
+| `--view-generation GENERATION`    | Required | 64-character lowercase hex view generation from `view read --json`                                                 |
+| `--from FILE\|-`                  | Required | Replacement UTF-8 file path, or `-` to read from standard input                                                    |
+| `--target PATH`                   | Optional | Notebook, project directory, or `pyproject.toml`                                                                   |
+| `--json`                          | Flag     | Writes `path`, the new `revision`, `catalog_generation`, and `view_generation` to stdout, ready for the next write |
 
 Replace the three abbreviated identifiers with the full values returned by
 [`view read --json`](#view-read).
@@ -879,7 +1028,7 @@ marimo-studio view export \
 
 ```text
 Exported dashboard to /home/you/dist/dashboard (370 files, 20,773,546 bytes)
-Serve the folder over HTTP to open it, for example with `python -m http.server --directory /home/you/dist/dashboard`.
+Serve the folder over HTTP to open it, for example with `python -m http.server --bind 127.0.0.1 --directory /home/you/dist/dashboard`.
 ```
 
 With `--json`:

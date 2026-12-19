@@ -79,7 +79,12 @@ core uses it: paths, limits, document identity, diagnostics, and sites.
 
 A Studio command re-enters the environment that owns its target
 (`_cli/environment.py`): `uv run` for a uv project or a standalone notebook,
-in place for a pixi workspace. A standalone notebook whose metadata has a
+in place for a pixi workspace. `studio_run` makes the one decision of which
+Studio runs: the target's declaration decides, an install that satisfies it
+runs in place, `--studio invoked` keeps the invoked Studio, and
+`run_in_environment` announces a re-entry and names the declared Studio in
+its errors. The re-entered child carries a private environment variable that
+keeps it in place. A standalone notebook whose metadata has a
 `[tool.pixi]` table gets its pixi script environment installed for provider
 calls in that command, and `_processes/tools.py` searches its executable
 directories before `PATH`, so Tectonic resolves from there
@@ -188,9 +193,12 @@ sites recorded in a published artifact to check the targets the page serves.
 
 `validate --level runtime` and `notebook inspect --runtime` use
 `HostNotebookRunner` (`_notebook/host_runner.py`), built by
-`create_notebook_runner`. It reuses a live runtime or starts one and runs
-every cell once through the upstream port. `_views/validation/` checks the
-saved notebook and views before running runtime checks.
+`create_notebook_runner`. It reuses a live runtime or starts one, follows
+it with `until_ready` from `_upstream/port.py` until it is `ready`, and runs
+every cell once through the upstream port. A host that prepares the
+notebook's environment first, such as marimo's `--sandbox`, keeps the
+runtime `starting` and refuses runs until then. `_views/validation/` checks
+the saved notebook and views before running runtime checks.
 
 The CLI (`_cli/`) and the Python API (`marimo_studio.authoring`,
 `open_workspace`) expose the same operations: `status`, `doctor`,

@@ -22,6 +22,7 @@ import psutil
 import pytest
 from marimo_export.host import HostRecord
 
+from marimo_studio._composition import create_notebook_runner
 from marimo_studio._host.errors import Closed
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream import connection, discovery
@@ -43,6 +44,8 @@ from marimo_studio._upstream.port import (
     UpstreamHost,
 )
 from marimo_studio._upstream.targets import attach, select, targets
+from marimo_studio._upstream.unsaved import unsaved_hosts
+from marimo_studio.errors import ConfigurationError
 
 from ..upstream.support import Credentials, FakeHost
 
@@ -784,6 +787,92 @@ async def test_an_ambiguous_path_reports_targets_and_closes_all(
     assert sorted(shared.closed) == ["a", "b"]
 
 
+async def test_a_studio_gateway_is_listed_and_never_selected_by_path(
+    records: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(
+        records,
+        "gateway.json",
+        record_data(name="Marimo Studio", url="http://127.0.0.1:1001/api/marimo/v1"),
+    )
+    _write_at(records, "marimo.json", "http://127.0.0.1:1002/api/marimo/v1")
+    shared = Shared({"gateway": ("same.py",), "marimo": ("same.py",)})
+    _connect_to(shared, monkeypatch)
+
+    listed = await targets(environment=_environment(records))
+    async with attach(
+        notebook=Path("/project/same.py"), environment=_environment(records)
+    ) as (host, _notebook_id):
+        selected = host
+    async with attach(
+        notebook=None,
+        host_id="gateway",
+        notebook_id="nb-same",
+        environment=_environment(records),
+    ) as (host, _notebook_id):
+        chosen = host
+
+    assert {(target.host_id, target.gateway) for target in listed} == {
+        ("gateway", True),
+        ("marimo", False),
+    }
+
+    def record_of(host: UpstreamHost) -> str:
+        return next(item.record.id for item in shared.opened if item.host is host)
+
+    assert record_of(selected) == "marimo"
+    assert record_of(chosen) == "gateway"
+
+
+async def test_open_upstream_attaches_the_target_it_is_given(
+    records: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_at(records, "a.json", "http://127.0.0.1:1001/api/marimo/v1")
+    _write_at(records, "b.json", "http://127.0.0.1:1002/api/marimo/v1")
+    shared = Shared({"a": ("same.py",), "b": ("same.py",)})
+    _connect_to(shared, monkeypatch)
+    monkeypatch.setattr(
+        connection, "hosts_directory", lambda _environment=None: records
+    )
+
+    async with open_upstream(
+        Path("/project/same.py"),
+        command=("marimo",),
+        environment=_environment(records),
+        target=("b", "nb-same"),
+    ) as host:
+        attached = [opened.record.id for opened in shared.opened if opened.host is host]
+
+    assert attached == ["b"]
+    with pytest.raises(MissingTarget, match="c"):
+        async with open_upstream(
+            Path("/project/same.py"),
+            command=("marimo",),
+            environment=_environment(records),
+            target=("c", "nb-same"),
+        ):
+            pytest.fail("a host that is not running was attached")
+
+
+async def test_a_runtime_command_names_the_attach_choices_of_an_ambiguous_path(
+    records: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_at(records, "a.json", "http://127.0.0.1:1001/api/marimo/v1")
+    _write_at(records, "b.json", "http://127.0.0.1:1002/api/marimo/v1")
+    _connect_to(Shared({"a": ("same.py",), "b": ("same.py",)}), monkeypatch)
+    monkeypatch.setattr(
+        connection, "hosts_directory", lambda _environment=None: records
+    )
+    run = create_notebook_runner(("marimo",), environment=_environment(records))
+
+    with pytest.raises(ConfigurationError) as raised:
+        await run(Path("/project/same.py"))
+
+    assert "2 running marimo hosts serve /project/same.py" in str(raised.value)
+    assert "--attach a nb-same" in raised.value.public_hint
+    assert "--attach b nb-same" in raised.value.public_hint
+
+
 async def test_attach_closes_all_connections_on_an_exception_in_the_context(
     records: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -956,3 +1045,46 @@ async def test_a_close_failure_does_not_leave_other_connections_open(
         await probe.aclose()
 
     assert sorted(closed) == ["a", "b"]
+
+
+async def test_a_host_with_unsaved_changes_is_reported_until_it_saves(
+    records: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(
+        records,
+        "gateway.json",
+        record_data(name="Marimo Studio", url="http://127.0.0.1:1001/api/marimo/v1"),
+    )
+    _write_at(records, "marimo.json", "http://127.0.0.1:1002/api/marimo/v1")
+    shared = Shared({"gateway": ("same.py",), "marimo": ("same.py",)})
+    _connect_to(shared, monkeypatch)
+    edited: list[FakeHost] = []
+
+    def connect(record: HostRecord) -> UpstreamHost:
+        host = shared(record)
+        assert isinstance(host, FakeHost)
+        host.edit_unsaved(protocol.NotebookId("nb-same"))
+        edited.append(host)
+        return host
+
+    monkeypatch.setattr(
+        discovery.MarimoHost, "from_record", classmethod(lambda _cls, r: connect(r))
+    )
+    notebook = Path("/project/same.py")
+    environment = _environment(records)
+
+    unsaved = await unsaved_hosts(notebook, environment=environment, wait=0.3)
+
+    async def save_soon() -> None:
+        await anyio.sleep(0.2)
+        for host in edited[-2:]:
+            host.save(protocol.NotebookId("nb-same"))
+
+    saved: tuple[str, ...] = ("not checked",)
+    async with anyio.create_task_group() as tasks:
+        tasks.start_soon(save_soon)
+        saved = await unsaved_hosts(notebook, environment=environment, wait=2)
+
+    assert unsaved == ("marimo",)
+    assert saved == ()
+    assert sorted(shared.closed).count("marimo") == 2

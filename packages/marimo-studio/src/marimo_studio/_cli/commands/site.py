@@ -40,7 +40,7 @@ def export(
     path: Path,
     output: Path,
     force: bool,
-    command: tuple[str, ...],
+    command: tuple[str, ...] | None,
     marimo_arguments: tuple[str, ...],
     json_output: bool,
 ) -> None:
@@ -52,25 +52,19 @@ def export(
     complete. OUTPUT must be empty unless --force is given.
     """
     target = path.resolve()
-    asyncio.run(
+    result = asyncio.run(
         _composition.export_site(
             target,
             output,
             force=force,
-            command=command,
+            command=command or ("marimo",),
             arguments=marimo_arguments,
         )
     )
     if json_output:
-        echo_json(
-            {
-                "schema": 1,
-                "site": str(target),
-                "output": str(output),
-            }
-        )
+        echo_json(result.to_dict())
         return
-    render_site_export(target, output)
+    render_site_export(result)
 
 
 @click.command("targets", cls=ColoredCommand)
@@ -81,11 +75,14 @@ def targets(path: Path | None, json_output: bool) -> None:
 
     The list holds the notebooks of local marimo hosts and, with PATH, of
     the hosts that site's studio.toml configures. PATH is a studio.toml file
-    or the directory that holds one.
+    or the directory that holds one. A notebook a running Studio relays from
+    another host is marked as a Studio gateway. Exits with status 1 when a
+    configured host refuses.
     """
-    found, refused = asyncio.run(
+    probed = asyncio.run(
         _composition.site_targets(None if path is None else path.resolve())
     )
+    found, refused = probed.targets, probed.refused
     if json_output:
         echo_json(
             {
@@ -96,17 +93,24 @@ def targets(path: Path | None, json_output: bool) -> None:
                         "notebook_id": target.notebook_id,
                         "name": target.name,
                         "path": (None if target.path is None else str(target.path)),
+                        "gateway": target.gateway,
                     }
                     for target in found
                 ],
                 "refused": [
-                    {"host_id": host_id, "status": status}
+                    {
+                        "host_id": host_id,
+                        "status": status,
+                        "cause": probed.causes.get(host_id),
+                    }
                     for host_id, status in refused.items()
                 ],
             }
         )
-        return
-    render_site_targets(found, refused)
+    else:
+        render_site_targets(found, refused, probed.causes)
+    if refused:
+        raise click.exceptions.Exit(1)
 
 
 @click.command("sources", cls=ColoredCommand)

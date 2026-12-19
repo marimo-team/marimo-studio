@@ -96,11 +96,10 @@ from marimo_studio._protocol import protocol, workspace
 from marimo_studio._renders.service import Renders
 from marimo_studio._upstream.configured import ConfiguredHost
 from marimo_studio._upstream.connection import open_upstream, start_upstream
-from marimo_studio._upstream.discovery import process_liveness
+from marimo_studio._upstream.discovery import GATEWAY_NAME, Probe, process_liveness
 from marimo_studio._upstream.marimo import MarimoHost
 from marimo_studio._upstream.port import (
     AmbiguousTarget,
-    HostStatus,
     MissingTarget,
     Target,
     TargetError,
@@ -110,13 +109,21 @@ from marimo_studio._upstream.port import (
 from marimo_studio._upstream.process_per_reader import RuntimePool
 from marimo_studio._upstream.sources import Input, editor_links, inspect_sources, public
 from marimo_studio._upstream.targets import attach, probe, select, targets
+from marimo_studio._upstream.unsaved import unsaved_hosts as _unsaved_hosts
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._views.plan import load_plan
 from marimo_studio._workspace.config import discover_studio_definition, load_studio
 from marimo_studio._workspace.locations import ARTIFACT_DIRECTORY
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio._workspace.project_manifest import validate_source_alias
-from marimo_studio._workspace.site import Site, Source, add_source, load_site
+from marimo_studio._workspace.site import Host as SiteHost
+from marimo_studio._workspace.site import (
+    Site,
+    Source,
+    add_source,
+    load_site,
+    load_site_hosts,
+)
 from marimo_studio._workspace.view_owners import VIEW_OWNER_DIRECTORY, PresentViewOwner
 from marimo_studio._workspace_api.authoring import Authoring
 from marimo_studio._workspace_api.development import Development
@@ -131,7 +138,6 @@ from marimo_studio.errors import (
     WorkspaceGenerationConflictError,
 )
 
-HOST_NAME = "Marimo Studio"
 _HOST_POLL = 0.25
 """Seconds between two checks that the upstream host's process runs."""
 _COPY_EXCLUDE = (ARTIFACT_DIRECTORY, ".locks", VIEW_OWNER_DIRECTORY)
@@ -200,6 +206,7 @@ async def compose_host(
     arguments: Sequence[str] = (),
     environment: Mapping[str, str] | None = None,
     report: Callable[[str], None] | None = None,
+    target: tuple[str, str] | None = None,
 ) -> AsyncGenerator[Assembly]:
     """Compose the Studio API for `notebook`, served through `serve` on
     loopback ports the operating system picks.
@@ -242,13 +249,13 @@ async def compose_host(
         port = host_socket.getsockname()[1]
         record = HostRecordFile(
             hosts_directory(environment),
-            name=HOST_NAME,
+            name=GATEWAY_NAME,
             url=f"http://127.0.0.1:{port}{API_BASE}",
             token=token,
         )
         stack.callback(record.remove)
         upstream, offered, capabilities = await _upstream(
-            stack, notebook, command, arguments, environment
+            stack, notebook, command, arguments, environment, target
         )
         editor = (
             upstream.client.editor_url if isinstance(upstream, MarimoHost) else None
@@ -700,12 +707,14 @@ def create_notebook_runner(
     *,
     arguments: Sequence[str] = (),
     environment: Mapping[str, str] | None = None,
+    target: tuple[str, str] | None = None,
 ) -> LiveNotebookRunner:
     """The runner that gives a notebook results on a running host that serves
     it, or on one `command` starts with `arguments` added to `marimo edit`.
+    `target`, a host id and a notebook id, selects the running notebook.
     Raises `NoHostRecordError` when the started host publishes no record."""
     return HostNotebookRunner(
-        lambda notebook: _connect(notebook, command, arguments, environment),
+        lambda notebook: _connect(notebook, command, arguments, environment, target),
         _reader,
     )
 
@@ -726,8 +735,12 @@ async def _open_session(http: httpx.AsyncClient, link: str) -> None:
 
 
 def _missing_program(program: str) -> ConfigurationError:
-    return ConfigurationError(
-        f"{program!r} is not on PATH. Pass --marimo the full command that runs marimo."
+    return _hinted(
+        f"{program!r} is not on PATH.",
+        "List marimo and the notebook's packages in its PEP 723 script block, "
+        "and Studio starts marimo in that environment with uv. Or pass --marimo "
+        'the command that runs marimo, such as --marimo "uv run --with marimo '
+        '--with pandas marimo".',
     )
 
 
@@ -769,8 +782,14 @@ class HostStartupError(MarimoStudioError):
         self.cause = cause
         self.host_code = host_code
         self.host_status = host_status
-        if host_code == "unsupported-protocol":
-            self.public_hint = NoHostRecordError.public_hint
+        self.public_hint = (
+            NoHostRecordError.public_hint
+            if host_code == "unsupported-protocol"
+            else (
+                "Run the --marimo command with `edit NOTEBOOK` to see why marimo "
+                "did not start, then fix the command or the notebook's packages."
+            )
+        )
 
     def diagnostic_details(self) -> dict[str, object]:
         details: dict[str, object] = {"command": self.command, "cause": self.cause}
@@ -824,7 +843,15 @@ async def _enter_host(
         ) from error
     except RuntimeError as error:
         raise HostStartupError(shlex.join(command), str(error)) from error
-    except (ValueError, TargetError) as error:
+    except AmbiguousTarget as error:
+        choices = " or ".join(
+            shlex.join(["--attach", target.host_id, target.notebook_id])
+            for target in error.targets
+        )
+        raise _hinted(str(error), f"Select one with {choices}.") from error
+    except TargetError as error:
+        raise _hinted(str(error), _TARGET_HINT) from error
+    except ValueError as error:
         raise ConfigurationError(str(error)) from error
 
 
@@ -845,19 +872,36 @@ async def _until_exited(alive: Callable[[], bool]) -> None:
         await anyio.sleep(_HOST_POLL)
 
 
+def _hinted(message: str, hint: str) -> ConfigurationError:
+    error = ConfigurationError(message)
+    error.public_hint = hint
+    return error
+
+
+_TARGET_HINT = (
+    "Run `marimo-studio site targets` to list running notebooks, then pass "
+    "--attach HOST_ID NOTEBOOK_ID, or leave out --attach to start marimo."
+)
+
+
 @asynccontextmanager
 async def _connect(
     notebook: Path,
     command: Sequence[str],
     arguments: Sequence[str],
     environment: Mapping[str, str] | None,
+    target: tuple[str, str] | None = None,
 ) -> AsyncGenerator[UpstreamHost]:
     async with AsyncExitStack() as stack:
         yield await _enter_host(
             stack,
             command,
             open_upstream(
-                notebook, command=command, arguments=arguments, environment=environment
+                notebook,
+                command=command,
+                arguments=arguments,
+                environment=environment,
+                target=target,
             ),
         )
 
@@ -868,9 +912,10 @@ async def _upstream(
     command: Sequence[str],
     arguments: Sequence[str],
     environment: Mapping[str, str],
+    target: tuple[str, str] | None = None,
 ) -> tuple[UpstreamHost, frozenset[str], list[Capability]]:
     upstream = await stack.enter_async_context(
-        _connect(notebook, command, arguments, environment)
+        _connect(notebook, command, arguments, environment, target)
     )
     offered, capabilities = await _capabilities(stack, upstream, lens=True)
     return upstream, offered, capabilities
@@ -1053,7 +1098,7 @@ class _Attachment(Upstream):
             reads = READS & self.offered
             client = _client(self.host)
             # A Studio gateway may implement its advertised read with runtime.execute.
-            if client is not None and client.name == HOST_NAME:
+            if client is not None and client.name == GATEWAY_NAME:
                 reads = reads - {operations.VALUE_READ}
             grant = grant.within(VIEW_STREAMS | reads)
         return super().access(grant)
@@ -1316,7 +1361,7 @@ async def site_sources(
             raise ConfigurationError(
                 "Each --bind name must be declared in studio.toml."
             )
-        hosts = await configured_hosts(site, os.environ)
+        hosts = await configured_hosts(site.hosts, os.environ)
     else:
         inputs = [Input(None, target)]
         inputs.extend(
@@ -1361,28 +1406,33 @@ def _source_api(
     return Sources(inspect, add, editors)
 
 
-async def site_targets(
-    site: Path | None = None,
-) -> tuple[Sequence[Target], Mapping[str, HostStatus]]:
+async def unsaved_hosts(notebook: Path) -> tuple[str, ...]:
+    """The ids of running marimo hosts that serve `notebook` and still hold
+    unsaved changes once marimo has had a few seconds to save them."""
+    return await _unsaved_hosts(notebook)
+
+
+async def site_targets(site: Path | None = None) -> Probe:
     """List attachable notebooks without exposing host credentials: those
     of discovered hosts and of the hosts `site` configures, and each
-    configured host that refused."""
+    configured host that refused, with its cause. The probe's connections
+    are closed."""
     hosts: tuple[ConfiguredHost, ...] = ()
     if site is not None:
-        loaded = await anyio.to_thread.run_sync(load_site, site)
-        hosts = await configured_hosts(loaded, os.environ)
+        declared = await anyio.to_thread.run_sync(load_site_hosts, site)
+        hosts = await configured_hosts(declared, os.environ)
     found = await probe(hosts=hosts)
     await found.aclose()
-    return found.targets, found.refused
+    return found
 
 
 async def configured_hosts(
-    site: Site, environment: Mapping[str, str]
+    declared: Mapping[str, SiteHost], environment: Mapping[str, str]
 ) -> tuple[ConfiguredHost, ...]:
-    """The site's hosts with their tokens, each URL accepted by the host
+    """A site's hosts with their tokens, each URL accepted by the host
     client. Raises `ConfigurationError` naming the host and the fix."""
     hosts: list[ConfiguredHost] = []
-    for name, host in site.hosts.items():
+    for name, host in declared.items():
         if host.token_env is not None:
             token = environment.get(host.token_env, "").strip()
             if not token:
@@ -1408,9 +1458,12 @@ async def configured_hosts(
         try:
             await configured.connect().aclose()
         except ValueError as error:
-            raise ConfigurationError(
-                f"Studio cannot reach host {name!r} at {host.url}: {error} "
-                "Use an address the installed marimo-export host client accepts."
+            raise _hinted(
+                f"Studio refused to contact host {name!r} at {host.url}: {error}",
+                "The installed marimo-export host client decides which "
+                "addresses Studio reaches. Reach a remote host through a tunnel "
+                "to a loopback address, such as an SSH forward to 127.0.0.1, "
+                "and name that address in [hosts.NAME].",
             ) from None
         hosts.append(configured)
     return tuple(hosts)
@@ -1647,7 +1700,7 @@ async def compose_site(
     for alias in decisions or {}:
         if alias not in site.sources:
             raise ConfigurationError(f"Unknown source {alias!r} in --decide")
-    hosts = await configured_hosts(site, environment)
+    hosts = await configured_hosts(site.hosts, environment)
     selected = await _resolve_sources(site.sources, bindings or {}, environment, hosts)
     await anyio.to_thread.run_sync(validate_browser_sources)
     async with AsyncExitStack() as stack:
@@ -1868,7 +1921,7 @@ async def export_site(
     command: Sequence[str],
     arguments: Sequence[str] = (),
     environment: Mapping[str, str] | None = None,
-) -> None:
+) -> publication.SiteExportResult:
     """Publish the site's pages with independent recordings for their inputs."""
 
     site = await anyio.to_thread.run_sync(load_site, target)
@@ -1876,7 +1929,7 @@ async def export_site(
     async with AsyncExitStack() as stack:
         leases = await _production_views(stack, site)
 
-        await publication.export_site(
+        return await publication.export_site(
             site,
             leases,
             output,

@@ -217,6 +217,35 @@ const newestFirst = (left: string, right: string) => {
   return 0;
 };
 
+/** How to install a preview wheel, declare it, and try it against a project. */
+const previewUsage = (wheelUrl: string) => `\`\`\`console
+uv tool install "marimo-studio @ ${wheelUrl}"
+\`\`\`
+
+Declare it in a notebook's inline script metadata:
+
+\`\`\`python
+# /// script
+# dependencies = ["marimo-studio @ ${wheelUrl}"]
+# ///
+\`\`\`
+
+Or in a uv project's \`pyproject.toml\`, then run \`uv lock\`:
+
+\`\`\`toml
+[project]
+dependencies = ["marimo-studio"]
+
+[tool.uv.sources]
+marimo-studio = { url = "${wheelUrl}" }
+\`\`\`
+
+Try it against a project without changing the project's pins:
+
+\`\`\`console
+uvx --from "marimo-studio @ ${wheelUrl}" marimo-studio status --target notebook.py --studio invoked
+\`\`\``;
+
 const previewNotes = (options: {
   readonly version: string;
   readonly commit: string;
@@ -228,17 +257,7 @@ const previewNotes = (options: {
 
 Install it as a tool:
 
-\`\`\`console
-uv tool install "marimo-studio @ ${options.wheelUrl}"
-\`\`\`
-
-Or declare it in a notebook's inline script metadata:
-
-\`\`\`python
-# /// script
-# dependencies = ["marimo-studio @ ${options.wheelUrl}"]
-# ///
-\`\`\`
+${previewUsage(options.wheelUrl)}
 
 Sandboxed kernels install Studio from the same URL. This release keeps the newest ${retainedPreviews} wheels from \`main\`. Pull requests from this repository also publish \`X.Y.Za<pull>.dev<run>\` wheels here, linked from a comment on each pull request, until the pull request closes. Install \`marimo-studio\` from PyPI for released versions.
 
@@ -427,7 +446,7 @@ export const publishPreview = Effect.fnUntraced(function* (
       repository,
       pull,
       `marimo-studio \`${version}\` from [\`${commit.slice(0, 7)}\`](${server}/${repository}/commit/${commit}) is available as a [preview build](${releaseUrl}):\n\n` +
-        `\`\`\`console\nuv tool install "marimo-studio @ ${wheelUrl}"\n\`\`\`${tracking}`,
+        `${previewUsage(wheelUrl)}${tracking}`,
     );
   }
 

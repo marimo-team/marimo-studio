@@ -170,24 +170,40 @@ def _source(root: Path, alias: str, value: object, hosts: Mapping[str, Host]) ->
     return Source(notebook, observe, "recorded", binding)
 
 
-def load_site(target: Path) -> Site:
-    """Load the named pages in navigation order. Resolve host IDs at launch."""
+def _site_config(target: Path) -> tuple[Path, dict[str, object]]:
     config = target / "studio.toml" if target.is_dir() else target
     if config.name != "studio.toml" or not config.is_file():
         raise ConfigurationError(f"Expected a studio.toml site at {target}")
-    root = config.parent.resolve()
-    config = root / config.name
+    config = config.parent.resolve() / config.name
     data = _table(
         read_toml(config),
         "studio.toml",
         {"title", "default", "sources", "pages", "hosts"},
     )
-    title = _text(data.get("title"), "title")
-    default = _text(data.get("default"), "default")
+    return config, data
+
+
+def _site_hosts(root: Path, data: Mapping[str, object]) -> dict[str, Host]:
     declared = data.get("hosts", {})
     if not isinstance(declared, dict):
         raise ConfigurationError("Declare each host in a [hosts.NAME] table")
-    hosts = {name: _host(root, name, value) for name, value in declared.items()}
+    return {name: _host(root, name, value) for name, value in declared.items()}
+
+
+def load_site_hosts(target: Path) -> Mapping[str, Host]:
+    """The `[hosts.NAME]` tables of a site, read without its pages, so a
+    listing of the hosts' notebooks works while a page is incomplete."""
+    config, data = _site_config(target)
+    return MappingProxyType(_site_hosts(config.parent, data))
+
+
+def load_site(target: Path) -> Site:
+    """Load the named pages in navigation order. Resolve host IDs at launch."""
+    config, data = _site_config(target)
+    root = config.parent
+    title = _text(data.get("title"), "title")
+    default = _text(data.get("default"), "default")
+    hosts = _site_hosts(root, data)
     inputs = data.get("sources")
     if not isinstance(inputs, dict) or not inputs:
         raise ConfigurationError(

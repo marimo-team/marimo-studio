@@ -102,11 +102,14 @@ def test_equivalent_active_exact_pins_merge_extras() -> None:
     ) == ("marimo-studio[first,second]==1.2.3")
 
 
-def test_active_ranges_must_include_the_selected_pin() -> None:
+def test_active_ranges_keep_an_admitted_pin_and_resolve_otherwise() -> None:
     assert _resolve("marimo-studio>=1", "marimo-studio<2") == "marimo-studio==1.2.3"
+    assert _resolve("marimo-studio>=2", "marimo-studio<3") == "marimo-studio<3,>=2"
 
+
+def test_active_ranges_must_include_a_declared_pin() -> None:
     with pytest.raises(ConfigurationError, match="excludes"):
-        _resolve("marimo-studio>=2")
+        _resolve("marimo-studio==1.0", "marimo-studio>=2")
 
 
 def test_active_direct_source_is_marker_free_and_merges_extras() -> None:

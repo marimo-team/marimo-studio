@@ -9,6 +9,11 @@ processes, so they are skipped and never removed.
 `DiscoveryLocator` reads every trusted host's catalog before selecting, so
 a path several hosts serve is ambiguous instead of a race. `targets.py`
 builds its list and attach selection on the same probe.
+
+A Studio gateway publishes a record named `GATEWAY_NAME` whose catalog
+relays its upstream host's notebooks under the same paths. Its targets are
+marked `gateway`, and selection by path passes over them, so a notebook
+that Studio relays has one candidate: the host that runs it.
 """
 
 from __future__ import annotations
@@ -40,6 +45,8 @@ from marimo_studio._upstream.port import (
 )
 
 PROBE_TIMEOUT = 5.0
+GATEWAY_NAME = "Marimo Studio"
+"""The name of the discovery record a Studio gateway publishes."""
 
 
 def select(
@@ -53,8 +60,9 @@ def select(
 
     Pass `notebook` to select by its file, or both `host_id` and
     `notebook_id` to select by identity. A path selects only when exactly one
-    listed notebook has that file. An explicit id must name a host in
-    `available` and a notebook in that host's listing.
+    listed notebook has that file, leaving out notebooks a Studio gateway
+    relays. An explicit id must name a host in `available` and a notebook in
+    that host's listing, and may name a gateway.
 
     Raises `MissingTarget` when no host or no notebook at the path is listed,
     `UnexpectedTarget` when the selector is incomplete, mixes path with ids,
@@ -71,7 +79,7 @@ def select(
         raise UnexpectedTarget(
             "Pass either a notebook path or host_id and notebook_id, not both."
         )
-    matches = [target for target in available if _at_path(target, notebook)]
+    matches = at_path(available, notebook)
     if not matches:
         raise MissingTarget(
             f"No running marimo host serves {notebook}. Start its host or run "
@@ -104,6 +112,16 @@ def _by_identity(available: Sequence[Target], host_id: str, notebook_id: str) ->
     return matches[0]
 
 
+def at_path(available: Sequence[Target], notebook: Path) -> list[Target]:
+    """The listed notebooks whose file is `notebook`, leaving out the ones a
+    Studio gateway relays."""
+    return [
+        target
+        for target in available
+        if not target.gateway and _at_path(target, notebook)
+    ]
+
+
 def _at_path(target: Target, notebook: Path) -> bool:
     wanted = _same_file_key(notebook)
     return target.path is not None and _same_file_key(target.path) == wanted
@@ -111,24 +129,23 @@ def _at_path(target: Target, notebook: Path) -> bool:
 
 def _path_message(notebook: Path, matches: Sequence[Target]) -> str:
     choices = ", ".join(
-        f"host_id={target.host_id!r} notebook_id={target.notebook_id!r} ({target.name})"
-        for target in matches
+        f"host {target.host_id} notebook {target.notebook_id}" for target in matches
     )
-    return (
-        f"{notebook} matches {len(matches)} discovered notebooks: {choices}. "
-        "Pass host_id and notebook_id to attach one. "
-        "`marimo-studio site targets` lists every target."
-    )
+    return f"{len(matches)} running marimo hosts serve {notebook}: {choices}."
 
 
-def catalog_targets(host_id: str, snapshot: Snapshot) -> tuple[Target, ...]:
-    """The targets of the notebooks a catalog snapshot lists."""
+def catalog_targets(
+    host_id: str, snapshot: Snapshot, *, gateway: bool = False
+) -> tuple[Target, ...]:
+    """The targets of the notebooks a catalog snapshot lists. `gateway`
+    marks the catalog of a Studio gateway."""
     return tuple(
         Target(
             host_id=host_id,
             notebook_id=notebook.id,
             name=notebook.name,
             path=notebook.path,
+            gateway=gateway,
         )
         for notebook in catalog_notebooks(snapshot)
     )
@@ -196,7 +213,8 @@ class Probe:
     """The connections one catalog read opened, and their current catalogs.
 
     `refused` maps each configured host whose catalog could not be read to
-    the reason. `aclose` closes every connection except optionally `keep`.
+    the reason, and `causes` maps it to what happened at its URL. `aclose`
+    closes every connection except optionally `keep`.
     Call it as soon as a caller has chosen a target so unselected hosts do
     not stay open for the caller's whole attachment. Its owner is the
     context that started it.
@@ -206,9 +224,11 @@ class Probe:
         self,
         catalogs: Sequence[HostCatalog],
         refused: Mapping[str, HostStatus] | None = None,
+        causes: Mapping[str, str] | None = None,
     ) -> None:
         self.catalogs = tuple(catalogs)
         self.refused: dict[str, HostStatus] = dict(refused or {})
+        self.causes: dict[str, str] = dict(causes or {})
         self._open = {id(catalog.host): catalog.host for catalog in self.catalogs}
 
     @property
@@ -306,7 +326,9 @@ class DiscoveryLocator:
         try:
             with anyio.fail_after(self._probe_timeout):
                 snapshot = await host.catalog()
-            targets = catalog_targets(record.id, snapshot)
+            targets = catalog_targets(
+                record.id, snapshot, gateway=record.name == GATEWAY_NAME
+            )
         except (HostError, msgspec.DecodeError, TimeoutError):
             await close_all((host,))
             return None

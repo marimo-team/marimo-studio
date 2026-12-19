@@ -57,7 +57,11 @@ async def probe(
     except BaseException:
         await discovered.aclose()
         raise
-    return Probe(discovered.catalogs + configured.catalogs, configured.refused)
+    return Probe(
+        discovered.catalogs + configured.catalogs,
+        configured.refused,
+        configured.causes,
+    )
 
 
 async def targets(
