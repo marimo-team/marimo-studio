@@ -519,8 +519,9 @@ class _PackageWarningCompiler:
         command: Sequence[str],
         *,
         cwd: Path,
-        timeout: float = 120.0,
+        timeout: float | None = None,
         environment: Mapping[str, str] | None = None,
+        downloads: bool = False,
     ) -> ProviderCommandResult:
         # python -I _compile.py ROOT ENTRY INPUTS OUTPUT [--regions]
         Path(command[6]).write_bytes(b"%PDF-1.7\n")

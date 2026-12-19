@@ -346,6 +346,7 @@ def command(
     execution: _deno.DenoExecution,
     environment: Mapping[str, str] | None = None,
     network_environment: bool = False,
+    downloads: bool = False,
 ) -> tuple[ProviderCommandResult | None, ProjectDiagnostic | None]:
     """Run one provider command and convert supervisor failures."""
     try:
@@ -355,6 +356,7 @@ def command(
                 cwd=cwd,
                 environment=environment,
                 network_environment=network_environment,
+                downloads=downloads,
             ),
             None,
         )

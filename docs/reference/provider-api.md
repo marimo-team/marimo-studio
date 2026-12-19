@@ -757,15 +757,33 @@ the provider key.
 holds `request.work_root`, `request.staging_root`, and `request.template_root`.
 In `render()`, it must be inside `request.template_root`.
 
-- `timeout` is a finite positive number of seconds, 120 by default. Every
-  command in one request also shares `request.command_timeout` as a total
-  budget.
+- `timeout` is a finite positive number of seconds that limits one command.
+  Without it, a command runs until its request's budget runs out.
+- `downloads=True` marks a command that fetches dependencies into a cache that
+  later requests reuse, such as `deno install`. The download commands of one
+  request share a 600 second download limit, and every other command shares
+  `request.command_timeout`, 120 seconds for a build, as the build budget.
+  While a download command runs, the Studio shell shows the build as
+  **Downloading dependencies** and `marimo-studio view build` says so on
+  stderr.
 - `environment=None` inherits the Studio process environment. A mapping
   replaces the whole environment, so pass `environment={**os.environ, ...}` to
   add variables.
 
-The runner raises `ProviderCommandError` when a command exceeds its budget or
-output limit, or when the operation is cancelled. Let it propagate.
+The commands of one request run one at a time. The runner raises
+`ProviderCommandError` when a command exceeds its `timeout`, its output limit,
+or its request's budget, or when the operation is cancelled. Let it propagate.
+`timed_out` is set when time ran out. Once a budget runs out, every later
+command of the request raises the same error, and Studio leads the failed
+build's diagnostics with `provider-download-limit` or `provider-build-limit`,
+which say which budget ran out and what to do next.
+
+Mark only fetching as a download. A download command spends the download
+limit for all of its time, so a compile that also downloads and never
+finishes runs for 600 seconds before Studio stops it. When a tool fetches as
+it compiles, compile from its cache first and compile again with downloads
+when that fails, as the built-in LaTeX provider does with Tectonic's
+`--only-cached` flag.
 
 `request.cancellation.raise_if_cancelled(action)` stops long filesystem work
 that the runner does not own. A callback registered with
@@ -1180,8 +1198,9 @@ runner.run(
     command: Sequence[str],
     *,
     cwd: Path,
-    timeout: float = 120.0,
+    timeout: float | None = None,
     environment: Mapping[str, str] | None = None,
+    downloads: bool = False,
 ) -> ProviderCommandResult
 
 cancellation.cancelled -> bool

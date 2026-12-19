@@ -613,14 +613,18 @@ graphics extensions in the preamble, for example
 template and values produce the same PDF on every machine with that version.
 Read dates from the notebook with `\marimodate` in place of `\today`.
 
-The build compiles the document within its 120 second budget, so Tectonic
-downloads the packages it uses there, and each later render has a 300 second
-deadline. The first compile on a machine needs network access and can take a
-few minutes. When it outlasts the build, the build reports
-`latex-compile-unfinished`, and the next build continues from the packages
-Tectonic kept. To download them without a time limit, run
+The build compiles the document from the packages Tectonic has downloaded,
+within the 120 second build budget, and each later render has a 300 second
+deadline. When that compile fails anywhere but in the project's own files,
+for example on a package Tectonic has not downloaded yet, the build compiles
+again with downloads, under the 600 second download limit, while Studio shows
+**Downloading dependencies**. The first build on a machine needs network
+access and can take a few minutes. A build that runs out of the download limit
+reports `provider-download-limit`, and the next build continues from the
+packages Tectonic kept. To download them without a time limit, run
 `tectonic -X compile main.tex` once in the view project. A document that never
-finishes compiling, such as one with a recursive macro, reports the same code.
+finishes compiling, such as one with a recursive macro, reports
+`provider-build-limit`.
 A compile error fails the build at its source line and names the text where TeX
 stopped. Undefined references and citations, duplicate labels, missing
 characters, overfull boxes wider than a point, and BibTeX errors appear as
@@ -662,6 +666,12 @@ React, Svelte, and Notebook Kit require the Deno executable that
 [Compatibility and support](compatibility.md). When the executable is missing
 or older, `doctor` and `starters` report the provider as unavailable with its
 recovery action.
+
+A build first downloads the locked packages, the bundler, and the
+analyzer's TypeScript compiler into the provider cache, under the 600 second
+download limit, and then checks and bundles the source within the 120 second
+build budget. The first build on a machine needs network access. Later
+builds of any view of the provider read the cache.
 
 Provider builds run trusted frontend tooling with the current user's
 filesystem, environment, and network authority. Review view source and locked

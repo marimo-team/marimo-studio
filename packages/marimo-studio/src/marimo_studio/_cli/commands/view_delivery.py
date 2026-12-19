@@ -9,7 +9,7 @@ from typing import cast
 
 import click
 
-from marimo_studio._cli.activity import activity
+from marimo_studio._cli.activity import activity, provider_downloads
 from marimo_studio._cli.diagnostics import diagnostics, json_option, run_in_environment
 from marimo_studio._cli.environment import marimo_command, provider_bootstrap_required
 from marimo_studio._cli.help import ColoredCommand
@@ -61,13 +61,14 @@ def build(
     """
     notebook = resolve_notebook(target)
     _bootstrap_provider_environment(target, notebook)
-    result = asyncio.run(
-        build_view(
-            notebook,
-            view_name,
-            profile=cast(BuildProfile, profile),
+    with provider_downloads(diagnostics(), view_name):
+        result = asyncio.run(
+            build_view(
+                notebook,
+                view_name,
+                profile=cast(BuildProfile, profile),
+            )
         )
-    )
     if json_output:
         echo_json(result.to_dict())
         return
@@ -131,7 +132,10 @@ def export(
     """
     notebook = resolve_notebook(target)
     _bootstrap_provider_environment(target, notebook)
-    with activity(diagnostics(), phase="export", view=view_name) as progress:
+    with (
+        activity(diagnostics(), phase="export", view=view_name) as progress,
+        provider_downloads(diagnostics(), view_name),
+    ):
         result = asyncio.run(
             export_view(
                 notebook,

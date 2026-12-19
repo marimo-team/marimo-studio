@@ -6,13 +6,15 @@ import json
 import math
 import os
 import sys
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib.machinery import PathFinder
 from importlib.metadata import EntryPoint
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TypeVar, cast
+from typing import TypeVar, cast, get_args
 
 from marimo_studio._filesystem.errors import (
     ConcurrentChangeError,
@@ -20,6 +22,12 @@ from marimo_studio._filesystem.errors import (
     UnsafePathError,
 )
 from marimo_studio._filesystem.files import FileTree
+from marimo_studio._processes.cancellation import (
+    ProviderActivity,
+    ProviderOperationControl,
+    current_provider_operation,
+)
+from marimo_studio._processes.provider_runner import PROVIDER_DOWNLOAD_TIMEOUT
 from marimo_studio._processes.supervisor import ProcessCleanupError, ProcessSupervisor
 from marimo_studio._processes.tools import tool_environment
 from marimo_studio.view_providers import (
@@ -38,6 +46,7 @@ from marimo_studio.view_providers import (
 )
 
 from .codec import (
+    ACTIVITY_LOG,
     LAUNCHER_PROCESS_ENV,
     availability_from_payload,
     build_result_from_payload,
@@ -56,6 +65,9 @@ from .codec import (
 _RESULT_LIMIT = 16 * 1024 * 1024
 _REQUEST_LIMIT = 128 * 1024 * 1024
 _PROVIDER_OPERATION_OVERHEAD = 10.0
+_ACTIVITY_POLL = 0.2
+_ACTIVITY_READ_LIMIT = 64 * 1024
+_ACTIVITIES = frozenset(get_args(ProviderActivity))
 _PROJECTION_AUTHORIZATION_ENV = "_MARIMO_STUDIO_PROJECTION_AUTHORIZATION_KEY"
 DEFAULT_PROVIDER_EXTENSION_TIMEOUT = 10.0
 _Decoded = TypeVar("_Decoded")
@@ -252,7 +264,8 @@ def create_in_provider_process(
 
 
 def _operation_timeout(command_timeout: float) -> float:
-    timeout = command_timeout + _PROVIDER_OPERATION_OVERHEAD
+    # The worker's commands may spend the build budget and the download limit.
+    timeout = command_timeout + PROVIDER_DOWNLOAD_TIMEOUT + _PROVIDER_OPERATION_OVERHEAD
     if not math.isfinite(timeout):
         raise ProviderOperationError(
             "Provider command timeout leaves no room for operation cleanup"
@@ -327,19 +340,20 @@ def _run_provider_process(
                 environment.pop("PYTHONPATH", ""), provider["entry_point"]
             )
             try:
-                completed = supervisor.run(
-                    [
-                        sys.executable,
-                        "-m",
-                        "marimo_studio._providers.host.operations.worker",
-                        str(request_path),
-                        str(response_path),
-                        *paths,
-                    ],
-                    timeout,
-                    cwd=root,
-                    env=environment,
-                )
+                with _relay_activity(root / ACTIVITY_LOG, current_provider_operation()):
+                    completed = supervisor.run(
+                        [
+                            sys.executable,
+                            "-m",
+                            "marimo_studio._providers.host.operations.worker",
+                            str(request_path),
+                            str(response_path),
+                            *paths,
+                        ],
+                        timeout,
+                        cwd=root,
+                        env=environment,
+                    )
             except (OSError, ProcessCleanupError) as error:
                 if cancellation.cancelled:
                     raise ProviderOperationCancelled(
@@ -393,6 +407,48 @@ def _run_provider_process(
             return decoded
     finally:
         unregister()
+
+
+@contextmanager
+def _relay_activity(
+    log: Path, operation: ProviderOperationControl | None
+) -> Generator[None]:
+    """Report each activity the worker appends to `log` to `operation`, in
+    order, while the worker runs and once more after it exits."""
+    if operation is None:
+        yield
+        return
+    stopped = threading.Event()
+    read = 0
+
+    def relay() -> None:
+        nonlocal read
+        try:
+            with log.open("rb") as stream:
+                stream.seek(read)
+                # Provider code can write to the log, so each poll reads a
+                # bounded tail of it.
+                chunk = stream.read(_ACTIVITY_READ_LIMIT)
+        except OSError:
+            return
+        complete = chunk[: chunk.rfind(b"\n") + 1]
+        read += len(complete)
+        for line in complete.decode(errors="replace").splitlines():
+            if line in _ACTIVITIES:
+                operation.report(cast(ProviderActivity, line))
+
+    def poll() -> None:
+        while not stopped.wait(_ACTIVITY_POLL):
+            relay()
+
+    poller = threading.Thread(target=poll, name="studio-provider-activity")
+    poller.start()
+    try:
+        yield
+    finally:
+        stopped.set()
+        poller.join()
+        relay()
 
 
 def _read_response(path: Path) -> bytes:
