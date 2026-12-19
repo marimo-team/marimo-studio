@@ -16,10 +16,10 @@ export interface Atoms {
   readonly records: (records: State.State) => void;
   /** The name of the view the shell shows, or null before it shows one. */
   readonly shown: () => string | null;
-  /** Record the view the shell shows first, as `App` does on its first render. */
-  readonly render: () => void;
   /** Choose `view` in `?view=`, as the view menu does. */
   readonly choose: (view: string) => void;
+  /** Open view `view`'s Source pane, and read the path of the document it shows. */
+  readonly source: (view: string) => () => string | null;
   readonly dispose: () => void;
 }
 
@@ -46,7 +46,7 @@ export function atoms(): Atoms {
   };
   const shell = Shell.make(Layer.succeed(Workspace.Service, service));
   const registry = AtomRegistry.make();
-  const unmount = registry.mount(shell.shown);
+  const mounted = [registry.mount(shell.shown)];
   const shown = () => {
     const result = registry.get(shell.shown);
     return AsyncResult.isSuccess(result) ? (result.value?.name ?? null) : null;
@@ -54,14 +54,15 @@ export function atoms(): Atoms {
   return {
     records: (records) => registry.set(state, AsyncResult.success(records)),
     shown,
-    render: () => {
-      if (registry.get(shell.opened) === null) {
-        registry.set(shell.opened, shown());
-      }
-    },
     choose: (view) => registry.set(shell.chosen, view),
+    source: (view) => {
+      mounted.push(registry.mount(shell.tab(view)));
+      return () => registry.get(shell.tab(view));
+    },
     dispose: () => {
-      unmount();
+      for (const unmount of mounted) {
+        unmount();
+      }
       registry.dispose();
     },
   };

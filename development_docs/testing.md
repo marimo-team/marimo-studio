@@ -262,11 +262,20 @@ check the same contracts on the Python owners.
 ### The view the shell shows
 
 [`ShownView.tla`](../tests/model-check/ShownView.tla) models a person
-picking views while an agent creates and removes views and changes the
-default with the CLI. `ShownFollowsHuman` requires the shell to show the
-view the person looks at while it exists. The
-[test](../tests/model-check/shown-view.test.ts) replays traces through the
-shell's atoms with `packages/studio/tests/atoms.ts`.
+picking views while an agent creates, removes, and renames views and
+changes the default with the CLI, in a notebook that starts with views or
+without, and with or without a view in `?view=`. `Snapshot` delivers the
+workspace stream's records, and the step that applies each change also
+decides the view the shell holds open. `seen` is the view the person looks
+at, and `ShownFollowsPerson` requires the shell to show it. Only the
+person's pick, the removal of that view, or the arrival of the view
+`?view=` names changes `seen`. `Mutation = "followDefault"` never holds a
+view open, and `"recordAfterRender"` records it in a step after the one
+that showed it, as an effect after a render does, so a default change
+between the two moves the person. The
+[test](../tests/model-check/shown-view.test.ts) requires both mutations to
+fail and replays traces through the shell's atoms with
+`packages/studio/tests/atoms.ts`, checking the shown view after each step.
 
 Run a module on its own with the checker:
 

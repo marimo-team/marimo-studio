@@ -13,7 +13,7 @@ import type * as Entry from "@marimo-studio/protocol/Entry";
 import type { Layer } from "effect";
 import type { AtomRegistry } from "effect/reactivity";
 
-import { Effect, Schedule, Stream } from "effect";
+import { Effect, Option, Schedule, Stream } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import * as Document from "./Document.ts";
@@ -45,18 +45,24 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
   const chosen = Atom.searchParam("view").pipe(Atom.keepAlive);
 
   /**
-   * The view the shell showed first. It stands in for a choice the author has
-   * not made, so a change of the default view moves nobody who is looking at
-   * a view.
+   * The view the shell shows while `?view=` names none of the workspace's
+   * views: the view it opened while that view exists, else the default view.
+   * Each step that changes the records rebuilds it from the view it held, so
+   * a change of the default view moves nobody who is looking at a view.
    */
-  const opened = Atom.make<string | null>(null).pipe(Atom.keepAlive);
+  const opened = Atom.readable((get): string | null => {
+    const previous = Option.getOrNull(get.self<string | null>());
+    const result = get(state);
+    return AsyncResult.isSuccess(result)
+      ? (State.shown(result.value, previous)?.name ?? null)
+      : previous;
+  }).pipe(Atom.keepAlive);
 
-  /**
-   * The view the shell shows: the chosen one while it exists, else the one it
-   * showed first, else the default.
-   */
+  /** The view the shell shows: the chosen one while it exists, else `opened`. */
   const shown = Atom.readable((get) =>
-    AsyncResult.map(get(state), (records) => State.shown(records, get(chosen) || get(opened))),
+    AsyncResult.map(get(state), (records) =>
+      State.shown(records, get(chosen) || null, get(opened)),
+    ),
   );
 
   /**
@@ -89,6 +95,28 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
    */
   const held = Atom.family((_view: string) =>
     Atom.make<ReadonlyMap<string, State.Document>>(new Map()).pipe(Atom.keepAlive),
+  );
+
+  /**
+   * Which document a view's Source pane shows, by path: the one the author
+   * picked, else the first document the pane listed. The pane keeps showing
+   * it, so a file another writer adds or renames moves nobody.
+   */
+  const tab = Atom.family((view: string) =>
+    Atom.writable(
+      (get): string | null => {
+        const previous = Option.getOrNull(get.self<string | null>());
+        const result = get(state);
+        if (previous !== null || !AsyncResult.isSuccess(result)) {
+          return previous;
+        }
+        return (
+          State.firstDocument(State.sourceDocuments(result.value, view, get(held(view))))?.path ??
+          null
+        );
+      },
+      (context, path: string) => context.setSelf(path),
+    ).pipe(Atom.setIdleTTL("5 minutes")),
   );
 
   // Each document's model, apart from `document`, which reads it, so the
@@ -162,7 +190,6 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
     state,
     shown,
     chosen,
-    opened,
     layout,
     sources,
     addSource: command((workspace) => workspace.addSource),
@@ -174,10 +201,7 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
     deleteView: command((workspace) => workspace.deleteView),
     launchView: command((workspace) => workspace.launchView),
     held,
-    /** Which document a view's Source pane shows, by path. */
-    tab: Atom.family((_view: string) =>
-      Atom.make<string | null>(null).pipe(Atom.setIdleTTL("5 minutes")),
-    ),
+    tab,
     /**
      * The place a view's Source pane moves its editor to once it shows that
      * document, or null when there is none to visit.
