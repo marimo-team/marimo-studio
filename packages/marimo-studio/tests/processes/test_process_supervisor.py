@@ -756,6 +756,69 @@ def test_process_supervisor_terminates_detached_process_on_early_finish(
         executor.shutdown(wait=True, cancel_futures=True)
 
 
+@pytest.mark.parametrize("finish", ("exit", "cancel", "timeout"))
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux"),
+    reason="Linux numbers processes in order",
+)
+def test_ending_a_command_reads_only_the_processes_it_created(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    finish: str,
+) -> None:
+    import psutil
+
+    listings: list[str] = []
+    native_iter = psutil.process_iter
+    native_run = subprocess.run
+
+    def listing_iter(*args, **kwargs):
+        listings.append("psutil.process_iter")
+        return native_iter(*args, **kwargs)
+
+    def run(command, *args, **kwargs):
+        if command[0] == "ps":
+            listings.append("ps")
+        return native_run(command, *args, **kwargs)
+
+    monkeypatch.setattr(psutil, "process_iter", listing_iter)
+    monkeypatch.setattr(process_owner.subprocess, "run", run)
+    supervisor = process_supervisor.ProcessSupervisor()
+    marker = tmp_path / "detached-child.pid"
+    executor = ThreadPoolExecutor(max_workers=1)
+    child = ""
+    try:
+        future = executor.submit(
+            supervisor.run,
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import pathlib, psutil, subprocess, sys, time; "
+                    "child = subprocess.Popen([sys.executable, '-c', "
+                    "'import time; time.sleep(30)'], start_new_session=True); "
+                    "process = psutil.Process(child.pid); "
+                    f"pathlib.Path({str(marker)!r}).write_text("
+                    "f'{process.pid}_{process.create_time()!r}'); "
+                    + ("" if finish == "exit" else "time.sleep(30)")
+                ),
+            ],
+            5 if finish == "timeout" else 30,
+        )
+        child = _wait_for_process(marker, timeout=15)
+        if finish == "cancel":
+            supervisor.cancel()
+        result = future.result(timeout=30)
+
+        assert result.timed_out is (finish == "timeout")
+        wait_until_dead((child,), timeout=2)
+        assert listings == []
+    finally:
+        if child:
+            kill_survivors((child,))
+        executor.shutdown(wait=True, cancel_futures=True)
+
+
 def _wait_for_process(marker: Path, timeout: float = 2) -> str:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
