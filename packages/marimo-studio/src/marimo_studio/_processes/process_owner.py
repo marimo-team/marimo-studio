@@ -39,17 +39,23 @@ def create_process_owner(
     owns_process_tree: bool,
     platform: str = os.name,
 ) -> ProcessOwner:
-    """Create the platform owner before launching its process."""
+    """Create the platform owner before launching its process.
+
+    On POSIX, a process whose tree an enclosing owner holds stays in that
+    owner's process group. A Windows job nests inside the job of an enclosing
+    owner, so every Windows process gets a job that ends its whole tree, and a
+    descendant cannot keep the process's output pipes open past its limit.
+    """
+    if platform != "posix":
+        return _WindowsProcessOwner(_windows_environment(environment))
     if not owns_process_tree:
         return _SingleProcessOwner(_inherited_environment(environment))
-    if platform == "posix":
-        launch_environment, owner_token, group_token = _owned_environment(environment)
-        return _PosixProcessOwner(
-            launch_environment,
-            owner_token=owner_token,
-            group_token=group_token,
-        )
-    return _WindowsProcessOwner(_windows_environment(environment))
+    launch_environment, owner_token, group_token = _owned_environment(environment)
+    return _PosixProcessOwner(
+        launch_environment,
+        owner_token=owner_token,
+        group_token=group_token,
+    )
 
 
 def wait_for_exit(process: subprocess.Popen[bytes], timeout: float) -> bool:
@@ -78,7 +84,7 @@ class _ProcessOwnerBase:
 
 
 class _SingleProcessOwner(_ProcessOwnerBase):
-    """Stop one child while an enclosing owner retains its descendants."""
+    """Stop one child while an enclosing process group retains its descendants."""
 
     def terminate(self) -> None:
         process = self._attached_process()
