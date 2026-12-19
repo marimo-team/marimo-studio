@@ -538,3 +538,24 @@ test("a view page reloads at the place a person scrolled up to", async ({ studio
     await view.close();
   });
 });
+
+test("a preview rebuilds at the place a person scrolled up to", async ({ studio }) => {
+  await editing(studio, async (file) => {
+    await writeFile(file, late("Article"));
+    const shell = await openShell(studio);
+    await choose(shell, "shell");
+    const frame = preview(shell, "shell");
+    const title = frame.locator("#title");
+    await expect(title).toHaveText("Article");
+    await expect.poll(() => frame.locator("#late").evaluate((late) => late.clientHeight)).toBe(600);
+    const position = () => title.evaluate(() => Math.round(window.scrollY));
+    await title.hover();
+    const rest = await scrollDownThenUp(shell, position);
+
+    await writeFile(file, late("Revised article"));
+    await expect(title).toHaveText("Revised article");
+    await expect.poll(() => frame.locator("#late").evaluate((late) => late.clientHeight)).toBe(600);
+    expect(await settled(position)).toBe(rest);
+    await shell.close();
+  });
+});
