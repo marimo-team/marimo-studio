@@ -3,6 +3,7 @@ import * as Api from "@marimo-studio/protocol/Workspace";
 import * as Problems from "@marimo-team/host-protocol/Problems";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { EditorView } from "@uiw/react-codemirror";
+import { Schema } from "effect";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
 import type { Mounted } from "./shell.tsx";
@@ -23,6 +24,8 @@ const open = async (...args: Parameters<typeof mount>) => {
   mounted = await mount(...args);
   return mounted;
 };
+
+const isFocusEditor = Schema.is(DockMessages.FocusEditor);
 
 const report = view({ name: "report", default: true, revision: "sha256:5d2e0c11" });
 const draft = view({
@@ -387,6 +390,73 @@ describe("dock", () => {
     fireEvent.keyDown(await screen.findByRole("button", { name: "Add view" }), { key: "Escape" });
     expect(post).not.toHaveBeenCalledWith({ type: DockMessages.CLOSE }, "*");
     post.mockRestore();
+  });
+
+  test("a shortcut pressed in the page on screen acts as one pressed in the shell", async () => {
+    const shell = await open({ views: [report] });
+    await answerLaunch(shell, "report");
+    const frame = await screen.findByTitle<HTMLIFrameElement>("report view");
+    const origin = new URL(frame.src).origin;
+    const say = (data: unknown, from = origin) =>
+      fireEvent(
+        window,
+        new MessageEvent("message", { source: frame.contentWindow, origin: from, data }),
+      );
+    const press = (from?: string) => say({ type: Entry.SHORTCUT, key: "," }, from);
+    say({ type: Entry.VIEW_SHOWN, view: report.name, revision: report.revision });
+    const post = vi.spyOn(globalThis.parent, "postMessage");
+    const asked = () => post.mock.calls.filter(([message]) => isFocusEditor(message)).length;
+
+    // Outside the dock there is no notebook to go to.
+    press();
+    expect(asked()).toBe(0);
+    sendTheme(globalThis.parent);
+    press("https://example.com");
+    expect(asked()).toBe(0);
+    press();
+    expect(asked()).toBe(1);
+
+    // The way back leads into the page.
+    act(() => {
+      globalThis.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: DockMessages.FOCUS_STUDIO },
+          source: globalThis.parent,
+        }),
+      );
+    });
+    expect(frame).toHaveFocus();
+    post.mockRestore();
+  });
+
+  test("the shortcuts leave the shell for the notebook, and return to where they left", async () => {
+    const shell = await open({ views: [report] });
+    await answerLaunch(shell, "report");
+    const results = await screen.findByRole("button", { name: "Results" });
+    results.focus();
+    const post = vi.spyOn(globalThis.parent, "postMessage");
+    // Outside the dock the keys are the browser's.
+    expect(fireEvent.keyDown(results, { key: ",", ctrlKey: true })).toBe(true);
+    sendTheme(globalThis.parent);
+
+    expect(fireEvent.keyDown(results, { key: ",", ctrlKey: true })).toBe(false);
+    expect(post).toHaveBeenLastCalledWith({ type: DockMessages.FOCUS_EDITOR }, "*");
+    fireEvent.keyDown(results, { key: "'", ctrlKey: true });
+    expect(post.mock.calls.slice(-2)).toEqual([
+      [{ type: DockMessages.FOCUS_EDITOR }, "*"],
+      [{ type: DockMessages.CLOSE }, "*"],
+    ]);
+
+    results.blur();
+    act(() => {
+      globalThis.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: DockMessages.FOCUS_STUDIO },
+          source: globalThis.parent,
+        }),
+      );
+    });
+    expect(results).toHaveFocus();
   });
 });
 

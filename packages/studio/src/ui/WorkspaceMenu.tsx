@@ -15,12 +15,14 @@ const closeParentMenu = (element: HTMLElement) =>
 
 /** A preview launch link is single-use, so each opening requests a fresh link. */
 export const WorkspaceMenu = ({
+  docked,
   layout,
   available,
   view,
   geometry,
   onLayout,
 }: {
+  docked: boolean;
   layout: Layout.Layout;
   available: ReadonlySet<Layout.Surface>;
   view: State.View;
@@ -64,6 +66,18 @@ export const WorkspaceMenu = ({
         <MoreIcon />
       </summary>
       <div className="studio-menu-popover studio-workspace-popover">
+        {docked ? (
+          <a
+            className="studio-menu-item studio-overflow-popout"
+            href={`?${new URLSearchParams({ view: view.name })}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={menu.close}
+          >
+            <PopoutIcon />
+            <span>Open Studio in new tab</span>
+          </a>
+        ) : null}
         <div className="studio-overflow-preview" hidden={!geometry.panes.has("preview")}>
           <a
             className="studio-menu-item studio-overflow-popout"

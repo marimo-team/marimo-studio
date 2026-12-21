@@ -28,6 +28,7 @@ import { Claims } from "./outputs/Claims.ts";
 import { Readiness } from "./Readiness.ts";
 import * as RenderRecords from "./renders/Records.ts";
 import * as Revisions from "./Revisions.ts";
+import { passShortcuts } from "./Shortcuts.ts";
 import { resolver } from "./Sources.ts";
 import * as ViewStream from "./ViewStream.ts";
 
@@ -383,6 +384,7 @@ export function announceView(window: Window): void {
   const message: Entry.ViewShown = { type: Entry.VIEW_SHOWN, view, revision };
   root.setAttribute("data-marimo-studio-preview", "");
   Revisions.previewScroll(window);
+  passShortcuts(window);
   reportDiagnostics(window, revision);
   // The gateway places the runtime before the page's own module scripts.
   window.document.addEventListener(

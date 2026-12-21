@@ -99,6 +99,10 @@ cells, and click it again to close it. For your first view, click **Add
 view**, choose a [starter](#add-a-view), and click **Create view**. If the
 icon turns red, Studio could not open, and the panel says why.
 
+<kbd>Ctrl</kbd>+<kbd>'</kbd> opens and closes the panel.
+<kbd>Ctrl</kbd>+<kbd>,</kbd> moves between the notebook and Studio, and returns
+you to where you were typing. On macOS they are <kbd>⌃</kbd> too.
+
 Drag the divider to resize the panel, or drag it shut, as with marimo's own
 panels. The browser remembers the panel width and whether you left it open. In
 a narrow window the open panel covers the notebook.

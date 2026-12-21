@@ -119,6 +119,66 @@ const authorAView = async (
   return shell;
 };
 
+/** Move between a cell and Code with the dock's shortcuts, each keeping its selection. */
+const switchEditors = async (page: Page, editor: FrameLocator | Page, shell: FrameLocator) => {
+  const toggle = () => page.keyboard.press("Control+Quote");
+  const switchFocus = () => page.keyboard.press("Control+Comma");
+  const icon = editor
+    .locator("marimo-studio-dock")
+    .getByRole("button", { name: "Studio", exact: true });
+  const cell = editor.locator(".cm-content").filter({ hasText: "Area" }).first();
+  const code = shell.locator(".cm-content");
+  const selection = (target: typeof cell) =>
+    target.evaluate((element) => element.ownerDocument.getSelection()?.toString());
+  await cell.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  const python = await selection(cell);
+  expect(python).toContain("Area");
+  await toggle();
+  await expect(icon).toHaveAttribute("aria-expanded", "false");
+  await expect(cell).toBeFocused();
+  await toggle();
+  await expect(code).toBeVisible();
+  await expect(cell).toBeFocused();
+  await code.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  const html = await selection(code);
+  expect(html).toContain("Proxied report");
+  await switchFocus();
+  await expect(cell).toBeFocused();
+  expect(await selection(cell)).toBe(python);
+  await switchFocus();
+  await expect(code).toBeFocused();
+  expect(await selection(code)).toBe(html);
+  await toggle();
+  await expect(icon).toHaveAttribute("aria-expanded", "false");
+  await expect(cell).toBeFocused();
+  await switchFocus();
+  await expect(code).toBeFocused();
+  // A click into the page takes the keys there, and the page passes these on.
+  const heading = viewPreview(shell, "report").getByRole("heading", { name: "Proxied report" });
+  await heading.click();
+  await switchFocus();
+  await expect(cell).toBeFocused();
+  await switchFocus();
+  await expect(shell.locator('iframe[data-preview-view="report"]')).toBeFocused();
+  await toggle();
+  await expect(icon).toHaveAttribute("aria-expanded", "false");
+  await expect(cell).toBeFocused();
+  await toggle();
+  await code.click();
+};
+
+const openStudioTab = async (page: Page, shell: FrameLocator) => {
+  await shell.getByLabel("Workspace options").click();
+  const opened = page.waitForEvent("popup");
+  await shell.getByRole("link", { name: "Open Studio in new tab" }).click();
+  const tab = await opened;
+  await expect(tab.getByLabel("Switch view: report")).toBeVisible();
+  expect(new URL(tab.url()).searchParams.get("view")).toBe("report");
+  await tab.close();
+};
+
 /** Edit a cell in marimo's editor and save, as an author does beside Studio. */
 const saveInEditor = async (page: Page, editor: FrameLocator | Page, notebook: string) => {
   await editor.frameLocator(SHELL).getByRole("button", { name: "Close Studio" }).click();
@@ -150,6 +210,8 @@ export const proxiedCases = (framed: boolean) => {
     const editor = framed ? page.frameLocator('iframe[title="Notebook editor"]') : page;
     const shell = await authorAView(page, editor, kernelStarted);
 
+    await switchEditors(page, editor, shell);
+    await openStudioTab(page, shell);
     await saveInEditor(page, editor, proxied.notebook);
     const saved = await readFile(proxied.notebook, "utf8");
     expect(saved).toContain("[tool.marimo-studio]");

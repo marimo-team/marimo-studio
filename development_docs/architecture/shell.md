@@ -185,6 +185,20 @@ unloads it sends `SHELL_LEAVING`. The dock supplies its own header until the
 shell loads, and again when the frame shows another document, such as a
 browser's network error page.
 
+`Shortcuts` in `packages/protocol` holds the dock's two shortcuts, and the dock
+and the shell each listen for them. `Ctrl+'` opens and closes the panel, and
+focus stays in the notebook or returns to it. `Ctrl+,` switches focus between
+the notebook and Studio. Each document remembers what had its focus: the dock
+sends `FOCUS_STUDIO` for the shell to restore it, and the shell sends
+`FOCUS_EDITOR`. marimo and browsers bind neither key. marimo's `Mod` and `Cmd`
+both accept Ctrl, so its **Unfold all cells** takes `Ctrl+;` on macOS and Linux.
+The dock leaves alone a key marimo handled, such as one the author bound there.
+
+A frame keeps the keys pressed in it. Once `FRAME_SHOWN` says that a page's frame
+is on screen, the page posts `SHORTCUT` for these two when nothing on it handled
+them, and `PreviewPane` replays the key to the shell's listener. The page keeps
+every other key.
+
 When neither a view nor a Notebook pane is available, `Studio` explains
 what a view is and offers **Add view** in the panel. When a pane is
 available, **Add view** sits in the toolbar. Both open the shell's

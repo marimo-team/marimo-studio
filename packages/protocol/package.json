@@ -11,6 +11,7 @@
     "./Operations": "./src/Operations.ts",
     "./Reference": "./src/Reference.ts",
     "./Render": "./src/Render.ts",
+    "./Shortcuts": "./src/Shortcuts.ts",
     "./Studio": "./src/Studio.ts",
     "./experimental/Lens": "./src/experimental/Lens.ts",
     "./experimental/ValueNames": "./src/experimental/ValueNames.ts",

@@ -100,6 +100,20 @@ export interface ControlsSent {
 }
 
 /**
+ * The `type` of the message a view's page posts to the Studio shell for each
+ * of the dock's shortcuts, `Shortcuts`, that a person presses in it and nothing
+ * on the page handled. It does so once the shell said its frame is on screen.
+ * The shell acts on the shortcut as if it had been pressed there.
+ */
+export const SHORTCUT = "marimo.studio.shortcut";
+
+export interface Shortcut {
+  readonly type: typeof SHORTCUT;
+  /** The key pressed with Ctrl. */
+  readonly key: string;
+}
+
+/**
  * The `type` of the message a view's page posts to the Studio shell once the
  * shell said its frame is on screen, and again each time the page's
  * problems change. `diagnostics` holds what `marimoStudio.diagnostics()`
