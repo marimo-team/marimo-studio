@@ -90,7 +90,16 @@ def test_a_site_records_the_states_of_each_source_independently(tmp_path: Path) 
     assert load_plan(tmp_path, source="theory") is None
 
 
-def test_a_site_plan_cannot_publish_cell_code(tmp_path: Path) -> None:
-    (tmp_path / "states.lab.yaml").write_text("include_code: true\n")
-    with pytest.raises(PlanError, match=r"states\.lab\.yaml"):
-        load_plan(tmp_path, source="lab")
+@pytest.mark.parametrize("source", [None, "lab"], ids=["view", "site source"])
+def test_a_plan_that_names_include_code_points_to_the_code_capability(
+    tmp_path: Path, source: str | None
+) -> None:
+    name = "states.yaml" if source is None else f"states.{source}.yaml"
+    (tmp_path / name).write_text("include_code: true\n", encoding="utf-8")
+
+    with pytest.raises(PlanError) as raised:
+        load_plan(tmp_path, source=source)
+
+    assert raised.value.location.path.name == name
+    assert '"code"' in raised.value.diagnostic.message
+    assert "view.toml" in raised.value.diagnostic.message

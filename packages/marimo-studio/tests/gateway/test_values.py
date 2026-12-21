@@ -757,7 +757,8 @@ async def test_a_read_whose_run_fails_answers_read_failed(setup: Setup) -> None:
 async def test_reads_publish_nothing_on_another_client_s_stream(
     setup: Setup, views: dict[str, ArtifactLease], tmp_path: Path, observer: str
 ) -> None:
-    marker = b'{"custom":{"type":"test.marker"}}'
+    # A record every client receives as the host sent it.
+    marker = b'{"document":{"notebook_id":"marker","order":[]}}'
     base = API if observer == "host" else f"/{observer}{API}"
     headers = BEARER if observer == "host" else PAGE
     gateway = gateway_for(setup, views, tmp_path)
@@ -782,7 +783,7 @@ async def test_reads_publish_nothing_on_another_client_s_stream(
         )
         assert isinstance(chart.value, protocol.ValueHandle)
         fetched = await host.get(setup.media_path(chart.value.media_id), headers=BEARER)
-        setup.fake.publish(setup.kit.notebook_id, "custom", marker)
+        setup.fake.publish(setup.kit.notebook_id, "document", marker)
         after = await anext(events)
 
     assert (declared.status_code, fetched.status_code) == (200, 200)

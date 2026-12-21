@@ -1,19 +1,17 @@
-import type { Effect, Layer } from "effect";
+import type { Layer } from "effect";
 import type { AtomRegistry } from "effect/reactivity";
 
 /**
  * The shell's state as atoms over one workspace layer.
  *
- * `make` builds the atoms the screens read and the commands they run. The
- * workspace lives as long as the shell. A document's model lives while a
- * Source pane shows it and five minutes after, so switching tabs keeps its
- * draft and status. A view's preview lives while its pane shows it, so a
- * view switch opens the view with a fresh launch. The layout the author
- * arranges is kept in the browser's local storage.
+ * The shell retains pending drafts across tab changes. Clean documents
+ * expire five minutes after the last pane closes. Selecting another view
+ * releases its predecessor's preview and launches the new one. The layout
+ * persists in browser storage.
  *
  * @module
  */
-import { Schedule, Stream } from "effect";
+import { Effect, Schedule, Stream } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import * as Document from "./Document.ts";
@@ -73,10 +71,33 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
   ).pipe(Atom.keepAlive);
 
   // Each document's model, apart from `document`, which reads it, so the
-  // model keeps its own idle time.
-  const documents = Atom.family((address: Workspace.Address) =>
-    runtime.atom(Document.make(address)).pipe(Atom.setIdleTTL("5 minutes")),
-  );
+  // model keeps its own idle time. A pending model mounts its own atom, which
+  // holds it past the idle time until it settles.
+  const documents = Atom.family((address: Workspace.Address) => {
+    const model: Atom.Atom<AsyncResult.AsyncResult<Document.Interface>> = runtime
+      .atom((get) =>
+        Effect.tap(Document.make(address), (handle) =>
+          Effect.sync(() => {
+            let release: (() => void) | null = null;
+            get.addFinalizer(() => release?.());
+            get.subscribe(
+              handle.model,
+              (value) => {
+                if (Document.pending(value)) {
+                  release ??= get.registry.mount(model);
+                } else if (release !== null) {
+                  release();
+                  release = null;
+                }
+              },
+              { immediate: true },
+            );
+          }),
+        ),
+      )
+      .pipe(Atom.setIdleTTL("5 minutes"));
+    return model;
+  });
 
   /** Whether the New view dialog is open, from Add view or from the dock. */
   const creating = Atom.make(false).pipe(Atom.keepAlive);

@@ -43,6 +43,14 @@
   width: 100%;
 }
 
+/* A replacement measures the same viewport while the current page stays interactive. */
+.studio-preview-content > iframe[data-loading] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .studio-preview-status-panel {
   position: absolute;
   inset: 0;

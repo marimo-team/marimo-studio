@@ -94,6 +94,7 @@ preview frames through the workspace operation `view.launch`.
 | `run`      | Runtime start, run, interrupt, cancel, and input reply |
 | `edit`     | Notebook edit and save                                 |
 | `execute`  | `runtime.execute`                                      |
+| `code`     | None: the notebook stream carries cell source          |
 
 Every view also receives the stream operations, and a grant that holds both
 widget operations also holds `studio.lens.read`, the notebook's Lens dock.
@@ -114,6 +115,15 @@ The media route has no operation of its own and is authorized as
 `project`, and `notebook` records: stable operations stay in advertised order
 when forwarded and permitted, and composed capability operations follow on
 `host` and `notebook` records (never on `project` records).
+
+A grant also names what of the notebook's content its client's streams
+carry. `cells` holds the names of the cells the page's `<marimo-cell>`
+hosts show, or None when a host picks its cell at runtime, and `code` says
+whether cell source reaches the page. `view_cells` in
+`_artifacts/records.py` derives `cells` from the artifact's sites, per
+source. A grant that holds `notebook.edit` or `runtime.execute`
+(`WHOLE`) can change or run the notebook's code, so `Grant.whole` holds and
+its streams carry what the host sends. The host surface's grant holds both.
 
 A grant also holds the values its client reads by name, `Values` in
 `_host/values.py`. A view's values are those its `view.toml` declares, with
@@ -163,7 +173,34 @@ each frame:
 | Any other `marimo` event                                                         | Dropped                                                                                                                                                        |
 | Another notebook's records, on a view surface                                    | Dropped                                                                                                                                                        |
 | Unrelated projects and unrecognized catalog records on a notebook-scoped surface | Dropped                                                                                                                                                        |
+| A `custom` event of another type, for a grant that is not whole                  | Dropped                                                                                                                                                        |
+| Content outside the grant, for a grant that is not whole                         | Rewritten one for one or dropped by `protocol/disclosure.py`, below                                                                                            |
 | `ready`, `reset`, and everything else                                            | Forwarded untouched with its upstream `id`                                                                                                                     |
+
+`disclosure.disclose` gives a client whose grant is not whole the notebook's
+shape and only the content its grant names. A `cell` carries `code: null`
+without `code`, which the host protocol defines as withheld source, so etags,
+fingerprints, and versions stay the host's and pages compare them as
+before. `output`, `console`, and `input` items reach the client for
+executions of cells `Grant.shows`, and a console traceback
+(`application/vnd.marimo+traceback`) only with `code`. An execution of
+another cell keeps its outcome's kind and error name with an empty message
+and no traceback, range, or related cells. A shown cell's error keeps its
+message, and its traceback only with `code`. Scratch runs, their
+executions, and their items are dropped. A `variable` carries no `preview`
+or `type`, an `analysis` no diagnostics without `code`, a `project` no
+`root`, and a `notebook` no `path`. Rewrites keep every other member's
+bytes and the frame's `id`.
+
+Items name only their execution, so each notebook stream of a redacted
+client keeps a `Results`: each cell's name and each execution's cell, as the
+stream shows them. `answer` in `protocol/api.py` seeds it from a read of the
+notebook's `cell` and `execution` records before relaying, as
+`CatalogScope` seeds a view's catalog, because a stream resumed from a
+cursor replays items whose execution came before the cursor. A `reset`
+clears it and the relay reads it again. An item whose execution it has not
+seen is dropped. Value reads answer from the grant's values, so `reset`
+recovery needs nothing more.
 
 The relay adds only `: ping` comments. A client that asks for the `marimo`
 kind gets `400`. The relay holds no buffer: it reads upstream only as fast as
@@ -217,14 +254,15 @@ execution in that runtime, the cells marimo's editor shows as not run.
 
 ## Tests
 
-| Invariant                                       | Test in `packages/marimo-studio/tests/gateway/`                      |
-| ----------------------------------------------- | -------------------------------------------------------------------- |
-| Admission, origins, and session cookies         | `test_auth.py`, `test_origin.py`, `test_origins.py`, `test_views.py` |
-| View origins follow views and close on shutdown | `test_workspace.py`, `../cli/test_open.py` (live profile)            |
-| `501` before `403`, words to operations         | `test_grants.py`, `../host/test_host_domain.py`                      |
-| Relay decisions and kept cursors                | `test_frames.py`, `test_gateway.py`                                  |
-| Problem mapping                                 | `test_problems.py`                                                   |
-| Record privacy                                  | `test_record.py`                                                     |
-| Open run                                        | `test_startup.py`, `../marimo_server/test_open_machine.py`           |
-| Conformance parity with marimo's reference host | `test_live.py`, live profile                                         |
-| Shutdown releases everything                    | `../cli/test_open.py`                                                |
+| Invariant                                        | Test in `packages/marimo-studio/tests/gateway/`                      |
+| ------------------------------------------------ | -------------------------------------------------------------------- |
+| Admission, origins, and session cookies          | `test_auth.py`, `test_origin.py`, `test_origins.py`, `test_views.py` |
+| View origins follow views and close on shutdown  | `test_workspace.py`, `../cli/test_open.py` (live profile)            |
+| `501` before `403`, words to operations          | `test_grants.py`, `../host/test_host_domain.py`                      |
+| Relay decisions and kept cursors                 | `test_frames.py`, `test_gateway.py`                                  |
+| A page receives only the content its grant names | `test_disclosure.py`, `test_disclosure_properties.py`                |
+| Problem mapping                                  | `test_problems.py`                                                   |
+| Record privacy                                   | `test_record.py`                                                     |
+| Open run                                         | `test_startup.py`, `../marimo_server/test_open_machine.py`           |
+| Conformance parity with marimo's reference host  | `test_live.py`, live profile                                         |
+| Shutdown releases everything                     | `../cli/test_open.py`                                                |

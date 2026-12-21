@@ -1,3 +1,4 @@
+import * as Entry from "@marimo-studio/protocol/Entry";
 import * as Api from "@marimo-studio/protocol/Workspace";
 import * as Problems from "@marimo-team/host-protocol/Problems";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -60,6 +61,32 @@ describe("views", () => {
     expect(within(list).getByRole("button", { name: "draft" })).toHaveAccessibleDescription(
       "typst Build failed Not published",
     );
+  });
+
+  test("opens a frame when it announces the revision Studio requested", async () => {
+    const shell = await open({ views: [report] });
+    await answerLaunch(shell, "report");
+    const frame = await screen.findByTitle<HTMLIFrameElement>("report view");
+    const announce = (revision: string | null) =>
+      fireEvent(
+        window,
+        new MessageEvent("message", {
+          source: frame.contentWindow,
+          origin: new URL(frame.src).origin,
+          data: { type: Entry.VIEW_SHOWN, view: report.name, revision },
+        }),
+      );
+
+    const posted = vi.spyOn(frame.contentWindow ?? window, "postMessage");
+
+    announce("sha256:other");
+    expect(screen.getByText("Preparing preview")).toBeVisible();
+    expect(posted).not.toHaveBeenCalled();
+    announce(report.revision);
+    await waitFor(() => expect(screen.queryByText("Preparing preview")).toBeNull());
+    expect(frame).toBeVisible();
+    // The page saves its scroll position once the shell says its frame is on screen.
+    expect(posted).toHaveBeenCalledWith({ type: Entry.FRAME_SHOWN }, new URL(frame.src).origin);
   });
 
   test("switching views opens the chosen view with a launch of its own", async () => {

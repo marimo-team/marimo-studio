@@ -24,7 +24,9 @@ with the shell.
 
 `apps/browser/src/studio.ts` calls `startStudio` with the brand marks, and the
 Studio origin serves the result at `/`. Atoms that own resources set their
-idle time explicitly. Documents survive five minutes unmounted. Preview
+idle time explicitly. The shell keeps a document alive while it has unsaved
+edits, an outstanding write, or a conflict. Other documents expire five
+minutes after their last pane closes. Preview
 frames and the Sources poll stop when their panes close. While the Sources
 sheet is open, the shell refreshes the inventory every four seconds and
 when the tab becomes visible. It skips ticks during a read or while the tab
@@ -39,17 +41,32 @@ on the view's origin, and the preview frame opens it. The shell document's
 `frame-src` admits `http://127.0.0.1:*` and `http://localhost:*`, since a view created after the
 shell loaded gets a new port and a loaded document's policy stays fixed. A
 link in a frame to another view's page goes to that view's origin, whose
-page tells the shell which view it shows. When the development
-loop publishes a revision, the view record changes and the preview loads the
-new revision behind the current frame. The shell switches frames when the
-new page announces its view on the expected origin. The launch request and
-the new page each have a 15-second deadline. If either expires, the shell
-keeps the previous preview visible and offers a retry.
+page tells the shell which view it shows.
 
-Saving a document sends the revision the editor observed. A concurrent
-change answers `412` with the current document for comparison. **Overwrite**
-applies to the displayed revision. If another edit arrives first, Studio
-keeps the draft and shows the new comparison.
+### Live editing
+
+Code saves a draft 350 ms after the last edit. If a previous write is still
+running, the next save waits for its response and any time left on that
+delay. Each save names its base revision in `If-Match`. If a response gets
+lost, a read that matches the attempted write confirms the new base and
+preserves anything typed since.
+
+A concurrent change answers `412` with the current document for comparison.
+**Overwrite** applies to the displayed revision. If another edit arrives
+first, Studio keeps the draft and shows the new comparison.
+
+Preview loads a new publication behind the visible frame. A newer revision
+cancels the pending launch or frame. Returning to the visible revision
+keeps that page running. At [`DOMContentLoaded`](https://developer.mozilla.org/en-US/docs/Web/API/Document/DOMContentLoaded_event),
+the page announces its view and the revision served in its HTML. The shell
+checks the sending frame, origin, view and revision before switching.
+Notebook results can continue arriving after the switch.
+
+Launch attempts share a 15-second deadline. The new page has another 15
+seconds to announce itself. If either deadline expires, the shell keeps
+the previous preview visible and offers a retry. See the
+[live editing model](../testing.md#live-editing) for the orderings the
+tests explore.
 
 ## The dock in marimo's editor
 

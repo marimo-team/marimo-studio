@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { Studio } from "./studio.ts";
@@ -157,13 +157,129 @@ test("saving an edit in Code reloads the preview with the change", async ({ stud
   });
 });
 
-test("the open editor follows an edit on disk", async ({ studio }) => {
+test("a lost save response does not strand later edits in a background tab", async ({ studio }) => {
+  await editing(studio, async (file) => {
+    const shell = await openShell(studio);
+    await choose(shell, "shell");
+    const title = preview(shell, "shell").locator("#title");
+    await expect(title).toHaveText("Shell fixture");
+    const editor = await source(shell, "index.html");
+
+    // Let the server publish the first edit while its PUT response is in transit.
+    const reply = Promise.withResolvers<void>();
+    await shell.route(
+      "**/api/views/shell/documents/index.html",
+      async (route) => {
+        await route.fetch();
+        await reply.promise;
+        await route.abort("failed");
+      },
+      { times: 1 },
+    );
+    try {
+      await replaceText(shell, page("First edit"));
+      await expect(title).toHaveText("First edit");
+      await replaceText(shell, page("Latest edit"));
+      await expect(editor).toContainText("Latest edit");
+      await shell.getByRole("tab", { name: "view.toml" }).click();
+      await expect(editor).toContainText("vanilla");
+    } finally {
+      reply.resolve();
+    }
+
+    await expect(title).toHaveText("Latest edit");
+    expect(await readFile(file, "utf8")).toBe(page("Latest edit"));
+    await shell.getByRole("tab", { name: "index.html" }).click();
+    await expect(editor).toContainText("Latest edit");
+    await expect(shell.getByRole("status", { name: "Source document status" })).toHaveText("Saved");
+    await shell.close();
+  });
+});
+
+test("a slow preview leaves the working page visible and yields to the next build", async ({
+  studio,
+}) => {
+  await editing(studio, async (file) => {
+    const shell = await openShell(studio);
+    await choose(shell, "shell");
+    const title = preview(shell, "shell").locator("#title");
+    await expect(title).toHaveText("Shell fixture");
+
+    const release = Promise.withResolvers<void>();
+    const sourceFile = join(studio.viewDirectory("shell"), "slow.js");
+    await writeFile(sourceFile, "export {};");
+    const script = new URL("slow.js", studio.url("shell")).href;
+    const loading = shell.waitForRequest(script);
+    await shell.route(
+      script,
+      async (route) => {
+        await release.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    try {
+      const slow = page("Slow page").replace(
+        "</head>",
+        '<script type="module" src="./slow.js"></script></head>',
+      );
+      await writeFile(file, slow);
+      await loading;
+      const pending = shell.frameLocator('iframe[data-preview-view="shell"][data-loading]');
+      await expect(pending.locator("html[data-marimo-studio-preview]")).toBeAttached();
+      await expect(title).toHaveText("Shell fixture");
+      await writeFile(file, page("Current page"));
+      await expect(title).toHaveText("Current page", { timeout: 10_000 });
+    } finally {
+      release.resolve();
+      await unlink(sourceFile);
+    }
+    await expect(shell.locator('iframe[data-preview-view="shell"]')).toHaveCount(1);
+    await expect(title).toHaveText("Current page");
+    await shell.close();
+  });
+});
+
+test("a shorter intermediate preview preserves the reading position for the next edit", async ({
+  studio,
+}) => {
+  await editing(studio, async (file) => {
+    const article = (title: string, paragraphs: number) =>
+      page(title).replace("</h1>", "</h1>" + "<p>Paragraph</p>".repeat(paragraphs));
+    await writeFile(file, article("Article", 200));
+    const shell = await openShell(studio);
+    await choose(shell, "shell");
+    const title = preview(shell, "shell").locator("#title");
+    const position = () => title.evaluate(() => window.scrollY);
+    await expect(title).toHaveText("Article");
+    await title.hover();
+    await shell.mouse.wheel(0, 2400);
+    await expect.poll(position).toBe(2400);
+
+    await writeFile(file, article("Excerpt", 40));
+    await expect(title).toHaveText("Excerpt");
+    await expect.poll(position).toBeGreaterThan(0);
+    expect(await position()).toBeLessThan(2400);
+    await writeFile(file, article("Revised article", 200));
+    await expect(title).toHaveText("Revised article");
+    await expect.poll(position).toBe(2400);
+    await shell.close();
+  });
+});
+
+test("the open editor follows an edit on disk even if the first read is lost", async ({
+  studio,
+}) => {
   await editing(studio, async (file) => {
     const shell = await openShell(studio);
     await choose(shell, "shell");
     const editor = await source(shell, "index.html");
     await expect(editor).toContainText("Shell fixture");
+    const url = "**/api/views/shell/documents/index.html";
+    await shell.route(url, (route) => route.abort("failed"), { times: 1 });
+    const read = shell.waitForRequest(url);
     await writeFile(file, page("Edited on disk"));
+    expect((await read).method()).toBe("GET");
     await expect(editor).toContainText("Edited on disk");
     await expect(shell.getByRole("status", { name: "Source document status" })).toHaveText(
       "Updated from disk",

@@ -11,6 +11,7 @@ from marimo_studio._views.create import prepare_view
 from marimo_studio._workspace.config import load_studio
 from marimo_studio.errors import (
     ConfigurationError,
+    NotebookUnsavedError,
     ViewExistsError,
     ViewNotFoundError,
 )
@@ -204,3 +205,33 @@ def test_cli_rejects_an_empty_view_name(notebook_path: Path, command: str) -> No
 
     assert result.exit_code == 2
     assert "must name a view" in result.output
+
+
+def test_view_default_waits_for_marimo_to_save_unsaved_edits(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prepare_view(notebook_path, "dashboard")
+    prepare_view(notebook_path, "report")
+    before = notebook_path.read_bytes()
+    asked: list[Path] = []
+
+    async def unsaved_hosts(notebook: Path) -> tuple[str, ...]:
+        asked.append(notebook)
+        return ("host-a",)
+
+    monkeypatch.setattr(
+        "marimo_studio._cli.commands.view_catalog.unsaved_hosts", unsaved_hosts
+    )
+
+    kept = CliRunner().invoke(
+        cli, ["view", "default", "dashboard", "--target", str(notebook_path)]
+    )
+    refused = CliRunner().invoke(
+        cli, ["view", "default", "report", "--target", str(notebook_path)]
+    )
+
+    assert kept.exit_code == 0, kept.output
+    assert asked == [notebook_path.resolve()]
+    assert isinstance(refused.exception, NotebookUnsavedError)
+    assert refused.exception.code == "notebook-unsaved"
+    assert notebook_path.read_bytes() == before

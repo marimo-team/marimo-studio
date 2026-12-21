@@ -9,7 +9,7 @@ import anyio
 
 from marimo_studio._artifacts.records import ViewArtifact
 from marimo_studio._artifacts.retention import ArtifactLease
-from marimo_studio._host.grant import Grant
+from marimo_studio._host.grant import Grant, parse_view_capabilities
 from marimo_studio._protocol import workspace
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio._workspace.site import Site
@@ -54,10 +54,21 @@ class PublishedViews:
         return view_record(self._studio, name, lease.artifact.artifact_revision)
 
 
+def served_grant(served: Published, source: str | None = None) -> Grant:
+    """The grant a page of `served` holds for `source`: its publication's,
+    narrowed to the capability words its manifest on disk names after a
+    failed build."""
+    grant = grant_for(served.artifact, source)
+    if served.named is None:
+        return grant
+    return grant.naming(parse_view_capabilities(served.named.get(source, ())))
+
+
 def grant_for(artifact: ViewArtifact, source: str | None = None) -> Grant:
-    """Return the capabilities and values for the selected notebook source."""
+    """Return the capabilities, values, and shown cells for the selected
+    notebook source."""
     if source is None:
-        return Grant.for_view(artifact.capabilities, artifact.values)
+        return Grant.for_view(artifact.capabilities, artifact.values, artifact.cells)
     try:
         declaration = artifact.sources[source]
     except KeyError:
@@ -67,4 +78,5 @@ def grant_for(artifact: ViewArtifact, source: str | None = None) -> Grant:
     return Grant.for_view(
         declaration.capabilities,
         artifact.source_values(source),
+        artifact.source_cells(source),
     )
