@@ -78,6 +78,15 @@ const shellReady = (root: ShadowRoot) =>
     }),
   );
 
+const shortcut = (init: KeyboardEventInit = {}) =>
+  new KeyboardEvent("keydown", {
+    bubbles: true,
+    cancelable: true,
+    ctrlKey: true,
+    code: "Semicolon",
+    ...init,
+  });
+
 describe("dock", () => {
   test("asks for the page's Studio with the page's key", async () => {
     start({ state: "ready", shell: SHELL });
@@ -133,13 +142,91 @@ describe("dock", () => {
     expect(panel?.hidden).toBe(false);
     expect(frame(root)?.getAttribute("src")).toBe(SHELL);
     expect(button(root, "Close Studio").getAttribute("aria-expanded")).toBe("true");
-    expect(root.activeElement?.getAttribute("role")).toBe("separator");
+    expect(root.activeElement).toBe(button(root, "Close Studio"));
     root.activeElement?.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }),
     );
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(root.activeElement).toBe(toggle);
     expect(panel?.hidden).toBe(true);
+  });
+
+  test("toggling the panel leaves the notebook focused and keeps the loaded shell", async () => {
+    vi.stubGlobal("innerWidth", 1400);
+    start({ state: "ready", shell: SHELL });
+    const root = await shown();
+    const editor = document.createElement("textarea");
+    document.body.append(editor);
+    editor.focus();
+    const toggle = () => editor.dispatchEvent(shortcut({ shiftKey: true, key: ":" }));
+    expect(toggle()).toBe(false);
+    const shell = frame(root);
+    expect(shell).toBeVisible();
+    expect(document.activeElement).toBe(editor);
+    toggle();
+    expect(shell).not.toBeVisible();
+    toggle();
+    expect(frame(root)).toBe(shell);
+    expect(document.activeElement).toBe(editor);
+    stop?.();
+    expect(toggle()).toBe(true);
+  });
+
+  test("switching back to a covered notebook closes Studio and restores the editor", async () => {
+    vi.stubGlobal("innerWidth", 800);
+    start({ state: "ready", shell: SHELL });
+    const root = await shown();
+    const editor = document.createElement("textarea");
+    document.body.append(editor);
+    editor.focus();
+    editor.dispatchEvent(shortcut());
+    const source = frame(root)?.contentWindow;
+    const send = (type: string, origin = SHELL_ORIGIN) =>
+      globalThis.dispatchEvent(
+        new MessageEvent("message", { data: { type, document: 1 }, origin, source }),
+      );
+    send(DockMessages.SHELL_READY);
+    expect(root.activeElement).toBe(frame(root));
+    send(DockMessages.FOCUS_EDITOR, "https://example.com");
+    expect(root.activeElement).toBe(frame(root));
+    send(DockMessages.FOCUS_EDITOR);
+    expect(document.activeElement).toBe(editor);
+    expect(button(root, "Open Studio")).toBeVisible();
+  });
+
+  test("a late shell leaves focus in the cell the author returned to", async () => {
+    start({ state: "ready", shell: SHELL });
+    const root = await shown();
+    const editor = document.createElement("textarea");
+    document.body.append(editor);
+    button(root, "Open Studio").click();
+    editor.focus();
+    globalThis.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: DockMessages.SHELL_READY, document: 1 },
+        origin: SHELL_ORIGIN,
+        source: frame(root)?.contentWindow,
+      }),
+    );
+    expect(document.activeElement).toBe(editor);
+  });
+
+  test("other shortcuts, key repeats, composition and handled events stay with the editor", async () => {
+    start({ state: "ready", shell: SHELL });
+    const root = await shown();
+    for (const init of [
+      { repeat: true },
+      { isComposing: true },
+      { altKey: true },
+      { metaKey: true },
+      { code: "KeyK" },
+    ]) {
+      expect(globalThis.dispatchEvent(shortcut(init))).toBe(true);
+    }
+    const handled = shortcut();
+    handled.preventDefault();
+    globalThis.dispatchEvent(handled);
+    expect(frame(root)).toBeNull();
   });
 
   test("the rail reports a failure and the panel explains it", async () => {
@@ -322,7 +409,7 @@ describe("settings", () => {
     const root = await shown();
     button(root, "Open Studio").click();
     shellReady(root);
-    expect(root.activeElement).toBe(root.querySelector('[role="separator"]'));
+    root.querySelector<HTMLElement>('[role="separator"]')?.focus();
 
     vi.stubGlobal("innerWidth", 900);
     globalThis.dispatchEvent(new Event("resize"));

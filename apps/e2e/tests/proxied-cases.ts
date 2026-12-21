@@ -75,6 +75,52 @@ const authorAView = async (page: Page, editor: FrameLocator | Page) => {
   return shell;
 };
 
+const switchEditors = async (page: Page, editor: FrameLocator | Page, shell: FrameLocator) => {
+  // Playwright’s Desktop Chrome profile identifies itself as Windows.
+  const toggle = () => page.keyboard.press("Control+Quote");
+  const cell = editor.locator(".cm-content").filter({ hasText: "Area" }).first();
+  const code = shell.locator(".cm-content");
+  const selection = (target: typeof cell) =>
+    target.evaluate((element) => element.ownerDocument.getSelection()?.toString());
+  await cell.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  const python = await selection(cell);
+  expect(python).toContain("Area");
+  await toggle();
+  await expect(editor.getByRole("button", { name: "Open Studio" })).toBeVisible();
+  await expect(cell).toBeFocused();
+  await toggle();
+  await expect(code).toBeVisible();
+  await expect(cell).toBeFocused();
+  await code.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  const html = await selection(code);
+  expect(html).toContain("Proxied report");
+  await page.keyboard.press("Control+Semicolon");
+  await expect(cell).toBeFocused();
+  expect(await selection(cell)).toBe(python);
+  await page.keyboard.press("Control+Semicolon");
+  await expect(code).toBeFocused();
+  expect(await selection(code)).toBe(html);
+  await page.keyboard.press("Escape");
+  await expect(code).toBeVisible();
+  await toggle();
+  await expect(cell).toBeFocused();
+  await expect(editor.getByRole("button", { name: "Open Studio" })).toBeVisible();
+  await page.keyboard.press("Control+Semicolon");
+  await expect(code).toBeFocused();
+};
+
+const openStudioTab = async (page: Page, shell: FrameLocator) => {
+  await shell.getByLabel("Workspace options").click();
+  const opened = page.waitForEvent("popup");
+  await shell.getByRole("link", { name: "Open Studio in new tab" }).click();
+  const tab = await opened;
+  await expect(tab.getByLabel("Switch view: report")).toBeVisible();
+  expect(new URL(tab.url()).searchParams.get("view")).toBe("report");
+  await tab.close();
+};
+
 /** Edit a cell in marimo's editor and save, as an author does beside Studio. */
 const saveInEditor = async (page: Page, editor: FrameLocator | Page, notebook: string) => {
   await editor.frameLocator(SHELL).getByRole("button", { name: "Close Studio" }).click();
@@ -102,6 +148,8 @@ export const proxiedCases = (framed: boolean) => {
     const editor = framed ? page.frameLocator('iframe[title="Notebook editor"]') : page;
     const shell = await authorAView(page, editor);
 
+    await switchEditors(page, editor, shell);
+    await openStudioTab(page, shell);
     await saveInEditor(page, editor, proxied.notebook);
     const saved = await readFile(proxied.notebook, "utf8");
     expect(saved).toContain("[tool.marimo-studio]");

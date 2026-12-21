@@ -22,6 +22,7 @@
  */
 import { Option, Schema } from "effect";
 
+import * as Commands from "./Commands.ts";
 import * as DockMessages from "./DockMessages.ts";
 
 /** Where Studio stands for the page's notebook, as the endpoint answers. */
@@ -36,6 +37,7 @@ export type Answer = typeof Answer.Type;
 const decodeAnswer = Schema.decodeUnknownOption(Answer);
 const decodeShellReady = Schema.decodeUnknownOption(DockMessages.ShellReady);
 const decodeShellLeaving = Schema.decodeUnknownOption(DockMessages.ShellLeaving);
+const isFocusEditor = Schema.is(DockMessages.FocusEditor);
 const decodeClose = Schema.decodeUnknownOption(DockMessages.Close);
 const decodeReloadEditor = Schema.decodeUnknownOption(DockMessages.ReloadEditor);
 
@@ -201,6 +203,7 @@ const make = () => {
   const style = document.createElement("style");
   style.textContent = STYLE;
   const toggle = document.createElement("button");
+  toggle.title = Commands.dockHint;
   toggle.setAttribute("aria-controls", "marimo-studio-panel");
   const mark = document.createElement("img");
   mark.alt = "";
@@ -262,10 +265,6 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
     frame.contentWindow.postMessage(message, origin);
   };
 
-  /** Focus the open panel's first visible control: its resize handle, Close, or the shell. */
-  const focusPanel = () =>
-    [resize, toggle, frame].find((element) => element !== null && !element.hidden)?.focus();
-
   const render = () => {
     const focused = host.shadowRoot?.activeElement;
     const width = panelWidth(settings.width, globalThis.innerWidth);
@@ -315,9 +314,10 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
         studio.state === "failed" ? studio.message : "Studio opens here when it is ready.",
       );
     }
-    // The panel can cover marimo's page, so a control that hides keeps focus in the panel.
+    // A control that hides passes its focus on, such as Close to the shell
+    // that brings its own. Focus the author moved to the notebook stays there.
     if (settings.open && focused instanceof HTMLElement && focused.hidden) {
-      focusPanel();
+      focusStudio();
     }
   };
 
@@ -327,18 +327,67 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
     render();
   };
 
-  const setOpen = (open: boolean) => {
-    update({ open });
-    if (open) {
-      focusPanel();
-    } else {
-      toggle.focus();
+  let editorTarget = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const rememberEditor = (event: FocusEvent) => {
+    if (event.target instanceof HTMLElement && event.target !== host) {
+      editorTarget = event.target;
     }
   };
-  toggle.addEventListener("click", () => setOpen(!settings.open));
+  const focusEditor = () => {
+    if (covers(globalThis.innerWidth) && settings.open) {
+      update({ open: false });
+    }
+    editorTarget?.focus({ preventScroll: true });
+    if (document.activeElement !== editorTarget || editorTarget === document.body) {
+      if (settings.open) {
+        frame?.blur();
+      } else {
+        toggle.focus();
+      }
+    }
+  };
+  const focusStudio = () => {
+    if (!settings.open) {
+      update({ open: true });
+    }
+    const origin = shellOrigin();
+    if (shell === null || !frame?.contentWindow || origin === null) {
+      toggle.focus();
+      return;
+    }
+    frame.focus({ preventScroll: true });
+    const message: typeof DockMessages.FocusStudio.Type = { type: DockMessages.FOCUS_STUDIO };
+    frame.contentWindow.postMessage(message, origin);
+  };
+  const close = () => {
+    const focused = document.activeElement === host;
+    update({ open: false });
+    if (focused) {
+      focusEditor();
+    }
+  };
+  const toggleStudio = () => {
+    if (settings.open) {
+      close();
+    } else if (covers(globalThis.innerWidth) || document.activeElement === host) {
+      focusStudio();
+    } else {
+      update({ open: true });
+    }
+  };
+  const switchFocus = () => {
+    if (settings.open && document.activeElement === host) {
+      focusEditor();
+    } else {
+      focusStudio();
+    }
+  };
+  let unbind: (() => void) | undefined;
+  document.addEventListener("focusin", rememberEditor);
+  toggle.addEventListener("click", () => (settings.open ? close() : focusStudio()));
   host.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && settings.open) {
-      setOpen(false);
+    if (event.key === "Escape" && settings.open && !event.defaultPrevented && !event.isComposing) {
+      close();
     }
   });
   resize.addEventListener("keydown", (event) => {
@@ -394,7 +443,10 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
       return;
     }
     if (settings.open && Option.isSome(decodeClose(event.data))) {
-      setOpen(false);
+      close();
+    }
+    if (settings.open && isFocusEditor(event.data)) {
+      focusEditor();
     }
     if (Option.isSome(decodeReloadEditor(event.data))) {
       globalThis.location.reload();
@@ -406,7 +458,13 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
       tellShellTheTheme();
     }
   };
-  const onResize = () => render();
+  const onResize = () => {
+    const covered = host.hasAttribute("data-covering");
+    render();
+    if (!covered && host.hasAttribute("data-covering") && document.activeElement !== host) {
+      focusStudio();
+    }
+  };
   globalThis.addEventListener("message", onMessage);
   globalThis.addEventListener("resize", onResize);
   // marimo switches its theme by changing classes and styles on its page.
@@ -425,6 +483,8 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
 
   const stop = () => {
     stopped = true;
+    unbind?.();
+    document.removeEventListener("focusin", rememberEditor);
     themes.disconnect();
     globalThis.removeEventListener("message", onMessage);
     globalThis.removeEventListener("resize", onResize);
@@ -448,6 +508,7 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
       if (!host.isConnected) {
         document.head.append(layout);
         document.body.append(host);
+        unbind = Commands.listen({ toggleStudio, switchFocus });
       }
       render();
       if (studio.state !== "starting") {

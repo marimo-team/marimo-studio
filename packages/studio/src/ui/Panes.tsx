@@ -68,6 +68,11 @@ export const useGeometry = (tree: Layout.Node, compact: Layout.Surface) => {
     }
     const measure = () => {
       const { width, height } = element.getBoundingClientRect();
+      // A hidden dock reports zero size. Keep its split so the focused pane
+      // is available as soon as the dock reopens.
+      if (width === 0 && height === 0) {
+        return;
+      }
       setSize((current) =>
         current.width === width && current.height === height ? current : { width, height },
       );

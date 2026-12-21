@@ -120,14 +120,25 @@ which keeps its width under it, and **Close Studio** returns to the page.
 `localStorage` keeps the panel's width and open state under
 `marimo-studio:dock`.
 
+`src/Commands.ts` declares each command's label and optional shortcut.
+The dock and shell each bind the actions they own. `Ctrl+;` switches focus
+between the notebook and Studio. `Ctrl+Shift+;` toggles the panel and leaves
+focus in the notebook when both fit. On Windows, use `Ctrl+'` to toggle the
+panel because marimo uses `Ctrl+Shift+;` to unfold cells. The bindings use the
+physical positions of the keys on a US keyboard. Preview pages handle their
+own keys. **Open Studio in new tab** links to the shell with the current
+view in `?view=`.
+
 `src/DockMessages.ts` defines the exchange between the dock and the shell.
 The shell sends `SHELL_READY`. The dock answers with `THEME` and sends it
-again when marimo's color scheme changes. The shell then shows **Close
-Studio** in its toolbar. That button and Escape send `CLOSE` to the dock,
-which checks the frame's window and origin before returning focus to the
-rail. When the shell's document unloads it sends `SHELL_LEAVING`. The dock
-supplies its own close button until the shell loads, and again when the frame
-shows another document, such as a browser's network error page. After a
+again when marimo's color scheme changes. The shell then takes over **Close
+Studio**, which sends `CLOSE` to the dock. Each document remembers its own
+focus target. The dock sends `FOCUS_STUDIO` to restore focus in the shell,
+and the shell sends `FOCUS_EDITOR` to return to the notebook. The dock
+checks the sending frame and origin before acting on a request. When the
+shell's document unloads it sends `SHELL_LEAVING`. The dock supplies its own
+close button until the shell loads, and again when the frame shows another
+document, such as a browser's network error page. After a
 Preview frame posts `CONTROLS_SENT`, the shell offers **Reload editor**,
 which sends `RELOAD_EDITOR`, and the dock reloads marimo's editor page.
 
