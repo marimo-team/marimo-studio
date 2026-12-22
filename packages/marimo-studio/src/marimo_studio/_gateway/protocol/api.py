@@ -251,11 +251,11 @@ def _disclosed_widgets(
         if not started:
             await send(message)
             return
-        controls = (await _results(host, notebook_id)).controls(grant)
+        widgets = (await _results(host, notebook_id)).widgets(grant)
         body = (
             message["body"]
-            if controls is None
-            else widget_state(message["body"], controls)
+            if widgets is None
+            else widget_state(message["body"], widgets)
         )
         start = started.pop()
         headers = [

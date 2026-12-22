@@ -25,6 +25,7 @@ from hypothesis import strategies as st
 from marimo_studio._gateway.protocol.disclosure import SEEDED, Results, widget_state
 from marimo_studio._gateway.protocol.frames import relay
 from marimo_studio._gateway.protocol.grants import STABLE, WIDGETS, Access
+from marimo_studio._gateway.protocol.rendered import Widgets
 from marimo_studio._host import operations
 from marimo_studio._host.grant import VIEW_OPERATIONS, WHOLE, Grant
 from marimo_studio._host.operations import Operation
@@ -330,10 +331,8 @@ def test_an_export_reads_the_controls_its_plan_sets_and_no_others() -> None:
     )
     recording = Grant(frozenset(), values=Values().reading(["level"]))
 
-    controls = results.controls(recording)
-    assert controls is not None
-    assert controls == {"level-0"}
-    assert msgspec.json.decode(widget_state(state, controls))["values"] == {
-        "level-0": 3
-    }
-    assert results.controls(Grant(frozenset())) == frozenset()
+    widgets = results.widgets(recording)
+    assert widgets is not None
+    assert widgets == Widgets(frozenset({"level-0"}))
+    assert msgspec.json.decode(widget_state(state, widgets))["values"] == {"level-0": 3}
+    assert results.widgets(Grant(frozenset())) == Widgets()

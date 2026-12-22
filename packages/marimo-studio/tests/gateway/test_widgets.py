@@ -5,7 +5,8 @@ The gateway runs in front of a `FakeHost` with the widgets capability over
 `Xref-0` and the widget model `m-1`, and its cell `hidden` renders the
 slider `Hid-0` and the model `m-hidden`. The views `controls` (granting
 `controls`) and `plain` (granting nothing) show `filters`. The view
-`elsewhere` grants `controls` and shows no cell.
+`elsewhere` grants `controls` and shows no cell. The view `panel` shows the
+cell `panel`, which a test runs with the output it needs.
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ from ..helpers import load_standalone_project
 from ..upstream.support import STABLE_OPERATIONS, Credentials, FakeHost, until_ready
 from ..workspace_api.fakes import StaticViews
 from .asgi_support import composed_gateway, redeem
+from .marimo_markup import array, control, widget
 
 pytestmark = pytest.mark.anyio
 
@@ -117,33 +119,31 @@ class Setup:
         suffix = "/send" if send else ""
         return f"{base}/notebooks/{self.notebook_id}/runtime/studio/widgets{suffix}"
 
+    async def show(self, cell: str, media: protocol.Media) -> None:
+        """Run `cell` with `media` as its output."""
+        self.fake.script_cell(self.notebook_id, cell, media=media)
+        await self.fake.run(
+            self.notebook_id,
+            protocol.RunRequest(
+                cells=(protocol.RequestedCell(id=protocol.CellId(f"cell-{cell}")),)
+            ),
+            new_key(),
+        )
+
 
 @pytest.fixture
 async def setup(tmp_path: Path) -> AsyncIterator[Setup]:
     async with FakeHost(tmp_path, credentials=Credentials.EDITOR) as fake:
-        notebook_id = fake.add_notebook("widgets.py", ("filters", "hidden"))
-        for cell, markup in (("filters", FILTERS), ("hidden", HIDDEN)):
-            fake.script_cell(
-                notebook_id,
-                cell,
-                media=protocol.Media(mimetype="text/html", data=markup),
-            )
+        notebook_id = fake.add_notebook("widgets.py", ("filters", "hidden", "panel"))
         runtime = (
             await fake.start_runtime(
                 notebook_id, protocol.StartRuntimeRequest(), new_key()
             )
         ).runtime
-        await fake.run(
-            notebook_id,
-            protocol.RunRequest(
-                cells=(
-                    protocol.RequestedCell(id=protocol.CellId("cell-filters")),
-                    protocol.RequestedCell(id=protocol.CellId("cell-hidden")),
-                )
-            ),
-            new_key(),
-        )
         channel = FakeWidgetChannel()
+        served = Setup(fake, channel, notebook_id)
+        for cell, markup in (("filters", FILTERS), ("hidden", HIDDEN)):
+            await served.show(cell, protocol.Media(mimetype="text/html", data=markup))
         channel.serve(
             notebook_id,
             runtime,
@@ -152,7 +152,7 @@ async def setup(tmp_path: Path) -> AsyncIterator[Setup]:
                 "m-hidden": model_body("m-hidden", {"count": 1}),
             },
         )
-        yield Setup(fake, channel, notebook_id)
+        yield served
 
 
 @pytest.fixture
@@ -161,6 +161,9 @@ def views(tmp_path: Path) -> Iterator[dict[str, ArtifactLease]]:
         "controls": publish(tmp_path, "controls", ("controls",)),
         "plain": publish(tmp_path, "plain", ()),
         "elsewhere": publish(tmp_path, "elsewhere", ("controls",), shows=""),
+        "panel": publish(
+            tmp_path, "panel", (), shows='<marimo-cell name="panel"></marimo-cell>'
+        ),
     }
     with ExitStack() as stack:
         for view in published.values():
@@ -455,6 +458,42 @@ async def test_a_view_reads_only_the_controls_its_shown_cells_render(
     shown = view == "controls"
     assert state.values == ({"Xref-0": 25} if shown else {})
     assert [model["model_id"] for model in state.models] == (["m-1"] if shown else [])
+
+
+@pytest.mark.parametrize(
+    ("mimetype", "data", "values", "models"),
+    [
+        ("text/plain", HIDDEN, {}, []),
+        (
+            "text/html",
+            array("Arr-0", control("Hid-0"), widget("Hid-1", "m-hidden")),
+            {"Hid-0": 7},
+            ["m-hidden"],
+        ),
+    ],
+    ids=["a control's markup as text", "mo.ui.array of a slider and a widget"],
+)
+async def test_a_view_reads_the_controls_its_page_mounts_for_an_output(
+    setup: Setup,
+    views: dict[str, ArtifactLease],
+    tmp_path: Path,
+    mimetype: str,
+    data: str,
+    values: dict[str, int],
+    models: list[str],
+) -> None:
+    await setup.show("panel", protocol.Media(mimetype=mimetype, data=data))
+    await setup.channel.send(
+        setup.notebook_id,
+        protocol.SetValues(values={"Xref-0": 25, "Hid-0": 7}),
+        new_key(),
+    )
+    async with browser(gateway_for(setup, views, tmp_path), "panel") as http:
+        read = await http.get(setup.path("panel"), headers=PAGE)
+
+    state = msgspec.json.decode(read.content, type=protocol.WidgetState)
+    assert state.values == values
+    assert [model["model_id"] for model in state.models] == models
 
 
 @pytest.mark.parametrize(

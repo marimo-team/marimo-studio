@@ -137,9 +137,12 @@ Every view also holds `VIEW_BASE`: the stream operations and
 `studio.widget.read`, so a control in a cell the page shows renders at the
 value the runtime holds. `disclosure.py` cuts the read and the widget
 messages to the controls and widget models that outputs of shown cells
-render: `Results` records the `object-id` and `data-model-id` attributes in
-each execution's outputs, and `answer` seeds one from the notebook for each
-read. A grant with `controls`
+render: `Results` records what each execution's outputs mount, and `answer`
+seeds one from the notebook for each read. `protocol/rendered.py` finds what an
+output mounts by the media types, elements, and attributes marimo's renderer
+reads, down to the controls `mo.ui.array` nests as HTML inside JSON inside an
+attribute. Text that only looks like a control mounts none.
+A grant with `controls`
 also holds `studio.lens.read`, the notebook's Lens dock.
 `grant_for` in `_delivery/published.py` builds a view's `Grant` from its artifact. `ViewOrigin` can cap
 it with an operation set: export grants only reads, plus `studio.widget.send`
@@ -314,6 +317,7 @@ execution in that runtime, the cells marimo's editor shows as not run.
 | `501` before `403`, words to operations                     | `test_grants.py`, `../host/test_host_domain.py`                      |
 | Relay decisions and kept cursors                            | `test_frames.py`, `test_gateway.py`                                  |
 | A page receives only the content its grant names            | `test_disclosure.py`, `test_disclosure_properties.py`                |
+| A page reads every control its outputs mount and no other   | `test_rendered.py`, `test_widgets.py`, `test_widgets_live.py`        |
 | Problem mapping                                             | `test_problems.py`                                                   |
 | Record privacy                                              | `test_record.py`                                                     |
 | Open run                                                    | `test_startup.py`, `../marimo_server/test_open_machine.py`           |

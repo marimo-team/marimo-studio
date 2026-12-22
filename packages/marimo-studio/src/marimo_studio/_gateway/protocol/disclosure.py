@@ -37,14 +37,12 @@ ids alone and pass through.
 
 from __future__ import annotations
 
-import html
-import json
-import re
 from collections.abc import Callable, Iterable
 from typing import Any
 
 import msgspec
 
+from marimo_studio._gateway.protocol.rendered import Widgets, widgets_of
 from marimo_studio._host import operations
 from marimo_studio._host.grant import Grant
 from marimo_studio._upstream.port import Frame
@@ -54,11 +52,6 @@ TRACEBACK = "application/vnd.marimo+traceback"
 
 SEEDED = ("cell", "execution", "output", "variable")
 """The kinds a `Results` reads before its stream starts."""
-
-_RENDERS = re.compile(r"""\b(object-id|data-model-id)=(['"])(.*?)\2""")
-"""An attribute through which an output renders a control (`object-id` of a
-`marimo-ui-element`) or a widget model (`data-model-id`, a JSON string)."""
-_MARKUP = re.compile(rb"object-id=|data-model-id=")
 
 _ITEMS = frozenset({"output", "console", "input"})
 _NULL = msgspec.Raw(b"null")
@@ -79,7 +72,7 @@ class Results:
     def __init__(self, frames: Iterable[Frame] = ()) -> None:
         self._names: dict[str, str] = {}
         self._cells: dict[str, str | None] = {}
-        self._rendered: dict[str, frozenset[str]] = {}
+        self._rendered: dict[str, Widgets] = {}
         self._bound: dict[str, str] = {}
         for frame in frames:
             self.observe(frame)
@@ -101,12 +94,15 @@ class Results:
             elif frame.event == "variable":
                 variable = frame.decode(_VariableMessage).variable
                 self._bound[variable.name] = variable.execution_id
-            elif frame.event == "output" and _MARKUP.search(frame.data):
+            elif frame.event == "output":
                 output = frame.decode(_RenderingMessage).output
                 if output.media is not None:
-                    self._rendered[output.execution_id] = self._rendered.get(
-                        output.execution_id, frozenset()
-                    ) | _renders(output.media.data)
+                    self._rendered[output.execution_id] = Widgets.all(
+                        (
+                            self._rendered.get(output.execution_id, Widgets()),
+                            widgets_of(output.media.mimetype, output.media.data),
+                        )
+                    )
             elif frame.event == "execution.removed":
                 removed = frame.decode(_Id).id
                 self._cells.pop(removed, None)
@@ -131,9 +127,9 @@ class Results:
         has not named."""
         return self._names.get(cell)
 
-    def controls(self, grant: Grant) -> frozenset[str] | None:
-        """The ids of the controls and widget models that outputs of the cells
-        `grant` shows render, and the outputs of the executions that bound the
+    def widgets(self, grant: Grant) -> Widgets | None:
+        """The controls and widget models that outputs of the cells `grant`
+        shows render, and the outputs of the executions that bound the
         variables it reads as controls an export sets, or None for a whole
         grant."""
         if grant.whole:
@@ -141,24 +137,23 @@ class Results:
         setting = {
             self._bound[name] for name in grant.values.roots if name in self._bound
         }
-        return frozenset(
-            rendered
-            for execution, ids in self._rendered.items()
+        return Widgets.all(
+            widgets
+            for execution, widgets in self._rendered.items()
             if self.of_cell(execution)
             and (grant.shows(self.name(execution)) or execution in setting)
-            for rendered in ids
         )
 
 
-def widget_state(state: bytes, controls: frozenset[str]) -> bytes:
-    """A widget state read cut to `controls`: the value of each control and
-    the widget models among them."""
+def widget_state(state: bytes, widgets: Widgets) -> bytes:
+    """A widget state read cut to the values of the controls and the models in
+    `widgets`."""
     record = msgspec.json.decode(state, type=dict[str, msgspec.Raw])
     values = msgspec.json.decode(record["values"], type=dict[str, msgspec.Raw])
     models = msgspec.json.decode(record["models"], type=list[msgspec.Raw])
     record["values"] = msgspec.Raw(
         msgspec.json.encode(
-            {name: value for name, value in values.items() if name in controls}
+            {name: value for name, value in values.items() if name in widgets.controls}
         )
     )
     record["models"] = msgspec.Raw(
@@ -167,7 +162,7 @@ def widget_state(state: bytes, controls: frozenset[str]) -> bytes:
                 model
                 for model in models
                 if msgspec.json.decode(model, type=_WidgetNotification).model_id
-                in controls
+                in widgets.models
             ]
         )
     )
@@ -267,32 +262,17 @@ def _widget_message_shown(frame: Frame, grant: Grant, results: Results) -> bool:
     notification = frame.decode(_WidgetMessage).custom.data.message
     if notification.op == "function-call-result":
         return grant.allows(operations.WIDGET_SEND)
-    controls = results.controls(grant)
-    if controls is None:
+    widgets = results.widgets(grant)
+    if widgets is None:
         return True
     if notification.op == "remove-ui-elements":
         return notification.cell_id is not None and grant.shows(
             results.cell_name(notification.cell_id)
         )
-    return any(
-        rendered is not None and rendered in controls
-        for rendered in (notification.ui_element, notification.model_id)
+    return (
+        notification.ui_element in widgets.controls
+        or notification.model_id in widgets.models
     )
-
-
-def _renders(markup: str) -> frozenset[str]:
-    """The ids of the controls and widget models `markup` renders."""
-    ids: set[str] = set()
-    for attribute, _quote, raw in _RENDERS.findall(markup):
-        value: object = html.unescape(raw)
-        if attribute == "data-model-id":
-            try:
-                value = json.loads(str(value))
-            except ValueError:
-                continue
-        if isinstance(value, str):
-            ids.add(value)
-    return frozenset(ids)
 
 
 def _undiagnosed(cells: dict[str, Any]) -> dict[str, Any]:
@@ -346,13 +326,14 @@ class _Media(msgspec.Struct):
     mimetype: str
 
 
-class _Markup(msgspec.Struct):
+class _Text(msgspec.Struct):
+    mimetype: str
     data: str
 
 
 class _Rendering(msgspec.Struct):
     execution_id: str
-    media: _Markup | None = None
+    media: _Text | None = None
 
 
 class _RenderingMessage(msgspec.Struct):
