@@ -73,16 +73,35 @@ async def drivers_for(
         )
 
 
-@pytest.mark.parametrize("name", ["mori-sql", None])
 async def test_engine_version_does_not_enable_python_reads(
-    monkeypatch: pytest.MonkeyPatch, name: str | None
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     drivers = await drivers_for(
-        monkeypatch, offered=NATIVE, permitted=NATIVE, name=name, version="v1.4.1"
+        monkeypatch, offered=NATIVE, permitted=NATIVE, name="mori-sql", version="v1.4.1"
     )
     with pytest.raises(HostError) as raised:
         require_driver(drivers.values, "read values")
     assert raised.value.code == "unsupported-operation"
+
+
+async def test_a_host_without_a_record_reads_through_its_marimo_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    drivers = await drivers_for(
+        monkeypatch, offered=NATIVE, permitted=NATIVE, name=None, version="0.26.0"
+    )
+
+    assert isinstance(drivers.values, PythonScratchValueReader)
+
+
+async def test_a_host_without_a_record_or_a_marimo_runtime_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    drivers = await drivers_for(
+        monkeypatch, offered=NATIVE, permitted=NATIVE, name=None
+    )
+
+    assert drivers.values is None
 
 
 async def test_permitted_studio_operations_bind_studio_drivers(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,10 +27,25 @@ from marimo_studio.errors import ConfigurationError, WorkspaceGenerationConflict
 
 
 @dataclass(frozen=True)
+class Host:
+    """A host the site reaches by `url`. Studio reads the bearer token from
+    the environment variable `token_env` or the file `token_file` when it
+    connects, so the site holds no credential."""
+
+    url: str
+    token_env: str | None = None
+    token_file: Path | None = None
+
+
+@dataclass(frozen=True)
 class Source:
+    """A notebook the site's pages read. `notebook` is its file in the site,
+    and `binding` names a configured host and that host's notebook ID."""
+
     notebook: Path | None
     observe: bool = False
     delivery: Literal["private", "recorded"] = "private"
+    binding: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -41,11 +57,13 @@ class Site:
     pages: Mapping[str, str]
     views: Mapping[str, CatalogProject]
     view_generations: Mapping[str, str]
+    hosts: Mapping[str, Host]
 
     def validate_reload(self, current: Site) -> None:
         """Keep the launch bindings, page origins and navigation together."""
         if (
             not self.sources.items() <= current.sources.items()
+            or self.hosts != current.hosts
             or self.title != current.title
             or self.default_view != current.default_view
             or tuple(self.pages.items()) != tuple(current.pages.items())
@@ -78,9 +96,61 @@ def _text(value: object, field: str) -> str:
     return value.strip()
 
 
-def _source(root: Path, alias: str, value: object) -> Source:
+_HOST_NAME = re.compile(r"[a-z][a-z0-9-]*")
+_VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _host(root: Path, name: str, value: object) -> Host:
+    field = f"hosts.{name}"
+    if _HOST_NAME.fullmatch(name) is None:
+        raise ConfigurationError(
+            f"Invalid host name {name!r}. Use lowercase letters, digits, "
+            "and dashes, starting with a letter."
+        )
+    table = _table(value, field, {"url", "token_env", "token_file"})
+    url = _text(table.get("url"), f"{field}.url")
+    if ("token_env" in table) == ("token_file" in table):
+        raise ConfigurationError(f"Set exactly one of {field}.token_env or .token_file")
+    if "token_env" in table:
+        variable = _text(table["token_env"], f"{field}.token_env")
+        if _VARIABLE.fullmatch(variable) is None:
+            raise ConfigurationError(
+                f"Set {field}.token_env to an environment variable name"
+            )
+        return Host(url, token_env=variable)
+    file = root / Path(_text(table["token_file"], f"{field}.token_file")).expanduser()
+    if file.resolve().is_relative_to(root):
+        raise ConfigurationError(
+            f"Keep {field}.token_file outside the site folder so the token "
+            "stays out of the project files"
+        )
+    return Host(url, token_file=file)
+
+
+def _source(root: Path, alias: str, value: object, hosts: Mapping[str, Host]) -> Source:
     field = f"sources.{alias}"
-    table = _table(value, field, {"notebook", "observe", "delivery"})
+    table = _table(
+        value, field, {"notebook", "observe", "delivery", "host", "notebook_id"}
+    )
+    binding = None
+    if "host" in table or "notebook_id" in table:
+        host = _text(table.get("host"), f"{field}.host")
+        if host not in hosts:
+            raise ConfigurationError(
+                f"{field}.host names unknown host {host!r}. "
+                f"Declare [hosts.{host}] in studio.toml."
+            )
+        notebook_id = table.get("notebook_id")
+        if not isinstance(notebook_id, str) or not notebook_id:
+            raise ConfigurationError(
+                f"Set {field}.notebook_id to the host's notebook ID. "
+                "`marimo-studio site targets` lists it."
+            )
+        binding = (host, notebook_id)
+        if "notebook" in table:
+            raise ConfigurationError(
+                f"Set either {field}.notebook or {field}.host and .notebook_id"
+            )
     notebook = None
     if "notebook" in table:
         relative = Path(_text(table["notebook"], f"{field}.notebook"))
@@ -94,10 +164,10 @@ def _source(root: Path, alias: str, value: object) -> Source:
         raise ConfigurationError(f"Set {field}.observe to true or false")
     delivery = table.get("delivery", "private")
     if delivery == "private":
-        return Source(notebook, observe, "private")
+        return Source(notebook, observe, "private", binding)
     if delivery != "recorded":
         raise ConfigurationError(f'Set {field}.delivery to "private" or "recorded"')
-    return Source(notebook, observe, "recorded")
+    return Source(notebook, observe, "recorded", binding)
 
 
 def load_site(target: Path) -> Site:
@@ -108,17 +178,23 @@ def load_site(target: Path) -> Site:
     root = config.parent.resolve()
     config = root / config.name
     data = _table(
-        read_toml(config), "studio.toml", {"title", "default", "sources", "pages"}
+        read_toml(config),
+        "studio.toml",
+        {"title", "default", "sources", "pages", "hosts"},
     )
     title = _text(data.get("title"), "title")
     default = _text(data.get("default"), "default")
+    declared = data.get("hosts", {})
+    if not isinstance(declared, dict):
+        raise ConfigurationError("Declare each host in a [hosts.NAME] table")
+    hosts = {name: _host(root, name, value) for name, value in declared.items()}
     inputs = data.get("sources")
     if not isinstance(inputs, dict) or not inputs:
         raise ConfigurationError(
             "Declare a notebook under [sources.NAME] in studio.toml"
         )
     sources = {
-        validate_source_alias(alias, config): _source(root, alias, value)
+        validate_source_alias(alias, config): _source(root, alias, value, hosts)
         for alias, value in inputs.items()
     }
     listed = data.get("pages")
@@ -155,11 +231,19 @@ def load_site(target: Path) -> Site:
         MappingProxyType(
             {name: directory_generation(view.root) for name, view in views.items()}
         ),
+        MappingProxyType(hosts),
     )
 
 
-def add_source(site: Site, alias: str, notebook: Path | None, etag: str) -> Site:
-    """Save the alias, leaving each page's grants under its own manifest."""
+def add_source(
+    site: Site,
+    alias: str,
+    notebook: Path | None,
+    etag: str,
+    binding: tuple[str, str] | None = None,
+) -> Site:
+    """Save the alias with its file in the site or its configured host's
+    notebook, leaving each page's grants under its own manifest."""
     validate_source_alias(alias, site.config_path)
     tree = FileTree(site.root)
     before = tree.read(site.config_path)
@@ -176,9 +260,11 @@ def add_source(site: Site, alias: str, notebook: Path | None, etag: str) -> Site
     if not isinstance(sources, AbstractTable):
         raise ConfigurationError("Declare sources in [sources.NAME] tables.")
     entry: dict[str, str] = {}
-    if notebook is not None and notebook.is_relative_to(site.root):
+    if binding is not None:
+        entry["host"], entry["notebook_id"] = binding
+    elif notebook is not None and notebook.is_relative_to(site.root):
         entry["notebook"] = notebook.relative_to(site.root).as_posix()
-    _source(site.root, alias, entry)
+    _source(site.root, alias, entry, current.hosts)
     sources[alias] = entry
     try:
         tree.write(

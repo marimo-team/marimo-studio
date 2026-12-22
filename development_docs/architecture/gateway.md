@@ -241,7 +241,11 @@ conformance suite and `@marimo-team/client` find the gateway through it.
 
 `startup.py` `OpenRun` gives a host without a runtime its results: it starts
 the runtime and runs every cell once with shared request keys, so every view
-sees the run. A notebook with a live runtime is left as it is.
+sees the run. A notebook with a live runtime is left as it is. The start
+carries the `decisions` its owner passes. A `decision-required` answer ends
+the step in `Undecided` without a second request, and a runtime answered
+under another notebook ID moves `notebook_id` to that notebook once, which
+`located` announces.
 
 Inside marimo's editor, the editor's page owns the runtime, and marimo's
 editor resumes a session that another client started with a "Reconnected to

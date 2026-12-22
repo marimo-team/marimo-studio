@@ -10,11 +10,17 @@ Inside marimo's editor, the editor's page starts the notebook's runtime when
 it connects, and runs no cell unless marimo's `runtime.auto_instantiate`
 setting asks it to. There `OpenRun` waits for that runtime and runs the
 cells that have not run in it, the cells marimo's editor shows as not run.
+
+A host may answer the start with a `decision-required` problem. `OpenRun`
+sends only the answers its owner passes in `decisions` and otherwise ends
+in `Undecided`. A host may also start the runtime under another notebook
+ID, such as a private copy, and `OpenRun` then follows and runs that
+notebook.
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TypeAlias
 
@@ -51,7 +57,15 @@ class Failed:
     message: str
 
 
-Outcome: TypeAlias = Ran | Kept | Failed
+@dataclass(frozen=True)
+class Undecided:
+    """The host asks a question before it starts the runtime, and the
+    owner's `decisions` answer none or only some of it."""
+
+    problem: protocol.DecisionRequiredProblem
+
+
+Outcome: TypeAlias = Ran | Kept | Failed | Undecided
 
 
 class OpenRun:
@@ -61,6 +75,10 @@ class OpenRun:
     With `in_editor`, marimo's editor owns the notebook's runtime: the step
     waits for that runtime and for every run of another client to finish,
     then runs the cells without an execution in it.
+
+    `notebook_id` is the notebook the step opens. It changes once when the
+    host answers the start with a runtime of another notebook, and
+    `located` is set once it no longer changes.
 
     Owner: the composition that serves the notebook, which runs it in a task
     group beside the gateway and cancels it at shutdown.
@@ -72,11 +90,14 @@ class OpenRun:
         notebook_id: protocol.NotebookId,
         *,
         in_editor: bool = False,
+        decisions: Mapping[str, str] | None = None,
     ):
         self._upstream = upstream
-        self._notebook_id = notebook_id
+        self.notebook_id = notebook_id
         self._in_editor = in_editor
+        self._decisions = dict(decisions or {})
         self._done = anyio.Event()
+        self.located = anyio.Event()
         self.outcome: Outcome | None = None
 
     async def wait(self) -> Outcome:
@@ -90,30 +111,28 @@ class OpenRun:
         try:
             outcome = await (self._join() if self._in_editor else self._open())
         except Rejected as error:
-            detail = error.problem.detail
-            outcome = Failed(str(error) if not isinstance(detail, str) else detail)
+            problem = error.problem
+            detail = problem.detail
+            outcome = (
+                Undecided(problem)
+                if isinstance(problem, protocol.DecisionRequiredProblem)
+                else Failed(str(error) if not isinstance(detail, str) else detail)
+            )
         except HostError as error:
             outcome = Failed(str(error))
         finally:
             self.outcome = outcome
+            self.located.set()
             self._done.set()
         return outcome
 
     async def _open(self) -> Outcome:
-        runtimes: list[protocol.Runtime] = []
-        cells: list[protocol.Cell] = []
         # The stream stays open across the start, so the runtime's events
         # after it reach `_ready`.
         async with self._upstream.events(
-            self._notebook_id, kinds=("runtime", "cell")
+            self.notebook_id, kinds=("runtime", "cell")
         ) as frames:
-            async for frame in frames:
-                if frame.event == "ready":
-                    break
-                if frame.event == "runtime":
-                    runtimes.append(frame.decode(protocol.RuntimeMessage).runtime)
-                elif frame.event == "cell":
-                    cells.append(frame.decode(protocol.CellMessage).cell)
+            runtimes, cells = await _opening(frames)
             live = [
                 runtime
                 for runtime in runtimes
@@ -122,18 +141,47 @@ class OpenRun:
             if live:
                 return Kept(live[-1])
             start = await self._upstream.start_runtime(
-                self._notebook_id, protocol.StartRuntimeRequest(), new_shared_key()
+                self.notebook_id,
+                protocol.StartRuntimeRequest(decisions=self._decisions)
+                if self._decisions
+                else protocol.StartRuntimeRequest(),
+                new_shared_key(),
             )
-            if not start.started:
-                # Another client started the runtime after the snapshot.
-                return Kept(start.runtime)
-            failure = await _ready(frames, start.runtime)
+            moved = start.runtime.notebook_id != self.notebook_id
+            if not moved:
+                self.located.set()
+                if not start.started:
+                    # Another client started the runtime after the snapshot.
+                    return Kept(start.runtime)
+                failure = await _ready(frames, start.runtime)
+                if failure is not None:
+                    return failure
+        if moved:
+            self.notebook_id = start.runtime.notebook_id
+            self.located.set()
+            return await self._adopt(start.runtime, started=start.started)
+        return await self._run(cells)
+
+    async def _adopt(self, runtime: protocol.Runtime, *, started: bool) -> Outcome:
+        """Open the notebook the host started `runtime` for, as `_open`
+        opens the requested one."""
+        async with self._upstream.events(
+            self.notebook_id, kinds=("runtime", "cell")
+        ) as frames:
+            runtimes, cells = await _opening(frames)
+            current = next(
+                (item for item in reversed(runtimes) if item.id == runtime.id),
+                runtime,
+            )
+            if not started:
+                return Kept(current)
+            failure = await _ready(frames, current)
             if failure is not None:
                 return failure
         return await self._run(cells)
 
     async def _join(self) -> Outcome:
-        results = Results(self._upstream, self._notebook_id)
+        results = Results(self._upstream, self.notebook_id)
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(results.follow)
             await results.until(lambda: results.settled)
@@ -154,13 +202,29 @@ class OpenRun:
         if not cells:
             return Ran(None)
         run = await self._upstream.run(
-            self._notebook_id,
+            self.notebook_id,
             protocol.RunRequest(
                 cells=tuple(protocol.RequestedCell(id=cell.id) for cell in cells)
             ),
             new_shared_key(),
         )
-        return Ran(await self._upstream.follow_run(self._notebook_id, run.id))
+        return Ran(await self._upstream.follow_run(self.notebook_id, run.id))
+
+
+async def _opening(
+    frames: AsyncIterator[Frame],
+) -> tuple[list[protocol.Runtime], list[protocol.Cell]]:
+    """The runtimes and cells of a notebook stream's snapshot."""
+    runtimes: list[protocol.Runtime] = []
+    cells: list[protocol.Cell] = []
+    async for frame in frames:
+        if frame.event == "ready":
+            break
+        if frame.event == "runtime":
+            runtimes.append(frame.decode(protocol.RuntimeMessage).runtime)
+        elif frame.event == "cell":
+            cells.append(frame.decode(protocol.CellMessage).cell)
+    return runtimes, cells
 
 
 def _ran_in(execution: protocol.Execution | None, runtime: protocol.Runtime) -> bool:

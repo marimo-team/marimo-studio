@@ -59,6 +59,13 @@ class ClientValueReader:
         try:
             client = self._client
             drivers = await resolve_drivers(client, notebook_id)
+            if drivers.values is None:
+                raise Unsupported(
+                    "Studio reads values through runtime.execute only in a "
+                    "runtime that reports its marimo version. Start the "
+                    "notebook's runtime, or use a host that serves "
+                    "studio.value.read."
+                )
             reader = require_driver(drivers.values, "read notebook values")
             reader.check({spec.variable: spec}, rules)
             snapshot = await client.snapshot(notebook_id, kinds=("variable",))

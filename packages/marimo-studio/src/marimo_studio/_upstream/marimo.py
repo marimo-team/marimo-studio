@@ -44,10 +44,14 @@ T = TypeVar("T")
 
 READ_DEADLINE = 300.0
 """Seconds a call of the host client may take, such as a value read queued
-behind cell runs."""
+behind cell runs, and a keyed mutation with all its retries."""
 CALL_TIMEOUT = 30.0
-"""Seconds a call waits for the host's answer to start, and between two
-chunks of it."""
+"""Seconds one attempt of a call waits for the host's answer to start, and
+between two chunks of it."""
+RETRY_DELAY = 1.0
+"""Seconds before the first retry of a keyed mutation, doubling up to
+`RETRY_DELAY_LIMIT`. A host's `Retry-After` replaces the delay it answers."""
+RETRY_DELAY_LIMIT = 8.0
 STREAM_SILENCE = 45.0
 """Seconds a stream may stay silent. marimo writes `: ping` after 15 seconds
 without an event, so three missed pings mean the host is gone."""
@@ -126,6 +130,12 @@ def _failure(error: ClientError) -> HostError:
     return Unreachable(f"The host could not be reached: {error}")
 
 
+def _retry_after(response: httpx.Response, default: float) -> float:
+    """The delay a `Retry-After` header in seconds names, else `default`."""
+    value = response.headers.get("retry-after", "").strip()
+    return float(value) if value.isdecimal() else default
+
+
 async def _chunks(response: httpx.Response, silence: float) -> AsyncIterator[bytes]:
     """The body of `response`, raising `TimedOut` once it stays silent for
     `silence` seconds."""
@@ -148,7 +158,7 @@ async def _chunks(response: httpx.Response, silence: float) -> AsyncIterator[byt
 
 
 class MarimoHost:
-    """A connection to a marimo host's API over loopback HTTP.
+    """A connection to a host's API through marimo-export's host client.
 
     `client` speaks to the host. Its editor credential, when it holds one,
     opens marimo's editor routes. A call waits `CALL_TIMEOUT` seconds for
@@ -181,14 +191,14 @@ class MarimoHost:
         silence: float = STREAM_SILENCE,
         name: str | None = None,
     ) -> MarimoHost:
-        """A connection to the host API at `url`. `transport` replaces the
-        network, for tests. `name` is the label of the host's discovery
-        record, which tells marimo-export's adapter that the host is marimo
-        before a runtime reports its version. The client mints Studio's
-        private request keys."""
+        """A connection to the host API at `url`, under any base path.
+        marimo-export's `HostClient` decides which addresses it reaches and
+        raises `ValueError` for any other. `transport` replaces the network,
+        for tests. `name` is the label of the host's discovery record, which
+        tells marimo-export's adapter that the host is marimo before a
+        runtime reports its version. The client mints Studio's private
+        request keys."""
         url = url.rstrip("/")
-        if not is_loopback_url(url):
-            raise ValueError("A host URL must be plain HTTP to a loopback address")
         return cls(
             HostClient(
                 url,
@@ -207,6 +217,10 @@ class MarimoHost:
     def from_record(
         cls, record: _Record, *, access_token: str | None = None
     ) -> MarimoHost:
+        """A connection to a host that a discovery record names, which must
+        be plain HTTP to a literal loopback address."""
+        if not is_loopback_url(record.url.rstrip("/")):
+            raise ValueError("A host URL must be plain HTTP to a loopback address")
         return cls.connect(
             record.url, record.token, access_token=access_token, name=record.name
         )
@@ -262,8 +276,19 @@ class MarimoHost:
         headers: list[tuple[str, str]],
         body: bytes | None = None,
     ) -> AsyncGenerator[httpx.Response]:
+        """The host's answer. A keyed mutation, one with an
+        `Idempotency-Key`, repeats with the same key after a `503` or an
+        attempt that times out, until `READ_DEADLINE`. The key makes the
+        repeat safe, and a host that is still starting a runtime answers
+        that way."""
+        keyed = method != "GET" and any(
+            name.lower() == "idempotency-key" for name, _ in headers
+        )
+        deadline = anyio.current_time() + READ_DEADLINE
+        delay = RETRY_DELAY
         try:
-            async with AsyncExitStack() as stack:
+            while True:
+                stack = AsyncExitStack()
                 try:
                     with anyio.fail_after(CALL_TIMEOUT):
                         response = await stack.enter_async_context(
@@ -275,10 +300,37 @@ class MarimoHost:
                                 body=body,
                             )
                         )
-                except TimeoutError:
+                except (TimeoutError, ClientError) as error:
+                    await stack.aclose()
+                    # The client reports a connection the operating system
+                    # timed out, which can come before `CALL_TIMEOUT`.
+                    timed_out = isinstance(error, TimeoutError) or (
+                        error.code == "timeout"
+                    )
+                    if timed_out and keyed and anyio.current_time() + delay < deadline:
+                        await anyio.sleep(delay)
+                        delay = min(delay * 2, RETRY_DELAY_LIMIT)
+                        continue
+                    if isinstance(error, ClientError):
+                        raise
                     raise TimedOut(
                         f"The host did not answer within {CALL_TIMEOUT:g} s"
                     ) from None
+                except BaseException:
+                    await stack.aclose()
+                    raise
+                wait = _retry_after(response, delay)
+                if (
+                    keyed
+                    and response.status_code == 503
+                    and anyio.current_time() + wait < deadline
+                ):
+                    await stack.aclose()
+                    await anyio.sleep(wait)
+                    delay = min(delay * 2, RETRY_DELAY_LIMIT)
+                    continue
+                break
+            async with stack:
                 yield response
         except ClientError as error:
             raise _failure(error) from error
