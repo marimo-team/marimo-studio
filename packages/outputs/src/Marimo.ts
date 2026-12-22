@@ -83,8 +83,12 @@ const WIDGET_ROLES: ReadonlySet<string> = new Set([
   "textbox",
 ]);
 
-/** The `marimo-ui-element` that holds `element`, across shadow roots. */
+/**
+ * The `marimo-ui-element` that holds `element`, across shadow roots. An
+ * isolated output lives in a frame, whose window has constructors of its own.
+ */
 const controlOf = (element: Element): Element | null => {
+  const { Element, ShadowRoot } = element.ownerDocument.defaultView ?? window;
   let node: Node | null = element;
   while (node !== null) {
     if (node instanceof Element && node.localName === "marimo-ui-element") {

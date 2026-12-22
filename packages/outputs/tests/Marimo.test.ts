@@ -118,10 +118,14 @@ const adapter = (
   loading: Effect.Effect<Bundle.Loaded, never, Scope.Scope> = fake.loading,
 ) => Marimo.make(loading).pipe(Effect.provide(Layer.merge(widgets, SecureRandom.layerWebCrypto)));
 
-const mountIn = (renderer: OutputRenderer.Interface, media: OutputRenderer.Media) =>
+const mountIn = (
+  renderer: OutputRenderer.Interface,
+  media: OutputRenderer.Media,
+  page: Document = document,
+) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
-    const element = document.createElement("div");
+    const element = page.createElement("div");
     const mount = yield* renderer.mount(element, media).pipe(Scope.provide(scope));
     const container = element.firstElementChild;
     return { element, container, mount, release: Scope.close(scope, Exit.void) };
@@ -422,9 +426,11 @@ const live = Effect.gen(function* () {
       ),
     }),
   );
-  const mounted = yield* mountIn(yield* adapter(fake, widgets), html(SLIDER));
+  const renderer = yield* adapter(fake, widgets);
+  const mounted = yield* mountIn(renderer, html(SLIDER));
   return {
     fake,
+    renderer,
     mounted,
     offer: (...offered: ReadonlyArray<Widgets.Event>) =>
       Effect.asVoid(Queue.offerAll(events, offered)),
@@ -655,6 +661,34 @@ describe("Marimo.make with live widgets", () => {
       yield* applied(1);
       expect(plugin?.hasAttribute("data-disabled")).toBe(false);
       expect(thumb.hasAttribute("aria-disabled")).toBe(false);
+    }),
+  );
+
+  it.effect("disables a control's widget parts in the document of a frame", () =>
+    Effect.gen(function* () {
+      const frame = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const frame = document.createElement("iframe");
+          document.body.append(frame);
+          return frame;
+        }),
+        (frame) => Effect.sync(() => frame.remove()),
+      );
+      const page = frame.contentDocument;
+      if (page === null) {
+        throw new Error("Expected a connected frame.");
+      }
+      const { offer, applied, renderer } = yield* live;
+      const { container } = yield* mountIn(renderer, html(SLIDER), page);
+      const thumb = page.createElement("span");
+      thumb.setAttribute("role", "slider");
+      const plugin = container?.shadowRoot?.querySelector("marimo-slider");
+      plugin?.attachShadow({ mode: "open" }).append(thumb);
+      yield* offer(Widgets.Event.Access({ writes: null }), synced(55));
+      yield* applied(1);
+
+      expect(plugin?.getAttribute("data-disabled")).toBe("true");
+      expect(thumb.getAttribute("aria-disabled")).toBe("true");
     }),
   );
 
