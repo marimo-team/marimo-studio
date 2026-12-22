@@ -15,7 +15,8 @@ runtime uses [Effect](https://effect.website/) internally.
 ## Boot
 
 The gateway inserts into each entry document an import map that resolves
-`marimo-studio` to `runtime.js`, a module script for it, and on `<html>` the
+`marimo-studio` to `runtime.js`, a module script for it, a classic script that
+keeps the errors page scripts raise until the module starts, and on `<html>` the
 `data-marimo-studio-revision` and `data-marimo-studio-root` attributes
 (`_delivery/pages/html.py`). A view whose `view.toml` declares values also
 carries `data-marimo-studio-values`, the variable each declared value reads,

@@ -71,7 +71,7 @@ def test_the_runtime_loads_before_authored_head_scripts(line_ending: str) -> Non
         ]
     )
 
-    (import_map, _), (module, _), (authored, _) = scripts_of(
+    (import_map, _), (module, _), (errors, _), (authored, _) = scripts_of(
         runtime_document(source, REVISION, root="./")
     )
 
@@ -80,6 +80,8 @@ def test_the_runtime_loads_before_authored_head_scripts(line_ending: str) -> Non
         "module",
         "./../_studio/assets/runtime.js",
     )
+    # The script that keeps page errors runs before the authored one.
+    assert "type" not in errors and "src" not in errors
     assert authored["src"] == "site_libs/quarto.js"
 
 
@@ -124,7 +126,7 @@ def test_the_import_map_resolves_marimo_studio_to_the_runtime() -> None:
         root="./",
     )
 
-    (_, imports), _ = scripts_of(document)
+    (_, imports), *_ = scripts_of(document)
 
     assert json.loads(imports) == {
         "imports": {"marimo-studio": "./../_studio/assets/runtime.js"}
@@ -222,7 +224,7 @@ def test_exported_site_loads_the_runtime_and_escapes_navigation_labels() -> None
         root="./",
         sources=sources,
     )
-    (mapping, imports), (module, _), (_, notice) = scripts_of(document)
+    (mapping, imports), (module, _), _, (_, notice) = scripts_of(document)
     assert mapping["type"] == "importmap"
     assert module["type"] == "module"
     assert module["src"] == json.loads(imports)["imports"]["marimo-studio"]

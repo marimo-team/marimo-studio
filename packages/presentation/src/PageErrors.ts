@@ -6,6 +6,17 @@
  */
 import type { Readiness } from "./Readiness.ts";
 
+declare global {
+  interface Window {
+    /**
+     * Stop keeping the page's errors and return the ones raised so far, at
+     * most 20. A script Studio puts first in a view's entry document defines
+     * it, since the page's classic scripts run before this module.
+     */
+    marimoStudioErrors?: () => ReadonlyArray<ErrorEvent | PromiseRejectionEvent>;
+  }
+}
+
 const HINT = "Fix the page script at this line, then save again.";
 
 const text = (error: unknown, fallback: string): string =>
@@ -13,7 +24,8 @@ const text = (error: unknown, fallback: string): string =>
 
 /**
  * Report each uncaught error and unhandled rejection of `window`'s page
- * scripts to `readiness`. Errors from the runtime's own modules, which live
+ * scripts to `readiness`, starting with the ones raised before the runtime
+ * loaded. Errors from the runtime's own modules, which live
  * beside this one, from scripts of other origins, which the browser reports
  * without details, and the browser's own notices that carry no thrown value,
  * such as "ResizeObserver loop completed with undelivered notifications",
@@ -25,7 +37,7 @@ export function followPageErrors(
   runtime: string = new URL(".", import.meta.url).href,
 ): void {
   const ours = (url: string) => url.startsWith(runtime);
-  window.addEventListener("error", (event) => {
+  const raised = (event: ErrorEvent) => {
     if (
       !(event instanceof ErrorEvent) ||
       event.filename === "" ||
@@ -43,8 +55,8 @@ export function followPageErrors(
       scope: "page",
       location: { url: event.filename, line: event.lineno, column: event.colno },
     });
-  });
-  window.addEventListener("unhandledrejection", (event) => {
+  };
+  const rejected = (event: PromiseRejectionEvent) => {
     const reason: unknown = event.reason;
     // A rejection whose every frame is in the runtime is the runtime's own.
     const frames =
@@ -59,5 +71,14 @@ export function followPageErrors(
       severity: "error",
       scope: "page",
     });
-  });
+  };
+  for (const event of window.marimoStudioErrors?.() ?? []) {
+    if ("reason" in event) {
+      rejected(event);
+    } else {
+      raised(event);
+    }
+  }
+  window.addEventListener("error", raised);
+  window.addEventListener("unhandledrejection", rejected);
 }

@@ -341,6 +341,26 @@ test("a failed build shows its diagnostics while the last preview stays", async 
   });
 });
 
+test("an error in a script that runs while the page parses opens at its line", async ({
+  studio,
+}) => {
+  await editing(studio, async (file) => {
+    const text = page("Broken script").replace(
+      "</main>",
+      "</main>\n    <script>\n      missingFunction();\n    </script>",
+    );
+    await writeFile(file, text);
+    const shell = await openShell(studio);
+    await choose(shell, "shell");
+    const problems = shell.getByRole("group", { name: "Page problems" });
+    await expect(problems).toContainText("ReferenceError: missingFunction is not defined");
+    const line = text.split("\n").findIndex((row) => row.includes("missingFunction")) + 1;
+    await problems.getByRole("button", { name: `Open index.html:${line}:7 in Source` }).click();
+    await expect(shell.locator(".cm-activeLine")).toHaveText(/missingFunction/);
+    await shell.close();
+  });
+});
+
 test("creates a view, renames it, makes it the default, and removes it", async ({ studio }) => {
   const shell = await openShell(studio);
   await shell.getByLabel(/^Switch view: /).click();
