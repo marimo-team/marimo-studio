@@ -24,11 +24,10 @@ their freshness. Content reaches it only as the grant names it:
   describe the source.
 - A `project` carries no `root` and a `notebook` no `path`.
 - A widget message reaches the client only for a control or widget model
-  that the output of a shown cell renders, or the output of the cell that
-  binds a variable the grant reads as a control an export sets
-  (`Values.roots`), and for the removal of a shown cell's controls. A
-  function call's result reaches only a client that may call one.
-  `widget_state` cuts a widget state read the same way.
+  that the output of a shown cell renders, or that the control of a variable
+  an export sets (`Values.roots`) renders, and for the removal of a shown
+  cell's controls. A function call's result reaches only a client that may
+  call one. `widget_state` cuts a widget state read the same way.
 
 Each rewrite replaces members in place and keeps every other member's bytes,
 so a frame keeps its cursor and the stream keeps its order. Removals carry
@@ -38,7 +37,7 @@ ids alone and pass through.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import msgspec
@@ -46,6 +45,7 @@ import msgspec
 from marimo_studio._gateway.protocol.rendered import Widgets, widgets_of
 from marimo_studio._host import operations
 from marimo_studio._host.grant import Grant
+from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Frame
 
 TRACEBACK = "application/vnd.marimo+traceback"
@@ -60,10 +60,47 @@ _NULL = msgspec.Raw(b"null")
 
 @dataclass(frozen=True)
 class _Mounted:
-    """What one output of an execution mounts."""
+    """What one output of an execution, or one control it bound, mounts."""
 
     execution_id: str
     widgets: Widgets
+
+
+class AnsweredWidgets:
+    """The widgets that answers to reads showed outside cells' outputs.
+
+    One instance is shared by every client of a gateway, and a client reaches
+    a widget here only when its grant covers the read that showed it.
+
+    An export sets controls that no cell on its page may show. marimo-export
+    finds each one by reading its variable as HTML, and then looks up the
+    `object-id` that HTML names in the widget state. So a control's own HTML
+    names the widgets the export reads, whatever else its cell renders.
+    """
+
+    def __init__(self) -> None:
+        self._notebooks: dict[str, _NotebookAnswers] = {}
+
+    def of(self, notebook_id: protocol.NotebookId) -> _NotebookAnswers:
+        return self._notebooks.setdefault(notebook_id, _NotebookAnswers())
+
+    def control(
+        self,
+        notebook_id: protocol.NotebookId,
+        variable: str,
+        execution_id: protocol.ExecutionId,
+        media: protocol.Media,
+    ) -> None:
+        self.of(notebook_id).controls[variable] = _Mounted(
+            execution_id, widgets_of(media.mimetype, media.data)
+        )
+
+
+@dataclass(frozen=True)
+class _NotebookAnswers:
+    """`controls` holds, by variable, the latest answer for each control."""
+
+    controls: dict[str, _Mounted] = field(default_factory=dict)
 
 
 class Results:
@@ -78,13 +115,23 @@ class Results:
     cursor replays items whose execution came before the cursor. An item whose
     execution it has not seen is dropped. `reset` clears it, and the relay
     seeds it again.
+
+    `answered` holds the widgets that answers to reads of the notebook
+    showed. A control there counts while the execution that was read still
+    binds its variable, because a cell that runs again gives its next
+    controls the same ids.
     """
 
-    def __init__(self, frames: Iterable[Frame] = ()) -> None:
+    def __init__(
+        self,
+        frames: Iterable[Frame] = (),
+        answered: _NotebookAnswers | None = None,
+    ) -> None:
         self._names: dict[str, str] = {}
         self._cells: dict[str, str | None] = {}
         self._outputs: dict[str, _Mounted] = {}
-        self._bound: dict[str, str] = {}
+        self._variables: dict[str, _Variable] = {}
+        self._answered = _NotebookAnswers() if answered is None else answered
         for frame in frames:
             self.observe(frame)
 
@@ -95,7 +142,7 @@ class Results:
                 self._names.clear()
                 self._cells.clear()
                 self._outputs.clear()
-                self._bound.clear()
+                self._variables.clear()
             elif frame.event == "cell":
                 cell = frame.decode(_CellMessage).cell
                 self._names[cell.id] = cell.name
@@ -104,7 +151,9 @@ class Results:
                 self._cells[execution.id] = execution.cell_id
             elif frame.event == "variable":
                 variable = frame.decode(_VariableMessage).variable
-                self._bound[variable.name] = variable.execution_id
+                self._variables[variable.id] = variable
+            elif frame.event == "variable.removed":
+                self._variables.pop(frame.decode(_Id).id, None)
             elif frame.event == "output":
                 output = frame.decode(_RenderingMessage).output
                 media = output.media
@@ -146,23 +195,23 @@ class Results:
 
     def widgets(self, grant: Grant) -> Widgets | None:
         """The controls and widget models that outputs of the cells `grant`
-        shows render, and the outputs of the executions that bound the
-        variables it reads as controls an export sets, or None for a whole
-        grant."""
+        shows render, and those of the controls an export sets, or None for a
+        whole grant."""
         if grant.whole:
             return None
-        setting = {
-            self._bound[name] for name in grant.values.roots if name in self._bound
-        }
-        return Widgets.all(
+        shown = [
             mounted.widgets
             for mounted in self._outputs.values()
             if self.of_cell(mounted.execution_id)
-            and (
-                grant.shows(self.name(mounted.execution_id))
-                or mounted.execution_id in setting
-            )
-        )
+            and grant.shows(self.name(mounted.execution_id))
+        ]
+        for variable in self._variables.values():
+            if variable.name not in grant.values.roots:
+                continue
+            control = self._answered.controls.get(variable.name)
+            if control is not None and control.execution_id == variable.execution_id:
+                shown.append(control.widgets)
+        return Widgets.all(shown)
 
 
 def widget_state(state: bytes, widgets: Widgets) -> bytes:
@@ -362,6 +411,7 @@ class _RenderingMessage(msgspec.Struct):
 
 
 class _Variable(msgspec.Struct):
+    id: str
     name: str
     execution_id: str
 

@@ -17,6 +17,7 @@ from collections.abc import (
     Collection,
     Iterator,
     Mapping,
+    Sequence,
 )
 from contextlib import AbstractAsyncContextManager, ExitStack, asynccontextmanager
 from pathlib import Path
@@ -28,18 +29,21 @@ import msgspec
 import pytest
 
 from marimo_studio._artifacts.retention import ArtifactLease
+from marimo_studio._capabilities.media.held import HeldMedia
+from marimo_studio._capabilities.values.routes import routes as value_routes
 from marimo_studio._capabilities.widgets.routes import routes
 from marimo_studio._delivery.asgi_client import client_for
 from marimo_studio._gateway.app import Gateway, ViewSite
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._host.capability import Capability
-from marimo_studio._host.grant import Grant, ViewCapability
+from marimo_studio._host.grant import READS, Grant, ViewCapability
 from marimo_studio._host.keys import new_key
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Frame, FrameReader
 from marimo_studio._views.build import publish_view
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
+from ..capabilities.values_support import FakeValueReader
 from ..capabilities.widgets_support import FakeWidgetChannel, model_body
 from ..helpers import load_standalone_project
 from ..upstream.support import STABLE_OPERATIONS, Credentials, FakeHost, until_ready
@@ -119,9 +123,14 @@ class Setup:
         suffix = "/send" if send else ""
         return f"{base}/notebooks/{self.notebook_id}/runtime/studio/widgets{suffix}"
 
-    async def show(self, cell: str, media: protocol.Media) -> None:
-        """Run `cell` with `media` as its output."""
-        self.fake.script_cell(self.notebook_id, cell, media=media)
+    async def show(
+        self,
+        cell: str,
+        media: protocol.Media,
+        variables: Sequence[protocol.Variable] = (),
+    ) -> None:
+        """Run `cell`, which binds `variables`, with `media` as its output."""
+        self.fake.script_cell(self.notebook_id, cell, media=media, variables=variables)
         await self.fake.run(
             self.notebook_id,
             protocol.RunRequest(
@@ -134,7 +143,9 @@ class Setup:
 @pytest.fixture
 async def setup(tmp_path: Path) -> AsyncIterator[Setup]:
     async with FakeHost(tmp_path, credentials=Credentials.EDITOR) as fake:
-        notebook_id = fake.add_notebook("widgets.py", ("filters", "hidden", "panel"))
+        notebook_id = fake.add_notebook(
+            "widgets.py", ("filters", "hidden", "panel", "inputs")
+        )
         runtime = (
             await fake.start_runtime(
                 notebook_id, protocol.StartRuntimeRequest(), new_key()
@@ -175,8 +186,12 @@ def gateway_for(
     setup: Setup,
     views: Mapping[str, ArtifactLease] | StaticViews,
     tmp_path: Path,
+    *others: Capability,
+    controls: frozenset[str] | None = None,
 ) -> Gateway:
-    capabilities = [Capability(routes(setup.channel))]
+    """A gateway with the widgets capability and `others`. With `controls`,
+    it serves each view as an export that sets those variables does."""
+    capabilities = [Capability(routes(setup.channel)), *others]
     assets = tmp_path / "assets"
     assets.mkdir(exist_ok=True)
     return Gateway(
@@ -193,6 +208,8 @@ def gateway_for(
             views if isinstance(views, StaticViews) else StaticViews(views),
             assets,
             framing=(STUDIO_PORT,),
+            exported=None if controls is None else READS,
+            controls=controls or frozenset(),
         ),
     )
 
@@ -494,6 +511,61 @@ async def test_a_view_reads_the_controls_its_page_mounts_for_an_output(
     state = msgspec.json.decode(read.content, type=protocol.WidgetState)
     assert state.values == values
     assert [model["model_id"] for model in state.models] == models
+
+
+LEVEL = (
+    "class Level:\n"
+    "    def _repr_html_(self):\n"
+    f"        return {control('Inp-0')!r}\n"
+    "\n"
+    "level = Level()",
+    ("level",),
+)
+
+
+async def test_an_export_reads_the_control_its_plan_sets_and_not_its_neighbors(
+    setup: Setup, views: dict[str, ArtifactLease], tmp_path: Path
+) -> None:
+    # The cell `inputs`, which the page does not show, binds the control
+    # `level` and renders it beside a widget the plan does not name.
+    reader = FakeValueReader()
+    rendered = protocol.Media(
+        mimetype="text/html", data=control("Inp-0") + widget("Inp-1", "m-hidden")
+    )
+
+    async def run_inputs() -> protocol.Variable:
+        level = reader.run([LEVEL], setup.notebook_id).variables["level"]
+        await setup.show("inputs", rendered, [level])
+        return level
+
+    async def read_state(http: httpx.AsyncClient) -> tuple[dict[str, Any], list[Any]]:
+        read = await http.get(setup.path("panel"), headers=PAGE)
+        state = msgspec.json.decode(read.content, type=protocol.WidgetState)
+        return state.values, [model["model_id"] for model in state.models]
+
+    value = f"/panel{API}/notebooks/{setup.notebook_id}/studio/values/level@text%2Fhtml"
+    first = await run_inputs()
+    await setup.channel.send(
+        setup.notebook_id,
+        protocol.SetValues(values={"Xref-0": 25, "Inp-0": 7}),
+        new_key(),
+    )
+    values = Capability(value_routes(reader, HeldMedia()))
+    gateway = gateway_for(setup, views, tmp_path, values, controls=frozenset({"level"}))
+    async with browser(gateway, "panel") as http:
+        unresolved = await read_state(http)
+        assert (await http.get(value, headers=PAGE)).status_code == 200
+        resolved = await read_state(http)
+
+        # The cell runs again, and marimo gives its next control the same id.
+        setup.fake.unbind(setup.notebook_id, first.id)
+        await run_inputs()
+        rebound = await read_state(http)
+        assert (await http.get(value, headers=PAGE)).status_code == 200
+        resolved_again = await read_state(http)
+
+    assert resolved == resolved_again == ({"Inp-0": 7}, [])
+    assert unresolved == rebound == ({}, [])
 
 
 @pytest.mark.parametrize(

@@ -72,15 +72,15 @@ tell whether they are current: each cell's id, name, settings, and version,
 the document order, the runtime, runs, executions, and each variable's name
 and revision. Content reaches the page only as the grant names it:
 
-| Content                                                        | Reaches the page                                                                                                                                       |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A cell's output, console, `input()` prompts, and error message | When a `<marimo-cell>` host on the page names the cell, or a host on the page picks its cell at runtime                                                |
-| Cell source, and tracebacks in errors and consoles             | With `code`                                                                                                                                            |
-| Variable values                                                | Through `values`, for the values the view declares. Variable records carry no preview or type                                                          |
-| Scratch runs and their results                                 | Never                                                                                                                                                  |
-| A control's value, its widget model, and messages to it        | When the output of a cell the page shows renders the control, and in an export the controls its `states.yaml` sets. `controls` lets the page change it |
-| Custom events, such as an agent's messages                     | Never                                                                                                                                                  |
-| The notebook's path and the project's directory                | Never                                                                                                                                                  |
+| Content                                                        | Reaches the page                                                                                                                                                                                 |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A cell's output, console, `input()` prompts, and error message | When a `<marimo-cell>` host on the page names the cell, or a host on the page picks its cell at runtime                                                                                          |
+| Cell source, and tracebacks in errors and consoles             | With `code`                                                                                                                                                                                      |
+| Variable values                                                | Through `values`, for the values the view declares. Variable records carry no preview or type                                                                                                    |
+| Scratch runs and their results                                 | Never                                                                                                                                                                                            |
+| A control's value, its widget model, and messages to it        | When the output of a cell the page shows renders the control, and in an export the controls its `states.yaml` sets, without the other widgets of their cells. `controls` lets the page change it |
+| Custom events, such as an agent's messages                     | Never                                                                                                                                                                                            |
+| The notebook's path and the project's directory                | Never                                                                                                                                                                                            |
 
 A view with `edit` or `execute` can change or run the notebook's code, so its
 page receives the notebook stream as marimo sends it. `marimo-studio serve`

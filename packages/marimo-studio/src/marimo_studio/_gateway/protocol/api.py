@@ -21,7 +21,12 @@ import anyio
 import msgspec
 
 from marimo_studio._gateway.problems import send_problem
-from marimo_studio._gateway.protocol.disclosure import SEEDED, Results, widget_state
+from marimo_studio._gateway.protocol.disclosure import (
+    SEEDED,
+    AnsweredWidgets,
+    Results,
+    widget_state,
+)
 from marimo_studio._gateway.protocol.forwarding import (
     pass_through,
     request_of,
@@ -76,7 +81,8 @@ class Upstream:
     capabilities composed in front of it. `notebook`, for a view surface, is
     the host's id of the opened notebook, and `renders` renders its views'
     renders from that notebook's results. `own` holds the ids of Studio's
-    own attachments on this host.
+    own attachments on this host, and `answered` the widgets that answers to
+    reads showed.
     """
 
     host: UpstreamHost
@@ -85,6 +91,7 @@ class Upstream:
     notebook: str | None = None
     renders: Renders | None = None
     own: OwnAttachments = field(default_factory=OwnAttachments, compare=False)
+    answered: AnsweredWidgets = field(default_factory=AnsweredWidgets, compare=False)
     handlers: Mapping[Route, Handler] = field(init=False, repr=False)
     view_paths: Mapping[str, Handler] = field(init=False, repr=False)
     extended: frozenset[Operation] = field(init=False)
@@ -220,25 +227,25 @@ async def _catalog_scope(host: UpstreamHost, notebook_id: str) -> CatalogScope:
     return CatalogScope(notebook_id, (await host.catalog()).frames)
 
 
-async def _results(host: UpstreamHost, notebook_id: protocol.NotebookId) -> Results:
+async def _results(upstream: Upstream, notebook_id: protocol.NotebookId) -> Results:
     """The cells and executions of `notebook_id`, read before a client's
     stream of it opens, so that items a resumed stream replays find their
     cell."""
-    async with host.events(notebook_id, kinds=SEEDED) as frames:
+    async with upstream.host.events(notebook_id, kinds=SEEDED) as frames:
         seen: list[Frame] = []
         async for frame in frames:
             if frame.event == "ready":
-                return Results(seen)
+                return Results(seen, upstream.answered.of(notebook_id))
             seen.append(frame)
     raise Unreachable("The host ended the notebook stream before `ready`")
 
 
 def _disclosed_widgets(
-    host: UpstreamHost, notebook_id: protocol.NotebookId, grant: Grant, send: Send
+    upstream: Upstream, notebook_id: protocol.NotebookId, grant: Grant, send: Send
 ) -> Send:
     """`send` for a widget state read, cutting a successful answer to the
-    controls the outputs of `grant`'s cells render as the notebook holds them
-    once the state is read."""
+    widgets `grant` reaches as the notebook holds them once the state is
+    read."""
     started: list[Message] = []
 
     async def disclosed(message: Message) -> None:
@@ -251,7 +258,7 @@ def _disclosed_widgets(
         if not started:
             await send(message)
             return
-        widgets = (await _results(host, notebook_id)).widgets(grant)
+        widgets = (await _results(upstream, notebook_id)).widgets(grant)
         body = (
             message["body"]
             if widgets is None
@@ -331,10 +338,10 @@ async def answer(
             and not grant.whole
         ):
             send = _disclosed_widgets(
-                upstream.host, protocol.NotebookId(notebook_id), grant, send
+                upstream, protocol.NotebookId(notebook_id), grant, send
             )
         await handler(
-            Caller(surface.name, surface.access.grant),
+            Caller(surface.name, grant, upstream.answered),
             {**scope, "path": relative, "path_params": matched.parameters},
             receive,
             send,
@@ -378,7 +385,7 @@ async def answer(
             )
 
             results = (
-                await _results(upstream.host, protocol.NotebookId(notebook_id))
+                await _results(upstream, protocol.NotebookId(notebook_id))
                 if notebook_id is not None and not surface.access.grant.whole
                 else None
             )
@@ -398,9 +405,7 @@ async def answer(
                     and notebook_id is not None
                     and (frame.event == "reset")
                 ):
-                    results = await _results(
-                        upstream.host, protocol.NotebookId(notebook_id)
-                    )
+                    results = await _results(upstream, protocol.NotebookId(notebook_id))
                 if relayed is None or not is_widget_message(relayed):
                     return relayed
                 if watch is None:

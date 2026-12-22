@@ -22,14 +22,12 @@ import msgspec
 from hypothesis import given
 from hypothesis import strategies as st
 
-from marimo_studio._gateway.protocol.disclosure import SEEDED, Results, widget_state
+from marimo_studio._gateway.protocol.disclosure import SEEDED, Results
 from marimo_studio._gateway.protocol.frames import relay
 from marimo_studio._gateway.protocol.grants import STABLE, WIDGETS, Access
-from marimo_studio._gateway.protocol.rendered import Widgets
 from marimo_studio._host import operations
 from marimo_studio._host.grant import VIEW_OPERATIONS, WHOLE, Grant
 from marimo_studio._host.operations import Operation
-from marimo_studio._host.values import Values
 from marimo_studio._upstream.port import Frame
 
 from .marimo_markup import control
@@ -385,41 +383,3 @@ def test_a_client_hears_exactly_the_controls_its_outputs_now_render(
             )
         }
         assert heard == frozenset().union(*shown.values())
-
-
-def test_an_export_reads_the_controls_its_plan_sets_and_no_others() -> None:
-    # The cell `level` binds the control `level`, which no host shows and a
-    # recording plan sets. The cell `other` renders a control nobody names.
-    frames = [
-        _frame(0, "cell", {"id": "c-level", "name": "level"}),
-        _frame(1, "cell", {"id": "c-other", "name": "other"}),
-        _frame(2, "execution", {"id": "ex-level", "cell_id": "c-level"}),
-        _frame(3, "execution", {"id": "ex-other", "cell_id": "c-other"}),
-        _frame(4, "variable", {"execution_id": "ex-level", "name": "level"}),
-        *(
-            _frame(
-                5 + index,
-                "output",
-                {
-                    "id": f"o-{name}",
-                    "execution_id": f"ex-{name}",
-                    "media": {
-                        "mimetype": "text/html",
-                        "data": f"<marimo-ui-element object-id='{name}-0'>",
-                    },
-                },
-            )
-            for index, name in enumerate(("level", "other"))
-        ),
-    ]
-    results = Results(frames)
-    state = msgspec.json.encode(
-        {"runtime_id": "rt", "values": {"level-0": 3, "other-0": 9}, "models": []}
-    )
-    recording = Grant(frozenset(), values=Values().reading(["level"]))
-
-    widgets = results.widgets(recording)
-    assert widgets is not None
-    assert widgets == Widgets(frozenset({"level-0"}))
-    assert msgspec.json.decode(widget_state(state, widgets))["values"] == {"level-0": 3}
-    assert results.widgets(Grant(frozenset())) == Widgets()

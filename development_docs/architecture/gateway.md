@@ -137,14 +137,21 @@ Every view also holds `VIEW_BASE`: the stream operations and
 `studio.widget.read`, so a control in a cell the page shows renders at the
 value the runtime holds. `disclosure.py` cuts the read and the widget
 messages to the controls and widget models that outputs of shown cells
-render: `Results` records what each execution's outputs mount, and `answer`
+render: `Results` records what each output mounts, and `answer`
 seeds one from the notebook for each read. `protocol/rendered.py` finds what an
 output mounts by the media types, elements, and attributes marimo's renderer
 reads, down to the controls `mo.ui.array` nests as HTML inside JSON inside an
 attribute. Text that only looks like a control mounts none.
-A grant with `controls`
-also holds `studio.lens.read`, the notebook's Lens dock.
-`grant_for` in `_delivery/published.py` builds a view's `Grant` from its artifact. `ViewOrigin` can cap
+
+An export also reads the controls its plan sets, wherever they are defined.
+marimo-export resolves each one by reading its variable as HTML, so the values
+route reports that HTML to the `answered` of its `Caller`, and
+`AnsweredWidgets` in `disclosure.py` keeps the ids it mounts. They count while
+the execution that was read still binds the variable. Other widgets of the same
+cell stay out of the recording.
+
+A grant with `controls` also holds `studio.lens.read`, the notebook's Lens
+dock. `grant_for` in `_delivery/published.py` builds a view's `Grant` from its artifact. `ViewOrigin` can cap
 it with an operation set: export grants only reads, plus `studio.widget.send`
 when the view records states, and `serve` withholds `edit` and `execute`. The host surface
 grants every operation the gateway serves.
