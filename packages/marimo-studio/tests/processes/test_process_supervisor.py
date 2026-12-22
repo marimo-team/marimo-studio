@@ -81,10 +81,12 @@ def test_tagged_process_scan_skips_unreadable_same_user_process(
 
     uid = os.getuid()
     unreadable = SimpleNamespace(
+        pid=100,
         info={"uids": SimpleNamespace(real=uid)},
         environ=unreadable_environment,
     )
     owned = SimpleNamespace(
+        pid=101,
         info={"uids": SimpleNamespace(real=uid)},
         environ=lambda: {"_MARIMO_STUDIO_PROCESS_OWNER": "owner-token"},
     )
@@ -122,6 +124,121 @@ def test_tagged_process_scan_reports_an_unexpected_system_error(
 
     with pytest.raises(SystemError, match="unexpected psutil failure"):
         owner._matching_detached_processes(psutil)
+
+
+@pytest.mark.parametrize("exit_state", ("exiting", "gone"))
+@pytest.mark.parametrize(
+    "moment", ("before-listing", "after-listing", "after-counters")
+)
+@_POSIX_ONLY
+def test_tagged_process_scan_finds_a_process_that_daemonizes_during_it(
+    monkeypatch: pytest.MonkeyPatch,
+    moment: str,
+    exit_state: str,
+) -> None:
+    import psutil
+
+    owned = {"_MARIMO_STUDIO_PROCESS_OWNER": "owner-token"}
+    # The environment of each listed process. Process 101 forks 102 and exits
+    # at one moment of the first scan. While it exits, its PID stays listed and
+    # its environment reads as empty.
+    environments = {100: {"PATH": ""}, 101: owned}
+
+    def daemonize(now: str) -> None:
+        if now != moment:
+            return
+        environments[102] = owned
+        if exit_state == "gone":
+            environments.pop(101, None)
+        else:
+            environments[101] = {}
+
+    def counters(last_pid: int) -> process_owner._TaskCounters:
+        return process_owner._TaskCounters(
+            last_pid=last_pid, tasks=50, forks=1000 + last_pid, pid_max=32768
+        )
+
+    def read_counters() -> process_owner._TaskCounters:
+        read = counters(max(environments))
+        daemonize("after-counters")
+        return read
+
+    def list_proc(_path: str) -> list[str]:
+        daemonize("before-listing")
+        names = ["self", "loadavg", *map(str, environments)]
+        daemonize("after-listing")
+        return names
+
+    def process(pid: int) -> SimpleNamespace:
+        if pid not in environments:
+            raise psutil.NoSuchProcess(pid)
+        return SimpleNamespace(
+            pid=pid,
+            as_dict=lambda attrs: {"uids": SimpleNamespace(real=os.getuid())},
+            environ=lambda: environments[pid],
+        )
+
+    owner = process_owner._PosixProcessOwner(
+        {},
+        owner_token="owner-token",
+        group_token="group-token",
+        launched=counters(99),
+    )
+    owner.attach(cast("subprocess.Popen[bytes]", SimpleNamespace(pid=100)))
+    monkeypatch.setattr(process_owner, "_task_counters", read_counters)
+    monkeypatch.setattr(process_owner.os, "listdir", list_proc)
+    monkeypatch.setattr(psutil, "Process", process)
+
+    found = owner._matching_detached_processes(psutil)
+
+    assert [process.pid for process in found] == [102]
+
+
+@_POSIX_ONLY
+def test_tagged_process_scan_ends_while_unrelated_processes_keep_exiting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import psutil
+
+    last = 100
+    listings = 0
+
+    def counters() -> process_owner._TaskCounters:
+        return process_owner._TaskCounters(
+            last_pid=last, tasks=50, forks=1000 + last, pid_max=32768
+        )
+
+    def list_proc(_path: str) -> list[str]:
+        # Each listing names a new process that is gone before the scan reads it.
+        nonlocal last, listings
+        listings += 1
+        assert listings < 50, "the scan does not end"
+        last += 1
+        return ["100", str(last)]
+
+    def process(pid: int) -> SimpleNamespace:
+        if pid != 100:
+            raise psutil.NoSuchProcess(pid)
+        return SimpleNamespace(
+            pid=pid,
+            as_dict=lambda attrs: {"uids": SimpleNamespace(real=os.getuid())},
+            environ=lambda: {"PATH": ""},
+        )
+
+    owner = process_owner._PosixProcessOwner(
+        {},
+        owner_token="owner-token",
+        group_token="group-token",
+        launched=process_owner._TaskCounters(
+            last_pid=99, tasks=50, forks=1099, pid_max=32768
+        ),
+    )
+    owner.attach(cast("subprocess.Popen[bytes]", SimpleNamespace(pid=100)))
+    monkeypatch.setattr(process_owner, "_task_counters", counters)
+    monkeypatch.setattr(process_owner.os, "listdir", list_proc)
+    monkeypatch.setattr(psutil, "Process", process)
+
+    assert owner._matching_detached_processes(psutil) == []
 
 
 def test_process_supervisor_times_out_and_terminates_the_worker() -> None:
