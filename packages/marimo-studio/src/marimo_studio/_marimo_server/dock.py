@@ -36,7 +36,7 @@ from markupsafe import escape
 
 from marimo_studio._delivery.pages.assets import DOCK_ENTRY
 from marimo_studio._gateway.files import Assets
-from marimo_studio._gateway.origin import Origin, loopback_name
+from marimo_studio._gateway.origin import LOOPBACK_NAMES, Origin, loopback_name
 from marimo_studio._gateway.problems import send_problem
 from marimo_studio._host.capability import Receive, Scope, Send, header
 from marimo_studio._marimo_server.runtime import EditorStudio
@@ -52,7 +52,6 @@ EXCHANGE_PATH = "/_studio/dock"
 KEY_HEADER = b"marimo-studio-dock"
 WAIT_LIMIT = 25.0
 """Seconds an exchange may wait for Studio to open."""
-_PAGE_NAMES = frozenset({"localhost", "127.0.0.1"})
 _REVALIDATION = frozenset({b"if-none-match", b"if-modified-since"})
 _REPLACED = frozenset({b"content-length", b"etag", b"last-modified", b"cache-control"})
 _BODY_END = b"</body>"
@@ -105,8 +104,10 @@ class Dock:
             await send_problem(send, _SIGN_IN)
             return
         raw = bytes(scope.get("raw_path") or scope["path"].encode()).decode("latin-1")
-        prefix = self._editor.path(STUDIO_PATH)
-        below = raw.removeprefix(prefix) if raw.startswith(prefix) else ""
+        # The raw path spells the prefix percent-encoded, such as `/caf%C3%A9`
+        # for `/café`, in as many segments.
+        depth = self._editor.path(STUDIO_PATH).count("/")
+        below = "".join(raw.split("/", depth)[depth:])
         mounted = self._studio.mounted(below)
         if mounted is None:
             await send_problem(
@@ -120,7 +121,7 @@ class Dock:
 
     def _at_loopback(self, scope: Scope) -> bool:
         name, _, port = (header(scope, b"host") or "").lower().rpartition(":")
-        return name in _PAGE_NAMES and port == str(self._editor.port)
+        return name in LOOPBACK_NAMES and port == str(self._editor.port)
 
     async def _script(self, scope: Scope, send: Send) -> None:
         if scope["method"] not in {"GET", "HEAD"}:

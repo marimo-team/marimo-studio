@@ -347,6 +347,20 @@ async def test_on_the_editors_origin_studio_answers_below_its_token(
     assert marimo.json() == {"answer": 42}
 
 
+@pytest.mark.parametrize("base", ["/café", "/my notebooks/analysis"])
+async def test_studio_links_work_below_a_prefix_browsers_percent_encode(
+    monkeypatch: pytest.MonkeyPatch, mounted: Fakes, assets: Path, base: str
+) -> None:
+    async with serving(
+        monkeypatch, dock_over(mounted, assets, [], base=base), base=base
+    ) as http:
+        document = await http.get(f"{base}/")
+        await exchange(http, dock_key(document.text), base=base)
+        shell = await http.get(f"{base}/_studio/s/shell-1/views/caf%C3%A9%2Freport")
+
+    assert shell.text == "s/shell-1/views/caf%C3%A9%2Freport"
+
+
 async def test_on_the_editors_origin_studio_needs_marimos_admission(
     monkeypatch: pytest.MonkeyPatch, mounted: Fakes, assets: Path
 ) -> None:
