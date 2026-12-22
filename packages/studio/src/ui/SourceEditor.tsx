@@ -20,6 +20,7 @@ import {
   useState,
 } from "react";
 
+import { changedRanges } from "./changedRanges.ts";
 import { loadSourceLanguage, plainTextSourceLanguage } from "./languages.ts";
 import { useStudioTheme } from "./theme.tsx";
 
@@ -108,9 +109,9 @@ const editorStateKey = (documentId: string, incarnation: number): string =>
   `${documentId}\u0000${incarnation}`;
 
 /**
- * Replace the text with a version from disk by changing only the range that
- * differs, outside the editor's undo history. The history maps the author's
- * own edits through the change, so undo takes back their edits and keeps the
+ * Replace the text with a version from disk by changing only the ranges that
+ * differ, outside the editor's undo history. The history maps the author's
+ * own edits through the changes, so undo takes back their edits and keeps the
  * other writer's.
  */
 const replaceText = (view: EditorView, value: string): void => {
@@ -119,26 +120,10 @@ const replaceText = (view: EditorView, value: string): void => {
   }
   // Offsets count each line break once, as the editor's do.
   const next = view.state.toText(value);
-  const before = view.state.doc.toString();
-  const after = next.toString();
-  const shorter = Math.min(before.length, after.length);
-  let start = 0;
-  while (start < shorter && before[start] === after[start]) {
-    start += 1;
-  }
-  let end = 0;
-  while (
-    end < shorter - start &&
-    before[before.length - 1 - end] === after[after.length - 1 - end]
-  ) {
-    end += 1;
-  }
   view.dispatch({
-    changes: {
-      from: start,
-      to: before.length - end,
-      insert: next.slice(start, after.length - end),
-    },
+    changes: changedRanges(view.state.doc.toString(), next.toString()).map(
+      ({ fromA, toA, fromB, toB }) => ({ from: fromA, to: toA, insert: next.slice(fromB, toB) }),
+    ),
     annotations: [externalChange.of(true), Transaction.addToHistory.of(false)],
   });
 };

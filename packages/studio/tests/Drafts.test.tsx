@@ -28,8 +28,8 @@ const manifest = document({
   revision: "sha256:bb01",
 });
 
-/** The shell on `report` with its source open in the Code pane. */
-async function opened(): Promise<{ shell: Mounted; editor: EditorView }> {
+/** The shell on `report` with its source, `text`, open in the Code pane. */
+async function opened(text = "<h1>Sales</h1>"): Promise<{ shell: Mounted; editor: EditorView }> {
   const shell = await mount({ views: [report], documents: [manifest, index] });
   mounted = shell;
   await shell.run(
@@ -39,10 +39,7 @@ async function opened(): Promise<{ shell: Mounted; editor: EditorView }> {
     ),
   );
   await shell.run(
-    shell.server.answer(
-      { kind: "accept", body: { ...index, content: "<h1>Sales</h1>" } },
-      "document.read",
-    ),
+    shell.server.answer({ kind: "accept", body: { ...index, content: text } }, "document.read"),
   );
   fireEvent.click(screen.getByRole("button", { name: "Code", pressed: false }));
   const content = await screen.findByLabelText("index.html source");
@@ -51,14 +48,42 @@ async function opened(): Promise<{ shell: Mounted; editor: EditorView }> {
   return { shell, editor: editor! };
 }
 
-/** The author types `text` at the end of the document. */
-const type = (editor: EditorView, text: string) => {
+/** The author types `text` at the end of the document, or at `from`. */
+const type = (editor: EditorView, text: string, from = editor.state.doc.length) => {
   act(() => {
-    editor.dispatch({
-      changes: { from: editor.state.doc.length, insert: text },
-      userEvent: "input.type",
-    });
+    editor.dispatch({ changes: { from, insert: text }, userEvent: "input.type" });
   });
+};
+
+const press = (editor: EditorView, key: "z" | "y") =>
+  fireEvent.keyDown(editor.contentDOM, { key, code: `Key${key.toUpperCase()}`, ctrlKey: true });
+
+/** Save the author's edit, then let another writer put `content` on disk. */
+const savedThenWritten = async (shell: Mounted, content: string) => {
+  await act(() =>
+    shell.run(
+      shell.server.answer(
+        { kind: "accept", body: { ...index, revision: "sha256:aa02" } },
+        "document.write",
+      ),
+    ),
+  );
+  await act(() =>
+    shell.run(
+      shell.server.send({
+        event: "document",
+        data: { document: { ...index, revision: "sha256:ag01" } },
+      }),
+    ),
+  );
+  await act(() =>
+    shell.run(
+      shell.server.answer(
+        { kind: "accept", body: { ...index, revision: "sha256:ag01", content } },
+        "document.read",
+      ),
+    ),
+  );
 };
 
 test.each([
@@ -112,42 +137,39 @@ test("a document without a draft leaves with its file", async () => {
 test("undo takes back the author's edit and keeps another writer's version", async () => {
   const { shell, editor } = await opened();
   type(editor, "<p>mine</p>");
-  await act(() =>
-    shell.run(
-      shell.server.answer(
-        { kind: "accept", body: { ...index, revision: "sha256:aa02" } },
-        "document.write",
-      ),
-    ),
-  );
-  await act(() =>
-    shell.run(
-      shell.server.send({
-        event: "document",
-        data: { document: { ...index, revision: "sha256:ag01" } },
-      }),
-    ),
-  );
   const agent = "<h1>Sales</h1><p>mine</p><!-- agent -->";
-  await act(() =>
-    shell.run(
-      shell.server.answer(
-        { kind: "accept", body: { ...index, revision: "sha256:ag01", content: agent } },
-        "document.read",
-      ),
-    ),
-  );
+  await savedThenWritten(shell, agent);
   await waitFor(() => expect(editor.state.doc.toString()).toBe(agent));
   expect(screen.getByLabelText("Source document status")).toHaveTextContent("Updated from disk");
 
-  const undo = () =>
-    fireEvent.keyDown(editor.contentDOM, { key: "z", code: "KeyZ", ctrlKey: true });
-  undo();
+  press(editor, "z");
   expect(editor.state.doc.toString()).toBe("<h1>Sales</h1><!-- agent -->");
-  const redo = () =>
-    fireEvent.keyDown(editor.contentDOM, { key: "y", code: "KeyY", ctrlKey: true });
-  redo();
+  press(editor, "y");
   expect(editor.state.doc.toString()).toBe(agent);
+});
+
+test.each([
+  [
+    "on both sides of the author's edit",
+    '<h1 class="wide">Sales</h1>\n<p>mine</p>\n<footer>2026</footer>\n',
+    '<h1 class="wide">Sales</h1>\n<footer>2026</footer>\n',
+  ],
+  [
+    "over the author's words",
+    "<h1>Sales</h1>\n<p>a minor line</p>\n<footer>2025</footer>\n",
+    "<h1>Sales</h1>\na minor line<footer>2025</footer>\n",
+  ],
+])("undo keeps what another writer changed %s", async (_, written, undone) => {
+  const heading = "<h1>Sales</h1>\n";
+  const { shell, editor } = await opened(`${heading}<footer>2025</footer>\n`);
+  type(editor, "<p>mine</p>\n", heading.length);
+  await savedThenWritten(shell, written);
+  await waitFor(() => expect(editor.state.doc.toString()).toBe(written));
+
+  press(editor, "z");
+  expect(editor.state.doc.toString()).toBe(undone);
+  press(editor, "y");
+  expect(editor.state.doc.toString()).toBe(written);
 });
 
 test("a diagnostic's place opens on a removed draft's tab and keeps its undo history", async () => {

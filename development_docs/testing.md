@@ -169,6 +169,7 @@ server or host, as an `it.prop` or `it.effect.prop` of `@effect/vitest`:
 | A record lists exactly the operations the page reaches                     | `packages/hosts/tests/access.test.ts`                           |
 | A stream resumed at any cursor reaches the state one connection reaches    | `packages/notebook/tests/State.properties.test.ts`              |
 | Workspace events reduce purely, idempotently, and ignore unknown names     | `packages/studio/tests/State.properties.test.ts`                |
+| The ranges the editor changes turn its text into the version on disk       | `packages/studio/tests/changedRanges.test.ts`                   |
 | A cell host shows its state's result and fires each event once             | `packages/presentation/tests/cell-lifecycle-properties.test.ts` |
 | A page reloads once, after its view publishes a new revision               | `packages/presentation/tests/revisions-properties.test.ts`      |
 | The Preview frame on screen shows the place the user last left             | `packages/presentation/tests/preview-scroll-properties.test.ts` |
