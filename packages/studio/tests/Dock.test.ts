@@ -68,6 +68,16 @@ const button = (root: ShadowRoot, name: string) => {
 
 const frame = (root: ShadowRoot) => root.querySelector("iframe");
 
+/** The shell in the panel's frame says it renders. */
+const shellReady = (root: ShadowRoot) =>
+  globalThis.dispatchEvent(
+    new MessageEvent("message", {
+      data: { type: DockMessages.SHELL_READY, document: 1 },
+      origin: SHELL_ORIGIN,
+      source: frame(root)?.contentWindow ?? null,
+    }),
+  );
+
 describe("dock", () => {
   test("asks for the page's Studio with the page's key", async () => {
     start({ state: "ready", shell: SHELL });
@@ -283,6 +293,40 @@ describe("settings", () => {
     );
     button(root, "Close Studio").click();
     expect(host).not.toHaveAttribute("data-covering");
+  });
+
+  test("a panel that covers the notebook takes focus while the shell loads and after", async () => {
+    vi.stubGlobal("innerWidth", 900);
+    start({ state: "ready", shell: SHELL });
+    const root = await shown();
+    const toggle = button(root, "Open Studio");
+    toggle.click();
+    expect(root.activeElement).toBe(button(root, "Close Studio"));
+
+    // The shell's own Close button takes over, inside the frame.
+    shellReady(root);
+    expect(toggle).not.toBeVisible();
+    expect(root.activeElement).toBe(frame(root));
+
+    root.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }),
+    );
+    expect(root.activeElement).toBe(toggle);
+    toggle.click();
+    expect(root.activeElement).toBe(frame(root));
+  });
+
+  test("a window that narrows moves focus off the resize handle it hides", async () => {
+    vi.stubGlobal("innerWidth", 1360);
+    start({ state: "ready", shell: SHELL });
+    const root = await shown();
+    button(root, "Open Studio").click();
+    shellReady(root);
+    expect(root.activeElement).toBe(root.querySelector('[role="separator"]'));
+
+    vi.stubGlobal("innerWidth", 900);
+    globalThis.dispatchEvent(new Event("resize"));
+    expect(root.activeElement).toBe(frame(root));
   });
 
   test("the panel reopens at the width the person chose", async () => {

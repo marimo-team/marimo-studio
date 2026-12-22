@@ -262,7 +262,12 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
     frame.contentWindow.postMessage(message, origin);
   };
 
+  /** Focus the open panel's first visible control: its resize handle, Close, or the shell. */
+  const focusPanel = () =>
+    [resize, toggle, frame].find((element) => element !== null && !element.hidden)?.focus();
+
   const render = () => {
+    const focused = host.shadowRoot?.activeElement;
     const width = panelWidth(settings.width, globalThis.innerWidth);
     const covering = covers(globalThis.innerWidth);
     host.style.setProperty("color-scheme", theme);
@@ -310,6 +315,10 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
         studio.state === "failed" ? studio.message : "Studio opens here when it is ready.",
       );
     }
+    // The panel can cover marimo's page, so a control that hides keeps focus in the panel.
+    if (settings.open && focused instanceof HTMLElement && focused.hidden) {
+      focusPanel();
+    }
   };
 
   const update = (next: Partial<Settings>) => {
@@ -320,7 +329,11 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
 
   const setOpen = (open: boolean) => {
     update({ open });
-    (open ? resize : toggle).focus();
+    if (open) {
+      focusPanel();
+    } else {
+      toggle.focus();
+    }
   };
   toggle.addEventListener("click", () => setOpen(!settings.open));
   host.addEventListener("keydown", (event) => {
