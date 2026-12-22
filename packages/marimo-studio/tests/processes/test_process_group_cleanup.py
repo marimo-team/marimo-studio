@@ -326,111 +326,49 @@ def test_windows_taskkill_cleanup_fails_when_the_process_survives(
     assert kills == 1
 
 
+@pytest.mark.parametrize(
+    "listings",
+    (
+        pytest.param((False,), id="exited"),
+        pytest.param((True, False), id="exiting"),
+    ),
+)
 @_POSIX_ONLY
-def test_process_group_signal_ignores_a_disappearing_darwin_group(
-    monkeypatch,
+def test_process_group_signal_accepts_a_group_that_exits_before_it(
+    monkeypatch: pytest.MonkeyPatch,
+    listings: tuple[bool, ...],
 ) -> None:
     owner = _owned_group()
-    probes = iter(
-        [
-            PermissionError("group is exiting"),
-            ProcessLookupError("group exited"),
-        ]
-    )
+    live = iter(listings)
 
-    def signal_group(_pid, requested_signal):
-        if requested_signal == signal.SIGTERM:
-            raise PermissionError("group is exiting")
-        error = next(probes)
-        raise error
+    def refuse_signal(_group: int, _requested: signal.Signals) -> None:
+        raise PermissionError("group is exiting")
 
-    def fail_kill() -> None:
-        raise AssertionError("an exited group reached direct process cleanup")
-
-    process = cast(
-        subprocess.Popen[bytes],
-        SimpleNamespace(
-            pid=42,
-            poll=lambda: 0,
-            kill=fail_kill,
-        ),
-    )
+    process = cast(subprocess.Popen[bytes], SimpleNamespace(pid=42))
     monkeypatch.setattr(owner, "owns_process_group", lambda _group: True)
-    monkeypatch.setattr(process_owner, "_KILL_PROCESS_GROUP", signal_group)
+    monkeypatch.setattr(process_owner, "_KILL_PROCESS_GROUP", refuse_signal)
     monkeypatch.setattr(
         process_owner,
         "_process_group_has_live_members",
-        lambda _group: None,
+        lambda _group: next(live),
     )
 
-    owner._signal_process_group(
-        process,
-        signal.SIGTERM,
-    )
-
-
-@_POSIX_ONLY
-def test_process_group_signal_waits_for_an_exited_leader_group(
-    monkeypatch,
-) -> None:
-    owner = _owned_group()
-    probes = 0
-
-    def signal_group(_pid, requested_signal):
-        nonlocal probes
-        if requested_signal == signal.SIGTERM:
-            raise PermissionError("leader exited")
-        probes += 1
-        if probes > 1:
-            raise ProcessLookupError("group exited")
-
-    def fail_kill() -> None:
-        raise AssertionError("an exiting group reached direct process cleanup")
-
-    process = cast(
-        subprocess.Popen[bytes],
-        SimpleNamespace(
-            pid=42,
-            poll=lambda: 0,
-            kill=fail_kill,
-        ),
-    )
-    monkeypatch.setattr(owner, "owns_process_group", lambda _group: True)
-    monkeypatch.setattr(process_owner, "_KILL_PROCESS_GROUP", signal_group)
-    monkeypatch.setattr(
-        process_owner,
-        "_process_group_has_live_members",
-        lambda _group: None,
-    )
-
-    owner._signal_process_group(
-        process,
-        signal.SIGTERM,
-    )
-
-    assert probes == 2
+    assert owner._signal_process_group(process, signal.SIGTERM) is False
+    assert list(live) == []
 
 
 @_POSIX_ONLY
 def test_process_group_signal_surfaces_repeated_permission_denial(
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     owner = _owned_group()
-    leader_kills = 0
 
-    def fail_signal(_pid, _requested_signal):
+    def refuse_signal(_group: int, _requested: signal.Signals) -> None:
         raise PermissionError("group access denied")
 
-    def kill() -> None:
-        nonlocal leader_kills
-        leader_kills += 1
-
-    process = cast(
-        subprocess.Popen[bytes],
-        SimpleNamespace(pid=42, poll=lambda: 0, kill=kill, wait=lambda timeout: 0),
-    )
+    process = cast(subprocess.Popen[bytes], SimpleNamespace(pid=42))
     monkeypatch.setattr(owner, "owns_process_group", lambda _group: True)
-    monkeypatch.setattr(process_owner, "_KILL_PROCESS_GROUP", fail_signal)
+    monkeypatch.setattr(process_owner, "_KILL_PROCESS_GROUP", refuse_signal)
     monkeypatch.setattr(
         process_owner,
         "_process_group_has_live_members",
@@ -440,52 +378,23 @@ def test_process_group_signal_surfaces_repeated_permission_denial(
     monkeypatch.setattr(process_owner.time, "monotonic", lambda: next(monotonic))
 
     with pytest.raises(PermissionError, match="group access denied"):
-        owner._signal_process_group(
-            process,
-            signal.SIGTERM,
-        )
-
-    assert leader_kills == 0
+        owner._signal_process_group(process, signal.SIGTERM)
 
 
-@_POSIX_ONLY
-def test_process_group_signal_accepts_an_exited_zombie_group(
-    monkeypatch,
-) -> None:
-    owner = _owned_group()
-
-    def fail_signal(_pid, _requested_signal):
-        raise PermissionError("zombie group")
-
-    def fail_kill() -> None:
-        raise AssertionError("a zombie-only group reached direct process cleanup")
-
-    process = cast(
-        subprocess.Popen[bytes],
-        SimpleNamespace(pid=42, poll=lambda: 0, kill=fail_kill),
-    )
-    monkeypatch.setattr(owner, "owns_process_group", lambda _group: True)
-    monkeypatch.setattr(process_owner, "_KILL_PROCESS_GROUP", fail_signal)
-    monkeypatch.setattr(
-        process_owner,
-        "_process_group_has_live_members",
-        lambda _group: False,
-    )
-
-    owner._signal_process_group(
-        process,
-        signal.SIGTERM,
-    )
-
-
+@pytest.mark.parametrize("ignores_sigterm", (False, True))
 @_POSIX_ONLY
 def test_process_supervisor_stops_a_group_member_with_a_cleared_environment(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ignores_sigterm: bool,
 ) -> None:
+    if ignores_sigterm:
+        monkeypatch.setattr(process_owner, "TERMINATION_TIMEOUT", 0.2)
     marker = tmp_path / "worker.pid"
     worker = (
-        "import os, pathlib, time; "
-        f"pathlib.Path({str(marker)!r}).write_text(str(os.getpid())); "
+        "import os, pathlib, signal, time; "
+        + ("signal.signal(signal.SIGTERM, signal.SIG_IGN); " * ignores_sigterm)
+        + f"pathlib.Path({str(marker)!r}).write_text(str(os.getpid())); "
         "time.sleep(30)"
     )
     leader = (
