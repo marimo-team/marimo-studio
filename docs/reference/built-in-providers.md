@@ -615,16 +615,16 @@ Read dates from the notebook with `\marimodate` in place of `\today`.
 
 The build compiles the document from the packages Tectonic has downloaded,
 within the 120 second build budget, and each later render has a 300 second
-deadline. When that compile fails anywhere but in the project's own files,
-for example on a package Tectonic has not downloaded yet, the build compiles
-again with downloads, under the 600 second download limit, while Studio shows
-**Downloading dependencies**. The first build on a machine needs network
-access and can take a few minutes. A build that runs out of the download limit
-reports `provider-download-limit`, and the next build continues from the
-packages Tectonic kept. To download them without a time limit, run
-`tectonic -X compile main.tex` once in the view project. A document that never
-finishes compiling, such as one with a recursive macro, reports
-`provider-build-limit`.
+deadline. When that compile fails outside the project's own files, or on an
+error that a file Tectonic has not downloaded yet can cause, such as any error
+a package reports, the build compiles again with downloads, under the 600
+second download limit, while Studio shows **Downloading dependencies**. The
+first build on a machine needs network access and can take a few minutes. A
+build that runs out of the download limit reports `provider-download-limit`,
+and the next build continues from the packages Tectonic kept. To download them
+without a time limit, run `tectonic -X compile main.tex` once in the view
+project. A document that never finishes compiling, such as one with a recursive
+macro, reports `provider-build-limit`.
 A compile error fails the build at its source line and names the text where TeX
 stopped. Undefined references and citations, duplicate labels, missing
 characters, overfull boxes wider than a point, and BibTeX errors appear as
