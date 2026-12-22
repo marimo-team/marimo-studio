@@ -351,6 +351,39 @@ async def test_the_build_record_follows_a_notebook_change_that_strands_a_target(
     assert restored == []
 
 
+async def test_a_change_while_a_build_resolves_its_targets_builds_again(
+    development: Development,
+    notebook_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resolving = threading.Event()
+    release = threading.Event()
+    unresolved = development_module._unresolved
+
+    def held(*args: Any) -> tuple[workspace.Diagnostic, ...]:
+        resolving.set()
+        assert release.wait(timeout=30)
+        return unresolved(*args)
+
+    index = entry(notebook_path)
+    monkeypatch.setattr(development_module, "_unresolved", held)
+    try:
+        async with development.feed.subscribe(None, development.snapshot) as stream:
+            opening(stream)
+            edit(index, "<p>first-edit</p>")
+            await development.refresh()
+            assert await anyio.to_thread.run_sync(resolving.wait, 30)
+            edit(index, "<p>second-edit</p>")
+            await development.refresh()
+            release.set()
+            events = await until(stream, build_completed("dashboard"))
+    finally:
+        release.set()
+
+    assert _outcomes(events) == ["succeeded"]
+    assert "second-edit" in await anyio.to_thread.run_sync(_served_text, development)
+
+
 async def test_a_build_cancelled_by_a_failed_commit_leaves_no_running_build(
     development: Development,
     monkeypatch: pytest.MonkeyPatch,

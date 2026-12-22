@@ -492,6 +492,12 @@ class Development:
                         # project. The next build copies it again.
                         view.pending = True
                         await anyio.sleep(self._settle)
+                    if not view.pending:
+                        view.unresolved = await anyio.to_thread.run_sync(
+                            _unresolved, self._studio, view
+                        )
+                # Nothing below awaits, so a change either ran the build again
+                # above or finds the view idle and starts the next one.
                 diagnostics = tuple(
                     diagnostic_record(item) for item in built.diagnostics
                 )
@@ -523,9 +529,6 @@ class Development:
                             built.lease.artifact.artifact_revision
                         )
                     )
-                )
-                view.unresolved = await anyio.to_thread.run_sync(
-                    _unresolved, self._studio, view
                 )
                 view.build = workspace.Build(
                     id=build.id,

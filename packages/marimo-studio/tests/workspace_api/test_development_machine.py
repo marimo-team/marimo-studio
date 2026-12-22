@@ -316,6 +316,25 @@ class DevelopmentLoop(PortalMachine):
         if name in self.world.sources:
             self.world.revise(name, broken=broken)
 
+    @rule(name=NAMES, broken=st.booleans(), steps=st.integers(0, 4))
+    def save(self, name: str, broken: bool, steps: int) -> None:
+        """Edit a view and refresh to the end, then let what the refresh
+        started take `steps` steps. Everything that already waits, such as a
+        build at any of its steps, keeps waiting."""
+        if name not in self.world.sources:
+            return
+        self.world.revise(name, broken=broken)
+        held = set(self.waiting)
+        self.run(self.refreshing)
+        caller = self.callers[-1]
+        while fresh := [event for event in self.waiting if event not in held]:
+            if caller.done():
+                if steps == 0:
+                    return
+                steps -= 1
+            self.portal.call(fresh[0].set)
+            self.settle()
+
     @rule(name=NAMES)
     def revert(self, name: str) -> None:
         if name in self.world.sources and name in self.world.published:
@@ -350,24 +369,10 @@ class DevelopmentLoop(PortalMachine):
         self.portal.call(self.waiting[choice % len(self.waiting)].set)
         self.settle()
 
-    # Invariants.
-
-    @invariant()
-    def a_committing_view_has_no_lease_the_loop_holds(self) -> None:
-        for name in self.committing:
-            self.require_no_lease(name)
-
-    @invariant()
-    def every_caller_returns_or_waits(self) -> None:
-        for caller in self.callers:
-            if caller.done():
-                caller.result()
-
-    @invariant()
-    def no_lease_closes_twice_and_no_view_builds_twice_at_once(self) -> None:
-        assert not self.world.errors, self.world.errors
-
-    def teardown(self) -> None:
+    @rule()
+    def catch_up(self) -> None:
+        """Let every caller and build end, refresh once, and compare what each
+        view serves with its sources."""
         self.open = True
         self.world.unreadable = False
         for event in tuple(self.waiting):
@@ -375,6 +380,7 @@ class DevelopmentLoop(PortalMachine):
         self.settle()
         for caller in self.callers:
             caller.result()
+        self.callers.clear()
         self.portal.call(self.development.refresh)
         self.portal.call(self.development.reload)
         self.settle()
@@ -401,6 +407,28 @@ class DevelopmentLoop(PortalMachine):
         assert self.client == dict(map(_keyed, self.development.snapshot())), (
             "a client that follows the feed disagrees with the snapshot"
         )
+        self.open = False
+
+    # Invariants.
+
+    @invariant()
+    def a_committing_view_has_no_lease_the_loop_holds(self) -> None:
+        for name in self.committing:
+            self.require_no_lease(name)
+
+    @invariant()
+    def every_caller_returns_or_waits(self) -> None:
+        for caller in self.callers:
+            if caller.done():
+                caller.result()
+
+    @invariant()
+    def no_lease_closes_twice_and_no_view_builds_twice_at_once(self) -> None:
+        assert not self.world.errors, self.world.errors
+
+    def teardown(self) -> None:
+        self.catch_up()
+        self.open = True
         super().teardown()
         assert all(lease.closed for lease in self.world.leases)
         assert not self.world.errors, self.world.errors
