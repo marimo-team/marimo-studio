@@ -172,6 +172,38 @@ test.each([
   expect(editor.state.doc.toString()).toBe(written);
 });
 
+test("a diagnostic's place opens in a file the editor has not loaded", async () => {
+  const styles = document({ id: "report/main.css", path: "main.css", language: "css" });
+  const shell = await mount({ views: [report], documents: [styles, index], builds: [build()] });
+  mounted = shell;
+  await shell.run(
+    shell.server.answer(
+      { kind: "accept", body: { view: "report", url: "http://127.0.0.1:9/_studio/open#key=k" } },
+      "view.launch",
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Code", pressed: false }));
+  await shell.run(
+    shell.server.answer(
+      { kind: "accept", body: { ...styles, content: "h1 { color: teal; }" } },
+      "document.read",
+    ),
+  );
+  await screen.findByLabelText("main.css source");
+
+  // The failed build names index.html at line 2, column 1.
+  fireEvent.click(screen.getAllByRole("button", { name: "Open index.html:2:1 in Source" })[0]);
+  await shell.run(
+    shell.server.answer(
+      { kind: "accept", body: { ...index, content: "<main>\n<h1>Sales</h1>\n</main>" } },
+      "document.read",
+    ),
+  );
+
+  const editor = EditorView.findFromDOM(await screen.findByLabelText("index.html source"))!;
+  await waitFor(() => expect(editor.state.selection.main.head).toBe("<main>\n".length));
+});
+
 test("a diagnostic's place opens on a removed draft's tab and keeps its undo history", async () => {
   const shell = await mount({ views: [report], documents: [manifest, index], builds: [build()] });
   mounted = shell;

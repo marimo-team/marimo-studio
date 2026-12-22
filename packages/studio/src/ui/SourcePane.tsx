@@ -283,9 +283,15 @@ const OpenDocument = ({
   const [reveal, setReveal] = useAtom(shell.reveal(view.name));
   const model = AsyncResult.isSuccess(loaded) ? loaded.value.handle : null;
   const state = AsyncResult.isSuccess(loaded) ? loaded.value.model : Document.Model.Loading();
-  // The editor loads on demand, so a place chosen before it mounts waits for it.
+  // The editor loads on demand, so a place chosen before it mounts waits for
+  // it. While a file loads, `mounted` can still hold the editor that just left.
   useEffect(() => {
-    if (reveal === null || reveal.path !== document.path || mounted === null) {
+    if (
+      reveal === null ||
+      reveal.path !== document.path ||
+      mounted === null ||
+      mounted !== editor.current
+    ) {
       return;
     }
     mounted.reveal(reveal.line, reveal.column);
