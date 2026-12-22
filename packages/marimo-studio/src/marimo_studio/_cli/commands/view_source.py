@@ -36,13 +36,14 @@ from marimo_studio._views.sources import (
     admit_source_owner,
     read_document_with_owner,
     source_path,
-    write_document,
+    write_document_with_owner,
 )
 from marimo_studio._workspace.config import load_studio_definition
 from marimo_studio._workspace.project_manifest import (
     VIEW_MANIFEST_PATH,
     load_view_project,
 )
+from marimo_studio._workspace.view_owners import PresentViewOwner
 from marimo_studio.errors import ConfigurationError
 
 
@@ -194,29 +195,24 @@ def write(
     if document_path != VIEW_MANIFEST_PATH:
         _bootstrap_provider_environment(environment)
     operation = partial(
-        write_document,
+        write_document_with_owner,
         notebook,
         view_name,
         document_path,
         read_source_input(source),
         expected_revision=expected_revision,
-        expected_catalog_generation=catalog_generation,
-        expected_generation=view_generation,
+        owner=PresentViewOwner(catalog_generation, view_generation),
     )
-    document = asyncio.run(run_provider_operation(operation))
+    written = asyncio.run(run_provider_operation(operation))
+    document = written.document
     if json_output:
-        owned = asyncio.run(
-            run_provider_operation(
-                partial(read_document_with_owner, notebook, view_name, document_path)
-            )
-        )
         echo_json(
             {
                 "schema": 1,
                 "path": document.path.as_posix(),
-                "revision": owned.document.revision,
-                "catalog_generation": owned.catalog_generation,
-                "view_generation": owned.view_generation,
+                "revision": document.revision,
+                "catalog_generation": written.catalog_generation,
+                "view_generation": written.view_generation,
             }
         )
         return

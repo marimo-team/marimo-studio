@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +10,7 @@ import pytest
 from click import unstyle
 from click.testing import CliRunner, Result
 
+import marimo_studio._cli.commands.view_source as view_source_module
 import marimo_studio._views.sources as sources_module
 from marimo_studio._cli.main import cli
 from marimo_studio._views.create import prepare_view
@@ -196,6 +197,67 @@ def test_view_read_and_write_share_revision_aware_source_contract(
     )
     assert stale.exit_code != 0
     assert isinstance(stale.exception, SourceConflictError)
+
+
+def _another_writer_edits(root: Path) -> None:
+    document = root / "index.html"
+    document.write_text(
+        document.read_text(encoding="utf-8").replace("Mine", "Theirs"),
+        encoding="utf-8",
+    )
+
+
+def _another_writer_recreates_the_view(root: Path) -> None:
+    retired = root.with_name("retired-dashboard")
+    root.rename(retired)
+    shutil.copytree(retired, root)
+    shutil.rmtree(retired)
+
+
+@pytest.mark.parametrize(
+    ("intervene", "conflict"),
+    [
+        (_another_writer_edits, SourceConflictError),
+        (_another_writer_recreates_the_view, ViewGenerationConflictError),
+    ],
+)
+def test_view_write_acknowledges_its_own_write_when_another_writer_follows(
+    notebook_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    intervene: Callable[[Path], None],
+    conflict: type[Exception],
+) -> None:
+    root = prepare_view(notebook_path).root
+    runner = CliRunner()
+    document = _read_document(runner, notebook_path, "index.html")
+    mine = document["content"].replace("Dashboard", "Mine")
+    run_operation = view_source_module.run_provider_operation
+
+    async def run_then_intervene(operation: Callable[[], Any]) -> Any:
+        result = await run_operation(operation)
+        monkeypatch.setattr(view_source_module, "run_provider_operation", run_operation)
+        intervene(root)
+        return result
+
+    monkeypatch.setattr(
+        view_source_module, "run_provider_operation", run_then_intervene
+    )
+    written = _write_document(
+        runner, notebook_path, "index.html", document, mine, json_output=True
+    )
+    assert written.exit_code == 0, written.output
+    current = root.joinpath("index.html").read_text(encoding="utf-8")
+
+    again = _write_document(
+        runner,
+        notebook_path,
+        "index.html",
+        json.loads(written.stdout),
+        mine.replace("Mine", "Mine again"),
+    )
+
+    assert isinstance(again.exception, conflict)
+    assert root.joinpath("index.html").read_text(encoding="utf-8") == current
 
 
 def test_view_write_rejects_an_identical_recreated_view(
@@ -468,6 +530,15 @@ def test_view_manifest_read_and_write_repair_a_malformed_manifest_without_bootst
     assert written.exit_code == 0, written.output
     assert json.loads(written.stdout)["revision"] != document["revision"]
     assert _read_document(runner, notebook_path, "view.toml")["content"] == repaired
+    # The repaired catalog has another generation than the malformed one.
+    again = _write_document(
+        runner,
+        notebook_path,
+        "view.toml",
+        json.loads(written.stdout),
+        repaired + "\n# Reviewed\n",
+    )
+    assert again.exit_code == 0, again.output
 
 
 @pytest.mark.parametrize("malformed", ["schema = [\n", "schema = 2\n"])
