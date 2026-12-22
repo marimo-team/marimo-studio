@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import signal
 import stat
 import subprocess
 import sys
+import time
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
+import psutil
 import pytest
 from click.testing import CliRunner
 
 import marimo_studio._cli.environment as environment_module
 import marimo_studio._workspace.metadata as metadata_module
+from marimo_studio._cli.environment import SANDBOX_ENV
 from marimo_studio._cli.main import cli
 from marimo_studio._workspace.installation import InvokingDistribution
 
@@ -434,6 +439,103 @@ runtime = "wasm\"""",
     assert result.returncode == 0, result.stderr
     assert result.stderr.startswith("marimo-studio 0.1.0 runs this command")
     assert "replaced" not in result.stderr
+
+
+# Stands in for a uv that is still preparing an environment. It takes a
+# moment to stop after a signal, as uv does when it removes a partial install.
+_PREPARING_UV = """\
+import os, pathlib, signal, sys, time
+
+folder = pathlib.Path(os.environ["PREPARING"])
+
+
+def stop(number, _frame):
+    time.sleep(0.2)
+    (folder / "stopped").write_text(str(number))
+    sys.exit(128 + number)
+
+
+signal.signal(signal.SIGINT, stop)
+signal.signal(signal.SIGTERM, stop)
+(folder / "started").write_text(str(os.getpid()))
+while True:
+    signal.pause()
+"""
+
+
+# A shell's background job, such as a parallel test run, starts with SIGINT
+# ignored, so the command takes the handler a terminal gives it.
+_STATUS = """\
+import signal, sys
+
+signal.signal(signal.SIGINT, signal.default_int_handler)
+from marimo_studio._cli.main import main
+
+sys.argv = ["marimo-studio", "status", "--target", sys.argv[1]]
+main()
+"""
+
+
+@pytest.mark.native_process
+@pytest.mark.parametrize(
+    ("stop", "status"),
+    [(signal.SIGINT, 130), (signal.SIGTERM, -signal.SIGTERM)],
+    ids=["int", "term"],
+)
+@pytest.mark.parametrize(
+    "dependencies",
+    ['"marimo-studio==0.1.0"', '"marimo-studio==0.1.0", "marimo-export==0.0.1"'],
+    ids=["declared-studio", "project-export"],
+)
+def test_a_signal_during_preparation_stops_uv_before_the_command_ends(
+    tmp_path: Path, dependencies: str, stop: signal.Signals, status: int
+) -> None:
+    notebook = tmp_path / "analysis.py"
+    notebook.write_text("import marimo\n", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "analysis"\nversion = "0.1"\n'
+        f"dependencies = [{dependencies}]\n",
+        encoding="utf-8",
+    )
+    uv = tmp_path / "bin" / "uv"
+    uv.parent.mkdir()
+    uv.write_text(f"#!{sys.executable}\n{_PREPARING_UV}", encoding="utf-8")
+    uv.chmod(0o755)
+    environment = {
+        name: value for name, value in os.environ.items() if name != SANDBOX_ENV
+    }
+    environment["PATH"] = f"{uv.parent}{os.pathsep}{environment['PATH']}"
+    environment["PREPARING"] = str(tmp_path)
+    started = tmp_path / "started"
+    command = subprocess.Popen(
+        [sys.executable, "-c", _STATUS, str(notebook)],
+        env=environment,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        deadline = time.monotonic() + 60
+        while not started.exists() or not started.read_text():
+            assert command.poll() is None, "the command exited before uv started"
+            assert time.monotonic() < deadline, "uv did not start"
+            time.sleep(0.01)
+        preparing = psutil.Process(int(started.read_text()))
+
+        command.send_signal(stop)
+        _, errors = command.communicate(timeout=60)
+        outlived = preparing.is_running()
+    finally:
+        if command.poll() is None:
+            command.kill()
+            command.wait()
+        if started.exists() and started.read_text():
+            with contextlib.suppress(psutil.NoSuchProcess):
+                psutil.Process(int(started.read_text())).kill()
+
+    assert not outlived
+    assert (tmp_path / "stopped").read_text() == str(int(stop))
+    assert command.returncode == status
+    assert "could not" not in errors.lower()
 
 
 def test_the_announcement_names_the_command_that_declares_the_invoked_studio(

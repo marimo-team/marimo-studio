@@ -748,7 +748,7 @@ def _run_command(
     process_stream: Callable[[TextIO], None] | None,
 ) -> EnvironmentRunResult:
     if not capture_result and diagnostic_stream is None and process_stream is None:
-        return EnvironmentRunResult(_wait_for(command, child_env))
+        return EnvironmentRunResult(_wait_for(command, child_env)[0])
     with ExitStack() as stack:
         directory = Path(
             stack.enter_context(
@@ -786,7 +786,9 @@ def _run_command(
         else:
             live = nullcontext()
         with live:
-            returncode = _wait_for(command, child_env, stdout=stdout, stderr=stderr)
+            returncode, _signals = _wait_for(
+                command, child_env, stdout=stdout, stderr=stderr
+            )
         captured_result = (
             result_channel.read_text(encoding="utf-8") if capture_result else ""
         )
@@ -799,14 +801,40 @@ def _run_command(
         return EnvironmentRunResult(returncode, captured_result)
 
 
+def _captured(
+    command: list[str], child_env: Mapping[str, str] | None
+) -> subprocess.CompletedProcess[str]:
+    """Run a uv command that prepares an environment and return its output.
+
+    uv may download and install packages. A signal reaches it first, and once
+    it has exited, ends this process as it would have without uv.
+    """
+    with (
+        tempfile.TemporaryFile("w+t", encoding="utf-8", errors="replace") as stdout,
+        tempfile.TemporaryFile("w+t", encoding="utf-8", errors="replace") as stderr,
+    ):
+        returncode, signals = _wait_for(
+            command, child_env, stdout=stdout, stderr=stderr
+        )
+        stdout.seek(0)
+        stderr.seek(0)
+        completed = subprocess.CompletedProcess(
+            command, returncode, stdout.read(), stderr.read()
+        )
+    for number in signals:
+        signal.raise_signal(number)
+    return completed
+
+
 def _wait_for(
     command: list[str],
-    child_env: dict[str, str],
+    child_env: Mapping[str, str] | None,
     *,
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
-) -> int:
-    """Run the child CLI to its exit, passing on SIGINT and SIGTERM.
+) -> tuple[int, tuple[int, ...]]:
+    """Run a uv child to its exit, passing on SIGINT and SIGTERM, and return
+    its exit status with the signals it was sent.
 
     The child owns the processes and files it starts, so the parent sends it
     each signal it receives and keeps waiting. The child then releases them
@@ -814,12 +842,17 @@ def _wait_for(
     """
     process: subprocess.Popen[bytes] | None = None
     received: list[int] = []
+    sent: list[int] = []
+
+    def send(child: subprocess.Popen[bytes], number: int) -> None:
+        sent.append(number)
+        child.send_signal(number)
 
     def forward(number: int, _frame: object) -> None:
         if process is None:
             received.append(number)
         else:
-            process.send_signal(number)
+            send(process, number)
 
     previous = {number: signal.signal(number, forward) for number in _FORWARDED_SIGNALS}
     try:
@@ -828,8 +861,8 @@ def _wait_for(
         ) as process:
             # Signals that arrived before the child started reach it now.
             for number in received:
-                process.send_signal(number)
-            return process.wait()
+                send(process, number)
+            return process.wait(), tuple(sent)
     finally:
         for number, handler in previous.items():
             signal.signal(number, handler)
@@ -973,7 +1006,7 @@ def _resolved_project_export(
     # for marimo-export in the provider overlay.
     python = flags[flags.index("--python") + 1] if "--python" in flags else None
     selected_python = ["--python", python] if python is not None else []
-    resolved = subprocess.run(
+    resolved = _captured(
         [
             *project,
             *selected_python,
@@ -986,10 +1019,7 @@ def _resolved_project_export(
             "recorded = package.read_text('direct_url.json'); "
             "print(json.dumps([package.version, recorded]))",
         ],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
+        env,
     )
     if resolved.returncode == 0:
         try:
@@ -1385,7 +1415,7 @@ def _prepared_studio(
     child_env: dict[str, str],
 ) -> InvokingDistribution:
     """Return the version and source of the Studio uv prepares for ``target``."""
-    completed = subprocess.run(
+    completed = _captured(
         environment_command(
             target,
             ["python", "-I", "-c", _STUDIO_PROBE],
@@ -1393,10 +1423,7 @@ def _prepared_studio(
             uv=uv,
             child_env=child_env,
         ),
-        env=child_env,
-        capture_output=True,
-        text=True,
-        check=False,
+        child_env,
     )
     if completed.returncode == 0:
         try:
