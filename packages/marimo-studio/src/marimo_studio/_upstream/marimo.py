@@ -50,7 +50,7 @@ CALL_TIMEOUT = 30.0
 between two chunks of it."""
 RETRY_DELAY = 1.0
 """Seconds before the first retry of a keyed mutation, doubling up to
-`RETRY_DELAY_LIMIT` unless the host's `Retry-After` names a delay."""
+`RETRY_DELAY_LIMIT`. A host's `Retry-After` replaces the delay it answers."""
 RETRY_DELAY_LIMIT = 8.0
 STREAM_SILENCE = 45.0
 """Seconds a stream may stay silent. marimo writes `: ping` after 15 seconds
@@ -133,7 +133,7 @@ def _failure(error: ClientError) -> HostError:
 def _retry_after(response: httpx.Response, default: float) -> float:
     """The delay a `Retry-After` header in seconds names, else `default`."""
     value = response.headers.get("retry-after", "").strip()
-    return min(float(value), RETRY_DELAY_LIMIT) if value.isdecimal() else default
+    return float(value) if value.isdecimal() else default
 
 
 async def _chunks(response: httpx.Response, silence: float) -> AsyncIterator[bytes]:
@@ -300,12 +300,19 @@ class MarimoHost:
                                 body=body,
                             )
                         )
-                except TimeoutError:
+                except (TimeoutError, ClientError) as error:
                     await stack.aclose()
-                    if keyed and anyio.current_time() + delay < deadline:
+                    # The client reports a connection the operating system
+                    # timed out, which can come before `CALL_TIMEOUT`.
+                    timed_out = isinstance(error, TimeoutError) or (
+                        error.code == "timeout"
+                    )
+                    if timed_out and keyed and anyio.current_time() + delay < deadline:
                         await anyio.sleep(delay)
                         delay = min(delay * 2, RETRY_DELAY_LIMIT)
                         continue
+                    if isinstance(error, ClientError):
+                        raise
                     raise TimedOut(
                         f"The host did not answer within {CALL_TIMEOUT:g} s"
                     ) from None

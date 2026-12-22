@@ -188,6 +188,86 @@ async def test_a_keyed_mutation_repeats_its_key_after_an_attempt_times_out(
 
 
 @pytest.mark.usefixtures("quick_retries")
+async def test_a_keyed_mutation_repeats_its_key_after_its_connection_times_out() -> (
+    None
+):
+    keys: list[str | None] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        keys.append(request.headers.get("idempotency-key"))
+        if len(keys) == 1:
+            raise httpx.ReadTimeout("Operation timed out", request=request)
+        return respond(202, msgspec.json.encode(RUN), content_type="application/json")
+
+    key = new_key()
+    run = await host(answer).execute(NOTEBOOK, protocol.ExecuteRequest(code="1"), key)
+
+    assert run.id == "run-1"
+    assert keys == [key, key]
+
+
+async def test_a_keyed_mutation_reports_a_refused_connection_at_once() -> None:
+    calls = 0
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        raise httpx.ConnectError("Connection refused", request=request)
+
+    with pytest.raises(Unreachable):
+        await execute(host(refuse))
+
+    assert calls == 1
+
+
+async def test_a_keyed_mutation_waits_as_long_as_retry_after_asks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(marimo, "RETRY_DELAY", 0.0)
+    monkeypatch.setattr(marimo, "RETRY_DELAY_LIMIT", 0.0)
+    asked: list[float] = []
+
+    def answer(_request: httpx.Request) -> httpx.Response:
+        asked.append(anyio.current_time())
+        if len(asked) == 1:
+            return respond(
+                503,
+                msgspec.json.encode(STARTING),
+                content_type="application/problem+json",
+                retry_after="1",
+            )
+        return respond(202, msgspec.json.encode(RUN), content_type="application/json")
+
+    await execute(host(answer))
+
+    assert asked[1] - asked[0] >= 1
+
+
+async def test_a_retry_after_past_the_deadline_reports_the_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(marimo, "READ_DEADLINE", 5.0)
+    calls = 0
+
+    def answer(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return respond(
+            503,
+            msgspec.json.encode(STARTING),
+            content_type="application/problem+json",
+            retry_after="60",
+        )
+
+    with pytest.raises(Unreachable) as failed:
+        await execute(host(answer))
+
+    assert failed.value.problem is not None
+    assert failed.value.problem.status == 503
+    assert calls == 1
+
+
+@pytest.mark.usefixtures("quick_retries")
 async def test_a_keyed_mutation_reports_503_once_the_deadline_passes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -380,7 +460,12 @@ async def test_a_refused_connection_leaves_the_outcome_unknown() -> None:
         await execute(host(refuse))
 
 
-async def test_a_host_that_stops_answering_times_out() -> None:
+async def test_a_host_that_stops_answering_times_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(marimo, "READ_DEADLINE", 0.3)
+    monkeypatch.setattr(marimo, "RETRY_DELAY", 0.05)
+
     def stall(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("silent", request=request)
 
