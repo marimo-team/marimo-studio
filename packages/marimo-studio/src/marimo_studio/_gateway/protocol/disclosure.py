@@ -38,6 +38,7 @@ ids alone and pass through.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import Any
 
 import msgspec
@@ -57,22 +58,32 @@ _ITEMS = frozenset({"output", "console", "input"})
 _NULL = msgspec.Raw(b"null")
 
 
+@dataclass(frozen=True)
+class _Mounted:
+    """What one output of an execution mounts."""
+
+    execution_id: str
+    widgets: Widgets
+
+
 class Results:
     """The cells and executions one relayed notebook stream has seen.
 
     A grant shows results by cell name, and an item names only its execution,
     so the relay learns each execution's cell and each cell's name from the
-    stream, and which controls and widget models each execution's outputs
-    render. A read of the notebook's cells, executions, and outputs seeds it
-    before the stream starts, because a stream resumed from a cursor replays
-    items whose execution came before the cursor. An item whose execution it
-    has not seen is dropped. `reset` clears it, and the relay seeds it again.
+    stream, and which controls and widget models each output renders. An
+    output's next record replaces what it renders, and a cleared or removed
+    output renders nothing. A read of the notebook's cells, executions, and
+    outputs seeds it before the stream starts, because a stream resumed from a
+    cursor replays items whose execution came before the cursor. An item whose
+    execution it has not seen is dropped. `reset` clears it, and the relay
+    seeds it again.
     """
 
     def __init__(self, frames: Iterable[Frame] = ()) -> None:
         self._names: dict[str, str] = {}
         self._cells: dict[str, str | None] = {}
-        self._rendered: dict[str, Widgets] = {}
+        self._outputs: dict[str, _Mounted] = {}
         self._bound: dict[str, str] = {}
         for frame in frames:
             self.observe(frame)
@@ -83,7 +94,7 @@ class Results:
             if frame.event == "reset":
                 self._names.clear()
                 self._cells.clear()
-                self._rendered.clear()
+                self._outputs.clear()
                 self._bound.clear()
             elif frame.event == "cell":
                 cell = frame.decode(_CellMessage).cell
@@ -96,17 +107,23 @@ class Results:
                 self._bound[variable.name] = variable.execution_id
             elif frame.event == "output":
                 output = frame.decode(_RenderingMessage).output
-                if output.media is not None:
-                    self._rendered[output.execution_id] = Widgets.all(
-                        (
-                            self._rendered.get(output.execution_id, Widgets()),
-                            widgets_of(output.media.mimetype, output.media.data),
-                        )
-                    )
+                media = output.media
+                self._outputs[output.id] = _Mounted(
+                    output.execution_id,
+                    Widgets()
+                    if media is None
+                    else widgets_of(media.mimetype, media.data),
+                )
+            elif frame.event == "output.removed":
+                self._outputs.pop(frame.decode(_Id).id, None)
             elif frame.event == "execution.removed":
                 removed = frame.decode(_Id).id
                 self._cells.pop(removed, None)
-                self._rendered.pop(removed, None)
+                self._outputs = {
+                    output: mounted
+                    for output, mounted in self._outputs.items()
+                    if mounted.execution_id != removed
+                }
             elif frame.event == "cell.removed":
                 self._names.pop(frame.decode(_Id).id, None)
         except msgspec.DecodeError:
@@ -138,10 +155,13 @@ class Results:
             self._bound[name] for name in grant.values.roots if name in self._bound
         }
         return Widgets.all(
-            widgets
-            for execution, widgets in self._rendered.items()
-            if self.of_cell(execution)
-            and (grant.shows(self.name(execution)) or execution in setting)
+            mounted.widgets
+            for mounted in self._outputs.values()
+            if self.of_cell(mounted.execution_id)
+            and (
+                grant.shows(self.name(mounted.execution_id))
+                or mounted.execution_id in setting
+            )
         )
 
 
@@ -332,6 +352,7 @@ class _Text(msgspec.Struct):
 
 
 class _Rendering(msgspec.Struct):
+    id: str
     execution_id: str
     media: _Text | None = None
 

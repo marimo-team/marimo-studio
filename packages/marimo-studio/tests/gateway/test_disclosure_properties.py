@@ -32,6 +32,7 @@ from marimo_studio._host.operations import Operation
 from marimo_studio._host.values import Values
 from marimo_studio._upstream.port import Frame
 
+from .marimo_markup import control
 from .test_grants_properties import subsets
 
 NAMES = ("alpha", "beta", "gamma", "_")
@@ -301,6 +302,91 @@ def test_every_result_the_grant_shows_reaches_the_client(
     assert [marker for marker in shown if marker not in text] == []
 
 
+CONTROLS = ("one", "two", "three")
+
+# A step on the outputs of two executions of a shown cell: an output renders
+# the controls it names, or is cleared or removed, or its execution is.
+output_steps = st.lists(
+    st.one_of(
+        st.tuples(
+            st.just("render"),
+            st.sampled_from(["ex-0/a", "ex-0/b", "ex-1/a"]),
+            subsets(CONTROLS).map(frozenset),
+        ),
+        st.tuples(
+            st.sampled_from(["clear", "remove"]),
+            st.sampled_from(["ex-0/a", "ex-0/b", "ex-1/a"]),
+            st.just(frozenset[str]()),
+        ),
+        st.tuples(
+            st.just("forget"),
+            st.sampled_from(["ex-0", "ex-1"]),
+            st.just(frozenset[str]()),
+        ),
+    ),
+    max_size=8,
+)
+
+
+@given(output_steps)
+def test_a_client_hears_exactly_the_controls_its_outputs_now_render(
+    steps: list[tuple[str, str, frozenset[str]]],
+) -> None:
+    access = Access.of(
+        STABLE, WIDGETS, Grant(WIDGETS & VIEW_OPERATIONS, cells=frozenset({"shown"}))
+    )
+    results = Results([_frame(0, "cell", {"id": "c", "name": "shown"})])
+    for execution in ("ex-0", "ex-1"):
+        results.observe(_frame(0, "execution", {"id": execution, "cell_id": "c"}))
+    retained = {"ex-0", "ex-1"}
+    shown: dict[str, frozenset[str]] = {}
+
+    for step, target, controls in steps:
+        execution = target.partition("/")[0]
+        if step in {"render", "clear"}:
+            markup = "".join(control(name) for name in sorted(controls))
+            media = {"mimetype": "text/html", "data": markup}
+            frame = _frame(
+                0,
+                "output",
+                {
+                    "id": target,
+                    "execution_id": execution,
+                    "media": media if step == "render" else None,
+                },
+            )
+            if execution in retained:
+                shown[target] = controls
+        elif step == "remove":
+            frame = Frame.of("output.removed", msgspec.json.encode({"id": target}))
+            shown.pop(target, None)
+        else:
+            frame = Frame.of("execution.removed", msgspec.json.encode({"id": target}))
+            retained.discard(target)
+            shown = {
+                output: ids
+                for output, ids in shown.items()
+                if not output.startswith(f"{target}/")
+            }
+        relay(frame, access, "nb", None, None, results)
+
+        heard = {
+            name
+            for name in CONTROLS
+            if relay(
+                _frame(
+                    0, "marimo", {"op": "send-ui-element-message", "ui_element": name}
+                ),
+                access,
+                "nb",
+                None,
+                None,
+                results,
+            )
+        }
+        assert heard == frozenset().union(*shown.values())
+
+
 def test_an_export_reads_the_controls_its_plan_sets_and_no_others() -> None:
     # The cell `level` binds the control `level`, which no host shows and a
     # recording plan sets. The cell `other` renders a control nobody names.
@@ -315,6 +401,7 @@ def test_an_export_reads_the_controls_its_plan_sets_and_no_others() -> None:
                 5 + index,
                 "output",
                 {
+                    "id": f"o-{name}",
                     "execution_id": f"ex-{name}",
                     "media": {
                         "mimetype": "text/html",
