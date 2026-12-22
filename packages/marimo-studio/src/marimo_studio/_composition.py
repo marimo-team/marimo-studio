@@ -1457,15 +1457,7 @@ async def _author_source(
                     f"Source {alias!r} is unavailable. {error} "
                     "Reopen the site to select it."
                 ) from error
-            if decisions and not source.observe:
-                # The step may adopt another notebook, which the attachment
-                # serves from the start.
-                opened = OpenRun(host, notebook_id, decisions=decisions)
-                tasks = await stack.enter_async_context(anyio.create_task_group())
-                stack.callback(tasks.cancel_scope.cancel)
-                tasks.start_soon(_open, opened, _to_stderr, alias)
-                await opened.located.wait()
-                notebook_id = opened.notebook_id
+            running = bool(decisions) and not source.observe
         else:
             notebook = _file_source(alias, source)
             host, ids = await _enter_host(
@@ -1480,9 +1472,16 @@ async def _author_source(
                 ),
             )
             notebook_id = _file_id(notebook, ids)
+            running = True
+        if running:
+            # The step may adopt another notebook, which the attachment
+            # serves from the start.
+            opened = OpenRun(host, notebook_id, decisions=decisions)
             tasks = await stack.enter_async_context(anyio.create_task_group())
             stack.callback(tasks.cancel_scope.cancel)
-            tasks.start_soon(_open, OpenRun(host, notebook_id), _to_stderr)
+            tasks.start_soon(_open, opened, _to_stderr, alias)
+            await opened.located.wait()
+            notebook_id = opened.notebook_id
         offered, capabilities = await _capabilities(stack, host)
         if binding is not None and (omitted := _omitted(alias, host, capabilities)):
             _to_stderr(omitted)
@@ -1601,10 +1600,11 @@ async def compose_site(
                             )
                         except ConfigurationError as error:
                             raise Conflict(str(error)) from error
+            target = selected[alias]
             async with _author_source(
                 alias,
                 source,
-                selected[alias],
+                target,
                 active=active,
                 command=command,
                 arguments=arguments,
@@ -1612,6 +1612,10 @@ async def compose_site(
                 hosts=hosts,
                 decisions=(decisions or {}).get(alias),
             ) as attachment:
+                if target is not None and attachment.notebook is not None:
+                    # An attachment the pool reclaims while no page uses it
+                    # returns to the notebook its host answered the start with.
+                    selected[alias] = replace(target, notebook_id=attachment.notebook)
                 yield attachment
 
         pool = await stack.enter_async_context(

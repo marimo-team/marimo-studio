@@ -120,7 +120,10 @@ first claims it, and its answers go with the runtime start. A
 `Undecided`, which the composition prints with the reopen command. When the
 host starts the runtime under another notebook ID, the attachment serves
 that notebook, so `_author_source` waits for `OpenRun.located` before it
-yields. After attaching, the composition prints what the source's pages lack
+yields. `compose_site` keeps that ID as the source's target, so a page that
+returns after `RuntimePool` reclaimed the attachment finds the same notebook.
+A host Studio starts for a source runs the same step with the source's
+answers. After attaching, the composition prints what the source's pages lack
 on that host: values, controls, or output files.
 
 ## Lifecycle
