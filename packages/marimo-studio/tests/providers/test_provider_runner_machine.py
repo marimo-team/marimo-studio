@@ -34,6 +34,11 @@ DOWNLOADS = provider_runner_module.PROVIDER_DOWNLOAD_TIMEOUT
 _ROOT = Path(__file__).parent
 
 
+def _seconds(least: int, most: int) -> st.SearchStrategy[float]:
+    """Draw eighths of a second, which the clock adds and subtracts exactly."""
+    return st.integers(8 * least, 8 * most).map(lambda eighths: eighths / 8)
+
+
 class _Clock:
     def __init__(self) -> None:
         self.now = 0.0
@@ -98,8 +103,8 @@ class ProviderRequest(RuleBasedStateMachine):
 
     @rule(
         downloads=st.booleans(),
-        duration=st.floats(min_value=0, max_value=700),
-        timeout=st.none() | st.floats(min_value=1, max_value=300),
+        duration=_seconds(0, 700),
+        timeout=st.none() | _seconds(1, 300),
     )
     def run_command(
         self, downloads: bool, duration: float, timeout: float | None
