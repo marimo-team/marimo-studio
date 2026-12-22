@@ -24,3 +24,14 @@ export const liveProcessGroupMembers = (processGroupId: number): Array<number> |
     .map(({ pid }) => pid)
     .sort((left, right) => left - right);
 };
+
+/** Signal every process of a group, which may have ended already. */
+export const signalProcessGroup = (processGroupId: number, signal: NodeJS.Signals): void => {
+  try {
+    process.kill(-processGroupId, signal);
+  } catch (cause) {
+    if (!(cause instanceof Error && "code" in cause && cause.code === "ESRCH")) {
+      throw cause;
+    }
+  }
+};

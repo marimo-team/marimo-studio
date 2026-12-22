@@ -27,7 +27,7 @@ import { createServer, request } from "node:http";
 import { connect } from "node:net";
 import { join } from "node:path";
 
-import { liveProcessGroupMembers } from "../scripts/process-group.ts";
+import { liveProcessGroupMembers, signalProcessGroup } from "../scripts/process-group.ts";
 import { exited, repository, version } from "./studio.ts";
 
 export const PREFIX = "/notebooks/a1b2c3";
@@ -251,11 +251,11 @@ export const test = base.extend<{}, { mode: Mode; proxied: Proxied }>({
         failure = cause instanceof Error ? cause : new Error(String(cause));
       }
       if (group !== undefined) {
-        process.kill(-group, "SIGINT");
+        signalProcessGroup(group, "SIGINT");
       }
       const code = await exited(child, STOP_TIMEOUT).catch((cause: unknown) => {
         if (group !== undefined) {
-          process.kill(-group, "SIGKILL");
+          signalProcessGroup(group, "SIGKILL");
         }
         return cause instanceof Error ? cause.message : String(cause);
       });
