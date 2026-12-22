@@ -19,6 +19,10 @@ _KILL_PROCESS_GROUP = cast(
     "Callable[[int, int], None] | None",
     getattr(os, "killpg", None),
 )
+_DETACHED_SCANS = 5
+"""Scans one search for detached processes makes at most. An owned process stays
+hidden only while a new one forks and exits during each scan in turn, and on a
+busy machine unrelated processes exit during every scan."""
 _PROCESS_OWNER_ENV = "_MARIMO_STUDIO_PROCESS_OWNER"
 _PROCESS_GROUP_OWNER_ENV = "_MARIMO_STUDIO_PROCESS_GROUP_OWNER"
 
@@ -254,24 +258,41 @@ class _PosixProcessOwner(_ProcessOwnerBase):
             )
 
     def _matching_detached_processes(self, psutil: Any) -> list[Any]:
+        """Return the running processes that carry this owner's nonce.
+
+        A process that exits during a scan may have forked one that the listing
+        lacks, and its environment is gone before its PID is. A scan of the PIDs
+        assigned since launch therefore repeats while it meets a process that
+        became unreadable since the scan before it, up to ``_DETACHED_SCANS``
+        times.
+        """
         owner = os.getuid() if hasattr(os, "getuid") else None
-        created = self._created_since_launch()
-        processes = (
-            psutil.process_iter(("pid", "uids"))
-            if created is None
-            else _processes(psutil, created)
-        )
-        matches = []
-        for process in processes:
-            match = _process_matches_token(
-                psutil,
-                process,
-                owner=owner,
-                variable=_PROCESS_OWNER_ENV,
-                token=self._owner_token,
+        unread: set[int] = set()
+        matches: list[Any] = []
+        for _scan in range(_DETACHED_SCANS):
+            created = self._created_since_launch()
+            processes = (
+                psutil.process_iter(("pid", "uids"))
+                if created is None
+                else _processes(psutil, created)
             )
-            if match:
-                matches.append(process)
+            missing = set(created or ())
+            matches = []
+            for process in processes:
+                match = _process_matches_token(
+                    psutil,
+                    process,
+                    owner=owner,
+                    variable=_PROCESS_OWNER_ENV,
+                    token=self._owner_token,
+                )
+                if match is not None:
+                    missing.discard(process.pid)
+                if match:
+                    matches.append(process)
+            if matches or missing <= unread:
+                break
+            unread |= missing
         return matches
 
     def _created_since_launch(self) -> list[int] | None:
@@ -281,12 +302,12 @@ class _PosixProcessOwner(_ProcessOwnerBase):
         process, so it was created after the launch. Linux assigns the PIDs of
         a namespace in increasing order and wraps at ``pid_max``, so its PID
         lies after the namespace's last PID at launch and at most its last PID
-        now. Each new task moves the allocator one PID, plus one for each PID
-        in use that it skips. A task keeps at most three PIDs in use, its
-        own, its process group's, and its session's, and the tasks alive
-        during the command are at most those alive at launch plus the new
-        ones. Fewer than ``(cycle - 3 * tasks) / 4`` new tasks therefore
-        cannot carry the allocator around past the launch position.
+        once ``/proc`` is listed. Each new task moves the allocator one PID,
+        plus one for each PID in use that it skips. A task keeps at most three
+        PIDs in use, its own, its process group's, and its session's, and the
+        tasks alive during the command are at most those alive at launch plus
+        the new ones. Fewer than ``(cycle - 3 * tasks) / 4`` new tasks
+        therefore cannot carry the allocator around past the launch position.
 
         Returns None, so the caller lists every process, where Linux offers
         no counters, where ``/proc`` numbers another PID namespace, or where
@@ -296,6 +317,11 @@ class _PosixProcessOwner(_ProcessOwnerBase):
         process = self._process
         if launched is None or process is None:
             return None
+        try:
+            names = os.listdir("/proc")
+        except OSError:
+            return None
+        # Read after the listing, so the range covers every PID in it.
         now = _task_counters()
         if now is None:
             return None
@@ -311,10 +337,6 @@ class _PosixProcessOwner(_ProcessOwnerBase):
             return 0 < (pid - launched.last_pid) % pid_max <= span
 
         if not created(process.pid):
-            return None
-        try:
-            names = os.listdir("/proc")
-        except OSError:
             return None
         return [int(name) for name in names if name.isdigit() and created(int(name))]
 
@@ -461,11 +483,14 @@ def _process_matches_token(
     variable: str,
     token: str | None,
 ) -> bool | None:
+    """Return whether ``process`` carries ``token``, or None if it is unreadable."""
     try:
         uids = process.info.get("uids")
         if owner is not None and (uids is None or uids.real != owner):
             return False
-        return process.environ().get(variable) == token
+        # Linux reports an empty environment for a process that is exiting.
+        environment = process.environ()
+        return environment.get(variable) == token if environment else None
     except SystemError as error:
         if not isinstance(error.__cause__, PermissionError):
             raise
