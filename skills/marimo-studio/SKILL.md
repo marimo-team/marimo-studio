@@ -113,9 +113,9 @@ updates the existing one: it adds the invoked `marimo-studio` as an exact
 version, or as its URL when it came from a preview wheel,
 narrows `requires-python` to the versions Studio supports, and writes
 `[tool.marimo-studio] default`. `view create --dry-run --json` lists the
-notebook under `updated`. Declare notebook packages with
-`uv add --script notebook.py <package>` and check missing declarations with
-`marimo-studio doctor --dependencies --target notebook.py`.
+notebook under `updated`. Declare marimo and the notebook's packages with
+`uv add --script notebook.py marimo <package>` and check missing declarations
+with `marimo-studio doctor --dependencies --target notebook.py`.
 
 ## Inspect and edit view source
 

@@ -15,6 +15,7 @@ from marimo_studio._cli.environment import (
     environment_command,
     marimo_command,
     provider_bootstrap_required,
+    script_environment,
 )
 from marimo_studio._workspace.installation import InvokingDistribution
 from marimo_studio.errors import ConfigurationError
@@ -414,6 +415,53 @@ def test_marimo_starts_in_the_notebook_s_script_environment(
     ]
     assert ("--python", ">=3.11") in pairwise(flags)
     assert ("--index-url", "https://pypi.example/simple") in pairwise(flags)
+
+
+STUDIO_WHEEL = "https://example.com/marimo_studio-0.0.1-py3-none-any.whl"
+
+
+@pytest.mark.parametrize(
+    ("declaration", "studio"),
+    [
+        ('dependencies = ["numpy"]', f"marimo-studio=={version('marimo-studio')}"),
+        (
+            'dependencies = ["numpy", "marimo-studio==0.0.1"]',
+            "marimo-studio==0.0.1",
+        ),
+        (
+            'dependencies = ["numpy", "marimo-studio"]\n[tool.uv.sources]\n'
+            f'marimo-studio = {{ url = "{STUDIO_WHEEL}" }}',
+            f"marimo-studio @ {STUDIO_WHEEL}",
+        ),
+    ],
+    ids=["undeclared", "version", "source"],
+)
+def test_the_script_environment_adds_only_studio_to_the_one_marimo_starts_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declaration: str, studio: str
+) -> None:
+    monkeypatch.delenv(SANDBOX_ENV, raising=False)
+    monkeypatch.setattr(environment_module.shutil, "which", lambda _: "/usr/bin/uv")
+    monkeypatch.setattr(environment_module, "package_source_root", lambda: None)
+    monkeypatch.setattr(environment_module, "invoking_studio", lambda: None)
+    (tmp_path / "pyproject.toml").write_text(
+        f'[project]\nname = "analysis"\nversion = "0.1"\n{declaration}\n',
+        encoding="utf-8",
+    )
+    notebook = _script(
+        tmp_path,
+        '["marimo==0.26.0", "pandas"]',
+        '#\n# [tool.uv]\n# index-url = "https://pypi.example/simple"\n',
+    )
+    marimo = marimo_command(None, notebook)
+
+    script = script_environment(_Target(tmp_path, notebook))
+    assert script is not None
+    command = environment_command(script, ["marimo-studio", "doctor"])
+
+    assert command == [
+        *marimo[: marimo.index("--")],
+        *("--with", studio, "--", "marimo-studio", "doctor"),
+    ]
 
 
 @pytest.mark.parametrize(

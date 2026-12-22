@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import json
+import os
 import subprocess
+import sysconfig
 from dataclasses import dataclass
 from importlib.metadata import requires, version
 from itertools import pairwise
@@ -13,6 +16,7 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 from marimo_studio._cli.environment import (
+    SANDBOX_ENV,
     _notebook_environment_flags,
     environment_command,
 )
@@ -347,6 +351,63 @@ project-demo = { path = "./project-demo" }
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "project-source:notebook-source"
+
+
+@pytest.mark.native_process
+def test_the_dependency_check_misses_what_only_the_project_installs(
+    tmp_path: Path,
+) -> None:
+    package = tmp_path / "project-demo"
+    (package / "src" / "project_demo").mkdir(parents=True)
+    (package / "pyproject.toml").write_text(
+        '[project]\nname = "project-demo"\nversion = "1.0.0"\n', encoding="utf-8"
+    )
+    (package / "src" / "project_demo" / "__init__.py").touch()
+    (tmp_path / "pyproject.toml").write_text(
+        """\
+[project]
+name = "analysis"
+version = "0.0.1"
+dependencies = ["marimo", "project-demo"]
+
+[tool.uv.sources]
+project-demo = { path = "./project-demo" }
+""",
+        encoding="utf-8",
+    )
+    notebook = tmp_path / "analysis.py"
+    notebook.write_text(
+        script_metadata('dependencies = ["marimo"]\n')
+        + "import marimo\nimport project_demo\n",
+        encoding="utf-8",
+    )
+    environment = {
+        name: value for name, value in os.environ.items() if name != SANDBOX_ENV
+    }
+
+    result = subprocess.run(
+        [
+            str(Path(sysconfig.get_path("scripts")) / "marimo-studio"),
+            *("doctor", "--dependencies", "--target", str(notebook), "--json"),
+        ],
+        env=environment,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+
+    assert result.returncode == 1, result.stderr
+    report = json.loads(result.stdout)
+    assert report["environment"] == "script"
+    assert {module["module"]: module["available"] for module in report["imports"]} == {
+        "marimo": True,
+        "project_demo": False,
+    }
+    assert {issue["code"] for issue in report["issues"]} == {
+        "metadata-drift",
+        "missing-import",
+    }
 
 
 def test_inline_environment_preserves_the_notebook_studio_source(

@@ -530,12 +530,14 @@ marimo-studio doctor --dependencies [--target PATH] [--studio declared|invoked] 
 Checks installed view providers and tool availability, or compares declared and
 installed Python dependencies when `--dependencies` is passed.
 
-`--dependencies` checks the environment that runs the notebook's kernel.
-For a notebook whose PEP 723 script block lists dependencies, Studio reruns
-the check through uv in the environment it builds from that block. For
-other notebooks it checks the Python that runs Studio. The JSON report's
-`environment` is `script` or `current`, and `missing-distribution` and
-`missing-import` issues carry a `hint` for that environment.
+`--dependencies` checks the environment in which `open` starts the
+notebook's kernel (see [Shared options](#shared-options)). For a notebook
+whose PEP 723 script block lists `marimo`, Studio reruns the check through
+uv in the environment it builds from that block. Packages that only the uv
+project around the notebook declares are missing there, as they are for the
+kernel. For other notebooks it checks the Python that runs Studio. The JSON
+report's `environment` is `script` or `current`, and `missing-distribution`
+and `missing-import` issues carry a `hint` for that environment.
 
 | Argument / Option | Type / Default | Behavior                                                                                    |
 | ----------------- | -------------- | ------------------------------------------------------------------------------------------- |

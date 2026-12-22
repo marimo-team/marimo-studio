@@ -227,6 +227,14 @@ class _ProviderEnvironmentTarget:
     provider_ids: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class _ScriptEnvironmentTarget:
+    root: Path
+    notebook: Path
+    flags: tuple[str, ...]
+    """The `uv run` flags that build the environment marimo starts in."""
+
+
 def include_provider_ids(
     target: EnvironmentTarget,
     provider_ids: tuple[str, ...],
@@ -879,14 +887,19 @@ def environment_command(
     """Build the uv command for a notebook environment.
 
     ``uv`` is the executable that starts the command. The default spells the
-    command a person runs.
+    command a person runs. For a target from ``script_environment``, the
+    environment is the one marimo starts in, with the declared Studio and the
+    views' providers added to run the command.
     """
     command = [uv, "run"]
     if quiet:
         command.append("--quiet")
     root = environment_root(target)
     project_metadata = _project_metadata(root)
-    compose_project = _declares_project_environment(project_metadata)
+    declares_project = _declares_project_environment(project_metadata)
+    compose_project = declares_project and not isinstance(
+        target, _ScriptEnvironmentTarget
+    )
     if compose_project:
         command.extend(["--project", str(root)])
         if (root / "uv.lock").is_file():
@@ -901,21 +914,28 @@ def environment_command(
         providers = {}
     bootstrap = _bootstrap_requirements(
         target,
-        project_metadata=project_metadata if compose_project else None,
+        project_metadata=project_metadata if declares_project else None,
+        project_root=root,
         providers=providers,
     )
     launch_requirements = bootstrap.launch_requirements
     marker_environment = bootstrap.marker_environment
     documents = (_read_target_notebook_metadata(target.notebook) or {},)
-    if compose_project:
+    if declares_project:
         assert project_metadata is not None
         documents += (project_metadata,)
-    flags = _notebook_environment_flags(
-        target.notebook,
-        launch_requirements,
-        compose_project=compose_project,
-        marker_environment=marker_environment,
-    )
+    if isinstance(target, _ScriptEnvironmentTarget):
+        flags = [*target.flags]
+        for value in launch_requirements:
+            pinned = _source_pinned(value, bootstrap.sources) or value
+            flags.extend(["--with", _with_requirement(pinned)])
+    else:
+        flags = _notebook_environment_flags(
+            target.notebook,
+            launch_requirements,
+            compose_project=compose_project,
+            marker_environment=marker_environment,
+        )
     if marker_environment is not None:
         while "--python" in flags:
             index = flags.index("--python")
@@ -1234,23 +1254,28 @@ def script_dependencies(notebook: Path) -> tuple[str, ...] | None:
     return tuple(str(value) for value in values)
 
 
-def script_environment_required(target: EnvironmentTarget) -> bool:
-    """Whether a command that inspects the notebook's packages must re-enter
-    the environment uv builds from its PEP 723 script block, the one that
-    runs its kernel."""
+def script_environment(target: EnvironmentTarget) -> EnvironmentTarget | None:
+    """The target for a command that inspects the packages of the notebook's
+    kernel, or None when the command runs in place.
+
+    It selects the environment `script_marimo_command` starts marimo in,
+    which leaves out the uv project around the notebook.
+    """
     if (
         os.environ.get(SANDBOX_ENV) == "1"
         or invoked_studio_selected()
         or _runs_in_pixi_workspace(target)
     ):
-        return False
-    return script_dependencies(target.notebook) is not None
+        return None
+    flags = _script_flags(target.notebook)
+    if flags is None:
+        return None
+    return _ScriptEnvironmentTarget(target.root, target.notebook, flags)
 
 
-def script_marimo_command(notebook: Path) -> tuple[str, ...] | None:
-    """The command that runs marimo in the environment the notebook's PEP 723
-    script block declares, or None when the block lists no marimo or uv is
-    missing.
+def _script_flags(notebook: Path) -> tuple[str, ...] | None:
+    """The `uv run` flags for the environment the notebook's PEP 723 script
+    block declares, or None when the block lists no marimo or uv is missing.
 
     The environment holds the block's dependencies with its
     `[tool.uv.sources]` applied, under its `requires-python` and indexes.
@@ -1275,7 +1300,15 @@ def script_marimo_command(notebook: Path) -> tuple[str, ...] | None:
     if isinstance(python, str):
         flags.extend(["--python", python])
     flags.extend(_index_flags(project))
-    return ("uv", "run", *flags, "--", "marimo")
+    return tuple(flags)
+
+
+def script_marimo_command(notebook: Path) -> tuple[str, ...] | None:
+    """The command that runs marimo in the environment the notebook's PEP 723
+    script block declares, or None when the block lists no marimo or uv is
+    missing."""
+    flags = _script_flags(notebook)
+    return None if flags is None else ("uv", "run", *flags, "--", "marimo")
 
 
 def marimo_command(given: tuple[str, ...] | None, notebook: Path) -> tuple[str, ...]:

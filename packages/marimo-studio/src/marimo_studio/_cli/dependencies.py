@@ -42,7 +42,7 @@ _MISSING_HINTS: Mapping[Environment, str] = {
     "script": "Add the package to the notebook's PEP 723 dependencies.",
     "current": (
         "Install the package in the environment that runs marimo, or list "
-        "the notebook's packages in a PEP 723 script block."
+        "marimo and the notebook's packages in a PEP 723 script block."
     ),
 }
 
@@ -315,13 +315,22 @@ def diagnose_dependencies(
             providers.append(requirement)
     declarations["providers"] = _requirements(providers)
     installed: dict[str, str | None] = {}
+    authored_requirements = (*declarations["project"], *declarations["notebook"])
+    # The script environment holds the notebook's own requirements. The
+    # project around it can still declare Studio and the views' providers.
+    script = environment == "script"
     authored = _installed_requirements(
-        (*declarations["project"], *declarations["notebook"]), issues, installed
+        declarations["notebook"] if script else authored_requirements,
+        issues,
+        installed,
+    )
+    declaring = (
+        _installed_requirements(authored_requirements, [], {}) if script else authored
     )
     for requirement in declarations["providers"]:
         name = canonicalize_name(requirement.name)
         extras = {canonicalize_name(extra) for extra in requirement.extras}
-        if name not in authored or not extras.issubset(authored[name]):
+        if name not in declaring or not extras.issubset(declaring[name]):
             issues.append(
                 DependencyIssue(
                     "undeclared-provider",
@@ -329,13 +338,28 @@ def diagnose_dependencies(
                 )
             )
     provided = _installed_requirements(declarations["providers"], issues, installed)
-    declared = (
-        set(authored)
-        | set(provided)
-        | {canonicalize_name(name) for name in conda_packages}
-    )
-    if isinstance(project, Mapping) and isinstance(project.get("name"), str):
-        declared.add(canonicalize_name(project["name"]))
+    if script:
+        # Studio and its providers run the check here and stay out of the
+        # kernel `open` starts.
+        declared = set(
+            _installed_requirements(
+                (
+                    requirement
+                    for requirement in declarations["notebook"]
+                    if canonicalize_name(requirement.name) != "marimo-studio"
+                ),
+                [],
+                {},
+            )
+        )
+    else:
+        declared = (
+            set(authored)
+            | set(provided)
+            | {canonicalize_name(name) for name in conda_packages}
+        )
+        if isinstance(project, Mapping) and isinstance(project.get("name"), str):
+            declared.add(canonicalize_name(project["name"]))
     imports = _import_resolutions(notebook, root, declared, issues)
     issues = [
         DependencyIssue(issue.code, issue.message, _MISSING_HINTS[environment])

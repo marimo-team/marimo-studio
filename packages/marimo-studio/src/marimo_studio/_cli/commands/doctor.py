@@ -19,7 +19,7 @@ from marimo_studio._cli.environment import (
     StudioRun,
     display_path,
     script_dependencies,
-    script_environment_required,
+    script_environment,
     studio_run,
 )
 from marimo_studio._cli.help import ColoredCommand
@@ -61,16 +61,16 @@ def doctor(
 
     Name a PROVIDER to check one provider. Pass --dependencies instead to
     compare a notebook's declared and installed dependencies. For a notebook
-    whose PEP 723 script block lists dependencies, Studio checks the
-    environment uv builds from that block, which runs the notebook's kernel.
+    whose PEP 723 script block lists marimo, Studio checks the environment
+    uv builds from that block, where `open` starts the notebook's kernel.
     Otherwise it checks the Python that runs Studio.
     """
     if dependencies:
         if provider is not None:
             raise click.UsageError("PROVIDER cannot be combined with --dependencies.")
         notebook = resolve_notebook(target)
-        environment = resolve_environment_target(target, notebook)
-        if script_environment_required(environment):
+        environment = script_environment(resolve_environment_target(target, notebook))
+        if environment is not None:
             raise click.exceptions.Exit(run_in_environment(environment, sys.argv[1:]))
         script = (
             os.environ.get(SANDBOX_ENV) == "1"
