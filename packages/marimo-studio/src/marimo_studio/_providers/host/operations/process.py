@@ -419,15 +419,16 @@ def _relay_activity(
         yield
         return
     stopped = threading.Event()
+    tree = FileTree(log.parent)
     read = 0
 
     def relay() -> None:
         nonlocal read
         try:
-            with log.open("rb") as stream:
+            # Provider code can write to the log or replace it, so each poll
+            # opens a regular file alone and reads a bounded tail of it.
+            with tree.open(log) as stream:
                 stream.seek(read)
-                # Provider code can write to the log, so each poll reads a
-                # bounded tail of it.
                 chunk = stream.read(_ACTIVITY_READ_LIMIT)
         except OSError:
             return

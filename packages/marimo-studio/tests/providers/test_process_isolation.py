@@ -781,6 +781,38 @@ def test_isolated_provider_rejects_fifo_response_within_deadline(
     assert completed.returncode == 0, completed.stderr
 
 
+class _FifoActivityProvider(ProviderStub):
+    def availability(self) -> ProviderAvailability:
+        os.mkfifo(Path(sys.argv[2]).with_name("activity"))
+        return ProviderAvailability(True)
+
+
+fifo_activity_provider = _FifoActivityProvider("test-process/fifo-activity", "default")
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs require POSIX")
+def test_isolated_provider_finishes_with_a_fifo_activity_log(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).parents[2]))
+    command = (
+        "from marimo_studio._processes.cancellation import "
+        "ProviderOperationControl, provider_cancellation; "
+        "from tests.providers.test_process_isolation import _registry; "
+        "registry = _registry('fifo-activity', 'fifo_activity_provider'); "
+        "provider = registry.get('test-process/fifo-activity')\n"
+        "with provider_cancellation(ProviderOperationControl()):\n"
+        "    result = provider.availability()\n"
+        "assert result.available, result.reason"
+    )
+    # Studio reads the log in this process, and an open that waits for a writer
+    # runs into the subprocess limit and fails the test.
+    completed = subprocess.run(
+        [sys.executable, "-c", command], capture_output=True, text=True, timeout=30
+    )
+    assert completed.returncode == 0, completed.stderr
+
+
 class _FifoStarterProvider(ProviderStub):
     def create(self, starter: ProviderStarter, context: StarterContext) -> StarterPlan:
         del starter, context
