@@ -8,7 +8,8 @@
  * endpoint's URL, so the dock works below any path prefix. `startDock`
  * asks the endpoint where Studio stands for the page's notebook and shows a
  * Studio rail beside the editor. The rail opens a resizable panel. The shell
- * supplies the panel's close button once it loads. A folder listing gets no dock.
+ * supplies the panel's close button while its document is loaded, and the dock
+ * supplies one otherwise. A folder listing gets no dock.
  *
  * The dock keeps to its own shadow root and follows marimo's color scheme,
  * which it also sends to the shell. One rule in marimo's document,
@@ -32,6 +33,7 @@ export type Answer = typeof Answer.Type;
 
 const decodeAnswer = Schema.decodeUnknownOption(Answer);
 const decodeShellReady = Schema.decodeUnknownOption(DockMessages.ShellReady);
+const decodeShellLeaving = Schema.decodeUnknownOption(DockMessages.ShellLeaving);
 const decodeClose = Schema.decodeUnknownOption(DockMessages.Close);
 
 export const Settings = Schema.Struct({ open: Schema.Boolean, width: Schema.Finite });
@@ -232,7 +234,8 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
   let studio: Answer = { state: "starting" };
   let settings = loadSettings();
   let frame: HTMLIFrameElement | null = null;
-  let shellReady = false;
+  /** The document in the frame that announced itself as the shell. */
+  let shell: number | null = null;
   let stopped = false;
   let theme = pageTheme();
 
@@ -241,7 +244,7 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
 
   const tellShellTheTheme = () => {
     const origin = shellOrigin();
-    if (!shellReady || !frame?.contentWindow || origin === null) {
+    if (shell === null || !frame?.contentWindow || origin === null) {
       return;
     }
     const message: typeof DockMessages.Theme.Type = { type: DockMessages.THEME, theme };
@@ -253,7 +256,7 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
     host.style.setProperty("color-scheme", theme);
     mark.src = options.marks[theme];
     toggle.dataset.state = studio.state;
-    toggle.hidden = settings.open && shellReady;
+    toggle.hidden = settings.open && shell !== null;
     toggle.setAttribute("aria-expanded", String(settings.open));
     label.textContent = settings.open ? "×" : labels[studio.state];
     toggle.setAttribute("aria-label", settings.open ? "Close Studio" : "Open Studio");
@@ -351,14 +354,21 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
   resize.addEventListener("pointerup", endResize);
   resize.addEventListener("pointercancel", endResize);
   const onMessage = (event: MessageEvent) => {
+    const leaving = decodeShellLeaving(event.data);
+    if (Option.isSome(leaving) && leaving.value.document === shell) {
+      shell = null;
+      render();
+      return;
+    }
     if (frame === null || event.source !== frame.contentWindow || event.origin !== shellOrigin()) {
       return;
     }
     if (settings.open && Option.isSome(decodeClose(event.data))) {
       setOpen(false);
     }
-    if (Option.isSome(decodeShellReady(event.data))) {
-      shellReady = true;
+    const ready = decodeShellReady(event.data);
+    if (Option.isSome(ready)) {
+      shell = ready.value.document;
       render();
       tellShellTheTheme();
     }

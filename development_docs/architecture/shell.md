@@ -93,7 +93,9 @@ The shell sends `SHELL_READY`. The dock answers with `THEME` and sends it
 again when marimo's color scheme changes. The shell then shows **Close
 Studio** in its toolbar. That button and Escape send `CLOSE` to the dock,
 which checks the frame's window and origin before returning focus to the
-rail. Until the shell loads, the dock supplies its own close button.
+rail. When the shell's document unloads it sends `SHELL_LEAVING`. The dock
+supplies its own close button until the shell loads, and again when the frame
+shows another document, such as a browser's network error page.
 
 When neither a view nor a Notebook pane is available, `Studio` explains
 what a view is and offers **Add view** in the panel. When a pane is

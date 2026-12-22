@@ -156,7 +156,10 @@ describe("dock", () => {
       type: string,
       origin: string,
       source: MessageEventSource | null = shell?.contentWindow ?? null,
-    ) => globalThis.dispatchEvent(new MessageEvent("message", { data: { type }, origin, source }));
+    ) =>
+      globalThis.dispatchEvent(
+        new MessageEvent("message", { data: { type, document: 1 }, origin, source }),
+      );
 
     send(DockMessages.SHELL_READY, SHELL_ORIGIN);
     expect(toggle.hidden).toBe(true);
@@ -169,6 +172,28 @@ describe("dock", () => {
     expect(root.activeElement).toBe(toggle);
     toggle.click();
     expect(frame(root)).toBe(shell);
+    expect(toggle.hidden).toBe(true);
+  });
+
+  test("the dock closes the panel itself once the shell's document left the frame", async () => {
+    start({ state: "ready", shell: SHELL });
+    const root = await shown();
+    const toggle = button(root, "Open Studio");
+    toggle.click();
+    // A message that arrives after its document unloaded has another source.
+    const send = (type: string, document: number, source: MessageEventSource | null = null) =>
+      globalThis.dispatchEvent(
+        new MessageEvent("message", { data: { type, document }, origin: SHELL_ORIGIN, source }),
+      );
+
+    send(DockMessages.SHELL_READY, 1, frame(root)?.contentWindow);
+    expect(toggle.hidden).toBe(true);
+    send(DockMessages.SHELL_LEAVING, 1);
+    expect(button(root, "Close Studio").hidden).toBe(false);
+
+    send(DockMessages.SHELL_READY, 2, frame(root)?.contentWindow);
+    send(DockMessages.SHELL_READY, 3, frame(root)?.contentWindow);
+    send(DockMessages.SHELL_LEAVING, 2);
     expect(toggle.hidden).toBe(true);
   });
 });
@@ -190,7 +215,7 @@ describe("theme", () => {
     const post = vi.spyOn(window, "postMessage");
     globalThis.dispatchEvent(
       new MessageEvent("message", {
-        data: { type: DockMessages.SHELL_READY },
+        data: { type: DockMessages.SHELL_READY, document: 1 },
         origin: SHELL_ORIGIN,
         source: window,
       }),

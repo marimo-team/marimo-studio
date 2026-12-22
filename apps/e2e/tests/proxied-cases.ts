@@ -108,4 +108,23 @@ export const proxiedCases = (framed: boolean) => {
     expect(saved).toContain('default = "report"');
     await expect(shell.getByLabel("Switch view: report")).toBeVisible();
   });
+
+  test("the panel can be closed when its shell cannot load again", async ({ page, proxied }) => {
+    await editorPage(page, framed ? proxied.framing : proxied.editor);
+    const editor = framed ? page.frameLocator('iframe[title="Notebook editor"]') : page;
+    const dock = editor.locator("marimo-studio-dock");
+    const shell = editor.frameLocator(SHELL);
+    await expect(shell.getByRole("button", { name: "Close Studio" })).toBeVisible({
+      timeout: 60_000,
+    });
+    const own = dock.locator("button[aria-controls='marimo-studio-panel']");
+    await expect(own).toBeHidden();
+
+    await page.route("**/_studio/s/*/", (route) => route.abort());
+    await shell.locator("body").evaluate(() => location.reload());
+
+    await expect(own).toHaveAccessibleName("Close Studio");
+    await own.click();
+    await expect(own).toHaveAccessibleName("Open Studio");
+  });
 };

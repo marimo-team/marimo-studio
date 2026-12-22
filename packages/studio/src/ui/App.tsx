@@ -38,12 +38,29 @@ const useDock = (): StudioTheme | null => {
     };
     globalThis.addEventListener("message", follow);
     if (parent !== globalThis.window) {
-      const ready: typeof DockMessages.ShellReady.Type = { type: DockMessages.SHELL_READY };
+      const ready: typeof DockMessages.ShellReady.Type = {
+        type: DockMessages.SHELL_READY,
+        document: globalThis.performance.timeOrigin,
+      };
       // The shell's frame ancestors are only Studio's own pages and marimo's
       // editor, and the message carries nothing else.
       parent.postMessage(ready, "*");
     }
     return () => globalThis.removeEventListener("message", follow);
+  }, []);
+  useEffect(() => {
+    const leave = (event: PageTransitionEvent) => {
+      // A browser that keeps the editor's page for Back keeps its shell too.
+      if (!event.persisted && globalThis.parent !== globalThis.window) {
+        const leaving: typeof DockMessages.ShellLeaving.Type = {
+          type: DockMessages.SHELL_LEAVING,
+          document: globalThis.performance.timeOrigin,
+        };
+        globalThis.parent.postMessage(leaving, "*");
+      }
+    };
+    globalThis.addEventListener("pagehide", leave);
+    return () => globalThis.removeEventListener("pagehide", leave);
   }, []);
   useEffect(() => {
     if (theme === null) {
