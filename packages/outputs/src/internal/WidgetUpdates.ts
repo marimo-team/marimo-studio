@@ -63,6 +63,9 @@ const Tracked = Schema.Union([
 ]);
 const decodeTracked = Schema.decodeUnknownOption(Tracked);
 
+/** How a widget's state names another model: anywidget's reference, and the one ipywidgets writes. */
+const REFERENCE = /"(?:anywidget:|IPY_MODEL_)([^"\\]+)"/g;
+
 /** One field's part of a model patch: its state member and the buffers inside it. */
 interface Part {
   readonly state: Readonly<Record<string, Json>>;
@@ -287,6 +290,21 @@ export class WidgetUpdates {
       this.#models.set(id, fields);
     }
     return fields;
+  }
+
+  /** Whether the page holds the state of the open model `id`. */
+  holds(id: string): boolean {
+    return this.#opened.has(id);
+  }
+
+  /** Whether `message` gives a model a state that names a model the page holds no state of. */
+  lacks(message: Notification): boolean {
+    const tracked = Option.getOrUndefined(decodeTracked(message));
+    if (tracked?.op !== "model-lifecycle" || tracked.message.method === "close") {
+      return false;
+    }
+    const state = JSON.stringify(tracked.message.state);
+    return Array.from(state.matchAll(REFERENCE)).some(([, id = ""]) => !this.#opened.has(id));
   }
 
   /** The values and open models a newly mounted renderer should show. */

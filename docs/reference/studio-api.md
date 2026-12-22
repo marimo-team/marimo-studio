@@ -197,8 +197,8 @@ notebook event stream as `custom` events of type `studio.widget-message`
 for clients permitted either widget operation. A view's read and messages
 cover the controls and widget models its page shows, and a view with `edit` or
 `execute` gets all of them. The runtime opens a widget model before the output
-that shows it, so read the state again when an output shows a model you do not
-hold.
+that shows it, so read the state again when an output, or another model's
+state, names a model you do not hold.
 
 Both operations answer `409 no-runtime` when no runtime is active, `404` for an
 unknown notebook, `501` when unoffered, and `403` when denied.
