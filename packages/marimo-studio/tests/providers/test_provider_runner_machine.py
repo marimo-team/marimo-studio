@@ -3,7 +3,8 @@
 Each rule runs one command, a download or a build command, that takes a drawn
 time on a fake clock. The model charges it to its budget and predicts whether
 it completes, hits its own limit, or runs its budget out, which ends the
-request. A second caller tries to start a command while another one runs.
+request. A second caller tries to start a command while another one runs, and
+while a download reports that it starts or ends.
 The operation's observer sees `downloading` while a download runs and the
 final activity once a budget runs out.
 """
@@ -11,6 +12,7 @@ final activity once a budget runs out.
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -83,8 +85,9 @@ class ProviderRequest(RuleBasedStateMachine):
         self.seen: list[ProviderActivity] = []
         with observe_provider_activity(self.seen.append):
             self.control = ProviderOperationControl()
+        self.before_report: Callable[[], None] | None = None
         self.runner = create_provider_runner(
-            _ROOT, self.control.cancellation, BUDGET, report=self.control.report
+            _ROOT, self.control.cancellation, BUDGET, report=self._report
         )
         self.remaining = {"building": BUDGET, "downloading": DOWNLOADS}
         self.ran_out: str | None = None
@@ -92,6 +95,11 @@ class ProviderRequest(RuleBasedStateMachine):
 
     def teardown(self) -> None:
         self.patch.undo()
+
+    def _report(self, activity: ProviderActivity) -> None:
+        if self.before_report is not None:
+            self.before_report()
+        self.control.report(activity)
 
     def _run(self, downloads: bool, command: str, timeout: float | None) -> object:
         try:
@@ -151,6 +159,28 @@ class ProviderRequest(RuleBasedStateMachine):
         self.run(
             downloads, self.remaining["downloading" if downloads else "building"], None
         )
+
+    @rule(duration=_seconds(0, 700), second=_seconds(0, 700))
+    def run_while_a_download_reports(self, duration: float, second: float) -> None:
+        """Start a build command each time a download is about to report."""
+        outcomes: list[object] = []
+
+        def start_second() -> None:
+            caller = threading.Thread(
+                target=lambda: outcomes.append(self._run(False, repr(second), None))
+            )
+            caller.start()
+            caller.join(5)
+            assert not caller.is_alive()
+
+        self.before_report = start_second
+        try:
+            self.run(True, duration, None)
+        finally:
+            self.before_report = None
+        for outcome in outcomes:
+            assert isinstance(outcome, ProviderCommandError)
+            assert "one at a time" in str(outcome)
 
     @rule()
     def run_while_another_runs(self) -> None:
