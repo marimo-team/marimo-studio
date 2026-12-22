@@ -190,14 +190,17 @@ class _PosixProcessOwner(_ProcessOwnerBase):
             return False
 
     def _terminate_process_group(self, process: subprocess.Popen[bytes]) -> None:
+        # The leader stays unreaped throughout, so it proves the forced signal's
+        # target even when the members left cleared their environment.
         if not self._signal_process_group(process, signal.SIGTERM):
             return
-        if _wait_for_process_group_exit(process, TERMINATION_TIMEOUT):
-            return
+        _wait_for_process_group_exit(process.pid, TERMINATION_TIMEOUT)
+        # A member that forks and exits while the wait lists processes can hide
+        # its child from the listing. The kernel signals the whole group at once.
         if not self._signal_process_group(process, _FORCED_SIGNAL):
             return
         if not _wait_for_process_group_exit(
-            process,
+            process.pid,
             TERMINATION_TIMEOUT,
         ) and self.owns_process_group(process.pid):
             raise OSError(
@@ -215,14 +218,13 @@ class _PosixProcessOwner(_ProcessOwnerBase):
             _KILL_PROCESS_GROUP(process.pid, requested_signal)
         except ProcessLookupError:
             return False
-        except OSError as error:
-            if _process_group_disappeared(process):
-                return False
-            if _wait_for_process_group_exit(process, TERMINATION_TIMEOUT):
+        except OSError:
+            # Darwin refuses to signal a group whose members have all exited.
+            if _wait_for_process_group_exit(process.pid, TERMINATION_TIMEOUT):
                 return False
             if not self.owns_process_group(process.pid):
                 return False
-            raise error
+            raise
         return True
 
     def _terminate_detached_processes(self) -> None:
@@ -492,87 +494,39 @@ def _live_process_group_members(psutil: Any, group: int) -> list[Any] | None:
     return sorted(members, key=lambda process: process.pid)
 
 
-def _process_group_disappeared(process: subprocess.Popen[bytes]) -> bool:
-    if _KILL_PROCESS_GROUP is None:
-        return True
-    try:
-        _KILL_PROCESS_GROUP(process.pid, 0)
-    except ProcessLookupError:
-        return True
-    except PermissionError:
-        return _process_group_has_live_members(process.pid) is False
-    except OSError:
-        return False
-    return _process_group_has_live_members(process.pid) is False
+def _process_group_has_live_members(group: int) -> bool:
+    """Return whether a process of ``group`` still runs.
 
+    An unreaped leader keeps a signal probe of its group succeeding, so this
+    asks the kernel for each process's group ID, and reads the state of the
+    group's own members alone.
+    """
+    import psutil
 
-def _process_group_has_live_members(group: int) -> bool | None:
-    """Inspect a POSIX group after Darwin reports EPERM for a zombie leader."""
-    try:
-        result = subprocess.run(
-            ["ps", "-axo", "pgid=,stat="],
-            check=False,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=TERMINATION_TIMEOUT,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if result.returncode != 0:
-        return None
-    for line in result.stdout.splitlines():
-        fields = line.split(maxsplit=1)
-        if len(fields) != 2:
-            continue
+    for pid in psutil.pids():
         try:
-            process_group = int(fields[0])
-        except ValueError:
-            continue
-        if process_group == group and not fields[1].startswith("Z"):
+            if os.getpgid(pid) != group:
+                continue
+            if psutil.Process(pid).status() != psutil.STATUS_ZOMBIE:
+                return True
+        except psutil.AccessDenied:
             return True
+        except (OSError, psutil.NoSuchProcess):
+            continue
     return False
 
 
-def _wait_for_process_group_exit(
-    process: subprocess.Popen[bytes],
-    timeout: float,
-) -> bool:
-    """Wait until no process of ``process``'s group runs.
-
-    The leader is reaped once it exits. Its group ID then stays assigned only
-    while another member exists, so a signal probe answers for the whole group
-    without listing processes. Members that exited and wait for a parent to
-    reap them keep the probe succeeding, so ``ps`` decides that case at
-    growing intervals. Darwin answers the probe with ``EPERM`` for such
-    members, and ``ps`` decides at once.
-    """
-    if _KILL_PROCESS_GROUP is None:
-        return process.poll() is not None
+def _wait_for_process_group_exit(group: int, timeout: float) -> bool:
+    """Wait until no process of ``group`` runs, and leave its leader unreaped."""
     deadline = time.monotonic() + timeout
-    probes = 0
-    while True:
-        if process.poll() is not None:
-            probes += 1
-            try:
-                _KILL_PROCESS_GROUP(process.pid, 0)
-            except ProcessLookupError:
-                return True
-            except PermissionError:
-                if _process_group_has_live_members(process.pid) is False:
-                    return True
-            else:
-                if (
-                    probes >= 4
-                    and probes & (probes - 1) == 0
-                    and _process_group_has_live_members(process.pid) is False
-                ):
-                    return True
+    interval = 0.01
+    while _process_group_has_live_members(group):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            return _process_group_has_live_members(process.pid) is False
-        time.sleep(min(0.01, remaining))
+            return False
+        time.sleep(min(interval, remaining))
+        interval = min(2 * interval, 0.1)
+    return True
 
 
 def _terminate_windows_process_tree(process: subprocess.Popen[bytes]) -> None:
