@@ -24,8 +24,9 @@ their freshness. Content reaches it only as the grant names it:
   describe the source.
 - A `project` carries no `root` and a `notebook` no `path`.
 - A widget message reaches the client only for a control or widget model
-  that the output of a shown cell renders, or that the control of a variable
-  an export sets (`Values.roots`) renders, and for the removal of a shown
+  that the output of a shown cell renders, that the control of a variable an
+  export sets (`Values.roots`) renders, or, for a client that may read it,
+  that the notebook's Lens dock renders, and for the removal of a shown
   cell's controls. A function call's result reaches only a client that may
   call one. `widget_state` cuts a widget state read the same way.
 
@@ -76,6 +77,12 @@ class AnsweredWidgets:
     finds each one by reading its variable as HTML, and then looks up the
     `object-id` that HTML names in the widget state. So a control's own HTML
     names the widgets the export reads, whatever else its cell renders.
+
+    A page mounts the notebook's Lens dock beside its cells. The output that
+    shows the Lens may belong to a cell the page does not show, or to Studio's
+    own scratch run, so the dock itself names the model the page follows. Its
+    `object-id` counts for nothing, because marimo gives the controls of every
+    scratch run the same ids.
     """
 
     def __init__(self) -> None:
@@ -95,12 +102,23 @@ class AnsweredWidgets:
             execution_id, widgets_of(media.mimetype, media.data)
         )
 
+    def lens(
+        self, notebook_id: protocol.NotebookId, media: protocol.Media | None
+    ) -> None:
+        self.of(notebook_id).lens = (
+            frozenset()
+            if media is None
+            else widgets_of(media.mimetype, media.data).models
+        )
 
-@dataclass(frozen=True)
+
+@dataclass
 class _NotebookAnswers:
-    """`controls` holds, by variable, the latest answer for each control."""
+    """`controls` holds, by variable, the latest answer for each control, and
+    `lens` the models of the latest Lens dock."""
 
     controls: dict[str, _Mounted] = field(default_factory=dict)
+    lens: frozenset[str] = frozenset()
 
 
 class Results:
@@ -195,8 +213,8 @@ class Results:
 
     def widgets(self, grant: Grant) -> Widgets | None:
         """The controls and widget models that outputs of the cells `grant`
-        shows render, and those of the controls an export sets, or None for a
-        whole grant."""
+        shows render, those of the controls an export sets, and the models of
+        a Lens dock `grant` may read, or None for a whole grant."""
         if grant.whole:
             return None
         shown = [
@@ -211,6 +229,8 @@ class Results:
             control = self._answered.controls.get(variable.name)
             if control is not None and control.execution_id == variable.execution_id:
                 shown.append(control.widgets)
+        if grant.allows(operations.LENS_READ):
+            shown.append(Widgets(models=self._answered.lens))
         return Widgets.all(shown)
 
 

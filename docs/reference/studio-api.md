@@ -197,10 +197,11 @@ notebook event stream as `custom` events of type `studio.widget-message`
 for clients permitted either widget operation.
 
 A view's read and its widget messages cover the controls and widget models
-that outputs of the cells its page shows render. A runtime opens a widget
-model before the output that renders it, so a client reads the state again
-when an output shows a model it does not hold. The result of a function call
-reaches views holding `studio.widget.send`.
+that outputs of the cells its page shows render, and with `studio.lens.read`
+the widget model of the Lens dock. A runtime opens a widget model before the
+output that renders it, so a client reads the state again when an output or the
+dock shows a model it does not hold. The result of a function call reaches
+views holding `studio.widget.send`.
 A view with `edit` or `execute` receives every control and message.
 
 Both operations answer `409 no-runtime` when no runtime is active, `404` for an

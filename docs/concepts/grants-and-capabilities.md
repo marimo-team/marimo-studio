@@ -72,15 +72,15 @@ tell whether they are current: each cell's id, name, settings, and version,
 the document order, the runtime, runs, executions, and each variable's name
 and revision. Content reaches the page only as the grant names it:
 
-| Content                                                        | Reaches the page                                                                                                                                                                                 |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A cell's output, console, `input()` prompts, and error message | When a `<marimo-cell>` host on the page names the cell, or a host on the page picks its cell at runtime                                                                                          |
-| Cell source, and tracebacks in errors and consoles             | With `code`                                                                                                                                                                                      |
-| Variable values                                                | Through `values`, for the values the view declares. Variable records carry no preview or type                                                                                                    |
-| Scratch runs and their results                                 | Never                                                                                                                                                                                            |
-| A control's value, its widget model, and messages to it        | When the output of a cell the page shows renders the control, and in an export the controls its `states.yaml` sets, without the other widgets of their cells. `controls` lets the page change it |
-| Custom events, such as an agent's messages                     | Never                                                                                                                                                                                            |
-| The notebook's path and the project's directory                | Never                                                                                                                                                                                            |
+| Content                                                        | Reaches the page                                                                                                                                                                                                                                   |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A cell's output, console, `input()` prompts, and error message | When a `<marimo-cell>` host on the page names the cell, or a host on the page picks its cell at runtime                                                                                                                                            |
+| Cell source, and tracebacks in errors and consoles             | With `code`                                                                                                                                                                                                                                        |
+| Variable values                                                | Through `values`, for the values the view declares. Variable records carry no preview or type                                                                                                                                                      |
+| Scratch runs and their results                                 | Never                                                                                                                                                                                                                                              |
+| A control's value, its widget model, and messages to it        | When the output of a cell the page shows renders the control, and in an export the controls its `states.yaml` sets, without the other widgets of their cells. `controls` lets the page change it, and follow the widget of the Lens dock it mounts |
+| Custom events, such as an agent's messages                     | Never                                                                                                                                                                                                                                              |
+| The notebook's path and the project's directory                | Never                                                                                                                                                                                                                                              |
 
 A view with `edit` or `execute` can change or run the notebook's code, so its
 page receives the notebook stream as marimo sends it. `marimo-studio serve`
@@ -92,8 +92,9 @@ clients attached to the notebook. A page with `controls` can set the value of
 a control it does not show if it knows the control's id, and receives the
 result of every widget function call. A widget model that only another
 widget model references, such as a child of an ipywidgets container, reaches
-the page only when the page's grant is whole. Keep a notebook whose names
-alone are private out of the pages you publish.
+the page only when the page's grant is whole. So does the state of a control
+that a page loads on demand, inside `mo.lazy` or a later page of a table. Keep
+a notebook whose names alone are private out of the pages you publish.
 
 When a cell the page shows fails, the page shows the exception's name and
 message, and its traceback only with `code`. The author reads the full

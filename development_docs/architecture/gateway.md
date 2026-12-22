@@ -151,7 +151,11 @@ the execution that was read still binds the variable. Other widgets of the same
 cell stay out of the recording.
 
 A grant with `controls` also holds `studio.lens.read`, the notebook's Lens
-dock. `grant_for` in `_delivery/published.py` builds a view's `Grant` from its artifact. `ViewOrigin` can cap
+dock, whose output can belong to a cell the page does not show or to Studio's
+own scratch run. The Lens route reports the dock the same way, and a client
+that may read it follows the widget model it mounts. The dock's `object-id`
+counts for nothing, since marimo gives the controls of every scratch run the
+same ids. `grant_for` in `_delivery/published.py` builds a view's `Grant` from its artifact. `ViewOrigin` can cap
 it with an operation set: export grants only reads, plus `studio.widget.send`
 when the view records states, and `serve` withholds `edit` and `execute`. The host surface
 grants every operation the gateway serves.

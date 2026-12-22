@@ -62,9 +62,9 @@ async def read_body(receive: Receive, *, limit: int) -> bytes:
 
 
 class Answered(Protocol):
-    """Where a handler reports an answer that shows a control outside a
+    """Where a handler reports an answer that shows a widget outside a
     cell's output, before it sends the answer. The gateway then lets the
-    clients whose grant covers the answer read that control's state."""
+    clients whose grant covers the answer read that widget's state."""
 
     def control(
         self,
@@ -77,6 +77,13 @@ class Answered(Protocol):
         to `variable`."""
         ...
 
+    def lens(
+        self, notebook_id: protocol.NotebookId, media: protocol.Media | None
+    ) -> None:
+        """A read answered `media` as the notebook's Lens dock, or None for no
+        open Lens."""
+        ...
+
 
 @dataclass(frozen=True)
 class Caller:
@@ -85,7 +92,7 @@ class Caller:
     `surface` names the surface that admitted the request, such as `host` or
     the view surface of `report`, so state a capability keeps for a client,
     such as a media handle, stays on that surface. `grant` is what the
-    surface's client may do. `answered` hears the controls an answer shows.
+    surface's client may do. `answered` hears the widgets an answer shows.
     """
 
     surface: str
