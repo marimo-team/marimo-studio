@@ -592,8 +592,44 @@ def test_a_build_compiles_once_from_cached_packages_within_the_build_budget(
     assert compiles == [(True, False)]
 
 
-def test_a_build_downloads_the_packages_it_lacks_under_the_download_limit(
-    tmp_path: Path, stand_in: None
+@pytest.mark.parametrize(
+    "error",
+    (
+        pytest.param(
+            "error: main.tex:4: ! LaTeX Error: File `siunitx.sty' not found.",
+            id="latex-package",
+        ),
+        pytest.param(
+            "error: main.tex:4: Package tikz Error: I did not find the tikz library "
+            "'mindmap'. I looked for files named tikzlibrarymindmap.code.tex and "
+            "pgflibrarymindmap.code.tex, but neither could be found in the current "
+            "texmf trees..\n\nSee the tikz package documentation for explanation.",
+            id="tikz-library",
+        ),
+        pytest.param(
+            "error: main.tex:4: Package fontspec Error: The font "
+            '"texgyrepagella-regular" cannot be found.',
+            id="fontspec-font",
+        ),
+        pytest.param(
+            "error: main.tex:4: Package Listings Error: Couldn't load requested "
+            "language.",
+            id="listings-language",
+        ),
+        pytest.param(
+            "error: main.tex:4: LaTeX3 Error: The key "
+            "'polyglossia/hungarian/hyphenmins' requires a value.",
+            id="polyglossia-language",
+        ),
+        pytest.param(
+            "error: the XeTeX engine had an unrecoverable error\n"
+            'caused by: failed to open input file "tcbbreakable.code.tex"',
+            id="input-primitive",
+        ),
+    ),
+)
+def test_a_build_downloads_the_files_it_lacks_under_the_download_limit(
+    tmp_path: Path, stand_in: None, error: str
 ) -> None:
     project = _project(tmp_path)
     compiles: list[tuple[bool, bool]] = []
@@ -603,11 +639,7 @@ def test_a_build_downloads_the_packages_it_lacks_under_the_download_limit(
             cached_only = "--only-cached" in command
             compiles.append((cached_only, downloads))
             self.result = (
-                ProviderCommandResult(
-                    1,
-                    "",
-                    "error: main.tex:4: ! LaTeX Error: File `siunitx.sty' not found.",
-                )
+                ProviderCommandResult(1, "", error)
                 if cached_only
                 else ProviderCommandResult(0, "", "")
             )
@@ -619,7 +651,16 @@ def test_a_build_downloads_the_packages_it_lacks_under_the_download_limit(
     assert compiles == [(True, False), (False, True)]
 
 
-def test_an_error_in_the_document_compiles_once(tmp_path: Path, stand_in: None) -> None:
+@pytest.mark.parametrize(
+    "message",
+    (
+        "Undefined control sequence",
+        "! LaTeX Error: \\begin{itemize} on input line 5 ended by \\end{document}.",
+    ),
+)
+def test_an_error_in_the_document_compiles_once(
+    tmp_path: Path, stand_in: None, message: str
+) -> None:
     project = _project(tmp_path)
     compiles: list[bool] = []
 
@@ -631,7 +672,7 @@ def test_an_error_in_the_document_compiles_once(tmp_path: Path, stand_in: None) 
     result = _build(
         project,
         tmp_path / "staging",
-        Recording(1, "error: main.tex:7: Undefined control sequence"),
+        Recording(1, f"error: main.tex:7: {message}"),
     )
 
     assert result.document is None

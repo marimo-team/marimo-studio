@@ -84,6 +84,10 @@ _GENERIC = re.compile(
     r"^(?:something bad happened inside \S+|the \S+ engine had an unrecoverable error"
     r"|halted on potentially-recoverable error as specified)"
 )
+# Errors that can come from a file the cache lacks. TeX and LaTeX say "not
+# found". A package reports a missing library, font, or language in its own
+# words, or fails later on what the file would have defined.
+_MISSING_FILE = re.compile(r"not found|\b(?:(?:Package|Class) \S+|LaTeX3) Error:")
 _BAD_BOX = re.compile(r"^(?:Overfull|Underfull) \\[hv]box")
 _OVERFULL = re.compile(
     r"^Overfull \\[hv]box \((?P<amount>[0-9.]+)pt too (?:wide|high)\)"
@@ -479,7 +483,7 @@ def _read(path: Path) -> str:
 class CompiledLatex:
     """The PDF one compile wrote, its diagnostics, the sizes it measured, and
     the regions it located. `in_source` marks a compile that stopped at an
-    error in the project's own source, other than a file TeX could not find."""
+    error in the project's own source that no missing file can cause."""
 
     pdf: PurePosixPath | None
     diagnostics: tuple[ProjectDiagnostic, ...]
@@ -541,7 +545,7 @@ def compile_latex(
             {},
             in_source=first is not None
             and sources.resolve(first[1]) is not None
-            and "not found" not in first[3],
+            and _MISSING_FILE.search(first[3]) is None,
         )
     return CompiledLatex(
         PurePosixPath(pdf.name),
