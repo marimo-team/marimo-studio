@@ -14,6 +14,7 @@ from marimo_studio._cli.diagnostics import json_option, run_in_environment
 from marimo_studio._cli.environment import (
     EnvironmentTarget,
     provider_bootstrap_required,
+    studio_run,
 )
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.input import read_source_input
@@ -186,6 +187,9 @@ def write(
     notebook = resolve_notebook(target)
     document_path = source_path(path)
     environment = resolve_environment_target(target, notebook)
+    if document_path != VIEW_MANIFEST_PATH and studio_run(environment).switches:
+        # The declared Studio issued the generations, so it admits the write.
+        raise click.exceptions.Exit(run_in_environment(environment, sys.argv[1:]))
     admit_source_owner(
         notebook,
         view_name,

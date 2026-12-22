@@ -23,6 +23,7 @@ import marimo_studio._workspace.metadata as metadata_module
 from marimo_studio._cli.environment import SANDBOX_ENV
 from marimo_studio._cli.main import cli
 from marimo_studio._workspace.installation import InvokingDistribution
+from marimo_studio.errors import ReplacedConfigurationError
 
 from ..helpers import notebook_source, script_metadata
 from .commands_test_support import _run_cli
@@ -439,6 +440,98 @@ runtime = "wasm\"""",
     assert result.returncode == 0, result.stderr
     assert result.stderr.startswith("marimo-studio 0.1.0 runs this command")
     assert "replaced" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("configured_in", "target"),
+    [
+        ("notebook", "directory"),
+        ("notebook", "implicit"),
+        ("project", "directory"),
+        ("project", "implicit"),
+        ("project", "pyproject.toml"),
+    ],
+)
+def test_a_declared_studio_reads_the_settings_of_a_target_without_a_notebook_path(
+    tmp_path: Path, browser_assets: Path, configured_in: str, target: str
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    settings = 'default = "dashboard"\nruntime = "server"\n'
+    declaration = 'dependencies = ["marimo-studio==0.1.0"]\n'
+    if configured_in == "notebook":
+        _write_notebook(project, f"{declaration}\n[tool.marimo-studio]\n{settings}")
+    else:
+        (project / "analysis.py").write_text("import marimo\n", encoding="utf-8")
+        (project / "pyproject.toml").write_text(
+            f'[project]\nname = "analysis"\nversion = "0.1"\n{declaration}\n'
+            f'[tool.marimo-studio]\nnotebook = "analysis.py"\n{settings}',
+            encoding="utf-8",
+        )
+    selection = {
+        "directory": ["--target", str(project)],
+        "pyproject.toml": ["--target", str(project / "pyproject.toml")],
+        "implicit": [],
+    }[target]
+
+    result = _run_cli(
+        browser_assets,
+        "status",
+        *selection,
+        bootstrapped=False,
+        environment=_uv_environment(tmp_path, FAKE_STUDIO_EXIT="0"),
+        cwd=project,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.startswith("marimo-studio 0.1.0 runs this command")
+    child = _uv_calls(tmp_path)[-1]
+    assert child[child.index("--") + 1 :] == ["marimo-studio", "status", *selection]
+
+
+def test_a_declared_studio_admits_the_write_it_runs(
+    tmp_path: Path, browser_assets: Path
+) -> None:
+    notebook = _write_notebook(
+        tmp_path,
+        """\
+dependencies = ["marimo-studio==0.1.0"]
+
+[tool.marimo-studio]
+default = "dashboard"
+runtime = "server\"""",
+    )
+
+    result = _run_cli(
+        browser_assets,
+        *("view", "write", "dashboard", "index.html", "--target", str(notebook)),
+        *("--expected-revision", "revision", "--from", "-"),
+        *("--catalog-generation", "0" * 64, "--view-generation", "1" * 64),
+        bootstrapped=False,
+        environment=_uv_environment(tmp_path, FAKE_STUDIO_EXIT="0"),
+    )
+
+    assert result.returncode == 0, result.stderr
+    child = _uv_calls(tmp_path)[-1]
+    assert child[child.index("--") + 1 :][:3] == ["marimo-studio", "view", "write"]
+
+
+@pytest.mark.parametrize("target", ["directory", "pyproject.toml"])
+def test_the_invoked_studio_names_the_replaced_setting_of_a_project_target(
+    tmp_path: Path, target: str
+) -> None:
+    (tmp_path / "analysis.py").write_text("import marimo\n", encoding="utf-8")
+    manifest = tmp_path / "pyproject.toml"
+    manifest.write_text(
+        '[tool.marimo-studio]\nnotebook = "analysis.py"\nruntime = "server"\n',
+        encoding="utf-8",
+    )
+    selected = tmp_path if target == "directory" else manifest
+
+    result = CliRunner().invoke(cli, ["status", "--target", str(selected)])
+
+    assert isinstance(result.exception, ReplacedConfigurationError)
+    assert "runtime" in str(result.exception)
 
 
 # Stands in for a uv that is still preparing an environment. It takes a
