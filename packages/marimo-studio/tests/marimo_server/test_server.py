@@ -101,13 +101,14 @@ def test_the_editor_names_marimos_address_and_the_header_it_requires() -> None:
     [
         ("127.0.0.1", "", True),
         ("localhost", "", True),
-        ("::1", "", True),
+        ("::1", "", False),
+        ("127.0.0.2", "", False),
         ("127.0.0.1", "/notebooks", False),
         ("0.0.0.0", "", False),
         ("notebooks.example.com", "", False),
     ],
 )
-def test_studio_serves_on_the_editors_origin_unless_marimo_is_at_a_loopback_root(
+def test_studio_keeps_loopback_origins_where_its_dock_can_link_them(
     host: str, base: str, at_loopback: bool
 ) -> None:
     address = Editor(2718, base, host)

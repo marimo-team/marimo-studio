@@ -70,8 +70,9 @@ origin, and each view page names both the shell's and the editor's.
 
 Inside `marimo edit`, `open_dock` in `_marimo_server/compose.py` picks one of
 two layouts for every notebook of the server. Loopback origins, as above,
-when `Editor.at_loopback` holds: marimo listens on a loopback host with no
-base URL. Otherwise, or under `MARIMO_STUDIO_ORIGINS=editor`, the browser can
+when `Editor.at_loopback` holds: marimo listens at `localhost` or `127.0.0.1`,
+the names `loopback_name` links Studio's origins at, with no base URL.
+Otherwise, or under `MARIMO_STUDIO_ORIGINS=editor`, the browser can
 reach only marimo's address, and `compose_attached` takes an `EditorOrigin`.
 It binds no socket. `Gateway.mounted` returns a `Mounted` in `mounted.py`,
 which serves the shell through `Studio.answer_below` and every view through

@@ -15,14 +15,14 @@ These functions are the only places Studio reads marimo's application state.
 
 from __future__ import annotations
 
-import ipaddress
 import secrets
 from dataclasses import dataclass
 
 from starlette.applications import Starlette
 from starlette.types import Scope
 
-_LOOPBACK_NAMES = frozenset({"localhost"})
+from marimo_studio._gateway.origin import LOOPBACK_NAMES
+
 SKEW_HEADER = "Marimo-Server-Token"
 
 
@@ -47,10 +47,10 @@ class Editor:
 
     @property
     def at_loopback(self) -> bool:
-        """Whether browsers reach marimo at a loopback address and at the
-        root of its origin, where Studio's loopback origins are reachable
+        """Whether browsers reach marimo at one of `LOOPBACK_NAMES` and at
+        the root of its origin, where Studio's loopback origins are reachable
         beside it."""
-        return self.base == "" and _loopback(self.host)
+        return self.base == "" and self.host.lower() in LOOPBACK_NAMES
 
 
 def editor(app: Starlette) -> Editor | None:
@@ -115,13 +115,3 @@ def admitted(scope: Scope) -> bool:
     """
     scopes = getattr(scope.get("auth"), "scopes", ())
     return isinstance(scopes, (list, tuple, frozenset, set)) and "edit" in scopes
-
-
-def _loopback(host: str) -> bool:
-    name = host.strip("[]").lower()
-    if name in _LOOPBACK_NAMES:
-        return True
-    try:
-        return ipaddress.ip_address(name).is_loopback
-    except ValueError:
-        return False

@@ -49,7 +49,7 @@ Studio chooses one of two layouts when marimo's server starts:
 
 | marimo serves the editor                                         | Studio serves its pages on                                      |
 | ---------------------------------------------------------------- | --------------------------------------------------------------- |
-| At `localhost`, `127.0.0.1`, or `::1`, with no `--base-url`      | Loopback origins of its own, one per view and one for the shell |
+| At `localhost` or `127.0.0.1`, with no `--base-url`              | Loopback origins of its own, one per view and one for the shell |
 | At any other `--host`, below a `--base-url`, or behind `--proxy` | The editor's origin, below `_studio/`                           |
 
 Set `MARIMO_STUDIO_ORIGINS` to choose the layout yourself. Use `editor` when

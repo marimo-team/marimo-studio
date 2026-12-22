@@ -42,6 +42,9 @@ from marimo_studio._protocol import protocol
 
 _READS = frozenset({"GET", "HEAD"})
 LOOPBACK = "127.0.0.1"
+LOOPBACK_NAMES = frozenset({"localhost", LOOPBACK})
+"""The names a page around Studio's loopback origins can be reached at, so
+that `loopback_name` keeps it and the origins one site."""
 
 
 def loopback_name(scope: Scope) -> str:
