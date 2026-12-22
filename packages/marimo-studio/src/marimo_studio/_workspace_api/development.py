@@ -603,13 +603,13 @@ class Development:
         ):
             if narrowed and self._views.get(view.name) is view:
                 self.feed.publish([self._view_record(view)])
-            await anyio.to_thread.run_sync(lease.close)
+            await _close(lease)
             return
         view.lease = lease
         if self._views.get(view.name) is view:
             self.feed.publish([self._view_record(view)])
         if previous is not None:
-            await anyio.to_thread.run_sync(previous.close)
+            await _close(previous)
 
     # Retirement.
 
@@ -638,7 +638,7 @@ class Development:
                     await view.settled.wait()
                     lease, view.lease = view.lease, None
                     if lease is not None:
-                        await anyio.to_thread.run_sync(lease.close)
+                        await _close(lease)
             yield
         finally:
             self._retiring.discard(name)
@@ -675,7 +675,7 @@ class Development:
         await view.settled.wait()
         lease, view.lease = view.lease, None
         if lease is not None:
-            await anyio.to_thread.run_sync(lease.close)
+            await _close(lease)
 
     async def _release(self) -> None:
         with anyio.CancelScope(shield=True):
@@ -713,6 +713,13 @@ class Development:
                 sorted({path for plan in plans for path in plan.excluded}, key=str)
             ),
         )
+
+
+async def _close(lease: ArtifactLease) -> None:
+    """Close a lease that no view holds any more. A cancelled caller closes
+    it too, since nothing else would."""
+    with anyio.CancelScope(shield=True):
+        await anyio.to_thread.run_sync(lease.close)
 
 
 def _narrowing(lease: ArtifactLease | None, named: Named | None) -> Named | None:

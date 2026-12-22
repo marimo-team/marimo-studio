@@ -395,6 +395,45 @@ async def test_a_build_cancelled_by_a_failed_commit_leaves_no_running_build(
     assert [type(record.state) for record in snapshot] == states
 
 
+async def test_a_commit_that_interrupts_a_build_as_it_publishes_closes_its_leases(
+    development: Development,
+    notebook_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    build = development_module.build_view_project_sync
+    run = development_module.run_provider_operation
+    leases: list[ArtifactLease] = []
+    returned = anyio.Event()
+
+    def recorded(project: CatalogProject, *, profile: BuildProfile) -> ArtifactLease:
+        leases.append(build(project, profile=profile))
+        return leases[-1]
+
+    async def interrupted(operation: Any, **options: Any) -> Any:
+        built = await run(operation, **options)
+        returned.set()
+        # The commit cancels the build before the build takes its result.
+        with anyio.CancelScope(shield=True):
+            await anyio.wait_all_tasks_blocked()
+        return built
+
+    monkeypatch.setattr(development_module, "build_view_project_sync", recorded)
+    index = entry(notebook_path)
+    async with development.feed.subscribe(None, development.snapshot) as stream:
+        opening(stream)
+        edit(index, "<p>first-edit</p>")
+        await development.refresh()
+        await until(stream, build_completed("dashboard"))
+
+    monkeypatch.setattr(development_module, "run_provider_operation", interrupted)
+    edit(index, "<p>second-edit</p>")
+    development.request_build("dashboard")
+    with anyio.fail_after(30):
+        await returned.wait()
+        async with development.retiring("dashboard"):
+            assert [lease.closed for lease in leases] == [True, True]
+
+
 async def test_a_view_retires_after_the_catalog_reload_that_adds_it(
     development: Development,
     notebook_path: Path,
