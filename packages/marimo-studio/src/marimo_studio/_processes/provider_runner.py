@@ -54,9 +54,11 @@ class _SupervisedProviderRunner:
     """Run one request's commands one at a time within two time budgets.
 
     Commands marked as downloads share the download limit, and every other
-    command shares the build budget. `_state` is `idle` between commands,
-    names the budget of the command that runs, and ends in `exhausted` once a
-    budget runs out, after which every command fails with that budget's error.
+    command shares the build budget. `_state` is `idle` between commands and
+    names the budget of the command that runs until the command's activity is
+    reported, so the reports of two commands never interleave. It ends in
+    `exhausted` once a budget runs out, after which every command fails with
+    that budget's error.
     """
 
     def __init__(
@@ -163,13 +165,10 @@ class _SupervisedProviderRunner:
                 raise ProviderCommandError(
                     "Provider commands in one request run one at a time"
                 )
-            remaining = self._remaining[phase]
-            if remaining > 0:
-                self._state = phase
-            else:
-                self._exhaust(phase)
+            self._state = phase
+        remaining = self._remaining[phase]
         if remaining <= 0:
-            self._tell(_EXHAUSTED[phase])
+            self._finish(phase, 0.0, exhausted=True)
             raise _copy(self._exhausted)
         if phase == "downloading":
             self._tell("downloading")
@@ -178,22 +177,22 @@ class _SupervisedProviderRunner:
         return requested, False
 
     def _finish(self, phase: _Phase, elapsed: float, *, exhausted: bool) -> None:
-        with self._lock:
-            self._remaining[phase] = max(0.0, self._remaining[phase] - elapsed)
+        """Charge the command to `phase`, report its end, and leave `phase`."""
+        self._remaining[phase] = max(0.0, self._remaining[phase] - elapsed)
+        try:
             if exhausted:
-                self._exhaust(phase)
-            else:
-                self._state = "idle"
-        if exhausted:
-            self._tell(_EXHAUSTED[phase])
-        elif phase == "downloading":
-            self._tell("building")
-
-    def _exhaust(self, phase: _Phase) -> None:
-        self._state = "exhausted"
-        self._exhausted = ProviderCommandError(
-            _limit_message(phase, self._limits[phase]), timed_out=True
-        )
+                self._tell(_EXHAUSTED[phase])
+            elif phase == "downloading":
+                self._tell("building")
+        finally:
+            with self._lock:
+                if exhausted:
+                    self._state = "exhausted"
+                    self._exhausted = ProviderCommandError(
+                        _limit_message(phase, self._limits[phase]), timed_out=True
+                    )
+                else:
+                    self._state = "idle"
 
     def _tell(self, activity: ProviderActivity) -> None:
         if self._report is not None:
