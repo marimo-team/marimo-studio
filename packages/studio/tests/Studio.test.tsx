@@ -658,6 +658,64 @@ describe("builds", () => {
   });
 });
 
+describe("Studio on the origin of marimo's editor", () => {
+  const address = globalThis.location.href;
+  afterEach(() => globalThis.history.replaceState(null, "", address));
+
+  test("Preview opens a page error's place below the view's path token", async () => {
+    globalThis.history.replaceState(null, "", "/proxy/_studio/s/shell-token/");
+    const shell = await open({
+      views: [report],
+      documents: [
+        document({ id: "report/index.html", path: "index.html" }),
+        document({ id: "report/js/chart.js", path: "js/chart.js" }),
+      ],
+    });
+    await shell.run(
+      shell.server.answer(
+        { kind: "accept", body: { view: "report", url: "../../v/views-token/report/" } },
+        "view.launch",
+      ),
+    );
+    const frame = await screen.findByTitle<HTMLIFrameElement>("report view");
+    const root = `${globalThis.location.origin}/proxy/_studio/v/views-token/report/`;
+    expect(frame.src).toBe(root);
+    const post = (data: unknown) =>
+      fireEvent(
+        window,
+        new MessageEvent("message", {
+          source: frame.contentWindow,
+          origin: globalThis.location.origin,
+          data,
+        }),
+      );
+    post({ type: Entry.VIEW_SHOWN, view: report.name, revision: report.revision });
+    await waitFor(() => expect(screen.queryByText("Preparing preview")).toBeNull());
+    const raised = (url: string, line: number) => ({
+      code: "page-script-error",
+      message: `Error at line ${line}`,
+      severity: "error",
+      scope: "page",
+      location: { url, line, column: 7 },
+    });
+    post({
+      type: Entry.PAGE_DIAGNOSTICS,
+      revision: report.revision,
+      diagnostics: [
+        raised(root, 3),
+        raised(`${root}js/chart.js`, 4),
+        raised(`${globalThis.location.origin}/proxy/_studio/v/views-token/other/`, 5),
+      ],
+    });
+
+    const problems = await screen.findByRole("group", { name: "Page problems" });
+    const places = within(problems)
+      .getAllByRole("button", { name: / in Source$/ })
+      .map((button) => button.getAttribute("aria-label"));
+    expect(places).toEqual(["Open index.html:3:7 in Source", "Open js/chart.js:4:7 in Source"]);
+  });
+});
+
 /** The cursor's offset in the CodeMirror editor that holds `content`. */
 const cursorOf = (content: HTMLElement): number | undefined =>
   EditorView.findFromDOM(content)?.state.selection.main.head;

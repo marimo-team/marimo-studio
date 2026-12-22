@@ -143,7 +143,9 @@ const decodePageDiagnostics = Schema.decodeUnknownOption(
 /**
  * Where in view `view`'s source a page script raised an error: the path of
  * the page's URL below the view's root on the frame's origin. A URL that
- * names a folder names its `index.html`.
+ * names a folder names its `index.html`. `frame` is the launch link the
+ * frame opened: the launch page of an origin that serves the view at
+ * `/<view>/`, or, relative to the shell's document, the view's root itself.
  */
 const sourceOf = (
   location: Entry.PageDiagnostic["location"],
@@ -153,9 +155,11 @@ const sourceOf = (
   if (location === undefined || location.line < 1) {
     return null;
   }
-  const url = new URL(location.url, frame);
-  const root = `/${encodeURIComponent(view)}/`;
-  if (url.origin !== new URL(frame).origin || !url.pathname.startsWith(root)) {
+  const link = new URL(frame, document.baseURI);
+  const name = `/${encodeURIComponent(view)}/`;
+  const root = link.pathname.endsWith(name) ? link.pathname : name;
+  const url = new URL(location.url, link);
+  if (url.origin !== link.origin || !url.pathname.startsWith(root)) {
     return null;
   }
   const path = decodeURIComponent(url.pathname.slice(root.length));
