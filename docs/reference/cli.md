@@ -60,7 +60,9 @@ path, and `site targets` marks it as a gateway. When no running host serves
 the notebook, Studio starts one with `--marimo`. When several do, the
 command fails with `configuration-error` and a hint for each candidate.
 Select one with `--attach HOST_ID NOTEBOOK_ID`, using the IDs that
-[`site targets`](#site) lists. `--attach` never starts a host.
+[`site targets`](#site) lists. The command then uses the results of the
+notebook you name, whichever path its host lists it under, such as a path
+inside a container. `--attach` never starts a host.
 
 Without `--marimo`, Studio starts marimo in the notebook's own environment
 when the notebook's [PEP 723](https://peps.python.org/pep-0723/) script

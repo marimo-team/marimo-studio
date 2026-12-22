@@ -53,10 +53,12 @@ class Connections:
         self.closed = 0
 
     @asynccontextmanager
-    async def __call__(self, _path: Path) -> AsyncGenerator[UpstreamHost]:
+    async def __call__(
+        self, path: Path
+    ) -> AsyncGenerator[tuple[UpstreamHost, protocol.NotebookId | None]]:
         self.opened += 1
         try:
-            yield self.host
+            yield self.host, await self.host.resolve(path)
         finally:
             self.closed += 1
 

@@ -31,10 +31,12 @@ async def open_upstream(
     arguments: Sequence[str] = (),
     environment: Mapping[str, str] | None = None,
     target: tuple[str, str] | None = None,
-) -> AsyncGenerator[UpstreamHost]:
+) -> AsyncGenerator[tuple[UpstreamHost, protocol.NotebookId | None]]:
     """Attach to a host serving `notebook`, or start one in place.
 
-    `target`, a host id and a notebook id, attaches to that notebook and
+    Yields the host and the id of the notebook to use on it, which is None
+    when `notebook` is a folder. `target`, a host id and a notebook id,
+    attaches to that notebook, whatever path its host lists it under, and
     never starts a host. Raises `TargetError` when it is not running.
     """
     if target is not None:
@@ -43,8 +45,8 @@ async def open_upstream(
             host_id=target[0],
             notebook_id=target[1],
             environment=environment,
-        ) as (host, _notebook_id):
-            yield host
+        ) as selected:
+            yield selected
         return
     discovery = DiscoveryLocator(hosts_directory(environment))
     async with discovery.locate(notebook) as attached:
@@ -57,8 +59,8 @@ async def open_upstream(
         arguments=arguments,
         environment=environment,
         copy=False,
-    ) as (host, _ids):
-        yield host
+    ) as (host, ids):
+        yield host, ids[0] if notebook.is_file() and len(ids) == 1 else None
 
 
 @asynccontextmanager

@@ -24,6 +24,7 @@ from marimo_export.host import HostRecord
 
 from marimo_studio._composition import create_notebook_runner
 from marimo_studio._host.errors import Closed
+from marimo_studio._host.keys import RequestKey
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream import connection, discovery
 from marimo_studio._upstream.connection import open_upstream
@@ -111,7 +112,9 @@ def hosts(tmp_path: Path) -> Hosts:
     return Hosts(tmp_path / "small.py")
 
 
-async def located(records: Path, hosts: Hosts) -> UpstreamHost | None:
+async def located(
+    records: Path, hosts: Hosts
+) -> tuple[UpstreamHost, protocol.NotebookId] | None:
     async with DiscoveryLocator(records, connect=hosts).locate(hosts.notebook) as found:
         return found
 
@@ -138,7 +141,8 @@ async def test_a_host_that_does_not_serve_the_notebook_is_passed_over(
 
     async with locator.locate(hosts.notebook) as found:
         assert found is not None
-        assert await found.resolve(hosts.notebook) is not None
+        host, notebook_id = found
+        assert await host.resolve(hosts.notebook) == notebook_id
 
 
 async def test_no_host_serving_the_notebook_finds_nothing(
@@ -157,9 +161,10 @@ async def test_leaving_the_context_closes_the_attached_connection(
 
     found = await located(records, hosts)
 
-    assert isinstance(found, FakeHost)
+    assert found is not None
+    host, _notebook_id = found
     with pytest.raises(Closed):
-        await found.operations()
+        await host.operations()
 
 
 class Upstream:
@@ -297,7 +302,8 @@ async def test_a_host_whose_catalog_cannot_be_read_is_skipped(
 
     async with DiscoveryLocator(records, connect=upstream).locate(notebook) as found:
         assert found is not None
-        assert await found.resolve(notebook) is not None
+        host, _notebook_id = found
+        assert await host.resolve(notebook) is not None
 
     assert sorted(upstream.closed) == [1001, 1002]
 
@@ -840,10 +846,10 @@ async def test_open_upstream_attaches_the_target_it_is_given(
         command=("marimo",),
         environment=_environment(records),
         target=("b", "nb-same"),
-    ) as host:
+    ) as (host, notebook_id):
         attached = [opened.record.id for opened in shared.opened if opened.host is host]
 
-    assert attached == ["b"]
+    assert (attached, notebook_id) == (["b"], "nb-same")
     with pytest.raises(MissingTarget, match="c"):
         async with open_upstream(
             Path("/project/same.py"),
@@ -852,6 +858,35 @@ async def test_open_upstream_attaches_the_target_it_is_given(
             target=("c", "nb-same"),
         ):
             pytest.fail("a host that is not running was attached")
+
+
+@pytest.mark.parametrize("folder", ["/project", "/checkout"])
+async def test_a_runtime_command_runs_the_notebook_attach_names(
+    records: Path, monkeypatch: pytest.MonkeyPatch, folder: str
+) -> None:
+    _write_at(records, "a.json", "http://127.0.0.1:1001/api/marimo/v1")
+    shared = Shared({"a": ("first.py", "second.py")})
+    _connect_to(shared, monkeypatch)
+    ran: list[protocol.NotebookId] = []
+    run_notebook = FakeHost.run
+
+    async def run(
+        host: FakeHost,
+        notebook_id: protocol.NotebookId,
+        request: protocol.RunRequest,
+        key: RequestKey,
+    ) -> protocol.Run:
+        ran.append(notebook_id)
+        return await run_notebook(host, notebook_id, request, key)
+
+    monkeypatch.setattr(FakeHost, "run", run)
+    runner = create_notebook_runner(
+        ("marimo",), environment=_environment(records), target=("a", "nb-second")
+    )
+
+    await runner(Path(folder, "first.py"))
+
+    assert ran == ["nb-second"]
 
 
 async def test_a_runtime_command_names_the_attach_choices_of_an_ambiguous_path(

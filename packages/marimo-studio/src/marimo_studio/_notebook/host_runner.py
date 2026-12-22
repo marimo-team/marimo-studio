@@ -42,8 +42,12 @@ from marimo_studio.errors import (
     RuntimeTimeoutError,
 )
 
-Connect = Callable[[Path], AbstractAsyncContextManager[UpstreamHost]]
-"""Open a connection to a host that serves a notebook file. Leaving the
+Connect = Callable[
+    [Path],
+    AbstractAsyncContextManager[tuple[UpstreamHost, protocol.NotebookId | None]],
+]
+"""Open a connection to a host for a notebook file, with the id of the
+notebook to run there, or None when the host does not serve it. Leaving the
 context releases the connection and whatever was started for it."""
 
 ChooseReader = Callable[[UpstreamHost, frozenset[str]], ValueReader | None]
@@ -69,10 +73,12 @@ class HostNotebookRunner:
         timeout: float = RUNTIME_TIMEOUT,
     ) -> NotebookRun:
         try:
-            async with self._connect(path) as upstream:
+            async with self._connect(path) as (upstream, notebook_id):
+                if notebook_id is None:
+                    raise ConfigurationError(f"The marimo host does not serve {path}")
                 with anyio.move_on_after(timeout):
                     return await _Run(upstream, self._reader).run(
-                        path, tuple(dict.fromkeys(values))
+                        notebook_id, tuple(dict.fromkeys(values))
                     )
         except (HostError, msgspec.MsgspecError) as error:
             failure = ProtocolError(f"The marimo host failed: {error}")
@@ -91,10 +97,9 @@ class _Run:
         self._upstream = upstream
         self._reader = reader
 
-    async def run(self, path: Path, requests: tuple[ValueRequest, ...]) -> NotebookRun:
-        notebook_id = await self._upstream.resolve(path)
-        if notebook_id is None:
-            raise ConfigurationError(f"The marimo host does not serve {path}")
+    async def run(
+        self, notebook_id: protocol.NotebookId, requests: tuple[ValueRequest, ...]
+    ) -> NotebookRun:
         snapshot = await self._results(notebook_id)
         variables = {
             message.variable.name: message.variable

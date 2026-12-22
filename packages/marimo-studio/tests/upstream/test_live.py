@@ -108,9 +108,9 @@ class TestLiveMarimoHost(UpstreamHostContract):
     async def upstream(
         self, kit_host: KitHost, notebook: Path
     ) -> AsyncIterator[UpstreamHost]:
-        async with DiscoveryLocator(kit_host.records).locate(notebook) as host:
-            assert host is not None
-            yield host
+        async with DiscoveryLocator(kit_host.records).locate(notebook) as found:
+            assert found is not None
+            yield found[0]
         notebook_id = await kit_host.host.resolve(notebook)
         stop = Forward(
             "DELETE",
@@ -189,9 +189,10 @@ async def test_directory_host_reads_the_selected_notebooks_public_file(
 async def test_discovery_attaches_to_a_running_host(live: Live) -> None:
     async with (
         live.managed() as (started, _ids),
-        DiscoveryLocator(live.records).locate(live.notebook) as attached,
+        DiscoveryLocator(live.records).locate(live.notebook) as found,
     ):
-        assert attached is not None
+        assert found is not None
+        attached, _notebook_id = found
         assert isinstance(attached, MarimoHost)
         editor_access = attached.client.editor_access
         ids = (
@@ -236,7 +237,8 @@ async def test_open_upstream_starts_a_host_when_none_serves_the_notebook(
 ) -> None:
     async with open_upstream(
         live.notebook, command=MARIMO, environment=live.environment
-    ) as upstream:
+    ) as (upstream, notebook_id):
+        assert notebook_id == await upstream.resolve(live.notebook)
         assert isinstance(upstream, MarimoHost)
         editor_access = upstream.client.editor_access
 
@@ -248,9 +250,10 @@ async def test_open_upstream_attaches_to_a_host_that_serves_the_notebook(
 ) -> None:
     async with (
         live.managed(),
-        open_upstream(
-            live.notebook, command=MARIMO, environment=live.environment
-        ) as upstream,
+        open_upstream(live.notebook, command=MARIMO, environment=live.environment) as (
+            upstream,
+            _notebook_id,
+        ),
     ):
         assert isinstance(upstream, MarimoHost)
         editor_access = upstream.client.editor_access

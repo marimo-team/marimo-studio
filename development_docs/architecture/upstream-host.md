@@ -75,6 +75,8 @@ host that serves the author's notebook in place. The CLI's `--marimo` option
 sets the command, split as a shell string, and arguments after `--` go to
 `marimo edit`. Its `target`, from the CLI's `--attach HOST_ID NOTEBOOK_ID`,
 attaches to that notebook through `targets.attach` and never starts a host.
+It yields the notebook ID with the host, and `open`, runtime validation, and
+runtime inspection address the notebook by that ID, as site sources do.
 
 ### Addresses
 

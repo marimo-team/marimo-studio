@@ -29,6 +29,7 @@ import psutil
 from marimo_export.host import HostRecord, discover_hosts, hosts_directory
 
 from marimo_studio._host.errors import HostError
+from marimo_studio._protocol import protocol
 from marimo_studio._upstream.marimo import (
     MarimoHost,
     _same_file_key,
@@ -338,8 +339,11 @@ class DiscoveryLocator:
         return HostCatalog(record.id, record.name, record.url, host, targets)
 
     @asynccontextmanager
-    async def locate(self, notebook: Path) -> AsyncGenerator[UpstreamHost | None]:
-        """Yield the host serving `notebook`, or None when none does.
+    async def locate(
+        self, notebook: Path
+    ) -> AsyncGenerator[tuple[UpstreamHost, protocol.NotebookId] | None]:
+        """Yield the host serving `notebook` and the notebook's id there, or
+        None when no host does.
 
         Selection is the same as `targets.select`: a path served by several
         catalogs raises `AmbiguousTarget` rather than choosing by timing.
@@ -354,6 +358,6 @@ class DiscoveryLocator:
                 return
             catalog = probe.owner_of(selected)
             await probe.aclose(keep=catalog.host)
-            yield catalog.host
+            yield catalog.host, protocol.NotebookId(selected.notebook_id)
         finally:
             await probe.aclose()

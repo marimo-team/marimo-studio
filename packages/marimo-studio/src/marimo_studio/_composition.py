@@ -212,7 +212,9 @@ async def compose_host(
     loopback ports the operating system picks.
 
     The upstream host is a running host that serves the notebook, or one
-    `command` starts with `arguments` added to `marimo edit`. The host
+    `command` starts with `arguments` added to `marimo edit`. `target`, a
+    host id and a notebook id, selects the running notebook whose results
+    the views show, whatever path its host lists it under. The host
     surface grants every operation the gateway serves and every value, on an
     origin of its own. For a notebook file, the gateway also serves each
     view from its current publication on an origin of the view's own, which
@@ -254,7 +256,7 @@ async def compose_host(
             token=token,
         )
         stack.callback(record.remove)
-        upstream, offered, capabilities = await _upstream(
+        upstream, notebook_id, offered, capabilities = await _upstream(
             stack, notebook, command, arguments, environment, target
         )
         editor = (
@@ -265,6 +267,7 @@ async def compose_host(
             stack,
             notebook,
             upstream,
+            notebook_id,
             offered,
             capabilities,
             serve=serve,
@@ -368,6 +371,7 @@ async def compose_attached(
             stack,
             notebook,
             upstream,
+            await upstream.resolve(notebook),
             offered,
             capabilities,
             serve=serve,
@@ -408,6 +412,7 @@ async def _serve_notebook(
     stack: AsyncExitStack,
     notebook: Path,
     upstream: UpstreamHost,
+    notebook_id: protocol.NotebookId | None,
     offered: frozenset[str],
     capabilities: Sequence[Capability],
     *,
@@ -421,9 +426,11 @@ async def _serve_notebook(
 ) -> _Served:
     """Serve `notebook` in front of `upstream` until `stack` closes.
 
-    `host`, when given, serves the gateway's host surface. For a notebook
-    file, Studio also serves the views, each on an origin of its own, and
-    the Studio shell, whose workspace links marimo's editor at `editor`.
+    `notebook_id` names the notebook on `upstream` whose results the views
+    show, or is None when `notebook` is a folder. `host`, when given, serves
+    the gateway's host surface. For a notebook file, Studio also serves the
+    views, each on an origin of its own, and the Studio shell, whose
+    workspace links marimo's editor at `editor`.
     `framed_by`, when given, is the loopback port of marimo's editor page,
     which frames the shell, or an `EditorOrigin`, and the shell and the
     views share the editor's origin. A notebook file whose views read the
@@ -436,9 +443,8 @@ async def _serve_notebook(
         if notebook.is_file() and shared is None
         else None
     )
-    opened = notebook_id = browser = None
+    opened = browser = None
     if notebook.is_file():
-        notebook_id = await upstream.resolve(notebook)
         if notebook_id is None:
             raise ConfigurationError(f"The marimo host does not serve {notebook}")
         browser = await anyio.to_thread.run_sync(_in_browser, notebook)
@@ -711,7 +717,8 @@ def create_notebook_runner(
 ) -> LiveNotebookRunner:
     """The runner that gives a notebook results on a running host that serves
     it, or on one `command` starts with `arguments` added to `marimo edit`.
-    `target`, a host id and a notebook id, selects the running notebook.
+    `target`, a host id and a notebook id, selects the running notebook the
+    results come from, whatever path its host lists it under.
     Raises `NoHostRecordError` when the started host publishes no record."""
     return HostNotebookRunner(
         lambda notebook: _connect(notebook, command, arguments, environment, target),
@@ -891,7 +898,7 @@ async def _connect(
     arguments: Sequence[str],
     environment: Mapping[str, str] | None,
     target: tuple[str, str] | None = None,
-) -> AsyncGenerator[UpstreamHost]:
+) -> AsyncGenerator[tuple[UpstreamHost, protocol.NotebookId | None]]:
     async with AsyncExitStack() as stack:
         yield await _enter_host(
             stack,
@@ -913,12 +920,12 @@ async def _upstream(
     arguments: Sequence[str],
     environment: Mapping[str, str],
     target: tuple[str, str] | None = None,
-) -> tuple[UpstreamHost, frozenset[str], list[Capability]]:
-    upstream = await stack.enter_async_context(
+) -> tuple[UpstreamHost, protocol.NotebookId | None, frozenset[str], list[Capability]]:
+    upstream, notebook_id = await stack.enter_async_context(
         _connect(notebook, command, arguments, environment, target)
     )
     offered, capabilities = await _capabilities(stack, upstream, lens=True)
-    return upstream, offered, capabilities
+    return upstream, notebook_id, offered, capabilities
 
 
 async def _capabilities(
