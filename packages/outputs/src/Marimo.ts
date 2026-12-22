@@ -10,7 +10,9 @@
  * runtime's value whenever it mounts. A value the page just sent stays shown
  * while the runtime catches up on it. Another writer's value replaces it once
  * the host answers the send, and `CONFIRM_WAIT` after that answer the control
- * shows the value the runtime last reported. While their requests cannot
+ * shows the value the runtime last reported. A widget that mounts with a
+ * model the page holds no state of, as after its cell ran again, has the
+ * widget state read again. While their requests cannot
  * reach the runtime, controls render as marimo renders a control made with
  * `disabled=True`, report `aria-disabled`, and ignore pointer and keyboard
  * input. Assistive technology still reads each control's label and value.
@@ -25,7 +27,7 @@
  */
 import * as OutputRenderer from "@marimo-studio/notebook/OutputRenderer";
 import * as Widgets from "@marimo-studio/notebook/Widgets";
-import { Effect, Exit, FiberSet, Scope, Semaphore, Stream } from "effect";
+import { Effect, Exit, FiberSet, Option, Schema, Scope, Semaphore, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import type * as Bundle from "./internal/bundle.ts";
@@ -92,6 +94,29 @@ const controlOf = (element: Element): Element | null => {
     node = node.parentNode ?? (root instanceof ShadowRoot ? root.host : null);
   }
   return null;
+};
+
+const ModelId = Schema.fromJsonString(Schema.String);
+const ModelRef = Schema.fromJsonString(Schema.Struct({ model_id: Schema.String }));
+
+/** The attributes in which marimo names the widget model an element shows. */
+const MODEL_ATTRIBUTES = ["data-model-id", "data-initial-value"];
+
+/** The widget model that marimo's plugin `element` shows, or null when it shows none. */
+const modelOf = (element: Element): string | null => {
+  switch (element.localName) {
+    case "marimo-anywidget":
+      return Option.getOrNull(
+        Schema.decodeUnknownOption(ModelId)(element.getAttribute("data-model-id")),
+      );
+    case "marimo-mpl-interactive":
+      return Option.match(
+        Schema.decodeUnknownOption(ModelRef)(element.getAttribute("data-initial-value")),
+        { onNone: () => null, onSome: (value) => value.model_id },
+      );
+    default:
+      return null;
+  }
 };
 
 /** Marks a mount's container, the one host in the sheet that is a block. */
@@ -195,11 +220,16 @@ const copies = (copy: CSSStyleSheet, sheet: CSSStyleSheet) =>
   copy.cssRules[0]?.cssText === sheet.cssRules[0]?.cssText;
 
 /**
- * Follow controls and styles through marimo's plugin shadow roots. WebKit
- * can leave `document.styleSheets` stale while a stylesheet is loading, so
- * an early plugin may miss Studio's sheet when it copies the document's.
+ * Follow controls, widget models, and styles through marimo's plugin shadow
+ * roots, calling `shows` with each model an element shows. WebKit can leave
+ * `document.styleSheets` stale while a stylesheet is loading, so an early
+ * plugin may miss Studio's sheet when it copies the document's.
  */
-const followOutput = (root: ShadowRoot, container: HTMLElement) => {
+const followOutput = (
+  root: ShadowRoot,
+  container: HTMLElement,
+  shows: (modelId: string) => void,
+) => {
   const Element = root.ownerDocument.defaultView?.Element ?? window.Element;
   const sheets = root.adoptedStyleSheets;
   const seen = new WeakSet<ShadowRoot>();
@@ -277,12 +307,19 @@ const followOutput = (root: ShadowRoot, container: HTMLElement) => {
       );
     }
   };
+  const showModel = (element: Element) => {
+    const model = modelOf(element);
+    if (model !== null) {
+      shows(model);
+    }
+  };
   const visitElement = (element: Element) => {
     if (element.localName === "marimo-ui-element") {
       mark(element);
     } else if (WIDGET_ROLES.has(element.getAttribute("role") ?? "")) {
       expose(element);
     }
+    showModel(element);
     const nested = element.shadowRoot;
     if (nested === null || !element.localName.startsWith("marimo-")) {
       return;
@@ -308,8 +345,12 @@ const followOutput = (root: ShadowRoot, container: HTMLElement) => {
   };
   const observer = new MutationObserver((records) => {
     for (const record of records) {
-      if (record.target instanceof Element && record.target.localName === "marimo-ui-element") {
-        mark(record.target);
+      if (record.target instanceof Element) {
+        if (record.target.localName === "marimo-ui-element") {
+          mark(record.target);
+        } else if (record.type === "attributes") {
+          showModel(record.target);
+        }
       }
       for (const added of record.addedNodes) {
         if (added instanceof Element) {
@@ -319,7 +360,11 @@ const followOutput = (root: ShadowRoot, container: HTMLElement) => {
     }
   });
   const observe = (root: ShadowRoot) =>
-    observer.observe(root, { childList: true, subtree: true, attributeFilter: ["object-id"] });
+    observer.observe(root, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ["object-id", ...MODEL_ATTRIBUTES],
+    });
   observe(root);
   // Composed input from a plugin's shadow root passes this root in the
   // capture phase, before any listener inside the control.
@@ -366,6 +411,7 @@ const follow = Effect.fnUntraced(function* (
   const scope = yield* Effect.scope;
   // Closing the scope interrupts the sends marimo's plugins started.
   const run = yield* FiberSet.makeRuntimePromise();
+  const fork = yield* FiberSet.makeRuntime();
   const lock = yield* Semaphore.make(1);
   const sessions = new Set<Bundle.Session>();
   const listeners = new Set<(writes: Widgets.Writes) => void>();
@@ -562,6 +608,12 @@ const follow = Effect.fnUntraced(function* (
     );
   return {
     attach,
+    /** Read the state of the mounted model `id` when the page holds none. */
+    shows: (id: string) => {
+      if (!followed.updates.holds(id)) {
+        fork(widgets.refresh);
+      }
+    },
     watch: (listener: (writes: Widgets.Writes) => void) => {
       listeners.add(listener);
       listener(writes);
@@ -661,7 +713,7 @@ export const make = Effect.fnUntraced(function* (
         isolated ? scopedMedia(media, document) : media;
       yield* Effect.acquireRelease(
         Effect.sync(() => {
-          const output = followOutput(root, container);
+          const output = followOutput(root, container, preparedRenderer.channel.shows);
           const stop = preparedRenderer.channel.watch(output.access);
           return () => {
             stop();

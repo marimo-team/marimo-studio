@@ -95,7 +95,7 @@ servers listen on port 0.
 | `cells.spec.ts`                                 | Cell outputs, reruns, errors, duplicate and missing hosts                                                                                                |
 | `values.spec.ts`                                | Selectors, declared values, JSON, Arrow, accept lists, readiness, undeclared names                                                                       |
 | `outputs.spec.ts`                               | marimo's renderer, read-only outputs, relative URLs                                                                                                      |
-| `controls.spec.ts`                              | Sliders, anywidget, table search, across pages and reloads                                                                                               |
+| `controls.spec.ts`                              | Sliders, anywidget, table search, across pages, reruns, and reloads                                                                                      |
 | `page-api.spec.ts`                              | `connect`, `run`, refused operations                                                                                                                     |
 | `reconnect.spec.ts`                             | Resume by cursor                                                                                                                                         |
 | `renders.spec.ts`                               | Typst PDFs, rerenders, regions                                                                                                                           |

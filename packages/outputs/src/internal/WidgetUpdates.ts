@@ -289,6 +289,11 @@ export class WidgetUpdates {
     return fields;
   }
 
+  /** Whether the page holds the state of the open model `id`. */
+  holds(id: string): boolean {
+    return this.#opened.has(id);
+  }
+
   /** The values and open models a newly mounted renderer should show. */
   visible(): ReadonlyArray<Notification> {
     return [

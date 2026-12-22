@@ -111,6 +111,14 @@ export interface Interface {
    * again, so a new run replays a bounded number of messages.
    */
   readonly messages: Stream.Stream<Event>;
+  /**
+   * Read the widget state again, without waiting for the answer, which
+   * `messages` delivers. The gateway lets a page follow a widget model once
+   * something the page shows renders it, and a runtime opens a model before
+   * that, so a renderer asks for a read when it mounts a model it holds no
+   * state of. Requests made while a read waits to start share it.
+   */
+  readonly refresh: Effect.Effect<void>;
 }
 
 export class Service extends Context.Service<Service, Interface>()(
@@ -127,7 +135,11 @@ const refused = Effect.fail(
 /** Controls render but cannot reach a runtime. */
 export const unavailable: Layer.Layer<Service> = Layer.succeed(
   Service,
-  Service.of({ send: () => refused, messages: Stream.make(Event.Access({ writes: null })) }),
+  Service.of({
+    send: () => refused,
+    messages: Stream.make(Event.Access({ writes: null })),
+    refresh: Effect.void,
+  }),
 );
 
 type Message = Extract<Event, { readonly _tag: "Message" }>;
@@ -253,13 +265,13 @@ const transition = {
  * runtimes, runs, and widget messages, so the page holds one connection to
  * the stream. It reads the widget state when it starts on a connected
  * notebook, after every `ready`, after the runtime changes, after each
- * run with origin `runtime` completes, and once `REPLAY_LIMIT` messages
- * followed the latest read. A read whose outcome is unknown is sent again,
- * after 250 ms doubling up to 10 s, until it answers or another read is
- * wanted. A refused read leaves the page without a read until the stream
- * next asks for one. While a read is outstanding it holds back widget
- * messages, then publishes the read as `Synced` followed by the messages it
- * held.
+ * run with origin `runtime` completes, once `REPLAY_LIMIT` messages
+ * followed the latest read, and when `refresh` asks. A read whose outcome is
+ * unknown is sent again, after 250 ms doubling up to 10 s, until it answers
+ * or another read is wanted. A refused read leaves the page without a read
+ * until the stream or `refresh` next asks for one. While a read is
+ * outstanding it holds back widget messages, then publishes the read as
+ * `Synced` followed by the messages it held.
  */
 const make = Effect.fnUntraced(function* (
   controls: ReadonlySet<string> | undefined,
@@ -512,6 +524,7 @@ const make = Effect.fnUntraced(function* (
   );
 
   return Service.of({
+    refresh: request,
     send: (request, key, writes = tracked.writer?.access ?? null) => {
       const { writer, runtime } = tracked;
       if (

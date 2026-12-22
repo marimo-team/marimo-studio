@@ -129,6 +129,10 @@ needs it. `Routed.ts` sends plain text, JSON, and images to `Static.ts`.
 current operations and runtime. Reads synchronize widget state. Writes
 enable controls, subject to the active recording's control list. A reset
 or permission change cancels work that belonged to the previous state.
+The gateway passes on messages of a widget model only once an output the page
+shows renders it, and a runtime opens the model before that output. So
+`Marimo.ts` asks for a read with `Widgets.refresh` when it mounts a model the
+page holds no state of.
 `WidgetUpdates` (`packages/outputs/src/internal/WidgetUpdates.ts`) owns what
 a control shows. With no edit pending, it shows what the runtime last
 reported. An edit shows at once and stays while the runtime reports the

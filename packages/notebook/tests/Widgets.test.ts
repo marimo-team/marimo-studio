@@ -321,6 +321,17 @@ layer(fresh(), { buildPerTest: true })("Widgets.layer with both widget operation
     }),
   );
 
+  it.effect("reads the state again when a renderer asks", () =>
+    Effect.gen(function* () {
+      const { widgets, host, events } = yield* hydrated;
+      yield* widgets.refresh;
+      const read = yield* host.widgetRead;
+      yield* read.reply({ kind: "state", state: state("rt-1", 60) });
+
+      expect(yield* Queue.take(events)).toStrictEqual(synced("rt-1", 60));
+    }),
+  );
+
   it.effect("delivers an invoke's result under its key while a read is outstanding", () =>
     Effect.gen(function* () {
       const { widgets, host, events } = yield* hydrated;

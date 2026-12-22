@@ -53,6 +53,29 @@ test("clicking an anywidget reruns the cell that reads it", async ({ studio }) =
   await page.close();
 });
 
+test("a widget works on an open page after another client reruns its cell", async ({ studio }) => {
+  const page = await studio.open("controls");
+  const runner = await studio.open("runner");
+  const widget = page.locator(`${host("counter")} marimo-anywidget`);
+  const button = page.locator(host("counter")).getByRole("button");
+  await expect(button).toHaveText(/count is \d+/);
+  await button.click();
+  const model = await widget.getAttribute("data-model-id");
+
+  await runner.evaluate(async () => {
+    const { connect } = await import("marimo-studio");
+    const notebook = await connect();
+    await notebook.run(["counter"]);
+  });
+  await expect(widget).not.toHaveAttribute("data-model-id", model ?? "");
+
+  await expect(button).toHaveText("count is 0");
+  await button.click();
+  await expect(clicks(page)).toHaveText("Clicks 1");
+  await page.close();
+  await runner.close();
+});
+
 test("typing in a table's search box narrows its rows", async ({ studio }) => {
   const page = await studio.open("controls");
   const table = page.locator(host("roster"));

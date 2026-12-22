@@ -272,6 +272,7 @@ describe("Marimo.make", () => {
       const widgets = Layer.succeed(
         Widgets.Service,
         Widgets.Service.of({
+          refresh: Effect.void,
           send: () => Effect.void,
           messages: Stream.make(
             Widgets.Event.Access({ writes: { controls: new Set(["Xref-0"]) } }),
@@ -320,6 +321,7 @@ describe("Marimo.make", () => {
       const widgets = Layer.succeed(
         Widgets.Service,
         Widgets.Service.of({
+          refresh: Effect.void,
           send: (request, key) => Effect.sync(() => void sends.push([request, key])),
           messages: Stream.make(Widgets.Event.Access({ writes: { controls: null } })),
         }),
@@ -341,6 +343,7 @@ describe("Marimo.make", () => {
       const widgets = Layer.succeed(
         Widgets.Service,
         Widgets.Service.of({
+          refresh: Effect.void,
           send: () => Effect.andThen(Deferred.succeed(started, undefined), Effect.never),
           messages: Stream.make(Widgets.Event.Access({ writes: { controls: null } })),
         }),
@@ -403,10 +406,13 @@ const runtimeMessage = (message: Schema.Json, requestId: string | null = null, r
 const live = Effect.gen(function* () {
   const fake = yield* fakeBundle;
   const events = yield* Queue.unbounded<Widgets.Event>();
-  const state = { failing: false };
+  const state = { failing: false, refreshes: 0 };
   const widgets = Layer.succeed(
     Widgets.Service,
     Widgets.Service.of({
+      refresh: Effect.sync(() => {
+        state.refreshes += 1;
+      }),
       send: () =>
         state.failing
           ? Effect.fail(Widgets.WidgetsError.make({ reason: "unavailable", message: "Lost." }))
@@ -439,6 +445,7 @@ const live = Effect.gen(function* () {
     failing: (failing: boolean) => {
       state.failing = failing;
     },
+    refreshes: () => state.refreshes,
   };
 });
 
@@ -453,6 +460,30 @@ describe("Marimo.make with live widgets", () => {
       yield* offer(synced(55, [counter({ count: 3 })]));
 
       expect(yield* applied(2)).toStrictEqual([uiValue("Xref-0", 55), counter({ count: 3 })]);
+    }),
+  );
+
+  it.effect("reads the state again for a mounted widget whose model it lacks", () =>
+    Effect.gen(function* () {
+      const { mounted, offer, applied, refreshes } = yield* live;
+      const widget = (model: string) =>
+        html(`<marimo-ui-element object-id='Xref-1'><marimo-anywidget
+          data-model-id='"${model}"'></marimo-anywidget></marimo-ui-element>`);
+      yield* offer(synced(55, [counter({ count: 3 })]));
+      yield* applied(2);
+      yield* mounted.mount.replace(widget("m-1"));
+      yield* Effect.promise(() => Promise.resolve());
+      expect(refreshes()).toBe(0);
+
+      // Its cell ran again, which opened another model.
+      yield* mounted.mount.replace(widget("m-2"));
+      yield* Effect.promise(() => Promise.resolve());
+      expect(refreshes()).toBe(1);
+
+      const element = mounted.container?.shadowRoot?.querySelector("marimo-anywidget");
+      element?.setAttribute("data-model-id", '"m-3"');
+      yield* Effect.promise(() => Promise.resolve());
+      expect(refreshes()).toBe(2);
     }),
   );
 
@@ -675,6 +706,7 @@ describe("Marimo.make sends", () => {
       const widgets = Layer.succeed(
         Widgets.Service,
         Widgets.Service.of({
+          refresh: Effect.void,
           send: (_request, key) =>
             Effect.sync(() => {
               keys.push(key);
