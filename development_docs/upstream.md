@@ -24,11 +24,12 @@ priority 10, ahead of `MarimoAdapter`:
 
 `read_backend` in `_host/adapter.py` selects the operation for value and
 Lens reads. A native operation takes precedence. If the notebook denies
-it, Studio refuses the read. Python emulation requires a discovery record
-named `marimo` and permission for `runtime.execute`. A runtime version alone
-cannot establish which language a host executes. The discovery name selects
-an implementation. The notebook's operations and the view's grant authorize
-each request.
+it, Studio refuses the read. Python emulation requires permission for
+`runtime.execute` and a marimo host: one whose discovery record names it
+`marimo`, or a configured host, which has no record, while its runtime reports
+a `marimo_version`. A record with another name rules emulation out, because its
+runtime's version can describe another engine. `MarimoAdapter` applies the same
+rule. The notebook's operations and the view's grant authorize each request.
 
 `StudioValueReader` sends no code: `studio.value.read` takes a value name.
 It declares no transform languages and the `pointer` feature, and reads a
@@ -130,7 +131,7 @@ host runs its read program. `view export` records a view with
 with `openRecording` from `@marimo-team/marimo-export`.
 
 Studio depends on the marimo-export release line that
-`packages/marimo-studio/pyproject.toml` names, `marimo-export>=0.3.0,<0.4`,
+`packages/marimo-studio/pyproject.toml` names, `marimo-export>=0.4.0,<0.5`,
 and the catalog in `pnpm-workspace.yaml` pins `@marimo-team/marimo-export` to
 the same release. `uv.lock` and `pnpm-lock.yaml` record each file's hash.
 `packages/hosts`, `packages/notebook`, and `packages/presentation` take the

@@ -70,8 +70,8 @@ catalogs:
       specifier: 5.0.3
       version: 5.0.3
     '@marimo-team/marimo-export':
-      specifier: 0.3.0
-      version: 0.3.0
+      specifier: 0.4.0
+      version: 0.4.0
     '@oxlint/plugins':
       specifier: 1.96.0
       version: 1.96.0
@@ -295,7 +295,7 @@ importers:
         version: file:vendor/host-protocol
       '@marimo-team/marimo-export':
         specifier: 'catalog:'
-        version: 0.3.0
+        version: 0.4.0
       effect:
         specifier: 4.2.1
         version: 4.2.1
@@ -333,7 +333,7 @@ importers:
         version: link:../hosts
       '@marimo-team/marimo-export':
         specifier: 'catalog:'
-        version: 0.3.0
+        version: 0.4.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -388,7 +388,7 @@ importers:
         version: file:vendor/host-protocol
       '@marimo-team/marimo-export':
         specifier: 'catalog:'
-        version: 0.3.0
+        version: 0.4.0
       '@uwdata/flechette':
         specifier: 'catalog:'
         version: 2.5.0
@@ -939,8 +939,8 @@ packages:
   '@marimo-team/host-protocol@file:vendor/host-protocol':
     resolution: {directory: vendor/host-protocol, type: directory}
 
-  '@marimo-team/marimo-export@0.3.0':
-    resolution: {integrity: sha512-DrNNzz/97jP2PCRZGguyOQYbKMKcueCPH+kws9MpbyHb6kQ8VJyxi/qA9X1mVz41xlUfHQaCg73EbDg9gl3ipA==}
+  '@marimo-team/marimo-export@0.4.0':
+    resolution: {integrity: sha512-xmp2Dk97AYD3rrlhyD/ItPuGXIQCYUAOK11ZS5TCujdphan7l3DLFdQBsvQ5pKZNtiWi5+iG7LF3kjaAnHDwog==}
 
   '@napi-rs/canvas-android-arm64@1.0.9':
     resolution: {integrity: sha512-4LGXk2/0HVzE29K8SzML5WubgCp++B1FH3qgl35XmSZE+lLdr6P9VRQEnZ0MCLZMTSuJP41yyhtoiVNEuvrTIA==}
@@ -3467,7 +3467,7 @@ snapshots:
     dependencies:
       effect: 4.2.1
 
-  '@marimo-team/marimo-export@0.3.0': {}
+  '@marimo-team/marimo-export@0.4.0': {}
 
   '@napi-rs/canvas-android-arm64@1.0.9':
     optional: true

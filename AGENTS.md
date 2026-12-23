@@ -41,7 +41,7 @@ overlay operations ahead of marimo-export's `MarimoAdapter`, and the browser
 host runs marimo-export's read program. `package.json` pins `marimo`
 (0.26.0), and `node scripts/setup.ts upstream` prepares `.cache/marimo` and
 `vendor/`. `packages/marimo-studio/pyproject.toml` and the catalog in
-`pnpm-workspace.yaml` pin marimo-export 0.3. Product code never reads the
+`pnpm-workspace.yaml` pin marimo-export 0.4. Product code never reads the
 pins. See
 [Architecture](development_docs/architecture.md) and
 [Upstream relationship](development_docs/upstream.md).

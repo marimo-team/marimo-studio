@@ -60,7 +60,7 @@ catalog:
   "@codemirror/language": 6.12.4
   "@iconify/vue": 5.0.3
   portless: 0.18.1
-  "@marimo-team/marimo-export": 0.3.0
+  "@marimo-team/marimo-export": 0.4.0
   "@fontsource/rubik": 5.3.0
   "@fontsource/fira-mono": 5.3.0
   "@anomaly/tear": 0.3.0
