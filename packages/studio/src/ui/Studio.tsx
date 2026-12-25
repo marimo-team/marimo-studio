@@ -241,6 +241,7 @@ export const Studio = ({
         />
         {toggle}
         <WorkspaceMenu
+          docked={close !== null}
           layout={layout}
           available={available}
           view={view}

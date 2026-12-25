@@ -5,22 +5,28 @@ import { useState } from "react";
 
 import type * as State from "../State.ts";
 
+import * as Commands from "../Commands.ts";
 import * as Layout from "../Layout.ts";
 import { useShell } from "./context.ts";
 import { MoreIcon, PopoutIcon } from "./icons.tsx";
 import { useDisclosureMenu } from "./useDisclosureMenu.ts";
+
+const bindStudioLink = (link: HTMLAnchorElement | null) =>
+  link ? Commands.listen({ openStudioTab: () => link.click() }) : undefined;
 
 const closeParentMenu = (element: HTMLElement) =>
   element.closest("details")?.removeAttribute("open");
 
 /** A preview launch link is single-use, so each opening requests a fresh link. */
 export const WorkspaceMenu = ({
+  docked,
   layout,
   available,
   view,
   geometry,
   onLayout,
 }: {
+  docked: boolean;
   layout: Layout.Layout;
   available: ReadonlySet<Layout.Surface>;
   view: State.View;
@@ -64,6 +70,20 @@ export const WorkspaceMenu = ({
         <MoreIcon />
       </summary>
       <div className="studio-menu-popover studio-workspace-popover">
+        {docked ? (
+          <a
+            ref={bindStudioLink}
+            className="studio-menu-item studio-overflow-popout"
+            href={`?${new URLSearchParams({ view: view.name })}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={Commands.hint(Commands.catalog.openStudioTab)}
+            onClick={menu.close}
+          >
+            <PopoutIcon />
+            <span>{Commands.catalog.openStudioTab.label}</span>
+          </a>
+        ) : null}
         <div className="studio-overflow-preview" hidden={!geometry.panes.has("preview")}>
           <a
             className="studio-menu-item studio-overflow-popout"
