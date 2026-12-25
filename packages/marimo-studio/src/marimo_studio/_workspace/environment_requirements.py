@@ -9,6 +9,7 @@ from typing import TypeAlias
 
 from packaging.markers import UndefinedEnvironmentName, default_environment
 from packaging.requirements import InvalidRequirement, Requirement
+from packaging.specifiers import SpecifierSet
 from packaging.utils import NormalizedName, canonicalize_name
 from packaging.version import InvalidVersion, Version
 
@@ -77,10 +78,11 @@ def studio_dependency_constraint(
     return dependency_constraint(metadata, _STUDIO_DISTRIBUTION)
 
 
-def _active_requirements(
+def active_requirements(
     constraints: Iterable[DependencyConstraint],
     marker_environment: MarkerEnvironment | None,
 ) -> tuple[Requirement, ...]:
+    """Return the requirements whose markers hold in ``marker_environment``."""
     active = []
     for constraint in constraints:
         for requirement in constraint.requirements:
@@ -120,7 +122,7 @@ def uses_dependency_source(
 ) -> bool:
     """Return whether a uv source belongs to an active dependency branch."""
     return constraint.source_owned and bool(
-        _active_requirements((constraint,), marker_environment)
+        active_requirements((constraint,), marker_environment)
     )
 
 
@@ -177,7 +179,7 @@ def effective_dependency_requirement(
         raise ConfigurationError(
             f"Dependency constraints do not describe {distribution!r}"
         )
-    active = _active_requirements(selected_constraints, marker_environment)
+    active = active_requirements(selected_constraints, marker_environment)
     if require_declared and not active:
         raise ConfigurationError(
             f"Configured provider requires {distribution!r}, but the target "
@@ -235,7 +237,19 @@ def effective_dependency_requirement(
     )
     selected = direct[0] if direct else exact[0][1] if exact else source or base
     candidate = None if selected.url is not None else _exact_version(selected)
-    if candidate is not None:
+    if (
+        selected is base
+        and candidate is not None
+        and any(
+            not requirement.specifier.contains(candidate, prereleases=True)
+            for requirement in versioned
+        )
+    ):
+        # The declared ranges exclude the launching version, so uv resolves
+        # them instead.
+        ranges = ",".join(str(requirement.specifier) for requirement in versioned)
+        selected = Requirement(f"{base.name}{SpecifierSet(ranges)}")
+    elif candidate is not None:
         for requirement in versioned:
             if not requirement.specifier.contains(candidate, prereleases=True):
                 raise ConfigurationError(
@@ -321,7 +335,7 @@ def allows_source_checkout(
         for constraint in selected_constraints
     ):
         return False
-    active = _active_requirements(selected_constraints, marker_environment)
+    active = active_requirements(selected_constraints, marker_environment)
     if any(requirement.url is not None for requirement in active):
         return False
     return all(
@@ -391,7 +405,7 @@ def bootstrap_launch_requirements(
         constraints = tuple(
             dependency_constraint(document, distribution) for document in metadata
         )
-        active = _active_requirements(constraints, marker_environment)
+        active = active_requirements(constraints, marker_environment)
         if not active:
             raise ConfigurationError(
                 f"The view provider{_selected_in(external[distribution])} "

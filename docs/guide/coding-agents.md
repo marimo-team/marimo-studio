@@ -91,6 +91,22 @@ Add [`--json`](../reference/errors-and-json.md) for structured results and diagn
 | Preview live                      | `marimo-studio open analysis.py`                                    |
 | Export static files               | `marimo-studio view export report --output dist/report`             |
 
+When the notebook's `# /// script` block lists `marimo` and the packages it
+imports, the kernel commands need no `--marimo`: Studio starts marimo in the
+environment uv builds from that block. Declare packages with
+`uv add --script analysis.py marimo pandas`. The runtime checks work while
+`marimo-studio open` runs, and when several running hosts serve the
+notebook, `--attach HOST_ID NOTEBOOK_ID` from `marimo-studio site targets`
+selects one. `validate` builds a view whose build is stale before it checks
+it, and reports that build as a `view-build:VIEW` check.
+
+When the notebook or its project pins another Studio, these commands run the
+pinned one through uv and say so first, with a `studio-environment`
+diagnostic under `--json`. Pass `--studio invoked` to keep the Studio the
+agent started, and see
+[Export in CI with a pinned Studio](export.md#export-in-ci) for pinning one
+in a repository.
+
 The agent keeps computation in notebook cells and presentation in the
 [view project](../reference/glossary.md#view-project), following each view's
 `AGENTS.md` and `DESIGN.md`.

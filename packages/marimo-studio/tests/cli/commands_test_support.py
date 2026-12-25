@@ -18,6 +18,7 @@ def _run_cli(
     *args: str,
     bootstrapped: bool = True,
     environment: Mapping[str, str] | None = None,
+    cwd: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     script = """\
 from pathlib import Path
@@ -43,6 +44,7 @@ main()
         [sys.executable, "-c", script, str(browser_assets), *args],
         check=False,
         capture_output=True,
+        cwd=cwd,
         env=child_environment,
         input="",
         text=True,

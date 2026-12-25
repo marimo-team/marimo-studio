@@ -40,7 +40,9 @@ async def test_a_token_comes_from_the_named_variable(tmp_path: Path) -> None:
         )
     )
 
-    (host,) = await _composition.configured_hosts(site, {"HUB_TOKEN": " secret\n"})
+    (host,) = await _composition.configured_hosts(
+        site.hosts, {"HUB_TOKEN": " secret\n"}
+    )
 
     assert (host.id, host.url, host.token) == (
         "hub",
@@ -56,7 +58,7 @@ async def test_a_missing_variable_names_it(tmp_path: Path) -> None:
     )
 
     with pytest.raises(ConfigurationError, match=r"Set HUB_TOKEN .* host 'hub'"):
-        await _composition.configured_hosts(site, {})
+        await _composition.configured_hosts(site.hosts, {})
 
 
 async def test_a_token_file_is_read_when_studio_connects(tmp_path: Path) -> None:
@@ -65,10 +67,10 @@ async def test_a_token_file_is_read_when_studio_connects(tmp_path: Path) -> None
         site_with(tmp_path, f'url = "http://127.0.0.1:9/api"\ntoken_file = "{token}"\n')
     )
     with pytest.raises(ConfigurationError, match="Could not read the token"):
-        await _composition.configured_hosts(site, {})
+        await _composition.configured_hosts(site.hosts, {})
 
     token.write_text("from-file\n")
-    (host,) = await _composition.configured_hosts(site, {})
+    (host,) = await _composition.configured_hosts(site.hosts, {})
 
     assert host.token == "from-file"
 
@@ -79,7 +81,7 @@ async def test_a_host_on_another_machine_is_reached_over_https(
     url = "https://hub.example.com/api/host/v1"
     site = load_site(site_with(tmp_path, f'url = "{url}"\ntoken_env = "HUB_TOKEN"\n'))
 
-    (host,) = await _composition.configured_hosts(site, {"HUB_TOKEN": "t"})
+    (host,) = await _composition.configured_hosts(site.hosts, {"HUB_TOKEN": "t"})
 
     assert host.url == url
     async with host.connect() as connection:
@@ -97,7 +99,7 @@ async def test_a_token_is_never_sent_to_another_machine_in_cleartext(
     )
 
     with pytest.raises(ConfigurationError) as refused:
-        await _composition.configured_hosts(site, {"HUB_TOKEN": "t"})
+        await _composition.configured_hosts(site.hosts, {"HUB_TOKEN": "t"})
 
     message = str(refused.value)
     assert "host 'hub' at http://hub.example.com/api/host/v1" in message
@@ -112,9 +114,10 @@ async def test_an_address_the_host_client_refuses_names_the_host(
     )
 
     with pytest.raises(ConfigurationError) as refused:
-        await _composition.configured_hosts(site, {"HUB_TOKEN": "t"})
+        await _composition.configured_hosts(site.hosts, {"HUB_TOKEN": "t"})
 
     message = str(refused.value)
     assert "host 'hub' at ftp://hub.example/api" in message
-    assert "Change url under [hosts.hub] in studio.toml." in message
+    assert "refused to contact" in message
+    assert "[hosts.hub]" in refused.value.public_hint
     assert "t" not in message.split()

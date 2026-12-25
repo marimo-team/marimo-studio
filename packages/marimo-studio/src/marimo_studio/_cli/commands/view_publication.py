@@ -36,7 +36,7 @@ def _hold_owner(
     return value
 
 
-@click.command("hold", cls=ColoredCommand, hidden=True)
+@click.command("hold", cls=ColoredCommand)
 @view_name_argument
 @target_option
 @click.option(
@@ -73,7 +73,7 @@ def hold(
     click.echo(f"Release token: {result.token}")
 
 
-@click.command("release", cls=ColoredCommand, hidden=True)
+@click.command("release", cls=ColoredCommand)
 @view_name_argument
 @target_option
 @click.option(

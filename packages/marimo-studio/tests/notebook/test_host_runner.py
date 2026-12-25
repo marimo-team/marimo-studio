@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import NoReturn
 
 import anyio
 import pytest
@@ -12,7 +13,7 @@ from marimo_export import ReadSpec, Rules
 from marimo_export.recording import MediaValue
 
 from marimo_studio._capabilities.values.port import ReadInfo, ValueReader
-from marimo_studio._host.errors import Conflict
+from marimo_studio._host.errors import Conflict, Rejected
 from marimo_studio._notebook.cell_refs import cell_refs
 from marimo_studio._notebook.host_runner import HostNotebookRunner
 from marimo_studio._notebook.records import (
@@ -52,10 +53,12 @@ class Connections:
         self.closed = 0
 
     @asynccontextmanager
-    async def __call__(self, _path: Path) -> AsyncGenerator[UpstreamHost]:
+    async def __call__(
+        self, path: Path
+    ) -> AsyncGenerator[tuple[UpstreamHost, protocol.NotebookId | None]]:
         self.opened += 1
         try:
-            yield self.host
+            yield self.host, await self.host.resolve(path)
         finally:
             self.closed += 1
 
@@ -319,3 +322,82 @@ async def test_a_cancelled_run_closes_its_connection(
         tasks.cancel_scope.cancel()
 
     assert connections.closed == 1
+
+
+async def _starting(host: FakeHost, notebook_id: protocol.NotebookId) -> None:
+    while True:
+        runtimes = (await host.notebook(notebook_id)).messages(
+            "runtime", protocol.RuntimeMessage
+        )
+        if runtimes and isinstance(
+            runtimes[-1].runtime.state, protocol.RuntimeStarting
+        ):
+            return
+        await anyio.sleep(0.01)
+
+
+async def test_a_runtime_that_starts_slowly_runs_the_cells_once_it_is_ready(
+    host: FakeHost, fake: FakeValueReader, notebook: Path
+) -> None:
+    notebook_id = serve(host, fake)
+    host.start_slowly(notebook_id)
+    results = []
+
+    async def check() -> None:
+        results.append(await runner(Connections(host), fake)(notebook))
+
+    with anyio.fail_after(5):
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(check)
+            await _starting(host, notebook_id)
+            host.finish_start(notebook_id)
+
+    (run,) = results
+    assert run.cells[ref("metrics")].outcome == "succeeded"
+
+
+async def test_a_runtime_that_ends_while_starting_reports_why(
+    host: FakeHost, fake: FakeValueReader, notebook: Path
+) -> None:
+    notebook_id = serve(host, fake)
+    host.start_slowly(notebook_id)
+
+    failures: list[ProtocolError] = []
+
+    async def check() -> None:
+        try:
+            await runner(Connections(host), fake)(notebook)
+        except ProtocolError as error:
+            failures.append(error)
+
+    with anyio.fail_after(5):
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(check)
+            await _starting(host, notebook_id)
+            host.end_runtime(notebook_id)
+
+    (failure,) = failures
+    assert "runtime did not start" in str(failure)
+    assert "ended before it was ready" in str(failure)
+
+
+async def test_a_refused_call_carries_the_host_s_problem(
+    host: FakeHost, fake: FakeValueReader, notebook: Path
+) -> None:
+    serve(host, fake)
+
+    class Refusing(FakeHost):
+        async def start_runtime(self, *_args: object, **_kwargs: object) -> NoReturn:
+            raise Rejected(
+                protocol.ConflictProblem(detail="the notebook is read-only here.")
+            )
+
+    async with Refusing(notebook.parent) as refusing:
+        refusing.add_notebook("report.py", tuple(CODE), code=CODE)
+        with pytest.raises(ProtocolError) as raised:
+            await runner(Connections(refusing), fake)(notebook)
+
+    message = str(raised.value)
+    assert "409 Conflict" in message
+    assert "urn:marimo:problem:conflict" in message
+    assert "the notebook is read-only here." in message

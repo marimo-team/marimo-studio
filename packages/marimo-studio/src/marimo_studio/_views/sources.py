@@ -1031,3 +1031,53 @@ def write_document(
         expected_catalog_generation=expected_catalog_generation,
         expected_generation=expected_generation,
     )
+
+
+def write_document_with_owner(
+    notebook: Path,
+    view: str,
+    path: str | PurePosixPath,
+    content: str,
+    *,
+    expected_revision: str,
+    owner: PresentViewOwner,
+) -> OwnedViewDocument:
+    """Replace one authorized document of ``owner`` and return what was written.
+
+    The revision and generations describe the workspace as this write left it,
+    so the next write conflicts with any change made since.
+    """
+
+    def write() -> ViewDocument:
+        return write_document(
+            notebook,
+            view,
+            path,
+            content,
+            expected_revision=expected_revision,
+            expected_catalog_generation=owner.catalog_generation,
+            expected_generation=owner.view_generation,
+        )
+
+    if PurePosixPath(path) != VIEW_MANIFEST_PATH:
+        return OwnedViewDocument(
+            write(), owner.catalog_generation, owner.view_generation
+        )
+    # The catalog generation covers the manifests while one of them is
+    # malformed, so a write to view.toml can change it.
+    _validate_source_view_name(view)
+    studio = load_studio_definition(notebook)
+    with (
+        workspace_catalog_lock(studio.view_root),
+        view_mutation_lock(studio.view_root, view),
+    ):
+        document = write()
+        current = _require_source_owner(
+            studio,
+            view,
+            expected_catalog_generation=None,
+            expected_generation=owner.view_generation,
+        )
+        return OwnedViewDocument(
+            document, current.catalog_generation, current.view_generation
+        )

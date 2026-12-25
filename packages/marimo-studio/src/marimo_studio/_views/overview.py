@@ -63,10 +63,17 @@ def overview(notebook: str | Path) -> StudioOverview:
                 "The view catalog changed while Studio inspected it. Run again."
             )
     if discovered and definition.default_view not in discovered:
-        raise ConfigurationError(
+        missing = ConfigurationError(
             f"Default view {definition.default_view!r} does not exist in "
-            f"{definition.view_root}"
+            f"{definition.view_root}."
+            if definition.default_view is not None
+            else f"{definition.config_path} names no default view."
         )
+        missing.public_hint = (
+            "Choose an existing view with `marimo-studio view default VIEW`, "
+            "or create the missing one with `marimo-studio view create VIEW`."
+        )
+        raise missing
     view_generations = {
         name: view_generation(view) for name, view in discovered.items()
     }

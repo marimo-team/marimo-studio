@@ -29,12 +29,18 @@ class Runner:
         self.touch = touch
         self.commands: list[tuple[str, ...]] = []
         self.arguments: list[tuple[str, ...]] = []
+        self.targets: list[tuple[str, str] | None] = []
 
     def create(
-        self, command: Sequence[str], *, arguments: Sequence[str] = ()
+        self,
+        command: Sequence[str],
+        *,
+        arguments: Sequence[str] = (),
+        target: tuple[str, str] | None = None,
     ) -> Runner:
         self.commands.append(tuple(command))
         self.arguments.append(tuple(arguments))
+        self.targets.append(target)
         return self
 
     async def __call__(
@@ -132,6 +138,19 @@ def test_runtime_inspection_prints_each_cell_s_execution_and_variables(
     assert "runtime: succeeded\n" in output
     assert "x: int = 2" in output
     assert "runtime: the running notebook holds no cell with this source" in output
+
+
+def test_runtime_inspection_attaches_the_notebook_attach_names(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = Runner()
+
+    result = _inspect(
+        notebook_path, runner, monkeypatch, "--runtime", "--attach", "host-a", "nb-1"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert runner.targets == [("host-a", "nb-1")]
 
 
 def test_a_notebook_saved_during_the_run_fails_the_inspection(

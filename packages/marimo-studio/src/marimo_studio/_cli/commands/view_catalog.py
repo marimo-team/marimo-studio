@@ -16,6 +16,7 @@ from marimo_studio._cli.environment import (
 )
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.options import (
+    studio_option,
     target_option,
     view_name_argument,
 )
@@ -147,6 +148,7 @@ def _setting_values(
     help="Serve the new view at the notebook's main route.",
 )
 @click.option("--dry-run", is_flag=True, help="Report changes without writing.")
+@studio_option
 @json_option
 def create(
     view_name: str,

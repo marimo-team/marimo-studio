@@ -9,6 +9,7 @@ import sys
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Literal
 
 from packaging.markers import UndefinedEnvironmentName
 from packaging.requirements import InvalidRequirement, Requirement
@@ -32,11 +33,25 @@ from marimo_studio.errors import (
     WorkspaceGenerationConflictError,
 )
 
+Environment = Literal["script", "current"]
+"""Where a dependency report looked: `script` is the environment uv builds
+from the notebook's PEP 723 script block, which runs its kernel when Studio
+starts marimo, and `current` is the Python that runs Studio."""
+
+_MISSING_HINTS: Mapping[Environment, str] = {
+    "script": "Add the package to the notebook's PEP 723 dependencies.",
+    "current": (
+        "Install the package in the environment that runs marimo, or list "
+        "marimo and the notebook's packages in a PEP 723 script block."
+    ),
+}
+
 
 @dataclass(frozen=True)
 class DependencyIssue:
     code: str
     message: str
+    hint: str | None = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +66,7 @@ class ImportResolution:
 class DependencyReport:
     notebook: Path
     project: Path | None
+    environment: Environment
     python: str
     declarations: Mapping[str, tuple[str, ...]]
     installed: Mapping[str, str | None]
@@ -67,13 +83,17 @@ class DependencyReport:
             "ok": self.ok,
             "notebook": str(self.notebook),
             "project": str(self.project) if self.project else None,
+            "environment": self.environment,
             "python": self.python,
             "declarations": {
                 key: list(value) for key, value in self.declarations.items()
             },
             "installed": dict(self.installed),
             "imports": [asdict(item) for item in self.imports],
-            "issues": [asdict(item) for item in self.issues],
+            "issues": [
+                {key: value for key, value in asdict(item).items() if value is not None}
+                for item in self.issues
+            ],
         }
 
 
@@ -228,8 +248,11 @@ def _import_resolutions(
     return tuple(imports)
 
 
-def diagnose_dependencies(notebook: Path) -> DependencyReport:
-    """Inspect project and notebook dependencies without executing notebook cells."""
+def diagnose_dependencies(
+    notebook: Path, environment: Environment = "current"
+) -> DependencyReport:
+    """Inspect project and notebook dependencies in the running interpreter,
+    which is `environment`, without executing notebook cells."""
     inline = read_notebook_metadata(notebook) or {}
     owner = project_environment(notebook)
     root = owner.root if owner is not None else None
@@ -292,31 +315,62 @@ def diagnose_dependencies(notebook: Path) -> DependencyReport:
             providers.append(requirement)
     declarations["providers"] = _requirements(providers)
     installed: dict[str, str | None] = {}
+    authored_requirements = (*declarations["project"], *declarations["notebook"])
+    # The script environment holds the notebook's own requirements. The
+    # project around it can still declare Studio and the views' providers.
+    script = environment == "script"
     authored = _installed_requirements(
-        (*declarations["project"], *declarations["notebook"]), issues, installed
+        declarations["notebook"] if script else authored_requirements,
+        issues,
+        installed,
+    )
+    declaring = (
+        _installed_requirements(authored_requirements, [], {}) if script else authored
     )
     for requirement in declarations["providers"]:
         name = canonicalize_name(requirement.name)
         extras = {canonicalize_name(extra) for extra in requirement.extras}
-        if name not in authored or not extras.issubset(authored[name]):
+        if name not in declaring or not extras.issubset(declaring[name]):
             issues.append(
                 DependencyIssue(
                     "undeclared-provider",
                     f"Declare {requirement} in the notebook or project environment",
                 )
             )
-    environment = _installed_requirements(declarations["providers"], issues, installed)
-    declared = (
-        set(authored)
-        | set(environment)
-        | {canonicalize_name(name) for name in conda_packages}
-    )
-    if isinstance(project, Mapping) and isinstance(project.get("name"), str):
-        declared.add(canonicalize_name(project["name"]))
+    provided = _installed_requirements(declarations["providers"], issues, installed)
+    if script:
+        # Studio and its providers run the check here and stay out of the
+        # kernel `open` starts.
+        declared = set(
+            _installed_requirements(
+                (
+                    requirement
+                    for requirement in declarations["notebook"]
+                    if canonicalize_name(requirement.name) != "marimo-studio"
+                ),
+                [],
+                {},
+            )
+        )
+    else:
+        declared = (
+            set(authored)
+            | set(provided)
+            | {canonicalize_name(name) for name in conda_packages}
+        )
+        if isinstance(project, Mapping) and isinstance(project.get("name"), str):
+            declared.add(canonicalize_name(project["name"]))
     imports = _import_resolutions(notebook, root, declared, issues)
+    issues = [
+        DependencyIssue(issue.code, issue.message, _MISSING_HINTS[environment])
+        if issue.code in {"missing-distribution", "missing-import"}
+        else issue
+        for issue in issues
+    ]
     return DependencyReport(
         notebook=notebook,
         project=owner.manifest if owner is not None else None,
+        environment=environment,
         python=sys.executable,
         declarations={
             source: tuple(map(str, values)) for source, values in declarations.items()

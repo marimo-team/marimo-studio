@@ -65,9 +65,13 @@ export interface Lease {
   readonly release: () => void;
 }
 
-/** The warning of a live notebook whose host lets no client read its controls. */
+/**
+ * The warning of a live notebook whose host lets no client read its
+ * controls. `open` names the same condition with this code, or with
+ * `attached-host` when it knows Studio attached to that host.
+ */
 const unread: Diagnostic = {
-  code: "controls-unread",
+  code: "host-without-widgets",
   message: "Controls show the values their cells rendered with: this host offers no control reads.",
   hint: "Let `marimo-studio open` start marimo, or open Studio in marimo's editor.",
   severity: "warning",

@@ -35,15 +35,19 @@ from marimo_studio._notebook.records import (
     ValueRequest,
 )
 from marimo_studio._protocol import protocol
-from marimo_studio._upstream.port import Snapshot, UpstreamHost
+from marimo_studio._upstream.port import Snapshot, UpstreamHost, until_ready
 from marimo_studio.errors import (
     ConfigurationError,
     ProtocolError,
     RuntimeTimeoutError,
 )
 
-Connect = Callable[[Path], AbstractAsyncContextManager[UpstreamHost]]
-"""Open a connection to a host that serves a notebook file. Leaving the
+Connect = Callable[
+    [Path],
+    AbstractAsyncContextManager[tuple[UpstreamHost, protocol.NotebookId | None]],
+]
+"""Open a connection to a host for a notebook file, with the id of the
+notebook to run there, or None when the host does not serve it. Leaving the
 context releases the connection and whatever was started for it."""
 
 ChooseReader = Callable[[UpstreamHost, frozenset[str]], ValueReader | None]
@@ -69,13 +73,20 @@ class HostNotebookRunner:
         timeout: float = RUNTIME_TIMEOUT,
     ) -> NotebookRun:
         try:
-            async with self._connect(path) as upstream:
+            async with self._connect(path) as (upstream, notebook_id):
+                if notebook_id is None:
+                    raise ConfigurationError(f"The marimo host does not serve {path}")
                 with anyio.move_on_after(timeout):
                     return await _Run(upstream, self._reader).run(
-                        path, tuple(dict.fromkeys(values))
+                        notebook_id, tuple(dict.fromkeys(values))
                     )
         except (HostError, msgspec.MsgspecError) as error:
-            raise ProtocolError(f"The marimo host failed: {error}") from error
+            failure = ProtocolError(f"The marimo host failed: {error}")
+            failure.public_hint = (
+                "Fix the cause the marimo host names, then rerun. A 409 problem "
+                "describes the notebook's current state on that host."
+            )
+            raise failure from error
         raise RuntimeTimeoutError(
             f"The notebook run and its value reads exceeded {timeout:g} seconds"
         )
@@ -86,10 +97,9 @@ class _Run:
         self._upstream = upstream
         self._reader = reader
 
-    async def run(self, path: Path, requests: tuple[ValueRequest, ...]) -> NotebookRun:
-        notebook_id = await self._upstream.resolve(path)
-        if notebook_id is None:
-            raise ConfigurationError(f"The marimo host does not serve {path}")
+    async def run(
+        self, notebook_id: protocol.NotebookId, requests: tuple[ValueRequest, ...]
+    ) -> NotebookRun:
         snapshot = await self._results(notebook_id)
         variables = {
             message.variable.name: message.variable
@@ -116,9 +126,7 @@ class _Run:
             not isinstance(message.runtime.state, protocol.RuntimeEnded)
             for message in runtimes
         ):
-            await self._upstream.start_runtime(
-                notebook_id, protocol.StartRuntimeRequest(), new_shared_key()
-            )
+            await self._start(notebook_id)
             cells = _ordered(snapshot)
             if cells:
                 run = await self._upstream.run(
@@ -142,6 +150,33 @@ class _Run:
         for run_id in pending:
             await self._upstream.follow_run(notebook_id, run_id)
         return await self._upstream.notebook(notebook_id)
+
+    async def _start(self, notebook_id: protocol.NotebookId) -> None:
+        """Start the notebook's runtime and wait until it is `ready`. A host
+        that prepares the notebook's environment first, such as marimo's
+        `--sandbox`, keeps it `starting` until then and refuses runs."""
+        # The stream stays open across the start, so the runtime's events
+        # after it reach `until_ready`.
+        async with self._upstream.events(notebook_id, kinds=("runtime",)) as frames:
+            async for frame in frames:
+                if frame.event == "ready":
+                    break
+            start = await self._upstream.start_runtime(
+                notebook_id, protocol.StartRuntimeRequest(), new_shared_key()
+            )
+            if start.runtime.notebook_id != notebook_id:
+                raise ProtocolError(
+                    "The marimo host started the runtime for another notebook, "
+                    f"{start.runtime.notebook_id}"
+                )
+            failure = await until_ready(frames, start.runtime)
+        if failure is not None:
+            error = ProtocolError(f"The notebook's runtime did not start: {failure}")
+            error.public_hint = (
+                "Fix what stopped the runtime, such as the notebook's script "
+                "dependencies under marimo's --sandbox, then rerun."
+            )
+            raise error
 
 
 def _ordered(snapshot: Snapshot) -> tuple[protocol.Cell, ...]:

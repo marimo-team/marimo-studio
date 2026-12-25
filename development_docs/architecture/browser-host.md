@@ -33,7 +33,12 @@ every request `no-runtime` with its reason, so clients do not retry.
 `marimo-base` at `marimo.version` from PyPI into `_static/browser/wheels/`,
 checks it against the SHA-256 PyPI lists, and writes `marimo.json` with the
 version, the wheel name, and the jsDelivr Pyodide URL for the exact
-`pyodide` version that the release's `frontend/package.json` pins.
+`pyodide` version that the release's `frontend/package.json` pins, with the
+Python version and package versions of that distribution's
+`pyodide-lock.json`. `view export` checks a `browser` notebook's
+dependencies against those versions before it builds
+(`check_browser_requirements` in `_delivery/pages/browser.py`), because the
+worker can install only Pyodide's own build of a package the lockfile holds.
 `marimo-base` is marimo without its editor frontend, the wheel marimo's own
 in-browser runtime installs.
 

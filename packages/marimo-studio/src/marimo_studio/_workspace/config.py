@@ -60,6 +60,7 @@ from marimo_studio._workspace.project_manifest import (
     CatalogProject,
     load_view_project,
 )
+from marimo_studio._workspace.replaced import reject_replaced_fields
 from marimo_studio._workspace.toml import parse_toml, read_toml
 from marimo_studio._workspace.view_owners import reconcile_view_owners
 from marimo_studio.errors import (
@@ -93,6 +94,7 @@ def _reject_unknown_config_fields(
     supported = _COMMON_CONFIG_FIELDS | (
         {"notebook"} if project else {"provider_dependencies"}
     )
+    reject_replaced_fields(data, path)
     unknown = sorted(set(data) - supported)
     if unknown:
         raise ConfigurationError(
@@ -156,7 +158,6 @@ def _pyproject_config(
         return None
     if not isinstance(config, dict):
         raise ConfigurationError(f"[tool.marimo-studio] must be a TOML table: {path}")
-    _reject_unknown_config_fields(config, path, project=True)
     return config
 
 
@@ -179,6 +180,9 @@ def _project_notebook(
     config_path: Path,
     data: Mapping[str, Any],
 ) -> Path:
+    if "notebook" not in data:
+        # A misspelled `notebook` reads as an unsupported field.
+        _reject_unknown_config_fields(data, config_path, project=True)
     root = config_path.parent.resolve()
     notebook = _path(root, data.get("notebook"), "notebook")
     try:
@@ -248,6 +252,7 @@ def _notebook_configured_in(directory: Path) -> tuple[Path, Mapping[str, Any]] |
 
 
 def _load_config(target: Path) -> tuple[Path, Mapping[str, Any]]:
+    """Return the configuration a target selects, before its settings are checked."""
     target = target.resolve()
     if not target.exists():
         raise ConfigurationError(f"Target does not exist: {target}")
@@ -303,6 +308,25 @@ def _load_config(target: Path) -> tuple[Path, Mapping[str, Any]]:
         f"No Studio configuration found in {start}. Run `marimo-studio view create "
         "dashboard --target notebook.py` with your notebook to create one."
     )
+
+
+def _configured_notebook(config_path: Path, data: Mapping[str, Any]) -> Path:
+    if config_path.name == PYPROJECT_NAME:
+        return _project_notebook(config_path, data)
+    return config_path
+
+
+def configured_notebook(target: str | Path | None = None) -> Path:
+    """Return the notebook a target configures, without checking its settings.
+
+    The target can declare another Studio release, which checks the settings
+    it supports once it runs the command.
+    """
+    try:
+        config_path, data = _load_config(Path(target or ".").expanduser())
+    except FileNotFoundError as error:
+        raise WorkspaceGenerationConflictError() from error
+    return _configured_notebook(config_path, data)
 
 
 def _path(base: Path, value: object, field: str) -> Path:
@@ -452,11 +476,7 @@ def _studio_definition(
         config_path,
         project=config_source == "pyproject",
     )
-    notebook = (
-        _project_notebook(config_path, data)
-        if config_source == "pyproject"
-        else config_path
-    )
+    notebook = _configured_notebook(config_path, data)
     view_root = _configured_view_root(config_path, notebook, data)
     FileTree(config_path.parent).stat(view_root)
     locations = CatalogLocations.resolve(
@@ -464,10 +484,11 @@ def _studio_definition(
     )
     _require_separate_state(locations)
     default_view = data.get("default")
-    if not isinstance(default_view, str):
-        raise ConfigurationError("default must name a view")
+    if default_view is not None and not isinstance(default_view, str):
+        raise ConfigurationError(f"default in {config_path} must name a view")
     try:
-        validate_view_name(default_view)
+        if default_view is not None:
+            validate_view_name(default_view)
     except InvalidViewNameError as error:
         raise ConfigurationError(
             f"The default view in {config_path} is invalid. {error}"
@@ -566,6 +587,11 @@ def materialize_studio_workspace(
             raise WorkspaceGenerationConflictError()
     if not views:
         raise WorkspaceInitializationError(definition.default_view)
+    if definition.default_view is None:
+        raise ConfigurationError(
+            f"[tool.marimo-studio] in {definition.config_path} names no default "
+            f'view. Add default = "{min(views)}" to it.'
+        )
     try:
         view_generations = {
             name: view_generation(project) for name, project in views.items()

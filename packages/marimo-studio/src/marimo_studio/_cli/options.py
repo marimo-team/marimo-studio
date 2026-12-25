@@ -6,6 +6,7 @@ from pathlib import Path
 
 import click
 
+from marimo_studio._cli.environment import STUDIO_CHOICE_KEY
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._notebook.ports import MAX_RUNTIME_TIMEOUT, RUNTIME_TIMEOUT
 
@@ -61,8 +62,10 @@ runtime_timeout_option = click.option(
 
 
 def _marimo_command(
-    _context: click.Context, _parameter: click.Parameter, value: str
-) -> tuple[str, ...]:
+    _context: click.Context, _parameter: click.Parameter, value: str | None
+) -> tuple[str, ...] | None:
+    if value is None:
+        return None
     try:
         command = tuple(shlex.split(value))
     except ValueError as error:
@@ -75,10 +78,24 @@ def _marimo_command(
 marimo_option = click.option(
     "--marimo",
     "command",
-    default="marimo",
-    show_default=True,
     callback=_marimo_command,
-    help="The command that runs marimo, as one shell-style string.",
+    help=(
+        "The command that runs marimo, as one shell-style string. Defaults to "
+        "marimo in the environment the notebook's PEP 723 script block "
+        "declares when it lists marimo, and to `marimo` on PATH otherwise."
+    ),
+)
+
+
+attach_option = click.option(
+    "--attach",
+    "attach",
+    nargs=2,
+    metavar="HOST_ID NOTEBOOK_ID",
+    help=(
+        "Use this running notebook instead of selecting one by path. "
+        "`marimo-studio site targets` lists them."
+    ),
 )
 
 
@@ -123,3 +140,25 @@ def _view_name(
 
 
 view_name_argument = click.argument("view_name", metavar="VIEW", callback=_view_name)
+
+
+def _select_studio(
+    context: click.Context, _parameter: click.Parameter, value: str
+) -> None:
+    context.find_root().meta[STUDIO_CHOICE_KEY] = value
+
+
+studio_option = click.option(
+    "--studio",
+    type=click.Choice(("declared", "invoked")),
+    default="declared",
+    show_default=True,
+    expose_value=False,
+    is_eager=True,
+    callback=_select_studio,
+    help=(
+        "Run the Studio the notebook or its project declares, through uv when "
+        "it differs from this one, or run this invoked Studio in its own "
+        "environment."
+    ),
+)

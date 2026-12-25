@@ -14,11 +14,13 @@ from marimo_studio._cli.diagnostics import json_option, run_in_environment
 from marimo_studio._cli.environment import (
     EnvironmentTarget,
     provider_bootstrap_required,
+    studio_run,
 )
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.input import read_source_input
 from marimo_studio._cli.options import (
     owner_generation_type,
+    studio_option,
     target_option,
     view_name_argument,
 )
@@ -35,13 +37,14 @@ from marimo_studio._views.sources import (
     admit_source_owner,
     read_document_with_owner,
     source_path,
-    write_document,
+    write_document_with_owner,
 )
 from marimo_studio._workspace.config import load_studio_definition
 from marimo_studio._workspace.project_manifest import (
     VIEW_MANIFEST_PATH,
     load_view_project,
 )
+from marimo_studio._workspace.view_owners import PresentViewOwner
 from marimo_studio.errors import ConfigurationError
 
 
@@ -64,6 +67,7 @@ def _manifest_unreadable(notebook: Path, view_name: str) -> bool:
 @click.command("inspect", cls=ColoredCommand)
 @view_name_argument
 @target_option
+@studio_option
 @json_option
 def inspect(
     view_name: str,
@@ -93,10 +97,11 @@ def inspect(
     render_view_inspection(result)
 
 
-@click.command("read", cls=ColoredCommand, hidden=True)
+@click.command("read", cls=ColoredCommand)
 @view_name_argument
 @click.argument("path")
 @target_option
+@studio_option
 @json_option
 def read(
     view_name: str,
@@ -127,7 +132,7 @@ def read(
     render_view_document(snapshot.document)
 
 
-@click.command("write", cls=ColoredCommand, hidden=True)
+@click.command("write", cls=ColoredCommand)
 @view_name_argument
 @click.argument("path")
 @target_option
@@ -159,6 +164,7 @@ def read(
     metavar="FILE|-",
     help="Read replacement UTF-8 content from a file or standard input.",
 )
+@studio_option
 @json_option
 def write(
     view_name: str,
@@ -181,6 +187,9 @@ def write(
     notebook = resolve_notebook(target)
     document_path = source_path(path)
     environment = resolve_environment_target(target, notebook)
+    if document_path != VIEW_MANIFEST_PATH and studio_run(environment).switches:
+        # The declared Studio issued the generations, so it admits the write.
+        raise click.exceptions.Exit(run_in_environment(environment, sys.argv[1:]))
     admit_source_owner(
         notebook,
         view_name,
@@ -190,17 +199,25 @@ def write(
     if document_path != VIEW_MANIFEST_PATH:
         _bootstrap_provider_environment(environment)
     operation = partial(
-        write_document,
+        write_document_with_owner,
         notebook,
         view_name,
         document_path,
         read_source_input(source),
         expected_revision=expected_revision,
-        expected_catalog_generation=catalog_generation,
-        expected_generation=view_generation,
+        owner=PresentViewOwner(catalog_generation, view_generation),
     )
-    document = asyncio.run(run_provider_operation(operation))
+    written = asyncio.run(run_provider_operation(operation))
+    document = written.document
     if json_output:
-        echo_json({"schema": 1, **document.to_dict()})
+        echo_json(
+            {
+                "schema": 1,
+                "path": document.path.as_posix(),
+                "revision": document.revision,
+                "catalog_generation": written.catalog_generation,
+                "view_generation": written.view_generation,
+            }
+        )
         return
     render_document_write(document)

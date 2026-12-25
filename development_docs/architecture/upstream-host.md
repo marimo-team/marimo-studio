@@ -73,7 +73,10 @@ root uses `HostClient.editor_access` to install editor capabilities.
 `open_upstream` in `_upstream/connection.py` tries discovery before starting a
 host that serves the author's notebook in place. The CLI's `--marimo` option
 sets the command, split as a shell string, and arguments after `--` go to
-`marimo edit`.
+`marimo edit`. Its `target`, from the CLI's `--attach HOST_ID NOTEBOOK_ID`,
+attaches to that notebook through `targets.attach` and never starts a host.
+It yields the notebook ID with the host, and `open`, runtime validation, and
+runtime inspection address the notebook by that ID, as site sources do.
 
 ### Addresses
 
@@ -95,6 +98,13 @@ following symlinks, stays under 64 KiB, matches the schema, names a loopback
 URL, and names a live process whose start time matches. `DiscoveryLocator`
 probes trusted records concurrently within five seconds (`PROBE_TIMEOUT`) and
 skips a host whose catalog fails to decode with the generated protocol models.
+
+A Studio gateway publishes its record under `GATEWAY_NAME` and relays its
+upstream host's notebooks under the same paths. `catalog_targets` marks
+those targets `gateway`, and `select` passes over them when it selects by
+path, so `open`, runtime validation, runtime inspection, and site sources
+give a relayed notebook one candidate. Selection by host and
+notebook ID may name a gateway.
 
 ### Managed hosts
 
@@ -161,6 +171,7 @@ itself may name an adapter.
 | Configured tokens and addresses fail with their fix     | `tests/gateway/test_configured_hosts.py`, `tests/views/test_site.py`                           |
 | A started host holds both tokens                        | `tests/upstream/test_live.py`                                                                  |
 | Probes pass over unreadable hosts                       | `tests/upstream/test_discovery.py`                                                             |
+| A path never selects a Studio gateway                   | `tests/upstream/test_discovery.py`, `tests/cli/test_runtime_live.py`                           |
 | Editor requests use the access token                    | `tests/upstream/test_marimo_host.py`, `tests/upstream/test_live.py`                            |
 | Frames parse and keep their bytes                       | `tests/upstream/test_frames.py`                                                                |
 | A silent stream times out                               | `tests/upstream/test_marimo_host.py`                                                           |

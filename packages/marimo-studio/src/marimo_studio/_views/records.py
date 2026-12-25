@@ -70,6 +70,9 @@ class ViewSetupResult:
     updated: tuple[Path, ...]
     dry_run: bool
     launch_requirements: tuple[str, ...]
+    header_changes: tuple[tuple[str, object, object], ...] = ()
+    """The notebook's PEP 723 settings the command changes, as (key,
+    before, after)."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -84,6 +87,10 @@ class ViewSetupResult:
             "updated": [str(path) for path in self.updated],
             "dry_run": self.dry_run,
             "launch_requirements": list(self.launch_requirements),
+            "header_changes": [
+                {"key": key, "before": before, "after": after}
+                for key, before, after in self.header_changes
+            ],
         }
 
 
@@ -337,7 +344,7 @@ class ViewInspection:
             "freshness": self.freshness,
             "build": self.build.to_dict() if self.build is not None else None,
             "root": str(self.root),
-            "generation": self.generation,
+            "view_generation": self.generation,
             "catalog_generation": self.catalog_generation,
             "project_revision": self.project_revision,
             "published_project_revision": self.published_project_revision,

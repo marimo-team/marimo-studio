@@ -11,21 +11,13 @@ import click
 
 from marimo_studio import _composition
 from marimo_studio._cli.diagnostics import diagnostics, json_option
+from marimo_studio._cli.environment import marimo_command
 from marimo_studio._cli.help import ColoredCommand
-from marimo_studio._cli.options import MarimoCommand, marimo_option
+from marimo_studio._cli.options import MarimoCommand, attach_option, marimo_option
 from marimo_studio._cli.output import echo_json, render_served, render_site
 from marimo_studio._cli.signals import until_signal
-from marimo_studio._composition import HostStoppedError, compose_host
+from marimo_studio._composition import Assembly, HostStoppedError, compose_host
 from marimo_studio._serving import serving
-
-ATTACHED_CONTROLS = (
-    "Controls are read-only and show the value their cell rendered with: "
-    "the attached marimo host gives Studio no editor credential to read or "
-    "change them."
-)
-ATTACHED_CONTROLS_HINT = (
-    "Stop that host and rerun this command to let Studio start marimo."
-)
 
 
 @click.command("open", cls=MarimoCommand)
@@ -46,20 +38,23 @@ ATTACHED_CONTROLS_HINT = (
     metavar="NAME DECISION OPTION",
     help="Start a source's runtime on its host, answering the host's question.",
 )
+@attach_option
 @marimo_option
 @json_option
 def open_(
     notebook: Path,
     bindings: tuple[tuple[str, str, str], ...],
     decisions: tuple[tuple[str, str, str], ...],
-    command: tuple[str, ...],
+    attach: tuple[str, str] | None,
+    command: tuple[str, ...] | None,
     marimo_arguments: tuple[str, ...],
     json_output: bool,
 ) -> None:
     """Open Studio and the views of NOTEBOOK.
 
     Studio attaches to a running marimo host serving NOTEBOOK or starts
-    `marimo edit`. Open the printed Studio link to work on the views.
+    `marimo edit`. When several running hosts serve NOTEBOOK, --attach
+    selects one. Open the printed Studio link to work on the views.
     Press Ctrl+C to stop Studio.
 
     When NOTEBOOK is a studio.toml site, each page opens on an authoring
@@ -74,6 +69,11 @@ def open_(
     if (bindings or decisions) and not site:
         raise click.UsageError(
             "--bind and --decide select a source of a studio.toml site."
+        )
+    if attach is not None and site:
+        raise click.UsageError(
+            "--attach selects a notebook's host. Select a site source with "
+            "--bind NAME HOST_ID NOTEBOOK_ID."
         )
     bound: dict[str, tuple[str, str]] = {}
     for name, host_id, notebook_id in bindings:
@@ -92,7 +92,7 @@ def open_(
         anyio.run(
             _serve_site,
             target,
-            command,
+            command or ("marimo",),
             marimo_arguments,
             bound,
             "json" if json_output else "text",
@@ -103,9 +103,10 @@ def open_(
     anyio.run(
         _serve,
         target,
-        command,
+        marimo_command(command, target),
         marimo_arguments,
         "json" if json_output else "text",
+        attach,
     )
 
 
@@ -224,17 +225,22 @@ async def _serve(
     command: tuple[str, ...],
     arguments: tuple[str, ...],
     output: Literal["text", "demo", "json"],
+    attach: tuple[str, str] | None = None,
 ) -> None:
     stream = diagnostics()
     stopped = False
     async with (
         until_signal() as interrupt,
         compose_host(
-            notebook, command=command, arguments=arguments, serve=serving
+            notebook,
+            command=command,
+            arguments=arguments,
+            serve=serving,
+            target=attach,
         ) as assembly,
     ):
         await anyio.to_thread.run_sync(assembly.record.write)
-        attached = assembly.notebook is None and not assembly.controls
+        reason = _controls_reason(assembly)
         if output == "demo":
             click.echo(f"Open Studio at {assembly.studio}")
             click.echo("Press Ctrl+C to stop. Your edits stay in studio-demo/.")
@@ -247,22 +253,20 @@ async def _serve(
                     "studio": assembly.studio,
                     "notebook": assembly.notebook,
                     "controls": assembly.controls,
+                    "controls_reason": reason,
                     "views": [
                         {"view": link.view, "origin": link.origin, "url": link.url}
                         for link in assembly.views
                     ],
                 }
             )
-            if attached:
+            if reason is not None:
                 stream.emit(
-                    code="controls-read-only",
-                    message=ATTACHED_CONTROLS,
-                    severity="warning",
-                    details={"hint": ATTACHED_CONTROLS_HINT},
+                    code=reason["code"], message=reason["message"], severity="warning"
                 )
         else:
-            if attached:
-                click.echo(f"{ATTACHED_CONTROLS} {ATTACHED_CONTROLS_HINT}", err=True)
+            if reason is not None:
+                click.echo(reason["message"], err=True)
             render_served(
                 assembly.url,
                 assembly.record.path,
@@ -286,3 +290,25 @@ async def _serve(
             waits.start_soon(interrupted)
     if stopped:
         raise HostStoppedError(notebook, started=assembly.notebook is not None)
+
+
+def _controls_reason(assembly: Assembly) -> dict[str, str] | None:
+    """Why the views' controls are read-only, or None when they are live."""
+    if assembly.controls:
+        return None
+    if assembly.notebook is None:
+        return {
+            "code": "attached-host",
+            "message": (
+                "Controls are read-only: Studio attached to a marimo host it did "
+                "not start, whose discovery record grants no widget access. Stop "
+                "that host and rerun this command to let Studio start marimo."
+            ),
+        }
+    return {
+        "code": "host-without-widgets",
+        "message": (
+            "Controls are read-only: the marimo host offers no operation that "
+            "reads or sends widget state."
+        ),
+    }

@@ -35,6 +35,7 @@ from marimo_studio._upstream.connection import start_upstream
 from marimo_studio._upstream.discovery import read_records
 from marimo_studio._upstream.marimo import MarimoHost
 from marimo_studio._upstream.port import Forward, Frame, FrameReader, UpstreamHost
+from marimo_studio._upstream.targets import targets
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.project_manifest import encode_view_manifest
@@ -104,6 +105,39 @@ def workspace(root: Path) -> Path:
     directory.mkdir()
     (directory / "small.py").write_text(SMALL, encoding="utf-8")
     return directory
+
+
+async def test_the_views_show_the_notebook_attach_names(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    directory = workspace(tmp_path)
+    selected = directory / "selected.py"
+    selected.write_text(SMALL, encoding="utf-8")
+    async with start_upstream(
+        directory, command=MARIMO, environment=environment(state), copy=False
+    ) as (host, _ids):
+        (target,) = [
+            item for item in await targets(environment(state)) if item.path == selected
+        ]
+        async with compose_host(
+            directory / "small.py",
+            command=("marimo-not-started",),
+            environment=environment(state),
+            serve=serving,
+            target=(target.host_id, target.notebook_id),
+        ) as assembly:
+            assert assembly.opened is not None
+            with anyio.fail_after(60):
+                await assembly.opened.wait()
+        started = {
+            item.path: bool(
+                (await host.notebook(protocol.NotebookId(item.notebook_id))).messages(
+                    "runtime", protocol.RuntimeMessage
+                )
+            )
+            for item in await targets(environment(state))
+        }
+
+    assert started == {directory / "small.py": False, selected: True}
 
 
 async def test_widget_emulation_requires_a_notebook_file(tmp_path: Path) -> None:

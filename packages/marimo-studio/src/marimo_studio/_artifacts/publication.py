@@ -198,6 +198,7 @@ def project_build_error(
         line=first.source.line if first.source else None,
         column=first.source.column if first.source else None,
         hint=first.hint or None,
+        diagnostic_code=first.code,
     )
 
 

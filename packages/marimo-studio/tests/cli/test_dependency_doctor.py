@@ -8,9 +8,17 @@ from typing import Any
 import pytest
 from click.testing import CliRunner
 
+from marimo_studio._cli.environment import SANDBOX_ENV
 from marimo_studio._cli.main import cli
 from marimo_studio._filesystem.files import FileTree, Snapshot
 from marimo_studio.errors import ConfigurationError
+
+
+@pytest.fixture(autouse=True)
+def in_notebook_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the checks in this interpreter, as inside the notebook's script
+    environment Studio re-enters."""
+    monkeypatch.setenv(SANDBOX_ENV, "1")
 
 
 @pytest.fixture
@@ -305,7 +313,7 @@ def test_dependency_doctor_resolves_provider_umbrella_extras(
 
 @pytest.mark.deno
 @pytest.mark.usefixtures("analysis_dependency")
-def test_dependency_doctor_checks_the_combined_execution_environment(
+def test_dependency_doctor_leaves_the_project_out_of_the_script_environment(
     tmp_path: Path,
 ) -> None:
     notebook = tmp_path / "analysis.py"
@@ -315,7 +323,8 @@ def test_dependency_doctor_checks_the_combined_execution_environment(
     )
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "analysis"\nversion = "0.1"\n'
-        'dependencies = ["analysis-dependency", "marimo-studio[deno]"]\n'
+        "dependencies = ["
+        '"analysis-dependency", "absent-studio-fixture", "marimo-studio[deno]"]\n'
     )
     view = tmp_path / "studio" / "analysis" / "dashboard"
     view.mkdir(parents=True)
@@ -326,9 +335,35 @@ def test_dependency_doctor_checks_the_combined_execution_environment(
         cli, ["doctor", "--dependencies", "--target", str(notebook), "--json"]
     )
     assert result.exit_code == 1, result.output
-    assert {issue["code"] for issue in json.loads(result.stdout)["issues"]} == {
-        "metadata-drift"
+    report = json.loads(result.stdout)
+    assert {issue["code"] for issue in report["issues"]} == {
+        "metadata-drift",
+        "undeclared-import",
     }
+    assert [
+        issue["message"]
+        for issue in report["issues"]
+        if issue["code"] == "undeclared-import"
+    ] == ["Import 'analysis_dependency' is outside the declared dependency environment"]
+
+
+def test_dependency_doctor_leaves_studio_s_packages_out_of_the_script_environment(
+    tmp_path: Path,
+) -> None:
+    notebook = tmp_path / "analysis.py"
+    notebook.write_text(
+        '# /// script\n# dependencies = ["marimo-studio"]\n# ///\n'
+        "import marimo_export\n"
+    )
+
+    result = CliRunner().invoke(
+        cli, ["doctor", "--dependencies", "--target", str(notebook), "--json"]
+    )
+
+    assert result.exit_code == 1, result.output
+    report = json.loads(result.stdout)
+    assert [issue["code"] for issue in report["issues"]] == ["undeclared-import"]
+    assert report["installed"]["marimo-studio"]
 
 
 def test_dependency_doctor_rejects_undeclared_packages_in_project_venv(
@@ -381,6 +416,9 @@ def test_dependency_doctor_accepts_conda_packages_a_pixi_workspace_declares(
         '[dependencies]\npython = "3.12.*"\nconda-package = "*"\n\n'
         '[pypi-dependencies]\nanalysis-dependency = "*"\n'
     )
+    monkeypatch.delenv(SANDBOX_ENV)
+    monkeypatch.setenv("PIXI_PROJECT_MANIFEST", str(tmp_path / "pixi.toml"))
+    monkeypatch.setenv("CONDA_PREFIX", sys.prefix)
     notebook = tmp_path / "analysis.py"
     notebook.write_text(
         "# /// script\n# dependencies = []\n# ///\n"
@@ -462,3 +500,82 @@ def test_dependency_doctor_flags_pixi_git_sources_for_verification(
         issue for issue in report["issues"] if issue["code"] == "unverified-source"
     )
     assert "click" in unverified["message"]
+
+
+def test_dependency_doctor_checks_a_script_notebook_in_its_script_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notebook = tmp_path / "analysis.py"
+    notebook.write_text(
+        '# /// script\n# dependencies = ["marimo"]\n# ///\nimport marimo\n'
+    )
+    monkeypatch.delenv(SANDBOX_ENV)
+    monkeypatch.setattr("shutil.which", lambda _: "/usr/bin/uv")
+    entered: list[Path] = []
+
+    def run_in_environment(target: Any, _arguments: list[str]) -> int:
+        entered.append(target.notebook)
+        return 0
+
+    monkeypatch.setattr(
+        "marimo_studio._cli.commands.doctor.run_in_environment", run_in_environment
+    )
+
+    result = CliRunner().invoke(
+        cli, ["doctor", "--dependencies", "--target", str(notebook), "--json"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert entered == [notebook.resolve()]
+
+
+def test_dependency_doctor_checks_this_python_when_the_script_lists_no_marimo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notebook = tmp_path / "analysis.py"
+    notebook.write_text(
+        '# /// script\n# dependencies = ["absent-studio-fixture"]\n# ///\n'
+    )
+    monkeypatch.delenv(SANDBOX_ENV)
+    monkeypatch.setattr("shutil.which", lambda _: "/usr/bin/uv")
+    monkeypatch.setattr(
+        "marimo_studio._cli.commands.doctor.run_in_environment",
+        lambda _target, _arguments: pytest.fail("marimo on PATH runs this notebook"),
+    )
+
+    result = CliRunner().invoke(
+        cli, ["doctor", "--dependencies", "--target", str(notebook), "--json"]
+    )
+
+    report = json.loads(result.stdout)
+    assert report["environment"] == "current"
+    [issue] = report["issues"]
+    assert issue["code"] == "missing-distribution"
+    assert "list marimo and the notebook's packages" in issue["hint"]
+
+
+def test_dependency_doctor_names_the_environment_it_checked(tmp_path: Path) -> None:
+    script = tmp_path / "script.py"
+    script.write_text(
+        '# /// script\n# dependencies = ["absent-studio-fixture"]\n# ///\n'
+        "import absent_module_for_studio_test\n"
+    )
+    plain = tmp_path / "plain.py"
+    plain.write_text("import absent_module_for_studio_test\n")
+
+    reports = [
+        json.loads(
+            CliRunner()
+            .invoke(cli, ["doctor", "--dependencies", "--target", str(path), "--json"])
+            .stdout
+        )
+        for path in (script, plain)
+    ]
+
+    assert [report["environment"] for report in reports] == ["script", "current"]
+    hints = [
+        {issue["code"]: issue.get("hint") for issue in report["issues"]}
+        for report in reports
+    ]
+    assert "PEP 723 dependencies" in hints[0]["missing-import"]
+    assert "environment that runs marimo" in hints[1]["missing-import"]

@@ -388,7 +388,7 @@ def test_open_reports_the_managed_host_startup_failure(
     if has_version_hint:
         assert "marimo 0.26.0" in details["hint"]
     else:
-        assert "hint" not in details
+        assert "--marimo" in details["hint"]
 
 
 @posix
@@ -422,6 +422,7 @@ async def test_open_serves_a_notebook_and_releases_everything_on_interrupt(
     assert catalog.frames[0].event == "host"
     assert served_id is not None
     assert served["controls"] is True
+    assert served["controls_reason"] is None
     assert code == 0
     assert processes_of(state) == []
     assert records_in(state) == []
@@ -543,19 +544,21 @@ async def test_open_reports_read_only_controls_when_attaching(
                 if as_json:
                     served = await result_of(process)
                     assert served["controls"] is False
+                    assert served["controls_reason"]["code"] == "attached-host"
+                    assert "let Studio start" in served["controls_reason"]["message"]
                     assert process.stderr is not None
                     lines = b""
                     async for chunk in process.stderr:
                         lines += chunk
-                        if b"controls-read-only" in lines and lines.endswith(b"\n"):
+                        if b"attached-host" in lines and lines.endswith(b"\n"):
                             break
                     (warning,) = [
                         event
                         for event in map(json.loads, lines.decode().splitlines())
-                        if event["code"] == "controls-read-only"
+                        if event["code"] == "attached-host"
                     ]
                     assert warning["severity"] == "warning"
-                    assert "let Studio start" in warning["details"]["hint"]
+                    assert warning["message"] == served["controls_reason"]["message"]
                 else:
                     assert process.stderr is not None
                     output = b""

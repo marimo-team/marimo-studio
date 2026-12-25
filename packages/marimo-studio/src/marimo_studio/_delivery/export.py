@@ -151,7 +151,13 @@ def _destination(
         if source == resolved or source.is_relative_to(resolved):
             raise ExportError(f"The export destination contains {source}")
         if resolved.is_relative_to(source):
-            raise ExportError(f"The export destination is inside {source}")
+            raise ExportError(
+                f"The export destination is inside {source}",
+                hint=(
+                    f"Choose an output directory outside {source}, because the "
+                    "export copies that folder's files and would copy itself."
+                ),
+            )
     if resolved.exists() and not resolved.is_dir():
         raise ExportError(f"The export destination is not a directory: {resolved}")
     empty = None
