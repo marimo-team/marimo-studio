@@ -6,14 +6,16 @@
 // dependencies, and through `pixi run` so the LaTeX and Quarto providers find
 // the repository's Tectonic and Quarto. The cache hashes the notebook, view
 // project, Studio Python package, `uv.lock`, which names the marimo-export
-// wheel, and marimo version. Families export concurrently, and each family's
-// views export in turn.
+// wheel, and marimo version. Views export concurrently, one per processor,
+// starting with the views that record the most states.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import { availableParallelism } from "node:os";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
 
 import { documentationExampleFamilies } from "../examples.ts";
 
@@ -82,7 +84,7 @@ interface ExportFamily {
   views: ReadonlyArray<{ key: string }>;
 }
 
-const exportFamily = async (family: ExportFamily, seed: string): Promise<void> => {
+const exportView = async (family: ExportFamily, viewKey: string, seed: string): Promise<void> => {
   const notebook = join(repository, family.notebook);
   const stem = family.notebook.replace(/^.*\//, "").replace(/\.py$/, "");
   const marimo = [
@@ -91,58 +93,76 @@ const exportFamily = async (family: ExportFamily, seed: string): Promise<void> =
     `--with-requirements ${JSON.stringify(notebook)}`,
     "marimo",
   ].join(" ");
-  for (const view of family.views) {
-    const name = `${family.slug}/${view.key}`;
-    const output = join(destinationRoot, family.slug, view.key);
-    const project = join(dirname(notebook), "studio", stem, view.key);
-    const key = await digest([notebook, ...(await files(project))], seed);
-    const stamp = join(stampRoot, `${family.slug}-${view.key}.sha256`);
-    if (
-      existsSync(join(output, "index.html")) &&
-      existsSync(stamp) &&
-      (await readFile(stamp, "utf8")) === key
-    ) {
-      console.log(`${name}: current`);
-      continue;
-    }
-    const started = performance.now();
-    await mkdir(dirname(output), { recursive: true });
-    const stdout = await run("pixi", [
-      "run",
-      "uv",
-      "run",
-      "--frozen",
-      "marimo-studio",
-      "view",
-      "export",
-      view.key,
-      "--target",
-      notebook,
-      "--output",
-      output,
-      "--force",
-      "--marimo",
-      marimo,
-      "--record-timeout",
-      "900",
-      "--json",
-    ]);
-    // SAFETY: `view export --json` prints one ExportResult, schema 1.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const result = JSON.parse(stdout) as ExportResult;
-    if (
-      result.schema !== 1 ||
-      result.view !== view.key ||
-      resolve(result.entrypoint) !== join(output, "index.html")
-    ) {
-      throw new Error(`${name}: the export returned an unexpected result.`);
-    }
-    await mkdir(stampRoot, { recursive: true });
-    await writeFile(stamp, key);
-    const seconds = ((performance.now() - started) / 1000).toFixed(1);
-    const megabytes = (result.bytes / 1024 / 1024).toFixed(1);
-    console.log(`${name}: ${result.files} files, ${megabytes} MiB in ${seconds} s`);
+  const name = `${family.slug}/${viewKey}`;
+  const output = join(destinationRoot, family.slug, viewKey);
+  const project = join(dirname(notebook), "studio", stem, viewKey);
+  const key = await digest([notebook, ...(await files(project))], seed);
+  const stamp = join(stampRoot, `${family.slug}-${viewKey}.sha256`);
+  if (
+    existsSync(join(output, "index.html")) &&
+    existsSync(stamp) &&
+    (await readFile(stamp, "utf8")) === key
+  ) {
+    console.log(`${name}: current`);
+    return;
   }
+  const started = performance.now();
+  await mkdir(dirname(output), { recursive: true });
+  const stdout = await run("pixi", [
+    "run",
+    "uv",
+    "run",
+    "--frozen",
+    "marimo-studio",
+    "view",
+    "export",
+    viewKey,
+    "--target",
+    notebook,
+    "--output",
+    output,
+    "--force",
+    "--marimo",
+    marimo,
+    "--record-timeout",
+    "900",
+    "--json",
+  ]);
+  // SAFETY: `view export --json` prints one ExportResult, schema 1.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const result = JSON.parse(stdout) as ExportResult;
+  if (
+    result.schema !== 1 ||
+    result.view !== viewKey ||
+    resolve(result.entrypoint) !== join(output, "index.html")
+  ) {
+    throw new Error(`${name}: the export returned an unexpected result.`);
+  }
+  await mkdir(stampRoot, { recursive: true });
+  await writeFile(stamp, key);
+  const seconds = ((performance.now() - started) / 1000).toFixed(1);
+  const megabytes = (result.bytes / 1024 / 1024).toFixed(1);
+  console.log(`${name}: ${result.files} files, ${megabytes} MiB in ${seconds} s`);
+};
+
+/** How many states the plan in `states.yaml` records, or one without a plan. */
+const stateCount = async (family: ExportFamily, viewKey: string): Promise<number> => {
+  const notebook = join(repository, family.notebook);
+  const plan = join(dirname(notebook), "studio", basename(notebook, ".py"), viewKey, "states.yaml");
+  if (!existsSync(plan)) {
+    return 1;
+  }
+  // SAFETY: the export validates the plan. This count only orders the views.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const { states = {}, matrix } = parse(await readFile(plan, "utf8")) as {
+    readonly states?: object;
+    readonly matrix?: Readonly<Record<string, { readonly length: number }>>;
+  };
+  const combinations =
+    matrix === undefined
+      ? 0
+      : Object.values(matrix).reduce((product, { length }) => product * length, 1);
+  return Object.keys(states).length + combinations;
 };
 
 const isDirectory = async (path: string): Promise<boolean> => {
@@ -178,10 +198,25 @@ const families: ReadonlyArray<ExportFamily> = [
   },
 ];
 const started = performance.now();
-// Let every family finish before reporting, so a failure leaves no export running.
-const failures = (
-  await Promise.allSettled(families.map((family) => exportFamily(family, seed)))
-).flatMap((result): Array<unknown> => (result.status === "rejected" ? [result.reason] : []));
+const pending = (
+  await Promise.all(
+    families.flatMap((family) =>
+      family.views.map(async ({ key }) => ({ family, key, states: await stateCount(family, key) })),
+    ),
+  )
+).toSorted((left, right) => right.states - left.states);
+// Let every view finish before reporting, so a failure leaves no export running.
+const failures: Array<unknown> = [];
+const exportPending = async (): Promise<void> => {
+  for (let next = pending.shift(); next !== undefined; next = pending.shift()) {
+    try {
+      await exportView(next.family, next.key, seed);
+    } catch (cause) {
+      failures.push(cause);
+    }
+  }
+};
+await Promise.all(Array.from({ length: availableParallelism() }, exportPending));
 if (failures.length > 0) {
   throw new AggregateError(failures, failures.map(String).join("\n"));
 }

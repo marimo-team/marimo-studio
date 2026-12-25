@@ -25,7 +25,8 @@
     "vite-plus": "catalog:",
     "vitepress": "catalog:",
     "vitepress-plugin-llms": "1.14.0",
-    "vue": "catalog:"
+    "vue": "catalog:",
+    "yaml": "catalog:"
   },
   "portless": {
     "name": "docs.marimo-studio",
