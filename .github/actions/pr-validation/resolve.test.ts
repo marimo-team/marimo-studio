@@ -279,6 +279,31 @@ test("a running base validates changed files only when the workflow allows it", 
   assert.equal(strict.mode, "full");
 });
 
+const stacked = { GITHUB_EVENT_NAME: "pull_request", GITHUB_BASE_REF: "below" };
+const below = (overrides: Partial<WorkflowRun> = {}) =>
+  workflowRun({ head_branch: "below", ...overrides });
+
+test("a stacked pull request validates its changed files once the one below runs", async () => {
+  const running = below({ status: "in_progress", conclusion: null });
+  for (const runs of [[below()], [running]]) {
+    const result = await resolve({ runs }, stacked);
+    assert.equal(result.mode, "changed");
+    assert.equal(result.tree, mergedTree);
+  }
+});
+
+test("a stacked pull request ignores a cancelled duplicate of the run below", async () => {
+  const cancelled = below({ conclusion: "cancelled", created_at: "2026-09-05T00:00:01Z" });
+  assert.equal((await resolve({ runs: [below(), cancelled] }, stacked)).mode, "changed");
+  assert.equal((await resolve({ runs: [cancelled] }, stacked)).mode, "full");
+});
+
+test("a stacked pull request requires complete validation without a sound run below", async () => {
+  for (const runs of [[], [below({ conclusion: "failure" })], [workflowRun()]]) {
+    assert.equal((await resolve({ runs }, stacked)).mode, "full");
+  }
+});
+
 test("a failed base requires complete validation even when pending bases are allowed", async () => {
   const failed = [workflowRun({ head_branch: "main", conclusion: "failure" })];
   const result = await resolve(

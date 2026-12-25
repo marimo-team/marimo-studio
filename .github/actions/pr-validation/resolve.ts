@@ -126,10 +126,13 @@ const resolve = async (): Promise<readonly [Mode, string, string?]> => {
   if (!objectId.test(base)) {
     return ["full", "The comparison base is unavailable. Complete validation is required.", tested];
   }
+  // A stacked pull request compares against the head of the one below it, which
+  // that pull request's own run validates.
+  const stacked = event === "pull_request" && branch !== "main";
   const baseRuns = await attempt(() =>
     github<{ workflow_runs: Array<WorkflowRun> }>(`actions/workflows/${workflow}/runs`, {
       branch,
-      event: "push",
+      event: stacked ? "pull_request" : "push",
       head_sha: base,
       per_page: "10",
     }),
@@ -137,11 +140,16 @@ const resolve = async (): Promise<readonly [Mode, string, string?]> => {
   if (baseRuns === undefined) {
     return ["full", "Base validation could not be read. Complete validation is required.", tested];
   }
-  const baseRun = latestRun(baseRuns.workflow_runs, branch, repository);
+  // Pushing a stack can start a branch's run twice and cancel one of the two.
+  const baseRun = latestRun(
+    baseRuns.workflow_runs.filter((run) => !stacked || run.conclusion !== "cancelled"),
+    branch,
+    repository,
+  );
   if (
     baseRun !== undefined &&
     baseRun.status !== "completed" &&
-    environment.VALIDATION_PENDING === "changed"
+    (stacked || environment.VALIDATION_PENDING === "changed")
   ) {
     return [
       "changed",

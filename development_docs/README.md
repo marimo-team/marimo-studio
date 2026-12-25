@@ -131,6 +131,10 @@ scripts package alone. Jobs run the root scripts contributors run, such as `pnpm
 
 The browser suite keeps `playwright-results` for seven days when it fails.
 
+A stacked pull request relies on the run of the one below it and checks only its
+own changes. If you change its base by hand, close and reopen it, so that its
+checks run against the new base.
+
 ## Authored and generated files
 
 Edit source under `packages/`, `apps/`, `protocols/`, `docs/`,
