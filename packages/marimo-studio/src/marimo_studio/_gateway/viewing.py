@@ -364,7 +364,9 @@ class ViewOrigin:
                             surface = upstream.surface(
                                 f"view:{segment}", self._grant(served, alias)
                             )
-                            caller = Caller(surface.name, surface.access.grant)
+                            caller = Caller(
+                                surface.name, surface.access.grant, upstream.answered
+                            )
                             await handler(
                                 caller,
                                 {

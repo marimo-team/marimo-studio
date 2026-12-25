@@ -8,10 +8,14 @@
  * Controls and widgets send through `Widgets`, and the widget state and
  * messages it follows feed marimo's registries, so a control shows the
  * runtime's value whenever it mounts. A value the page just sent stays shown
- * until a read reports it, the runtime sends a newer one, or `CONFIRM_WAIT`
- * passes. While their requests cannot reach the runtime, controls show as
- * disabled, report `aria-disabled`, and ignore pointer and keyboard input.
- * They stay focusable, so assistive technology still reads their state.
+ * while the runtime catches up on it. Another writer's value replaces it once
+ * the host answers the send, and `CONFIRM_WAIT` after that answer the control
+ * shows the value the runtime last reported. A widget that mounts with a
+ * model the page holds no state of, as after its cell ran again, has the
+ * widget state read again. While their requests cannot
+ * reach the runtime, controls render as marimo renders a control made with
+ * `disabled=True`, report `aria-disabled`, and ignore pointer and keyboard
+ * input. Assistive technology still reads each control's label and value.
  *
  * Theme the output with `--marimo-cell-*` custom properties on the host or
  * any ancestor. marimo's light or dark theme follows the page: a `dark` or
@@ -23,7 +27,7 @@
  */
 import * as OutputRenderer from "@marimo-studio/notebook/OutputRenderer";
 import * as Widgets from "@marimo-studio/notebook/Widgets";
-import { Effect, Exit, FiberSet, Scope, Semaphore, Stream } from "effect";
+import { Effect, Exit, FiberSet, Option, Schema, Scope, Semaphore, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import type * as Bundle from "./internal/bundle.ts";
@@ -36,8 +40,9 @@ import { load, loadIn } from "./internal/load.ts";
 import { WidgetUpdates } from "./internal/WidgetUpdates.ts";
 
 /**
- * How long a value the page sent stays shown while no read confirms it.
- * After that, a different value a read reported meanwhile replaces it.
+ * How long after the host answers a send its value stays shown while no read
+ * confirms it. After that, a different value a read reported since the edit
+ * replaces it.
  */
 export const CONFIRM_WAIT = "10 seconds";
 
@@ -58,6 +63,65 @@ const REFUSED_INPUT = [
   "paste",
   "pointerdown",
 ];
+
+/** The attribute marimo's plugins read for `disabled=True`. */
+const DISABLED_ATTRIBUTE = "data-disabled";
+
+/** The ARIA roles of the parts of a control a reader operates. */
+const WIDGET_ROLES: ReadonlySet<string> = new Set([
+  "button",
+  "checkbox",
+  "combobox",
+  "listbox",
+  "option",
+  "radio",
+  "searchbox",
+  "slider",
+  "spinbutton",
+  "switch",
+  "tab",
+  "textbox",
+]);
+
+/**
+ * The `marimo-ui-element` that holds `element`, across shadow roots. An
+ * isolated output lives in a frame, whose window has constructors of its own.
+ */
+const controlOf = (element: Element): Element | null => {
+  const { Element, ShadowRoot } = element.ownerDocument.defaultView ?? window;
+  let node: Node | null = element;
+  while (node !== null) {
+    if (node instanceof Element && node.localName === "marimo-ui-element") {
+      return node;
+    }
+    const root = node.getRootNode();
+    node = node.parentNode ?? (root instanceof ShadowRoot ? root.host : null);
+  }
+  return null;
+};
+
+const ModelId = Schema.fromJsonString(Schema.String);
+const ModelRef = Schema.fromJsonString(Schema.Struct({ model_id: Schema.String }));
+
+/** The attributes in which marimo names the widget model an element shows. */
+const MODEL_ATTRIBUTES = ["data-model-id", "data-initial-value"];
+
+/** The widget model that marimo's plugin `element` shows, or null when it shows none. */
+const modelOf = (element: Element): string | null => {
+  switch (element.localName) {
+    case "marimo-anywidget":
+      return Option.getOrNull(
+        Schema.decodeUnknownOption(ModelId)(element.getAttribute("data-model-id")),
+      );
+    case "marimo-mpl-interactive":
+      return Option.match(
+        Schema.decodeUnknownOption(ModelRef)(element.getAttribute("data-initial-value")),
+        { onNone: () => null, onSome: (value) => value.model_id },
+      );
+    default:
+      return null;
+  }
+};
 
 /** Marks a mount's container, the one host in the sheet that is a block. */
 const OUTPUT_ATTRIBUTE = "data-marimo-output";
@@ -160,18 +224,61 @@ const copies = (copy: CSSStyleSheet, sheet: CSSStyleSheet) =>
   copy.cssRules[0]?.cssText === sheet.cssRules[0]?.cssText;
 
 /**
- * Follow controls and styles through marimo's plugin shadow roots. WebKit
- * can leave `document.styleSheets` stale while a stylesheet is loading, so
- * an early plugin may miss Studio's sheet when it copies the document's.
+ * Follow controls, widget models, and styles through marimo's plugin shadow
+ * roots, calling `shows` with each model an element shows. WebKit can leave
+ * `document.styleSheets` stale while a stylesheet is loading, so an early
+ * plugin may miss Studio's sheet when it copies the document's.
  */
-const followOutput = (root: ShadowRoot, container: HTMLElement) => {
+const followOutput = (
+  root: ShadowRoot,
+  container: HTMLElement,
+  shows: (modelId: string) => void,
+) => {
   const Element = root.ownerDocument.defaultView?.Element ?? window.Element;
   const sheets = root.adoptedStyleSheets;
   const seen = new WeakSet<ShadowRoot>();
   const marked = new WeakMap<EventTarget, ReadonlyArray<string>>();
+  // Each plugin element this adapter disabled, with the `data-disabled` it had.
+  const disabled = new WeakMap<Element, string | null>();
+  // The widget-role elements this adapter marked `aria-disabled`.
+  const exposed = new WeakSet<Element>();
   let writes: Widgets.Writes = null;
+  // marimo's plugins re-read their `data-*` attributes when one changes, and
+  // `data-disabled` is the attribute marimo writes for `disabled=True`.
+  const disable = (element: Element, on: boolean) => {
+    const previous = disabled.get(element);
+    if (on && previous === undefined) {
+      disabled.set(element, element.getAttribute(DISABLED_ATTRIBUTE));
+      element.setAttribute(DISABLED_ATTRIBUTE, "true");
+    } else if (!on && previous !== undefined) {
+      disabled.delete(element);
+      if (previous === null) {
+        element.removeAttribute(DISABLED_ATTRIBUTE);
+      } else {
+        element.setAttribute(DISABLED_ATTRIBUTE, previous);
+      }
+    }
+  };
+  // A disabled plugin can still report a widget role, such as a slider
+  // thumb, as enabled, so mark it for assistive technology.
+  const expose = (element: Element) => {
+    const control = controlOf(element);
+    const refused = control !== null && marked.has(control);
+    if (
+      refused &&
+      !element.hasAttribute("aria-disabled") &&
+      !("disabled" in element && element.disabled === true)
+    ) {
+      element.setAttribute("aria-disabled", "true");
+      exposed.add(element);
+    } else if (!refused && exposed.has(element)) {
+      element.removeAttribute("aria-disabled");
+      exposed.delete(element);
+    }
+  };
   const mark = (control: Element) => {
-    const plugin = control.firstElementChild?.localName;
+    const element = control.firstElementChild;
+    const plugin = element?.localName;
     const id = control.getAttribute("object-id") ?? "";
     // These plugins wrap content, which can include links and other controls.
     const passive = plugin === undefined || plugin === "marimo-lazy" || plugin === "marimo-routes";
@@ -179,6 +286,9 @@ const followOutput = (root: ShadowRoot, container: HTMLElement) => {
       writes !== null &&
       (writes.controls === null || (plugin !== "marimo-anywidget" && writes.controls.has(id)));
     const owned = marked.get(control);
+    if (element !== null) {
+      disable(element, !passive && !allowed && plugin !== "marimo-anywidget");
+    }
     if (passive || allowed) {
       if (owned !== undefined) {
         for (const attribute of owned) {
@@ -201,10 +311,19 @@ const followOutput = (root: ShadowRoot, container: HTMLElement) => {
       );
     }
   };
+  const showModel = (element: Element) => {
+    const model = modelOf(element);
+    if (model !== null) {
+      shows(model);
+    }
+  };
   const visitElement = (element: Element) => {
     if (element.localName === "marimo-ui-element") {
       mark(element);
+    } else if (WIDGET_ROLES.has(element.getAttribute("role") ?? "")) {
+      expose(element);
     }
+    showModel(element);
     const nested = element.shadowRoot;
     if (nested === null || !element.localName.startsWith("marimo-")) {
       return;
@@ -230,8 +349,12 @@ const followOutput = (root: ShadowRoot, container: HTMLElement) => {
   };
   const observer = new MutationObserver((records) => {
     for (const record of records) {
-      if (record.target instanceof Element && record.target.localName === "marimo-ui-element") {
-        mark(record.target);
+      if (record.target instanceof Element) {
+        if (record.target.localName === "marimo-ui-element") {
+          mark(record.target);
+        } else if (record.type === "attributes") {
+          showModel(record.target);
+        }
       }
       for (const added of record.addedNodes) {
         if (added instanceof Element) {
@@ -241,7 +364,11 @@ const followOutput = (root: ShadowRoot, container: HTMLElement) => {
     }
   });
   const observe = (root: ShadowRoot) =>
-    observer.observe(root, { childList: true, subtree: true, attributeFilter: ["object-id"] });
+    observer.observe(root, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ["object-id", ...MODEL_ATTRIBUTES],
+    });
   observe(root);
   // Composed input from a plugin's shadow root passes this root in the
   // capture phase, before any listener inside the control.
@@ -288,6 +415,7 @@ const follow = Effect.fnUntraced(function* (
   const scope = yield* Effect.scope;
   // Closing the scope interrupts the sends marimo's plugins started.
   const run = yield* FiberSet.makeRuntimePromise();
+  const fork = yield* FiberSet.makeRuntime();
   const lock = yield* Semaphore.make(1);
   const sessions = new Set<Bundle.Session>();
   const listeners = new Set<(writes: Widgets.Writes) => void>();
@@ -374,7 +502,11 @@ const follow = Effect.fnUntraced(function* (
         Effect.tap(() =>
           receipt === null
             ? Effect.void
-            : Effect.forkIn(Effect.delay(settle(local, receipt.expire), CONFIRM_WAIT), scope),
+            : settle(local, receipt.answer).pipe(
+                Effect.andThen(
+                  Effect.forkIn(Effect.delay(settle(local, receipt.expire), CONFIRM_WAIT), scope),
+                ),
+              ),
         ),
       );
     });
@@ -480,6 +612,12 @@ const follow = Effect.fnUntraced(function* (
     );
   return {
     attach,
+    /** Read the state of the mounted model `id` when the page holds none. */
+    shows: (id: string) => {
+      if (!followed.updates.holds(id)) {
+        fork(widgets.refresh);
+      }
+    },
     watch: (listener: (writes: Widgets.Writes) => void) => {
       listeners.add(listener);
       listener(writes);
@@ -579,7 +717,7 @@ export const make = Effect.fnUntraced(function* (
         isolated ? scopedMedia(media, document) : media;
       yield* Effect.acquireRelease(
         Effect.sync(() => {
-          const output = followOutput(root, container);
+          const output = followOutput(root, container, preparedRenderer.channel.shows);
           const stop = preparedRenderer.channel.watch(output.access);
           return () => {
             stop();

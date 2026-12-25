@@ -167,9 +167,13 @@ To move to another marimo-export release:
 2. Run `pnpm bootstrap`. Setup refuses a pnpm version that differs from the
    checkout's `packageManager`.
 3. Run `pnpm protocol:generate` and review the diff in `_protocol/`.
-4. Run `pnpm check`, then `node scripts/test-python.ts --profile live`, which
+4. Compare `_gateway/protocol/rendered.py` with the plugins in the checkout's
+   `frontend/src/plugins/` that render HTML or media from an attribute. An
+   attribute it does not name keeps the controls inside it from reaching a
+   page.
+5. Run `pnpm check`, then `node scripts/test-python.ts --profile live`, which
    includes the conformance parity test.
-5. Run `pnpm build`, which rebuilds the output renderer, downloads the
+6. Run `pnpm build`, which rebuilds the output renderer, downloads the
    browser host wheel, and checks their budgets, then `pnpm e2e` and
    `pnpm package`.
 

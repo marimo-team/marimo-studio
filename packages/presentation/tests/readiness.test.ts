@@ -15,7 +15,8 @@ describe("pageState", () => {
     ["live", ["ready", "missing", "error"], "ready"],
     ["live", ["ready", "stale"], "loading"],
     ["live", ["loading"], "loading"],
-    ["reconnecting", ["ready"], "loading"],
+    ["interrupted", ["ready"], "loading"],
+    ["reconnecting", ["ready"], "reconnecting"],
     ["failed", ["ready"], "error"],
   ] as const)("a %s connection with hosts %j is %s", (connection, phases, state) => {
     expect(pageState(connection, phases)).toBe(state);
@@ -35,7 +36,14 @@ const Command = Schema.Union([
   Schema.TaggedStruct("Forget", { host: Schema.Literals([0, 1]) }),
   Schema.TaggedStruct("Connect", {}),
   Schema.TaggedStruct("Connection", {
-    state: Schema.Literals(["closed", "connecting", "live", "reconnecting", "failed"]),
+    state: Schema.Literals([
+      "closed",
+      "connecting",
+      "live",
+      "interrupted",
+      "reconnecting",
+      "failed",
+    ]),
   }),
   Schema.TaggedStruct("Wait", {}),
   Schema.TaggedStruct("Settle", {}),

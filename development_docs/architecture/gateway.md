@@ -127,15 +127,35 @@ preview frames through the workspace operation `view.launch`.
 | Word       | Operations                                             |
 | ---------- | ------------------------------------------------------ |
 | `values`   | `studio.value.read`                                    |
-| `controls` | `studio.widget.send`, `studio.widget.read`             |
+| `controls` | `studio.widget.send`                                   |
 | `run`      | Runtime start, run, interrupt, cancel, and input reply |
 | `edit`     | Notebook edit and save                                 |
 | `execute`  | `runtime.execute`                                      |
 | `code`     | None: the notebook stream carries cell source          |
 
-Every view also receives the stream operations, and a grant that holds both
-widget operations also holds `studio.lens.read`, the notebook's Lens dock.
-`grant_for` in `_delivery/published.py` builds a view's `Grant` from its artifact. `ViewOrigin` can cap
+Every view also holds `VIEW_BASE`: the stream operations and
+`studio.widget.read`, so a control in a cell the page shows renders at the
+value the runtime holds. `disclosure.py` cuts the read and the widget
+messages to the controls and widget models that outputs of shown cells
+render: `Results` records what each output mounts, and `answer`
+seeds one from the notebook for each read. `protocol/rendered.py` finds what an
+output mounts by the media types, elements, and attributes marimo's renderer
+reads, down to the controls `mo.ui.array` nests as HTML inside JSON inside an
+attribute. Text that only looks like a control mounts none.
+
+An export also reads the controls its plan sets, wherever they are defined.
+marimo-export resolves each one by reading its variable as HTML, so the values
+route reports that HTML to the `answered` of its `Caller`, and
+`AnsweredWidgets` in `disclosure.py` keeps the ids it mounts. They count while
+the execution that was read still binds the variable. Other widgets of the same
+cell stay out of the recording.
+
+A grant with `controls` also holds `studio.lens.read`, the notebook's Lens
+dock, whose output can belong to a cell the page does not show or to Studio's
+own scratch run. The Lens route reports the dock the same way, and a client
+that may read it follows the widget model it mounts. The dock's `object-id`
+counts for nothing, since marimo gives the controls of every scratch run the
+same ids. `grant_for` in `_delivery/published.py` builds a view's `Grant` from its artifact. `ViewOrigin` can cap
 it with an operation set: export grants only reads, plus `studio.widget.send`
 when the view records states, and `serve` withholds `edit` and `execute`. The host surface
 grants every operation the gateway serves.
@@ -259,9 +279,14 @@ experimental operations to the capability's routes. See
 Routes raise `HostError` subclasses. `problems.py` maps them once to
 `application/problem+json`: `Rejected` passes the host's problem through,
 `Unsupported` is 501, `Invalid` 400, `Forbidden` 403, `NotFound` 404,
-`NoRuntime` and `Conflict` 409, and transport failures 500. `Unreachable`
+`NoRuntime` and `Conflict` 409, and Studio's own failures 500. `Unreachable`
 carries the host's 5xx problem when it answered one, such as a value read's
-`500 read-failed`. Each origin's
+`500 read-failed`. Without one, `Unreachable` and `TimedOut` are
+`502 host-unavailable`. An upstream `401` concerns Studio's token, never the
+client's, so `problem_error` and `MarimoHost.forward` raise `Unauthorized`
+for it, which answers `502 host-unauthorized` without the host's text. A
+`502` keeps a page's stream client reconnecting, so a host that comes back
+needs no reload. Each origin's
 `Intake` in `intake.py` owns its requests in progress, maps failures before
 a response starts, and stops intake before its listener stops. The workspace API keeps its own
 mapper in `workspace.py`.
@@ -303,6 +328,7 @@ execution in that runtime, the cells marimo's editor shows as not run.
 | `501` before `403`, words to operations                     | `test_grants.py`, `../host/test_host_domain.py`                      |
 | Relay decisions and kept cursors                            | `test_frames.py`, `test_gateway.py`                                  |
 | A page receives only the content its grant names            | `test_disclosure.py`, `test_disclosure_properties.py`                |
+| A page reads every control its outputs mount and no other   | `test_rendered.py`, `test_widgets.py`, `test_widgets_live.py`        |
 | Problem mapping                                             | `test_problems.py`                                                   |
 | Record privacy                                              | `test_record.py`                                                     |
 | Open run                                                    | `test_startup.py`, `../marimo_server/test_open_machine.py`           |

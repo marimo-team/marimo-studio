@@ -258,12 +258,13 @@ accept = ["application/json"]
 | `code`     | Receive cell source and tracebacks, live and in an export          |
 
 Starters grant `["run", "controls", "values"]`. Without `controls`, marimo
-controls render read-only and Lens does not appear. An empty `capabilities`
+controls render disabled at the value the runtime holds, and Lens stays
+hidden. An empty `capabilities`
 list makes a read-only view.
 
 A page receives the output, console, and error of the cells its
-`<marimo-cell>` hosts name, the values it declares, and cell source only
-with `code`. Show a cell with a `<marimo-cell>` host before reading its
+`<marimo-cell>` hosts name, the state of the controls those cells render,
+the values it declares, and cell source only with `code`. Show a cell with a `<marimo-cell>` host before reading its
 result from page code. A view with `edit` or `execute` receives the whole
 notebook stream.
 

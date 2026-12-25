@@ -1,7 +1,8 @@
 """`studio.lens.read` on the gateway.
 
 The gateway has already authorized the operation for the caller's surface.
-The handler answers with the reader's `LensDock`.
+The handler answers with the reader's `LensDock`, and reports its media so
+that the page can follow the Lens it mounts.
 """
 
 from __future__ import annotations
@@ -20,11 +21,11 @@ from marimo_studio._protocol.routes import Route
 def routes(reader: LensReader) -> Mapping[Route, Handler]:
     """The handler of the read route, served by `reader`."""
 
-    async def read(
-        _caller: Caller, scope: Scope, _receive: Receive, send: Send
-    ) -> None:
+    async def read(caller: Caller, scope: Scope, _receive: Receive, send: Send) -> None:
         notebook_id = protocol.NotebookId(scope["path_params"]["notebook_id"])
-        body = msgspec.json.encode(await reader.read(notebook_id))
+        dock = await reader.read(notebook_id)
+        caller.answered.lens(notebook_id, dock.media)
+        body = msgspec.json.encode(dock)
         await send(
             {
                 "type": "http.response.start",

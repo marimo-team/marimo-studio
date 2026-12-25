@@ -100,7 +100,8 @@ receipts.
 
 Live widget messages come from the notebook stream: the relay rewrites
 marimo's widget notifications into `studio.widget-message` custom
-events, one for one.
+events, one for one. The gateway, not the capability, decides which views
+read which controls: see the [gateway](gateway.md).
 
 ## Lens
 
@@ -142,7 +143,9 @@ in `_composition.py` when the host offers the prerequisites. Put the
 interface the handlers call in `port.py` and the host client calls in an
 adapter. Keep fakes and contract tests in `tests/capabilities/`. Each
 capability reaches the upstream host through its port. Share domain types
-through `_host`.
+through `_host`. A handler whose answer gives a page a widget to mount outside
+a cell's output reports that media to `Caller.answered`, so the page can read
+the widget's state.
 
 ## Tests
 
@@ -157,6 +160,8 @@ through `_host`.
 | Attached hosts advertise no widget operations | `gateway/test_widgets.py`                                                                         |
 | Emulation stays off other clients' streams    | `gateway/test_frames.py`, `gateway/test_widgets_live.py`, `gateway/test_live.py`                  |
 | Views with `controls` reach the Lens dock     | `gateway/test_lens.py`                                                                            |
+| A page follows the Lens it mounts             | `gateway/test_lens.py`, `gateway/test_lens_live.py`                                               |
+| A view reads the controls its cells render    | `gateway/test_widgets.py`, `gateway/test_disclosure.py`, `gateway/test_disclosure_properties.py`  |
 | A read says whether marimo-lens imports       | `gateway/test_lens.py`, `gateway/test_lens_live.py`                                               |
 | The Lens program raises no `ImportError`      | `capabilities/test_lens.py`                                                                       |
 | A live Lens read answers and stays private    | `gateway/test_lens_live.py`                                                                       |

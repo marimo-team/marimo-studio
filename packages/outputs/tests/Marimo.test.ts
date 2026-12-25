@@ -118,10 +118,14 @@ const adapter = (
   loading: Effect.Effect<Bundle.Loaded, never, Scope.Scope> = fake.loading,
 ) => Marimo.make(loading).pipe(Effect.provide(Layer.merge(widgets, SecureRandom.layerWebCrypto)));
 
-const mountIn = (renderer: OutputRenderer.Interface, media: OutputRenderer.Media) =>
+const mountIn = (
+  renderer: OutputRenderer.Interface,
+  media: OutputRenderer.Media,
+  page: Document = document,
+) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
-    const element = document.createElement("div");
+    const element = page.createElement("div");
     const mount = yield* renderer.mount(element, media).pipe(Scope.provide(scope));
     const container = element.firstElementChild;
     return { element, container, mount, release: Scope.close(scope, Exit.void) };
@@ -272,6 +276,7 @@ describe("Marimo.make", () => {
       const widgets = Layer.succeed(
         Widgets.Service,
         Widgets.Service.of({
+          refresh: Effect.void,
           send: () => Effect.void,
           messages: Stream.make(
             Widgets.Event.Access({ writes: { controls: new Set(["Xref-0"]) } }),
@@ -320,6 +325,7 @@ describe("Marimo.make", () => {
       const widgets = Layer.succeed(
         Widgets.Service,
         Widgets.Service.of({
+          refresh: Effect.void,
           send: (request, key) => Effect.sync(() => void sends.push([request, key])),
           messages: Stream.make(Widgets.Event.Access({ writes: { controls: null } })),
         }),
@@ -341,6 +347,7 @@ describe("Marimo.make", () => {
       const widgets = Layer.succeed(
         Widgets.Service,
         Widgets.Service.of({
+          refresh: Effect.void,
           send: () => Effect.andThen(Deferred.succeed(started, undefined), Effect.never),
           messages: Stream.make(Widgets.Event.Access({ writes: { controls: null } })),
         }),
@@ -403,10 +410,13 @@ const runtimeMessage = (message: Schema.Json, requestId: string | null = null, r
 const live = Effect.gen(function* () {
   const fake = yield* fakeBundle;
   const events = yield* Queue.unbounded<Widgets.Event>();
-  const state = { failing: false };
+  const state = { failing: false, refreshes: 0 };
   const widgets = Layer.succeed(
     Widgets.Service,
     Widgets.Service.of({
+      refresh: Effect.sync(() => {
+        state.refreshes += 1;
+      }),
       send: () =>
         state.failing
           ? Effect.fail(Widgets.WidgetsError.make({ reason: "unavailable", message: "Lost." }))
@@ -416,9 +426,11 @@ const live = Effect.gen(function* () {
       ),
     }),
   );
-  const mounted = yield* mountIn(yield* adapter(fake, widgets), html(SLIDER));
+  const renderer = yield* adapter(fake, widgets);
+  const mounted = yield* mountIn(renderer, html(SLIDER));
   return {
     fake,
+    renderer,
     mounted,
     offer: (...offered: ReadonlyArray<Widgets.Event>) =>
       Effect.asVoid(Queue.offerAll(events, offered)),
@@ -439,6 +451,7 @@ const live = Effect.gen(function* () {
     failing: (failing: boolean) => {
       state.failing = failing;
     },
+    refreshes: () => state.refreshes,
   };
 });
 
@@ -453,6 +466,30 @@ describe("Marimo.make with live widgets", () => {
       yield* offer(synced(55, [counter({ count: 3 })]));
 
       expect(yield* applied(2)).toStrictEqual([uiValue("Xref-0", 55), counter({ count: 3 })]);
+    }),
+  );
+
+  it.effect("reads the state again for a mounted widget whose model it lacks", () =>
+    Effect.gen(function* () {
+      const { mounted, offer, applied, refreshes } = yield* live;
+      const widget = (model: string) =>
+        html(`<marimo-ui-element object-id='Xref-1'><marimo-anywidget
+          data-model-id='"${model}"'></marimo-anywidget></marimo-ui-element>`);
+      yield* offer(synced(55, [counter({ count: 3 })]));
+      yield* applied(2);
+      yield* mounted.mount.replace(widget("m-1"));
+      yield* Effect.promise(() => Promise.resolve());
+      expect(refreshes()).toBe(0);
+
+      // Its cell ran again, which opened another model.
+      yield* mounted.mount.replace(widget("m-2"));
+      yield* Effect.promise(() => Promise.resolve());
+      expect(refreshes()).toBe(1);
+
+      const element = mounted.container?.shadowRoot?.querySelector("marimo-anywidget");
+      element?.setAttribute("data-model-id", '"m-3"');
+      yield* Effect.promise(() => Promise.resolve());
+      expect(refreshes()).toBe(2);
     }),
   );
 
@@ -607,6 +644,69 @@ describe("Marimo.make with live widgets", () => {
     }),
   );
 
+  it.effect("disables a control's plugin and its widget parts while writes are unavailable", () =>
+    Effect.gen(function* () {
+      const { mounted, offer, applied } = yield* live;
+      const plugin = mounted.container?.shadowRoot?.querySelector("marimo-slider");
+      const thumb = document.createElement("span");
+      thumb.setAttribute("role", "slider");
+      plugin?.attachShadow({ mode: "open" }).append(thumb);
+
+      yield* offer(Widgets.Event.Access({ writes: null }), synced(55));
+      yield* applied(1);
+      expect(plugin?.getAttribute("data-disabled")).toBe("true");
+      expect(thumb.getAttribute("aria-disabled")).toBe("true");
+
+      yield* offer(Widgets.Event.Access({ writes: { controls: null } }), synced(56));
+      yield* applied(1);
+      expect(plugin?.hasAttribute("data-disabled")).toBe(false);
+      expect(thumb.hasAttribute("aria-disabled")).toBe(false);
+    }),
+  );
+
+  it.effect("disables a control's widget parts in the document of a frame", () =>
+    Effect.gen(function* () {
+      const frame = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const frame = document.createElement("iframe");
+          document.body.append(frame);
+          return frame;
+        }),
+        (frame) => Effect.sync(() => frame.remove()),
+      );
+      const page = frame.contentDocument;
+      if (page === null) {
+        throw new Error("Expected a connected frame.");
+      }
+      const { offer, applied, renderer } = yield* live;
+      const { container } = yield* mountIn(renderer, html(SLIDER), page);
+      const thumb = page.createElement("span");
+      thumb.setAttribute("role", "slider");
+      const plugin = container?.shadowRoot?.querySelector("marimo-slider");
+      plugin?.attachShadow({ mode: "open" }).append(thumb);
+      yield* offer(Widgets.Event.Access({ writes: null }), synced(55));
+      yield* applied(1);
+
+      expect(plugin?.getAttribute("data-disabled")).toBe("true");
+      expect(thumb.getAttribute("aria-disabled")).toBe("true");
+    }),
+  );
+
+  it.effect("keeps a control the notebook disabled disabled when writes return", () =>
+    Effect.gen(function* () {
+      const { mounted, offer, applied } = yield* live;
+      const plugin = mounted.container?.shadowRoot?.querySelector("marimo-slider");
+      plugin?.setAttribute("data-disabled", "true");
+
+      yield* offer(Widgets.Event.Access({ writes: null }), synced(55));
+      yield* applied(1);
+      yield* offer(Widgets.Event.Access({ writes: { controls: null } }), synced(56));
+      yield* applied(1);
+
+      expect(plugin?.getAttribute("data-disabled")).toBe("true");
+    }),
+  );
+
   it.effect("keeps the last output on reset and refreshes it after the new widget read", () =>
     Effect.gen(function* () {
       const { fake, offer, applied, send } = yield* live;
@@ -640,6 +740,7 @@ describe("Marimo.make sends", () => {
       const widgets = Layer.succeed(
         Widgets.Service,
         Widgets.Service.of({
+          refresh: Effect.void,
           send: (_request, key) =>
             Effect.sync(() => {
               keys.push(key);

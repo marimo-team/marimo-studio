@@ -133,6 +133,8 @@ from marimo_studio.errors import (
 )
 
 HOST_NAME = "Marimo Studio"
+_HOST_POLL = 0.25
+"""Seconds between two checks that the upstream host's process runs."""
 _COPY_EXCLUDE = (ARTIFACT_DIRECTORY, ".locks", VIEW_OWNER_DIRECTORY)
 T = TypeVar("T")
 
@@ -171,11 +173,13 @@ class Assembly:
     `notebook` opens the marimo editor of a host Studio started, which shares
     the views' session, and is None for a host Studio attached to.
     `controls` reports whether the Studio API reads and sends widget state.
+    `stopped` returns once the process of the upstream host has exited.
     """
 
     gateway: Gateway
     record: HostRecordFile
     origin: str
+    stopped: Callable[[], Awaitable[None]]
     studio_origin: str | None = None
     studio: str | None = None
     views: tuple[ViewLink, ...] = ()
@@ -250,6 +254,7 @@ async def compose_host(
         editor = (
             upstream.client.editor_url if isinstance(upstream, MarimoHost) else None
         )
+        alive = await _liveness(upstream, environment)
         served = await _serve_notebook(
             stack,
             notebook,
@@ -273,6 +278,7 @@ async def compose_host(
             served.gateway,
             record,
             served.gateway.origin.url,
+            partial(_until_exited, alive),
             None if shell is None else shell.origin.url,
             None if shell is None else shell.launch_link(),
             served.views,
@@ -776,6 +782,25 @@ class HostStartupError(MarimoStudioError):
         return details
 
 
+class HostStoppedError(MarimoStudioError):
+    """The marimo host that `open` serves views of stopped."""
+
+    code = "host-stopped"
+
+    def __init__(self, notebook: Path, *, started: bool) -> None:
+        super().__init__(f"The marimo host serving {notebook.name} stopped.")
+        self.notebook = notebook
+        self.started = started
+        self.public_hint = (
+            "Run marimo-studio open again to start a new host."
+            if started
+            else "Start the notebook's marimo host again, then run marimo-studio open."
+        )
+
+    def diagnostic_details(self) -> dict[str, object]:
+        return {"notebook": str(self.notebook), "started": self.started}
+
+
 async def _enter_host(
     stack: AsyncExitStack,
     command: Sequence[str],
@@ -802,6 +827,23 @@ async def _enter_host(
         raise HostStartupError(shlex.join(command), str(error)) from error
     except (ValueError, TargetError) as error:
         raise ConfigurationError(str(error)) from error
+
+
+async def _liveness(
+    host: UpstreamHost, environment: Mapping[str, str]
+) -> Callable[[], bool]:
+    """Whether the process that published `host`'s discovery record runs.
+    A host without a record answers True."""
+    if not isinstance(host, MarimoHost):
+        return lambda: True
+    return await anyio.to_thread.run_sync(
+        process_liveness, host.client.api_url, hosts_directory(environment)
+    )
+
+
+async def _until_exited(alive: Callable[[], bool]) -> None:
+    while alive():
+        await anyio.sleep(_HOST_POLL)
 
 
 @asynccontextmanager
@@ -1210,13 +1252,7 @@ async def _reader_upstream(
                 share_cache=False,
             ),
         )
-        alive = (
-            await anyio.to_thread.run_sync(
-                process_liveness, host.client.api_url, hosts_directory(environment)
-            )
-            if isinstance(host, MarimoHost)
-            else lambda: True
-        )
+        alive = await _liveness(host, environment)
         notebook_id = _file_id(notebook, ids)
         offered, capabilities = await _capabilities(stack, host)
         tasks = await stack.enter_async_context(anyio.create_task_group())
@@ -1528,13 +1564,7 @@ async def _author_source(
         if binding is not None and (omitted := _omitted(alias, host, capabilities)):
             _to_stderr(omitted)
         # A configured host has no process here, so its connection is its life.
-        alive = (
-            await anyio.to_thread.run_sync(
-                process_liveness, host.client.api_url, hosts_directory(environment)
-            )
-            if isinstance(host, MarimoHost) and not configured
-            else lambda: True
-        )
+        alive = (lambda: True) if configured else await _liveness(host, environment)
         connection = (host, notebook_id)
         active[alias] = connection
 

@@ -16,7 +16,7 @@ from marimo_studio._delivery.asgi_client import client_for
 from marimo_studio._gateway.app import Gateway
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._host.capability import Caller, Capability, Receive, Scope, Send
-from marimo_studio._host.errors import Unreachable
+from marimo_studio._host.errors import HostError, TimedOut, Unauthorized, Unreachable
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.keys import RequestKey, new_key
 from marimo_studio._host.operations import ROUTE_BY_OPERATION, Operation
@@ -55,10 +55,14 @@ class TrackedHost(FakeHost):
             self.open_forwards -= 1
 
 
-class UnreachableHost(FakeHost):
+class FailingHost(FakeHost):
+    """A `FakeHost` whose forwarded requests raise `failure`."""
+
+    failure: HostError = Unreachable("connection refused")
+
     @asynccontextmanager
     async def forward(self, request: Forward) -> AsyncGenerator[Reply]:
-        raise Unreachable("connection refused")
+        raise self.failure
         yield  # pragma: no cover
 
 
@@ -622,16 +626,28 @@ async def test_an_operation_outside_the_grant_is_forbidden(
     assert fake.forwarded == []
 
 
-async def test_an_unreachable_upstream_host_is_an_internal_problem(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("failure", "kind"),
+    [
+        (Unreachable("connection refused"), "host-unavailable"),
+        (TimedOut("silent"), "host-unavailable"),
+        (Unauthorized("Send the host record's token as a bearer"), "host-unauthorized"),
+    ],
+    ids=["unreachable", "timed out", "token refused"],
+)
+async def test_an_upstream_host_that_fails_is_a_bad_gateway_problem(
+    tmp_path: Path, failure: HostError, kind: str
 ) -> None:
-    async with (
-        UnreachableHost(tmp_path) as fake,
-        client_for(gateway(fake), port=PORT) as (http, _),
-    ):
+    fake = FailingHost(tmp_path)
+    fake.failure = failure
+    async with fake, client_for(gateway(fake), port=PORT) as (http, _):
         response = await http.get(f"{API}/events", headers=BEARER)
 
-    assert isinstance(problem_of(response), protocol.InternalProblem)
+    assert response.status_code == 502
+    problem = msgspec.json.decode(response.content)
+    assert problem["type"] == f"urn:marimo-studio:problem:{kind}"
+    assert problem["status"] == 502
+    assert "bearer" not in response.text
 
 
 # Capabilities

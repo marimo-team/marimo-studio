@@ -15,7 +15,9 @@ import sys
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
+from typing import Any
 
+import anyio
 import httpx
 import msgspec
 import pytest
@@ -38,7 +40,7 @@ from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._workspace.config import load_studio
 
 from ..capabilities.test_lens import cannot_import_marimo_lens, raised
-from ..capabilities.widgets_support import FakeWidgetChannel
+from ..capabilities.widgets_support import FakeWidgetChannel, model_body
 from ..cli.test_serve import notebook_with_controls
 from ..upstream.support import (
     STABLE_OPERATIONS,
@@ -48,6 +50,7 @@ from ..upstream.support import (
 )
 from ..workspace_api.fakes import StaticViews
 from .asgi_support import composed_gateway, redeem
+from .marimo_markup import widget
 from .test_widgets import frames, problem_of, publish
 
 pytestmark = pytest.mark.anyio
@@ -60,22 +63,24 @@ BEARER = {"Authorization": f"Bearer {TOKEN}"}
 PAGE = {"Origin": ORIGIN, "Sec-Fetch-Site": "same-origin"}
 API = "/api/marimo/v1"
 LENS = "studio.lens.read"
-DOCK = protocol.Media(
-    mimetype="text/html",
-    data="<marimo-anywidget data-model-id='&quot;m-lens&quot;'></marimo-anywidget>",
-)
+DOCK = protocol.Media(mimetype="text/html", data=widget("__scratch__-0", "m-lens"))
+"""The dock as a scratch run shows it. marimo gives the first control of every
+scratch run the id `__scratch__-0`."""
 
 
 class FakeLens:
-    """A `LensReader` whose runtime holds the dock `DOCK`."""
+    """A `LensReader` whose runtime holds the dock `media`, `DOCK` at first."""
 
     def __init__(self, runtime: protocol.RuntimeId) -> None:
         self.runtime = runtime
+        self.media: protocol.Media | None = DOCK
         self.reads: list[protocol.NotebookId] = []
 
     async def read(self, notebook_id: protocol.NotebookId) -> protocol.LensDock:
         self.reads.append(notebook_id)
-        return protocol.LensDock(installed=True, media=DOCK, runtime_id=self.runtime)
+        return protocol.LensDock(
+            installed=True, media=self.media, runtime_id=self.runtime
+        )
 
 
 class Setup:
@@ -84,6 +89,7 @@ class Setup:
     ) -> None:
         self.fake = fake
         self.lens = lens
+        self.channel = FakeWidgetChannel()
         self.notebook_id = notebook_id
 
     def path(self, view: str | None = None) -> str:
@@ -122,7 +128,7 @@ def gateway_for(
     reader: LensReader | None = None,
 ) -> Gateway:
     capabilities = [
-        Capability(widget_routes(FakeWidgetChannel())),
+        Capability(widget_routes(setup.channel)),
         Capability(lens_routes(reader or setup.lens)),
     ]
     assets = tmp_path / "assets"
@@ -183,6 +189,62 @@ async def test_a_view_learns_the_lens_dock_from_its_notebook_record(
         operations = await notebook_operations(http, view)
 
     assert (LENS in operations) is listed
+
+
+async def test_a_page_follows_the_lens_it_mounts_and_no_other_scratch_widget(
+    setup: Setup, views: dict[str, ArtifactLease], tmp_path: Path
+) -> None:
+    runtime = setup.fake._notebook(setup.notebook_id).runtime
+    assert runtime is not None
+    setup.channel.serve(
+        setup.notebook_id,
+        runtime,
+        {name: model_body(name, {"count": 0}) for name in ("m-lens", "m-scratch")},
+    )
+    await setup.channel.send(
+        setup.notebook_id, protocol.SetValues(values={"__scratch__-0": 1}), new_key()
+    )
+    notebook = f"{API}/notebooks/{setup.notebook_id}"
+
+    async def read_state(http: httpx.AsyncClient, view: str) -> protocol.WidgetState:
+        read = await http.get(f"/{view}{notebook}/runtime/studio/widgets", headers=PAGE)
+        return msgspec.json.decode(read.content, type=protocol.WidgetState)
+
+    def models(state: protocol.WidgetState) -> list[Any]:
+        return [model["model_id"] for model in state.models]
+
+    gateway = gateway_for(setup, views, tmp_path)
+    async with (
+        browser(gateway, "controls") as page,
+        page.stream("GET", f"/controls{notebook}/events", headers=PAGE) as stream,
+    ):
+        events = frames(stream)
+        await until_ready(events)
+        before = await read_state(page, "controls")
+        await page.get(setup.path("controls"), headers=PAGE)
+        mounted = await read_state(page, "controls")
+        for name in ("m-scratch", "m-lens"):
+            setup.fake.publish(
+                setup.notebook_id,
+                "marimo",
+                msgspec.json.encode({"marimo": model_body(name, {"count": 1})}),
+            )
+        with anyio.fail_after(3):
+            message = (await anext(events)).decode(protocol.CustomMessage)
+
+        async with browser(gateway, "plain") as other:
+            without_controls = await read_state(other, "plain")
+
+        setup.lens.media = None
+        await page.get(setup.path("controls"), headers=PAGE)
+        closed = await read_state(page, "controls")
+
+    assert models(before) == []
+    assert models(mounted) == ["m-lens"]
+    assert mounted.values == {}
+    assert message.custom.data == {"message": model_body("m-lens", {"count": 1})}
+    assert models(without_controls) == []
+    assert models(closed) == []
 
 
 async def test_a_view_without_controls_may_not_read_the_lens_dock(

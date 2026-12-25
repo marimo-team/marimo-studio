@@ -1,7 +1,12 @@
 """Widget sends, reads, and messages through the gateway.
 
 The gateway runs in front of a `FakeHost` with the widgets capability over
-`FakeWidgetChannel`. One view grants `controls`, another grants nothing.
+`FakeWidgetChannel`. The notebook's cell `filters` renders the slider
+`Xref-0` and the widget model `m-1`, and its cell `hidden` renders the
+slider `Hid-0` and the model `m-hidden`. The views `controls` (granting
+`controls`) and `plain` (granting nothing) show `filters`. The view
+`elsewhere` grants `controls` and shows no cell. The view `panel` shows the
+cell `panel`, which a test runs with the output it needs.
 """
 
 from __future__ import annotations
@@ -12,6 +17,7 @@ from collections.abc import (
     Collection,
     Iterator,
     Mapping,
+    Sequence,
 )
 from contextlib import AbstractAsyncContextManager, ExitStack, asynccontextmanager
 from pathlib import Path
@@ -23,23 +29,27 @@ import msgspec
 import pytest
 
 from marimo_studio._artifacts.retention import ArtifactLease
+from marimo_studio._capabilities.media.held import HeldMedia
+from marimo_studio._capabilities.values.routes import routes as value_routes
 from marimo_studio._capabilities.widgets.routes import routes
 from marimo_studio._delivery.asgi_client import client_for
 from marimo_studio._gateway.app import Gateway, ViewSite
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._host.capability import Capability
-from marimo_studio._host.grant import Grant, ViewCapability
+from marimo_studio._host.grant import READS, Grant, ViewCapability
 from marimo_studio._host.keys import new_key
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Frame, FrameReader
 from marimo_studio._views.build import publish_view
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
+from ..capabilities.values_support import FakeValueReader
 from ..capabilities.widgets_support import FakeWidgetChannel, model_body
 from ..helpers import load_standalone_project
 from ..upstream.support import STABLE_OPERATIONS, Credentials, FakeHost, until_ready
 from ..workspace_api.fakes import StaticViews
 from .asgi_support import composed_gateway, redeem
+from .marimo_markup import array, control, widget
 
 pytestmark = pytest.mark.anyio
 
@@ -57,12 +67,31 @@ MODEL_UPDATE = (
     b'{"marimo":{"op":"model-lifecycle","model_id":"m-1","message":'
     b'{"method":"update","state":{"count":4},"buffer_paths":[],"buffers":[]}}}'
 )
+HIDDEN_UPDATE = (
+    b'{"marimo":{"op":"model-lifecycle","model_id":"m-hidden","message":'
+    b'{"method":"update","state":{"count":9},"buffer_paths":[],"buffers":[]}}}'
+)
+FILTERS = (
+    "<marimo-ui-element object-id='Xref-0' random-id='r1'>"
+    "<marimo-slider data-initial-value='20'></marimo-slider></marimo-ui-element>"
+    "<marimo-ui-element object-id='Xref-1' random-id='r2'>"
+    "<marimo-anywidget data-model-id='&quot;m-1&quot;'></marimo-anywidget>"
+    "</marimo-ui-element>"
+)
+HIDDEN = (
+    "<marimo-ui-element object-id='Hid-0' random-id='r3'>"
+    "<marimo-slider data-initial-value='1'></marimo-slider></marimo-ui-element>"
+    "<marimo-anywidget data-model-id='&quot;m-hidden&quot;'></marimo-anywidget>"
+)
 # A record every view receives as the host sent it, to mark a point on a stream.
 MARKER = b'{"document":{"notebook_id":"marker","order":[]}}'
 
 
 def publish(
-    root: Path, name: str, capabilities: tuple[ViewCapability, ...]
+    root: Path,
+    name: str,
+    capabilities: tuple[ViewCapability, ...],
+    shows: str = '<marimo-cell name="filters"></marimo-cell>',
 ) -> ArtifactLease:
     project_root = root / "views" / name
     project_root.mkdir(parents=True, exist_ok=True)
@@ -71,7 +100,7 @@ def publish(
     )
     (project_root / "index.html").write_text(
         "<!doctype html><html><head><title>View</title></head><body>"
-        '<main id="app-shell"></main>'
+        f'<main id="app-shell">{shows}</main>'
         "</body></html>",
         encoding="utf-8",
     )
@@ -94,19 +123,47 @@ class Setup:
         suffix = "/send" if send else ""
         return f"{base}/notebooks/{self.notebook_id}/runtime/studio/widgets{suffix}"
 
+    async def show(
+        self,
+        cell: str,
+        media: protocol.Media,
+        variables: Sequence[protocol.Variable] = (),
+    ) -> None:
+        """Run `cell`, which binds `variables`, with `media` as its output."""
+        self.fake.script_cell(self.notebook_id, cell, media=media, variables=variables)
+        await self.fake.run(
+            self.notebook_id,
+            protocol.RunRequest(
+                cells=(protocol.RequestedCell(id=protocol.CellId(f"cell-{cell}")),)
+            ),
+            new_key(),
+        )
+
 
 @pytest.fixture
 async def setup(tmp_path: Path) -> AsyncIterator[Setup]:
     async with FakeHost(tmp_path, credentials=Credentials.EDITOR) as fake:
-        notebook_id = fake.add_notebook("widgets.py", ("filters",))
+        notebook_id = fake.add_notebook(
+            "widgets.py", ("filters", "hidden", "panel", "inputs")
+        )
         runtime = (
             await fake.start_runtime(
                 notebook_id, protocol.StartRuntimeRequest(), new_key()
             )
         ).runtime
         channel = FakeWidgetChannel()
-        channel.serve(notebook_id, runtime, {"m-1": model_body("m-1", {"count": 0})})
-        yield Setup(fake, channel, notebook_id)
+        served = Setup(fake, channel, notebook_id)
+        for cell, markup in (("filters", FILTERS), ("hidden", HIDDEN)):
+            await served.show(cell, protocol.Media(mimetype="text/html", data=markup))
+        channel.serve(
+            notebook_id,
+            runtime,
+            {
+                "m-1": model_body("m-1", {"count": 0}),
+                "m-hidden": model_body("m-hidden", {"count": 1}),
+            },
+        )
+        yield served
 
 
 @pytest.fixture
@@ -114,6 +171,10 @@ def views(tmp_path: Path) -> Iterator[dict[str, ArtifactLease]]:
     published = {
         "controls": publish(tmp_path, "controls", ("controls",)),
         "plain": publish(tmp_path, "plain", ()),
+        "elsewhere": publish(tmp_path, "elsewhere", ("controls",), shows=""),
+        "panel": publish(
+            tmp_path, "panel", (), shows='<marimo-cell name="panel"></marimo-cell>'
+        ),
     }
     with ExitStack() as stack:
         for view in published.values():
@@ -125,8 +186,12 @@ def gateway_for(
     setup: Setup,
     views: Mapping[str, ArtifactLease] | StaticViews,
     tmp_path: Path,
+    *others: Capability,
+    controls: frozenset[str] | None = None,
 ) -> Gateway:
-    capabilities = [Capability(routes(setup.channel))]
+    """A gateway with the widgets capability and `others`. With `controls`,
+    it serves each view as an export that sets those variables does."""
+    capabilities = [Capability(routes(setup.channel)), *others]
     assets = tmp_path / "assets"
     assets.mkdir(exist_ok=True)
     return Gateway(
@@ -143,6 +208,8 @@ def gateway_for(
             views if isinstance(views, StaticViews) else StaticViews(views),
             assets,
             framing=(STUDIO_PORT,),
+            exported=None if controls is None else READS,
+            controls=controls or frozenset(),
         ),
     )
 
@@ -292,7 +359,7 @@ async def test_a_read_answers_the_widget_state(
     assert response.status_code == 200
     state = msgspec.json.decode(response.content)
     assert state["values"] == {"Xref-0": 55}
-    assert [model["model_id"] for model in state["models"]] == ["m-1"]
+    assert [model["model_id"] for model in state["models"]] == ["m-1", "m-hidden"]
 
 
 @pytest.mark.parametrize(
@@ -368,9 +435,14 @@ async def test_a_view_with_controls_sends_and_reads(
     assert (send.status_code, read.status_code) == (202, 200)
 
 
-async def test_a_view_without_controls_may_not_send_or_read(
+async def test_a_view_without_controls_reads_widget_state_and_may_not_send(
     setup: Setup, views: dict[str, ArtifactLease], tmp_path: Path
 ) -> None:
+    await setup.channel.send(
+        setup.notebook_id,
+        protocol.SetValues(values={"Xref-0": 25, "Hid-0": 7}),
+        new_key(),
+    )
     async with browser(gateway_for(setup, views, tmp_path), "plain") as http:
         send = await http.post(
             setup.path("plain", send=True),
@@ -380,13 +452,125 @@ async def test_a_view_without_controls_may_not_send_or_read(
         read = await http.get(setup.path("plain"), headers=PAGE)
 
     assert isinstance(problem_of(send), protocol.ForbiddenProblem)
-    assert isinstance(problem_of(read), protocol.ForbiddenProblem)
-    assert setup.channel.sent == []
+    assert len(setup.channel.sent) == 1
+    assert read.status_code == 200
+    state = msgspec.json.decode(read.content, type=protocol.WidgetState)
+    assert state.values == {"Xref-0": 25}
+    assert [model["model_id"] for model in state.models] == ["m-1"]
+
+
+@pytest.mark.parametrize("view", ["controls", "elsewhere"])
+async def test_a_view_reads_only_the_controls_its_shown_cells_render(
+    setup: Setup, views: dict[str, ArtifactLease], tmp_path: Path, view: str
+) -> None:
+    await setup.channel.send(
+        setup.notebook_id,
+        protocol.SetValues(values={"Xref-0": 25, "Hid-0": 7}),
+        new_key(),
+    )
+    async with browser(gateway_for(setup, views, tmp_path), view) as http:
+        read = await http.get(setup.path(view), headers=PAGE)
+
+    state = msgspec.json.decode(read.content, type=protocol.WidgetState)
+    shown = view == "controls"
+    assert state.values == ({"Xref-0": 25} if shown else {})
+    assert [model["model_id"] for model in state.models] == (["m-1"] if shown else [])
+
+
+@pytest.mark.parametrize(
+    ("mimetype", "data", "values", "models"),
+    [
+        ("text/plain", HIDDEN, {}, []),
+        (
+            "text/html",
+            array("Arr-0", control("Hid-0"), widget("Hid-1", "m-hidden")),
+            {"Hid-0": 7},
+            ["m-hidden"],
+        ),
+    ],
+    ids=["a control's markup as text", "mo.ui.array of a slider and a widget"],
+)
+async def test_a_view_reads_the_controls_its_page_mounts_for_an_output(
+    setup: Setup,
+    views: dict[str, ArtifactLease],
+    tmp_path: Path,
+    mimetype: str,
+    data: str,
+    values: dict[str, int],
+    models: list[str],
+) -> None:
+    await setup.show("panel", protocol.Media(mimetype=mimetype, data=data))
+    await setup.channel.send(
+        setup.notebook_id,
+        protocol.SetValues(values={"Xref-0": 25, "Hid-0": 7}),
+        new_key(),
+    )
+    async with browser(gateway_for(setup, views, tmp_path), "panel") as http:
+        read = await http.get(setup.path("panel"), headers=PAGE)
+
+    state = msgspec.json.decode(read.content, type=protocol.WidgetState)
+    assert state.values == values
+    assert [model["model_id"] for model in state.models] == models
+
+
+LEVEL = (
+    "class Level:\n"
+    "    def _repr_html_(self):\n"
+    f"        return {control('Inp-0')!r}\n"
+    "\n"
+    "level = Level()",
+    ("level",),
+)
+
+
+async def test_an_export_reads_the_control_its_plan_sets_and_not_its_neighbors(
+    setup: Setup, views: dict[str, ArtifactLease], tmp_path: Path
+) -> None:
+    # The cell `inputs`, which the page does not show, binds the control
+    # `level` and renders it beside a widget the plan does not name.
+    reader = FakeValueReader()
+    rendered = protocol.Media(
+        mimetype="text/html", data=control("Inp-0") + widget("Inp-1", "m-hidden")
+    )
+
+    async def run_inputs() -> protocol.Variable:
+        level = reader.run([LEVEL], setup.notebook_id).variables["level"]
+        await setup.show("inputs", rendered, [level])
+        return level
+
+    async def read_state(http: httpx.AsyncClient) -> tuple[dict[str, Any], list[Any]]:
+        read = await http.get(setup.path("panel"), headers=PAGE)
+        state = msgspec.json.decode(read.content, type=protocol.WidgetState)
+        return state.values, [model["model_id"] for model in state.models]
+
+    value = f"/panel{API}/notebooks/{setup.notebook_id}/studio/values/level@text%2Fhtml"
+    first = await run_inputs()
+    await setup.channel.send(
+        setup.notebook_id,
+        protocol.SetValues(values={"Xref-0": 25, "Inp-0": 7}),
+        new_key(),
+    )
+    values = Capability(value_routes(reader, HeldMedia()))
+    gateway = gateway_for(setup, views, tmp_path, values, controls=frozenset({"level"}))
+    async with browser(gateway, "panel") as http:
+        unresolved = await read_state(http)
+        assert (await http.get(value, headers=PAGE)).status_code == 200
+        resolved = await read_state(http)
+
+        # The cell runs again, and marimo gives its next control the same id.
+        setup.fake.unbind(setup.notebook_id, first.id)
+        await run_inputs()
+        rebound = await read_state(http)
+        assert (await http.get(value, headers=PAGE)).status_code == 200
+        resolved_again = await read_state(http)
+
+    assert resolved == resolved_again == ({"Inp-0": 7}, [])
+    assert unresolved == rebound == ({}, [])
 
 
 @pytest.mark.parametrize(
     ("view", "operations"),
-    [("controls", WIDGET_OPERATIONS), ("plain", set())],
+    [("controls", WIDGET_OPERATIONS), ("plain", {"studio.widget.read"})],
 )
 async def test_a_view_learns_its_widget_operations_from_its_notebook_record(
     setup: Setup,
@@ -410,16 +594,13 @@ async def test_a_view_learns_its_widget_operations_from_its_notebook_record(
 # Widget messages
 
 
-@pytest.mark.parametrize(
-    ("view", "messages"), [("controls", 1), ("plain", 0)], ids=["controls", "plain"]
-)
+@pytest.mark.parametrize("view", ["controls", "plain"])
 @pytest.mark.parametrize("event", ["marimo", "custom"])
-async def test_widget_messages_reach_only_views_with_controls(
+async def test_widget_messages_reach_every_view_that_shows_their_control(
     setup: Setup,
     views: dict[str, ArtifactLease],
     tmp_path: Path,
     view: str,
-    messages: int,
     event: str,
 ) -> None:
     expected = {"message": msgspec.json.decode(MODEL_UPDATE)["marimo"]}
@@ -444,6 +625,7 @@ async def test_widget_messages_reach_only_views_with_controls(
                 }
             )
         )
+        setup.fake.publish(setup.notebook_id, "marimo", HIDDEN_UPDATE)
         setup.fake.publish(setup.notebook_id, event, data)
         setup.fake.publish(
             setup.notebook_id, "marimo", b'{"marimo":{"op":"completed-run"}}'
@@ -461,7 +643,24 @@ async def test_widget_messages_reach_only_views_with_controls(
         for frame in received
         if frame.data != MARKER
     ]
-    assert widget_messages == [expected][:messages]
+    assert widget_messages == [expected]
+
+
+async def test_a_view_that_shows_no_control_receives_no_widget_message(
+    setup: Setup, views: dict[str, ArtifactLease], tmp_path: Path
+) -> None:
+    path = f"/elsewhere{API}/notebooks/{setup.notebook_id}/events"
+    with anyio.fail_after(3):
+        async with (
+            browser(gateway_for(setup, views, tmp_path), "elsewhere") as http,
+            http.stream("GET", path, headers=PAGE) as stream,
+        ):
+            events = frames(stream)
+            await until_ready(events)
+            setup.fake.publish(setup.notebook_id, "marimo", MODEL_UPDATE)
+            setup.fake.publish(setup.notebook_id, "marimo", HIDDEN_UPDATE)
+            marker = setup.fake.publish(setup.notebook_id, "document", MARKER)
+            assert (await anext(events)).id == marker.id
 
 
 @pytest.mark.parametrize("timestamp", [STAMP, None], ids=["timestamped", "untimed"])
@@ -521,12 +720,13 @@ async def test_republishing_with_a_new_grant_ends_the_views_stream(
             setup.fake.publish(setup.notebook_id, "marimo", MODEL_UPDATE)
             with anyio.fail_after(2):
                 assert [frame async for frame in events] == []
-                async with http.stream("GET", path, headers=PAGE) as reopened:
-                    reopened_events = frames(reopened)
-                    await until_ready(reopened_events)
-                    setup.fake.publish(setup.notebook_id, "marimo", MODEL_UPDATE)
-                    marker = setup.fake.publish(setup.notebook_id, "document", MARKER)
-                    assert (await anext(reopened_events)).id == marker.id
+                async with http.stream(
+                    "GET", path, headers=PAGE, params={"kinds": "notebook"}
+                ) as reopened:
+                    (record,) = await until_ready(frames(reopened))
+
+    advertised = msgspec.json.decode(record.data)["notebook"]["operations"]
+    assert "studio.widget.send" not in advertised
 
 
 async def test_a_burst_of_widget_messages_reads_permissions_once_per_stream(

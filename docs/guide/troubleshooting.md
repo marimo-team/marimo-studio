@@ -41,6 +41,26 @@ after `--`. If an import failed, add the package with `--with` before
 and expires when Studio stops. Open a fresh link from the terminal or click
 **Open preview in new tab** in **Workspace options**.
 
+**The page says it lost its connection to the notebook.** The page's
+notebook stopped answering, and `data-marimo-studio-state` is `reconnecting`,
+then `error` after 30 seconds. The page keeps its last results and picks the
+notebook up again on its own once it answers. The diagnostic's code in
+`marimoStudio.diagnostics()` names the cause
+([Connection diagnostics](../reference/projections.md#connection-diagnostics)):
+
+- `host-unavailable`: the notebook's marimo host stopped. Start it again.
+- `connection-failed`: Studio itself stopped. `marimo-studio open` exits with
+  `host-stopped` when the marimo host it serves stops. Run `open` again and
+  open a link it prints.
+- `host-unauthorized`: the site's host refused Studio's token, for example
+  after it restarted with a new one. Update the token in the file or
+  variable `studio.toml` names, then open the site again.
+
+**The page says the notebook is not running.** The source's host holds the
+notebook without a runtime, and Studio starts nothing on a host it attached
+to. Start the notebook in its host's editor, or run its cells from a page
+that has the `run` capability ([Build views over a notebook on another host](other-hosts.md)).
+
 **A host stays `missing`.** For `<marimo-cell>`, check the cell’s function
 name with `uvx marimo-studio notebook inspect --target analysis.py`. For
 `<marimo-output value>` or `mo-value`, check that the variable exists in

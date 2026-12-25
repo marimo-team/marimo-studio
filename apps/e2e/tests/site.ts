@@ -27,6 +27,10 @@ interface ObservedSite {
   readonly unexpectedRequests: ReadonlyArray<string>;
   readonly resumedFrom: ReadonlyArray<string>;
   readonly replaceForecast: (heads: number) => void;
+  /** Stop the forecast host, ending its streams and refusing connections. */
+  readonly stopHost: () => Promise<void>;
+  /** Serve the forecast host again on its port, with the same token and records. */
+  readonly startHost: () => Promise<void>;
 }
 
 const decodeLaunch = Schema.decodeUnknownSync(
@@ -322,15 +326,25 @@ capabilities = ["values", "controls"]
               stream.end();
             }
           },
+          stopHost: () =>
+            new Promise<void>((done) => {
+              server.close(() => done());
+              server.closeAllConnections();
+            }),
+          startHost: async () => {
+            await once(server.listen(address.port, "127.0.0.1"), "listening");
+          },
         }),
       editing ? [] : ["--bind", "forecast", hostId, notebook.id],
       editing ? "studio" : "url",
     );
   } finally {
-    await new Promise<void>((done) => {
-      server.close(() => done());
-      server.closeAllConnections();
-    });
+    if (server.listening) {
+      await new Promise<void>((done) => {
+        server.close(() => done());
+        server.closeAllConnections();
+      });
+    }
   }
 };
 

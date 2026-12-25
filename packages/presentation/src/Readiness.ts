@@ -3,11 +3,13 @@
  * every mounted host, written to `<html data-marimo-studio-state>`.
  *
  * The page is `connecting` until the notebook's first `ready`, `loading`
- * while it reconnects or while a host waits for a result, `ready` once every
- * host shows its result, an error, or a missing target, and `error` when the
- * connection failed for good. `marimo-studio:runtime-ready` fires on the
- * document each time the connection becomes live, and `marimo-studio:idle`
- * each time the page becomes `ready`.
+ * while a host waits for a result or the connection just dropped,
+ * `reconnecting` while the connection stays down, `ready` once every host
+ * shows its result, an error, or a missing target, and `error` when the
+ * connection is lost or failed for good. `marimo-studio:runtime-ready` fires
+ * on the document each time the connection becomes live, and
+ * `marimo-studio:idle` each time the page becomes `ready`. The diagnostics
+ * of the connections go to the page's notice.
  *
  * @module
  */
@@ -19,9 +21,20 @@ import * as Lens from "./Lens.ts";
 /** A host's lifecycle phase, as its `data-state` reports it. */
 export type Phase = "connecting" | "loading" | "stale" | "ready" | "missing" | "error";
 
-export type PageState = "connecting" | "loading" | "ready" | "error";
+export type PageState = "connecting" | "loading" | "reconnecting" | "ready" | "error";
 
-export type ConnectionState = "closed" | "connecting" | "live" | "reconnecting" | "failed";
+/**
+ * A notebook connection's state: `interrupted` just after the stream went
+ * down, `reconnecting` once that lasts, and `failed` once the connection is
+ * lost or failed for good.
+ */
+export type ConnectionState =
+  | "closed"
+  | "connecting"
+  | "live"
+  | "interrupted"
+  | "reconnecting"
+  | "failed";
 
 /** Report a state of the notebook connection that `Readiness.connect` started. */
 export type Report = (state: ConnectionState, diagnostic?: Diagnostic | null) => void;
@@ -77,16 +90,21 @@ interface ConnectionReport {
   diagnostic: Diagnostic | null;
 }
 
-const connectionOrder: ReadonlyArray<ConnectionState> = ["failed", "connecting", "reconnecting"];
+const connectionOrder: ReadonlyArray<ConnectionState> = [
+  "failed",
+  "reconnecting",
+  "connecting",
+  "interrupted",
+];
 
 export function pageState(connection: ConnectionState, phases: Iterable<Phase>): PageState {
   if (connection === "failed") {
     return "error";
   }
-  if (connection === "connecting") {
-    return "connecting";
+  if (connection === "reconnecting" || connection === "connecting") {
+    return connection;
   }
-  if (connection === "reconnecting") {
+  if (connection === "interrupted") {
     return "loading";
   }
   for (const phase of phases) {
@@ -97,8 +115,13 @@ export function pageState(connection: ConnectionState, phases: Iterable<Phase>):
   return "ready";
 }
 
+/** Show the diagnostics of the page's notebook connections, or none. */
+export type Notice = (diagnostics: ReadonlyArray<Diagnostic>) => void;
+
 export class Readiness {
   readonly #root: HTMLElement;
+  readonly #notice: Notice;
+  #noticed = "[]";
   readonly #hosts = new Map<
     Element,
     {
@@ -117,8 +140,9 @@ export class Readiness {
   #state: PageState | undefined;
   #scheduled = false;
 
-  constructor(root: HTMLElement) {
+  constructor(root: HTMLElement, notice: Notice = () => {}) {
     this.#root = root;
+    this.#notice = notice;
     this.#schedule();
   }
 
@@ -228,14 +252,18 @@ export class Readiness {
 
   diagnostics(): ReadonlyArray<Diagnostic> {
     const all = [
-      ...[...this.#connections.values()].flatMap(({ diagnostic }) =>
-        diagnostic === null ? [] : [diagnostic],
-      ),
+      ...this.#connectionDiagnostics(),
       ...[...this.#hosts.values()].flatMap(({ diagnostic }) =>
         diagnostic === null ? [] : [diagnostic],
       ),
     ];
     return all.slice(0, DIAGNOSTIC_LIMIT);
+  }
+
+  #connectionDiagnostics(): ReadonlyArray<Diagnostic> {
+    return [...this.#connections.values()].flatMap(({ diagnostic }) =>
+      diagnostic === null ? [] : [diagnostic],
+    );
   }
 
   #schedule(): void {
@@ -284,6 +312,12 @@ export class Readiness {
     if (entered) {
       this.#state = next;
       this.#root.setAttribute("data-marimo-studio-state", next);
+    }
+    const noticed = this.#connectionDiagnostics();
+    const key = JSON.stringify(noticed);
+    if (key !== this.#noticed) {
+      this.#noticed = key;
+      this.#notice(noticed);
     }
     if (next !== "ready") {
       return;

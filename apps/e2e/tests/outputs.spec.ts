@@ -82,7 +82,7 @@ test("a read-only slider keeps its displayed value after keyboard and pointer in
   await expect(control).toHaveAttribute("aria-disabled", "true");
   await expect(slider).toHaveAttribute("aria-valuenow", "3");
   await slider.focus();
-  await expect(slider).toBeFocused();
+  await expect(slider).not.toBeFocused();
   await page.keyboard.press("ArrowRight");
 
   await expect(slider).toHaveAttribute("aria-valuenow", "3");
@@ -100,12 +100,15 @@ test("a read-only slider keeps its displayed value after keyboard and pointer in
   await page.close();
 });
 
-test("a read-only slider reports its role and value to assistive technology", async ({
+test("a read-only slider reports its label, value, and disabled state to assistive technology", async ({
   studio,
 }) => {
   const page = await studio.open("native");
   await ready(page);
-  await page.locator(host("level")).getByRole("slider").focus();
+  await expect(page.locator(host("level")).getByRole("slider")).toHaveAttribute(
+    "aria-valuenow",
+    "3",
+  );
   // Chromium's accessibility tree is what a screen reader reads.
   const cdp = await page.context().newCDPSession(page);
   const { nodes } = await cdp.send("Accessibility.getFullAXTree");
@@ -123,8 +126,7 @@ test("a read-only slider reports its role and value to assistive technology", as
 
   expect(slider?.ignored).toBe(false);
   expect(slider?.value?.value).toBe(3);
-  expect(has(slider, "focused", true)).toBe(true);
-  expect(ancestors.some((node) => has(node, "disabled", true))).toBe(true);
+  expect([slider, ...ancestors].some((node) => has(node, "disabled", true))).toBe(true);
   await cdp.detach();
   await page.close();
 });

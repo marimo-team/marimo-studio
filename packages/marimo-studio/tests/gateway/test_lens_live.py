@@ -21,12 +21,15 @@ import httpx
 import msgspec
 import pytest
 
+from marimo_studio._gateway.startup import Ran
 from marimo_studio._host.keys import is_own, new_shared_key
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.marimo import MarimoHost
 from marimo_studio._upstream.port import Frame
+from marimo_studio._workspace.project_manifest import encode_view_manifest
 
 from ..live_support import MARIMO
+from .asgi_support import redeem
 from .test_live import served, stream_frames
 
 pytestmark = [
@@ -145,6 +148,49 @@ async def test_a_read_answers_the_lens_widget_of_the_runtime(lens_kit: Kit) -> N
     assert dock.media is not None
     assert dock.media.mimetype == "text/html"
     assert "<marimo-anywidget" in dock.media.data
+
+
+async def test_a_page_reads_the_state_of_the_lens_it_mounts(tmp_path: Path) -> None:
+    # The page shows no cell, and the automatic Lens belongs to `summary`.
+    notebook = tmp_path / "summary.py"
+    notebook.write_text(
+        '# /// script\n# [tool.marimo-studio]\n# default = "page"\n# ///\n\n'
+        + NOTEBOOK,
+        encoding="utf-8",
+    )
+    project = tmp_path / "studio" / "summary" / "page"
+    project.mkdir(parents=True)
+    (project / "view.toml").write_text(
+        encode_view_manifest("marimo-studio/vanilla", ("controls",)), encoding="utf-8"
+    )
+    (project / "index.html").write_text(
+        "<!doctype html><html><head><title>Page</title></head>"
+        '<body><main id="app-shell"></main></body></html>',
+        encoding="utf-8",
+    )
+    async with served(notebook, tmp_path / "state", LENS_MARIMO) as assembly:
+        assert assembly.opened is not None
+        with anyio.fail_after(DEADLINE):
+            assert isinstance(await assembly.opened.wait(), Ran)
+        async with MarimoHost.from_record(assembly.record.record) as host:
+            notebook_id = await host.resolve(notebook)
+        (link,) = assembly.views
+        async with httpx.AsyncClient(
+            base_url=link.origin, trust_env=False, timeout=DEADLINE
+        ) as page:
+            assert (await redeem(page, link.url)).status_code == 204
+            api = f"/page/api/marimo/v1/notebooks/{notebook_id}"
+            lens = await page.get(f"{api}/studio/lens")
+            read = await page.get(f"{api}/runtime/studio/widgets")
+
+    assert lens.status_code == 200, lens.text
+    assert read.status_code == 200, read.text
+    dock = msgspec.json.decode(lens.content, type=protocol.LensDock)
+    state = msgspec.json.decode(read.content, type=protocol.WidgetState)
+    assert dock.media is not None
+    (model,) = state.models
+    assert isinstance(model["model_id"], str)
+    assert model["model_id"] in dock.media.data
 
 
 async def test_a_runtime_without_marimo_lens_answers_that_it_cannot_import_it(

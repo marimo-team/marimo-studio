@@ -16,11 +16,43 @@ export const editorAt = (editor: string, shell: string): string => {
 };
 
 /**
- * marimo's editor for the notebook at `editor`, in the session the views
- * read, so an edit there reaches the Preview.
+ * Says that marimo's editor shows a control at a value from before a change
+ * in Preview, and offers `reload` under `label`. marimo sends a control's new
+ * value to no other client, and an editor reads every value when it loads.
  */
-export const NotebookPane = ({ editor }: { editor: string }) => (
-  <div className="studio-pane-content">
+export const EditorBehind = ({
+  label,
+  reload,
+  floating = false,
+}: {
+  label: string;
+  reload: () => void;
+  floating?: boolean;
+}) => (
+  <p className="studio-editor-behind" data-floating={floating || undefined} role="status">
+    {"A control changed in Preview. marimo's editor shows its earlier value until it reloads."}
+    <button type="button" className="studio-notice-action" onClick={reload}>
+      {label}
+    </button>
+  </p>
+);
+
+/**
+ * marimo's editor for the notebook at `editor`, in the session the views
+ * read, so an edit there reaches the Preview. `onReload` loads the editor
+ * again while `behind`.
+ */
+export const NotebookPane = ({
+  editor,
+  behind,
+  onReload,
+}: {
+  editor: string;
+  behind: boolean;
+  onReload: () => void;
+}) => (
+  <div className="studio-pane-content studio-notebook-content">
+    {behind ? <EditorBehind label="Reload notebook" reload={onReload} /> : null}
     <iframe
       src={editorAt(editor, globalThis.location.hostname)}
       title="Notebook"

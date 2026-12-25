@@ -278,13 +278,6 @@ async def record_view(
 
     async def extend(context: ExtensionContext) -> dict[str, Extension]:
         nonlocal started, done
-        widgets = context.state.widgets
-        if source is not None and widgets is not None and widgets.models:
-            raise ExportError(
-                f"Page {view!r} cannot record widget models for source {source!r}",
-                hint=f"Set widgets: false in states.{source}.yaml if the page "
-                "does not need widget state.",
-            )
         failures[_key(context.inputs)] = _failed(context)
         for name, spec in specs.items():
             unavailable = context.state.read_problems.get(name)

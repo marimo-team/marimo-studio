@@ -6,7 +6,9 @@ does not declare is `forbidden`. A declared value reads with the view's
 transform and rules, in the media types the request asks for. A value whose
 declaration lists `accept` answers in the types both lists allow, and
 `not-acceptable` when they share none. Text up to `EMBED_BYTES` is embedded, and other
-bytes stay in the media store behind a handle of the caller's surface.
+bytes stay in the media store behind a handle of the caller's surface. The
+handler reports the HTML of each control an export sets, whose state the
+export then reads.
 """
 
 from __future__ import annotations
@@ -75,6 +77,20 @@ def routes(reader: ValueReader, media: MediaStore) -> Mapping[Route, Handler]:
         revision = info.revision
         if expected is not None and expected != revision:
             raise ValueUnavailable("The variable changed during the read.")
+        if (
+            spec.variable in caller.grant.values.roots
+            and not spec.pointer
+            and spec.transform is None
+            and value.mimetype == "text/html"
+        ):
+            caller.answered.control(
+                notebook_id,
+                spec.variable,
+                revision.execution_id,
+                protocol.Media(
+                    data=value.bytes.decode("utf-8", "replace"), mimetype=value.mimetype
+                ),
+            )
         text = _text(value.mimetype, value.bytes)
         if text is not None:
             content = protocol.ValueMedia(

@@ -67,7 +67,8 @@ const status = {
 
 const unavailable = {
   offline: "Start this notebook to see its results.",
-  unavailable: "The host could not provide a snapshot.",
+  unavailable:
+    "The notebook's host is not answering. Pages keep their last results and reconnect once it answers.",
   ambiguous: "Several hosts serve this file. Reopen with --bind to choose one.",
   unauthorized: "The host refused Studio's token. Update the token and reopen the site.",
   forbidden: "The host does not let this token open the notebook.",

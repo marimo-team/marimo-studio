@@ -36,7 +36,7 @@ from marimo_studio._upstream.connection import start_upstream
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
 from ..gateway.asgi_support import redeem
-from ..live_support import KERNEL_MARIMO, environment, processes_of
+from ..live_support import KERNEL_MARIMO, WIDGET_MARIMO, environment, processes_of
 
 posix = pytest.mark.skipif(os.name != "posix", reason="hosts are verified on POSIX")
 STUDIO = str(Path(sysconfig.get_path("scripts")) / "marimo-studio")
@@ -714,7 +714,12 @@ def states_notebook_in(root: Path) -> Path:
     return notebook
 
 
-def export_states(notebook: Path, output: Path, state_directory: Path) -> list[str]:
+def export_states(
+    notebook: Path,
+    output: Path,
+    state_directory: Path,
+    command: tuple[str, ...] = KERNEL_MARIMO,
+) -> list[str]:
     return [
         STUDIO,
         "view",
@@ -725,7 +730,7 @@ def export_states(notebook: Path, output: Path, state_directory: Path) -> list[s
         "--output",
         str(output),
         "--marimo",
-        shlex.join(KERNEL_MARIMO),
+        shlex.join(command),
         "--record-timeout",
         "120",
         "--json",
@@ -854,6 +859,74 @@ def test_an_export_records_declared_values_beside_the_controls_it_sets(
     names = values.data["names"]
     assert isinstance(names, tuple)
     assert {"big", "size", "picked", "table"} <= set(names)
+
+
+UNSHOWN_CONTROLS = """
+
+@app.cell
+def neighbors(mo):
+    import anywidget
+    import traitlets
+
+    class Counter(anywidget.AnyWidget):
+        _esm = "export default { render() {} };"
+        count = traitlets.Int(0).tag(sync=True)
+
+    size = mo.ui.slider(1, 3, value=1, label="Size")
+    mo.hstack([size, mo.ui.anywidget(Counter())])
+    return (size,)
+
+
+@app.cell
+def unrendered(mo):
+    color = mo.ui.dropdown(["red", "blue"], value="red", label="Color")
+    return (color,)
+"""
+
+
+@posix
+@pytest.mark.marimo_host
+@pytest.mark.xdist_group("marimo-host")
+def test_an_export_sets_controls_its_page_does_not_show_and_records_no_other_widget(
+    tmp_path: Path,
+) -> None:
+    notebook = states_notebook_in(tmp_path)
+    before, choices = STATES_NOTEBOOK.split("\n\n@app.cell\ndef choices(mo):")
+    _, after = choices.split("return color, size\n")
+    notebook.write_text(before + UNSHOWN_CONTROLS + after, encoding="utf-8")
+    page = tmp_path / "studio" / "choices" / "states" / "index.html"
+    page.write_text(
+        STATES_DOCUMENT.replace('<marimo-cell name="choices"></marimo-cell>', ""),
+        encoding="utf-8",
+    )
+    output = tmp_path / "site"
+    state_directory = tmp_path / "state"
+
+    completed = subprocess.run(
+        export_states(notebook, output, state_directory, WIDGET_MARIMO),
+        env=environment(state_directory),
+        capture_output=True,
+        check=False,
+        timeout=240,
+    )
+
+    assert completed.returncode == 0, completed.stderr.decode()
+    recording = open_recording(output)
+    picked = {
+        (entry.inputs["color"], entry.inputs["size"]): recording.state(entry.inputs)
+        .read("picked")
+        .bytes
+        for entry in recording.states
+    }
+    assert picked == {
+        ((color,), size): f'"{color} {size}"'.encode()
+        for color in ("red", "blue")
+        for size in (1, 2, 3)
+    }
+    for entry in recording.states:
+        widgets = recording.state(entry.inputs).snapshot().widgets
+        assert widgets is not None
+        assert list(widgets.models) == []
 
 
 @posix

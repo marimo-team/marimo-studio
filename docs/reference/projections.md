@@ -164,18 +164,58 @@ author-defined `data-marimo-lens-*` attributes.
 
 `<html data-marimo-studio-state>` summarizes the whole page:
 
-| Value        | Condition                                                                    |
-| ------------ | ---------------------------------------------------------------------------- |
-| `connecting` | At least one active source is waiting for its first state                    |
-| `loading`    | While reconnecting, or while any host is `connecting`, `loading`, or `stale` |
-| `ready`      | Every host is `ready`, `missing`, or `error`                                 |
-| `error`      | A source connection failed permanently                                       |
+| Value          | Condition                                                                                                              |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `connecting`   | At least one active source is waiting for its first state                                                              |
+| `loading`      | Any host is `connecting`, `loading`, or `stale`, or a source's connection dropped less than 3 seconds ago              |
+| `reconnecting` | A source's connection has been down for 3 seconds. The page keeps its last results and keeps reconnecting              |
+| `ready`        | Every host is `ready`, `missing`, or `error`                                                                           |
+| `error`        | A source's connection has been down for 30 seconds, its host refused Studio's token, or the connection failed for good |
 
 `globalThis.marimoStudio.ready()` resolves when `<html data-marimo-studio-state>`
 is `ready`. `globalThis.marimoStudio.diagnostics()` returns up to 200 current
 [diagnostics](page-api.md). On a site, the `source` field
 identifies the affected notebook. Other notebooks can keep updating while
 that source reconnects.
+
+A page whose connection is `reconnecting` or lost keeps reconnecting. When
+the notebook answers again, the page shows its current results and returns
+to `ready` without a reload. A connection that failed for good, such as an
+ended session, stays `error`.
+
+### Connection diagnostics {#connection-diagnostics}
+
+Each source's connection reports at most one diagnostic with scope
+`runtime`:
+
+| Code                | Severity           | Condition                                                                                             |
+| ------------------- | ------------------ | ----------------------------------------------------------------------------------------------------- |
+| `host-unavailable`  | `warning`, `error` | The notebook's host stopped answering Studio                                                          |
+| `host-unauthorized` | `error`            | The notebook's host refused Studio's token. Update the token and open the site again                  |
+| `connection-failed` | `warning`, `error` | The page cannot reach Studio, for example after `marimo-studio open` or `marimo-studio serve` stopped |
+| `connection-lost`   | `warning`, `error` | The notebook's stream ended and has not come back                                                     |
+| `no-runtime`        | `warning`          | A notebook on a host that Studio does not start has had no runtime for 3 seconds                      |
+| `unauthorized`      | `error`            | The page's session ended                                                                              |
+
+A connection diagnostic is a `warning` while the page reconnects and an
+`error` once the connection is lost.
+
+### Connection notice {#connection-notice}
+
+The page runtime shows the connection diagnostics as text a reader sees. It
+fills the first element with `data-marimo-studio-notice` in the document, or
+adds `<div data-marimo-studio-notice="runtime">` at the end of `<body>`,
+pinned to the bottom of the viewport. Place your own element to position
+and style the notice:
+
+```html
+<aside data-marimo-studio-notice class="status"></aside>
+```
+
+The element is a `role="status"` live region and carries `data-severity`,
+`warning` or `error`. It holds one `<p data-marimo-diagnostic-code>` per
+diagnostic, with the hint in a `<small>`, and is `hidden` while the page has
+nothing to report.
 
 On an exported page with recorded states, `<html>` also sets
 `data-marimo-studio-swapping` while switching states and
@@ -248,4 +288,7 @@ carrying the same codes.
 | `closed`                                                                                  | Method called after `notebook.close()`                                                                                                  |
 | `unauthorized`                                                                            | Page session ended. Open a new launch link                                                                                              |
 | `no-runtime`, `unsupported-operation`, `conflict`, `not-found`, `internal`, `read-failed` | Host protocol problem passed through from the gateway                                                                                   |
-| `connection-failed`                                                                       | Notebook could not be reached                                                                                                           |
+| `connection-failed`                                                                       | The page could not reach Studio                                                                                                         |
+| `host-unavailable`                                                                        | The notebook's host did not answer Studio                                                                                               |
+| `host-unauthorized`                                                                       | The notebook's host refused Studio's token                                                                                              |
+| `controls-unread`                                                                         | Warning on a live notebook whose host offers no `studio.widget.read`. Controls show the value their cell rendered with                  |

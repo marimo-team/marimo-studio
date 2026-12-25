@@ -3,12 +3,15 @@ content the grant names, and the relay keeps every frame it sends in place.
 
 A stream holds named cells, each with source marked by its name, and runs of
 those cells and of scratch code, whose outputs, console, inputs, errors, and
-variable previews carry markers of the cell they belong to. The oracle
-written out below says what a grant shows: a cell's results when
-`Grant.shows` its name, cell source with `code`, and everything for a grant
-that may edit or execute. A replay may start anywhere in the stream, as a
-page that resumes from a cursor does, with the relay's record seeded from a
-read of the notebook's cells and executions.
+variable previews carry markers of the cell they belong to. Each output
+renders a control and a widget model, and the runtime then sends a marked
+message to each of them, removes the cell's controls, and answers a function
+call. The oracle written out below says what a grant shows: a cell's results
+and its controls' messages when `Grant.shows` its name, cell source with
+`code`, a function call's result to a grant that may send to widgets, and
+everything for a grant that may edit or execute. A replay may start anywhere
+in the stream, as a page that resumes from a cursor does, with the relay's
+record seeded from a read of the notebook's cells, executions, and outputs.
 """
 
 from __future__ import annotations
@@ -21,11 +24,13 @@ from hypothesis import strategies as st
 
 from marimo_studio._gateway.protocol.disclosure import SEEDED, Results
 from marimo_studio._gateway.protocol.frames import relay
-from marimo_studio._gateway.protocol.grants import STABLE, Access
+from marimo_studio._gateway.protocol.grants import STABLE, WIDGETS, Access
+from marimo_studio._host import operations
 from marimo_studio._host.grant import VIEW_OPERATIONS, WHOLE, Grant
 from marimo_studio._host.operations import Operation
 from marimo_studio._upstream.port import Frame
 
+from .marimo_markup import control
 from .test_grants_properties import subsets
 
 NAMES = ("alpha", "beta", "gamma", "_")
@@ -107,7 +112,18 @@ def streams(draw: st.DrawFn) -> Stream:
             [
                 (
                     "output",
-                    {**item, "id": f"o-{index}", "media": f"MARK-RESULT-{owner}"},
+                    {
+                        **item,
+                        "id": f"o-{index}",
+                        "media": {
+                            "mimetype": "text/html",
+                            "data": f"MARK-RESULT-{owner} "
+                            f"<marimo-ui-element object-id='ctl-{owner}'>"
+                            "</marimo-ui-element><marimo-anywidget "
+                            f"data-model-id='&quot;model-{owner}&quot;'>"
+                            "</marimo-anywidget>",
+                        },
+                    },
                 ),
                 (
                     "console",
@@ -145,6 +161,41 @@ def streams(draw: st.DrawFn) -> Stream:
                         "type": "MARK-PREVIEW",
                     },
                 ),
+                (
+                    "marimo",
+                    {
+                        "op": "send-ui-element-message",
+                        "ui_element": f"ctl-{owner}",
+                        "message": {"note": f"MARK-RESULT-{owner}"},
+                    },
+                ),
+                (
+                    "marimo",
+                    {
+                        "op": "model-lifecycle",
+                        "model_id": f"model-{owner}",
+                        "message": {
+                            "method": "update",
+                            "state": {"note": f"MARK-RESULT-{owner}"},
+                        },
+                    },
+                ),
+                (
+                    "marimo",
+                    {
+                        "op": "remove-ui-elements",
+                        "cell_id": None if name is None else f"c-{name}",
+                        "note": f"MARK-RESULT-{owner}",
+                    },
+                ),
+                (
+                    "marimo",
+                    {
+                        "op": "function-call-result",
+                        "function_call_id": f"call-{index}",
+                        "return_value": "MARK-CALL",
+                    },
+                ),
             ]
         )
     frames = tuple(
@@ -175,11 +226,13 @@ def may_see(grant: Grant, marker: str) -> bool:
         )
     if kind == "SOURCE":
         return grant.code and owner != "scratch"
+    if kind == "CALL":
+        return grant.allows(operations.WIDGET_SEND)
     return False
 
 
 def relayed(stream: Stream, grant: Grant) -> list[Frame]:
-    access = Access.of(STABLE, (), grant)
+    access = Access.of(STABLE, WIDGETS, grant)
     seed = Results(
         frame for frame in stream.frames[: stream.start] if frame.event in SEEDED
     )
@@ -214,6 +267,23 @@ def test_the_relay_keeps_each_frame_it_sends_in_place(
 
 
 @given(streams(), grants())
+def test_every_message_to_a_shown_control_reaches_a_client_that_reads_widgets(
+    stream: Stream, grant: Grant
+) -> None:
+    if not grant.allows(operations.WIDGET_READ):
+        return
+    sent = {frame.id for frame in relayed(stream, grant)}
+    for frame in stream.frames[stream.start :]:
+        if frame.event != "marimo":
+            continue
+        notification = msgspec.json.decode(frame.data)["marimo"]
+        marker = msgspec.json.encode(notification).decode()
+        owner = next((name for name in NAMES if f"MARK-RESULT-{name}" in marker), None)
+        if owner is not None and may_see(grant, f"MARK-RESULT-{owner}"):
+            assert frame.id in sent, notification
+
+
+@given(streams(), grants())
 def test_every_result_the_grant_shows_reaches_the_client(
     stream: Stream, grant: Grant
 ) -> None:
@@ -228,3 +298,88 @@ def test_every_result_the_grant_shows_reaches_the_client(
         and may_see(grant, f"MARK-RESULT-{name}")
     }
     assert [marker for marker in shown if marker not in text] == []
+
+
+CONTROLS = ("one", "two", "three")
+
+# A step on the outputs of two executions of a shown cell: an output renders
+# the controls it names, or is cleared or removed, or its execution is.
+output_steps = st.lists(
+    st.one_of(
+        st.tuples(
+            st.just("render"),
+            st.sampled_from(["ex-0/a", "ex-0/b", "ex-1/a"]),
+            subsets(CONTROLS).map(frozenset),
+        ),
+        st.tuples(
+            st.sampled_from(["clear", "remove"]),
+            st.sampled_from(["ex-0/a", "ex-0/b", "ex-1/a"]),
+            st.just(frozenset[str]()),
+        ),
+        st.tuples(
+            st.just("forget"),
+            st.sampled_from(["ex-0", "ex-1"]),
+            st.just(frozenset[str]()),
+        ),
+    ),
+    max_size=8,
+)
+
+
+@given(output_steps)
+def test_a_client_hears_exactly_the_controls_its_outputs_now_render(
+    steps: list[tuple[str, str, frozenset[str]]],
+) -> None:
+    access = Access.of(
+        STABLE, WIDGETS, Grant(WIDGETS & VIEW_OPERATIONS, cells=frozenset({"shown"}))
+    )
+    results = Results([_frame(0, "cell", {"id": "c", "name": "shown"})])
+    for execution in ("ex-0", "ex-1"):
+        results.observe(_frame(0, "execution", {"id": execution, "cell_id": "c"}))
+    retained = {"ex-0", "ex-1"}
+    shown: dict[str, frozenset[str]] = {}
+
+    for step, target, controls in steps:
+        execution = target.partition("/")[0]
+        if step in {"render", "clear"}:
+            markup = "".join(control(name) for name in sorted(controls))
+            media = {"mimetype": "text/html", "data": markup}
+            frame = _frame(
+                0,
+                "output",
+                {
+                    "id": target,
+                    "execution_id": execution,
+                    "media": media if step == "render" else None,
+                },
+            )
+            if execution in retained:
+                shown[target] = controls
+        elif step == "remove":
+            frame = Frame.of("output.removed", msgspec.json.encode({"id": target}))
+            shown.pop(target, None)
+        else:
+            frame = Frame.of("execution.removed", msgspec.json.encode({"id": target}))
+            retained.discard(target)
+            shown = {
+                output: ids
+                for output, ids in shown.items()
+                if not output.startswith(f"{target}/")
+            }
+        relay(frame, access, "nb", None, None, results)
+
+        heard = {
+            name
+            for name in CONTROLS
+            if relay(
+                _frame(
+                    0, "marimo", {"op": "send-ui-element-message", "ui_element": name}
+                ),
+                access,
+                "nb",
+                None,
+                None,
+                results,
+            )
+        }
+        assert heard == frozenset().union(*shown.values())

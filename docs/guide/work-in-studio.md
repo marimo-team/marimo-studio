@@ -48,8 +48,8 @@ directly. For a Python variable called `chart`, put this line inside
 
 If `marimo edit` is serving the same notebook, Studio attaches to it.
 Use the existing editor for Python changes. In this mode Studio omits
-the Notebook pane, controls in Preview are read-only, and `@file/` URLs
-do not resolve. Stop the existing editor and rerun the command to use
+the Notebook pane, controls in Preview are read-only and show the value
+their cell rendered with, and `@file/` URLs do not resolve. Stop the existing editor and rerun the command to use
 controls in Preview, or [open Studio inside the editor](#studio-inside-marimo-edit).
 :::
 

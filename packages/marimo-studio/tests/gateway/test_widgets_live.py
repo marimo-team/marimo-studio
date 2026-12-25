@@ -7,10 +7,13 @@ client B follows the notebook stream on the same surface.
 
 from __future__ import annotations
 
+import html
+import json
 import os
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -25,10 +28,12 @@ from marimo_studio._host.keys import is_own
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.marimo import MarimoHost
 from marimo_studio._upstream.port import Frame
+from marimo_studio._workspace.project_manifest import encode_view_manifest
 
 from ..capabilities.test_widgets_live import outputs_by_cell
 from ..capabilities.widgets_support import KIT_NOTEBOOK
 from ..live_support import WIDGET_MARIMO, widget_ids
+from .asgi_support import redeem
 from .test_live import served, stream_frames
 
 pytestmark = [
@@ -414,3 +419,141 @@ async def test_a_widget_read_reaches_no_other_client(
         if (message := widget_message(frame)) is not None
     ]
     assert [message for message in messages if message not in cleared] == []
+
+
+# What a page reads
+
+COMPOSITES = """# /// script
+# [tool.marimo-studio]
+# default = "panel"
+# ///
+
+import marimo
+
+app = marimo.App()
+
+
+@app.cell
+def setup():
+    import json
+
+    import anywidget
+    import marimo as mo
+    import traitlets
+
+    class Counter(anywidget.AnyWidget):
+        _esm = "export default { render() {} };"
+        count = traitlets.Int(0).tag(sync=True)
+
+        def __deepcopy__(self, memo):
+            return Counter(count=self.count)
+
+    def slider():
+        return mo.ui.slider(0, 10)
+
+    def counter():
+        return mo.ui.anywidget(Counter())
+
+    return counter, json, mo, slider
+
+
+@app.cell
+def panel(counter, mo, slider):
+    array = mo.ui.array([slider(), mo.ui.array([counter()])])
+    label, called, stat, tabbed, cell = (slider() for _ in range(5))
+    listed = counter()
+    shown = [
+        array,
+        mo.ui.checkbox(label=f"{label}"),
+        mo.callout(called),
+        mo.stat(1, slot=stat),
+        mo.ui.tabs({"One": tabbed}),
+        mo.ui.table([{"control": cell}]),
+        [listed],
+        mo.plain_text("<marimo-ui-element object-id='hidden'>"),
+    ]
+    sliders = [array[0], label, called, stat, tabbed, cell]
+    counters = [array[1][0], listed]
+    mo.vstack(shown)
+    return counters, sliders
+
+
+@app.cell
+def hidden(counter, mo, slider):
+    unseen = slider()
+    mo.vstack([unseen, counter()])
+    return (unseen,)
+
+
+@app.cell
+def ids(counters, json, mo, sliders, unseen):
+    mo.plain_text(
+        json.dumps(
+            {
+                "sliders": [slider._id for slider in sliders],
+                "models": [counter.widget._model_id for counter in counters],
+                "unseen": unseen._id,
+            }
+        )
+    )
+    return
+
+
+if __name__ == "__main__":
+    app.run()
+"""
+
+
+async def test_a_page_reads_every_control_marimo_nests_in_its_outputs(
+    tmp_path: Path,
+) -> None:
+    notebook = tmp_path / "composites.py"
+    notebook.write_text(COMPOSITES, encoding="utf-8")
+    project = tmp_path / "studio" / "composites" / "panel"
+    project.mkdir(parents=True)
+    (project / "view.toml").write_text(
+        encode_view_manifest("marimo-studio/vanilla", ()), encoding="utf-8"
+    )
+    (project / "index.html").write_text(
+        "<!doctype html><html><head><title>Panel</title></head><body>"
+        '<main id="app-shell"><marimo-cell name="panel"></marimo-cell></main>'
+        "</body></html>",
+        encoding="utf-8",
+    )
+    async with served(notebook, tmp_path / "state", WIDGET_MARIMO) as assembly:
+        assert assembly.opened is not None
+        with anyio.fail_after(120):
+            assert isinstance(await assembly.opened.wait(), Ran)
+        async with MarimoHost.from_record(assembly.record.record) as client:
+            notebook_id = await client.resolve(notebook)
+            assert notebook_id is not None
+            outputs = outputs_by_cell(await client.notebook(notebook_id))
+        text = html.unescape(outputs["ids"])
+        ids = json.loads(text[text.index("{") : text.rindex("}") + 1])
+        path = f"notebooks/{notebook_id}/runtime/studio/widgets"
+        (link,) = assembly.views
+        async with (
+            httpx.AsyncClient(trust_env=False, timeout=DEADLINE) as host,
+            httpx.AsyncClient(
+                base_url=link.origin, trust_env=False, timeout=DEADLINE
+            ) as page,
+        ):
+            sent = await host.post(
+                f"{assembly.url}/{path}/send",
+                json={
+                    "kind": "set_values",
+                    "values": {name: 5 for name in [*ids["sliders"], ids["unseen"]]},
+                },
+                headers={
+                    "Authorization": f"Bearer {assembly.record.record.token}",
+                    "Idempotency-Key": uuid4().hex,
+                },
+            )
+            assert (await redeem(page, link.url)).status_code == 204
+            read = await page.get(f"/panel/api/marimo/v1/{path}")
+
+    assert sent.status_code == 202, sent.text
+    assert read.status_code == 200, read.text
+    state = msgspec.json.decode(read.content, type=protocol.WidgetState)
+    assert state.values == dict.fromkeys(ids["sliders"], 5)
+    assert {model["model_id"] for model in state.models} == set(ids["models"])

@@ -11,10 +11,11 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, MutableMapping
 from dataclasses import dataclass, field
-from typing import Any, TypeAlias
+from typing import Any, Protocol, TypeAlias
 
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.operations import Operation
+from marimo_studio._protocol import protocol
 from marimo_studio._protocol.routes import Route
 
 VIRTUAL_FILES = "/@file/"
@@ -60,6 +61,30 @@ async def read_body(receive: Receive, *, limit: int) -> bytes:
             return bytes(body)
 
 
+class Answered(Protocol):
+    """Where a handler reports an answer that shows a widget outside a
+    cell's output, before it sends the answer. The gateway then lets the
+    clients whose grant covers the answer read that widget's state."""
+
+    def control(
+        self,
+        notebook_id: protocol.NotebookId,
+        variable: str,
+        execution_id: protocol.ExecutionId,
+        media: protocol.Media,
+    ) -> None:
+        """A read answered `media` for the control that `execution_id` bound
+        to `variable`."""
+        ...
+
+    def lens(
+        self, notebook_id: protocol.NotebookId, media: protocol.Media | None
+    ) -> None:
+        """A read answered `media` as the notebook's Lens dock, or None for no
+        open Lens."""
+        ...
+
+
 @dataclass(frozen=True)
 class Caller:
     """The client a handler answers.
@@ -67,11 +92,12 @@ class Caller:
     `surface` names the surface that admitted the request, such as `host` or
     the view surface of `report`, so state a capability keeps for a client,
     such as a media handle, stays on that surface. `grant` is what the
-    surface's client may do.
+    surface's client may do. `answered` hears the widgets an answer shows.
     """
 
     surface: str
     grant: Grant
+    answered: Answered
 
 
 Handler: TypeAlias = Callable[[Caller, Scope, Receive, Send], Awaitable[None]]
