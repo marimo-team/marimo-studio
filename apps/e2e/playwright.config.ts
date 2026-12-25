@@ -9,7 +9,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
-  workers: Math.min(4, availableParallelism()),
+  workers: Math.min(process.env.CI ? 8 : 4, availableParallelism()),
   reporter: "list",
   expect: { timeout: 15_000 },
   use: {
