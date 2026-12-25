@@ -68,6 +68,16 @@ const button = (root: ShadowRoot, name: string) => {
 
 const frame = (root: ShadowRoot) => root.querySelector("iframe");
 
+/** The shell in the panel's frame says it renders. */
+const shellReady = (root: ShadowRoot) =>
+  globalThis.dispatchEvent(
+    new MessageEvent("message", {
+      data: { type: DockMessages.SHELL_READY, document: 1 },
+      origin: SHELL_ORIGIN,
+      source: frame(root)?.contentWindow ?? null,
+    }),
+  );
+
 describe("dock", () => {
   test("asks for the page's Studio with the page's key", async () => {
     start({ state: "ready", shell: SHELL });
@@ -258,12 +268,65 @@ describe("theme", () => {
 });
 
 describe("settings", () => {
-  test("the first open leaves room for the notebook in a narrow window", async () => {
-    vi.stubGlobal("innerWidth", 900);
+  test("the first open leaves room for the notebook beside the panel", async () => {
+    vi.stubGlobal("innerWidth", 1100);
     start({ state: "ready", shell: SHELL });
     const root = await shown();
     button(root, "Open Studio").click();
-    expect(root.querySelector('[role="separator"]')?.getAttribute("aria-valuenow")).toBe("360");
+    expect(root.querySelector('[role="separator"]')?.getAttribute("aria-valuenow")).toBe("440");
+    expect(document.documentElement.style.getPropertyValue("--marimo-studio-dock-width")).toBe(
+      "440px",
+    );
+  });
+
+  test("in a window too narrow for both, the panel covers the notebook until it closes", async () => {
+    vi.stubGlobal("innerWidth", 900);
+    start({ state: "ready", shell: SHELL });
+    const root = await shown();
+    const host = root.host;
+    button(root, "Open Studio").click();
+    expect(host).toHaveAttribute("data-covering");
+    expect(root.querySelector('[role="separator"]')).not.toBeVisible();
+    // marimo's page keeps its width under the panel.
+    expect(document.documentElement.style.getPropertyValue("--marimo-studio-dock-width")).toBe(
+      "36px",
+    );
+    button(root, "Close Studio").click();
+    expect(host).not.toHaveAttribute("data-covering");
+  });
+
+  test("a panel that covers the notebook takes focus while the shell loads and after", async () => {
+    vi.stubGlobal("innerWidth", 900);
+    start({ state: "ready", shell: SHELL });
+    const root = await shown();
+    const toggle = button(root, "Open Studio");
+    toggle.click();
+    expect(root.activeElement).toBe(button(root, "Close Studio"));
+
+    // The shell's own Close button takes over, inside the frame.
+    shellReady(root);
+    expect(toggle).not.toBeVisible();
+    expect(root.activeElement).toBe(frame(root));
+
+    root.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }),
+    );
+    expect(root.activeElement).toBe(toggle);
+    toggle.click();
+    expect(root.activeElement).toBe(frame(root));
+  });
+
+  test("a window that narrows moves focus off the resize handle it hides", async () => {
+    vi.stubGlobal("innerWidth", 1360);
+    start({ state: "ready", shell: SHELL });
+    const root = await shown();
+    button(root, "Open Studio").click();
+    shellReady(root);
+    expect(root.activeElement).toBe(root.querySelector('[role="separator"]'));
+
+    vi.stubGlobal("innerWidth", 900);
+    globalThis.dispatchEvent(new Event("resize"));
+    expect(root.activeElement).toBe(frame(root));
   });
 
   test("the panel reopens at the width the person chose", async () => {
@@ -283,8 +346,10 @@ describe("settings", () => {
   });
 
   test("leaves marimo's page this much room at least", () => {
-    expect(Dock.panelWidth(2000, 1024)).toBe(664);
-    expect(Dock.panelWidth(100, 1024)).toBe(360);
+    expect(Dock.panelWidth(2000, 1360)).toBe(720);
+    expect(Dock.panelWidth(100, 1360)).toBe(360);
+    expect(Dock.covers(999)).toBe(true);
+    expect(Dock.covers(1000)).toBe(false);
   });
 
   test("a browser that refuses storage still shows the dock", async () => {

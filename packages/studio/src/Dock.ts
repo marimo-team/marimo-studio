@@ -13,8 +13,10 @@
  *
  * The dock keeps to its own shadow root and follows marimo's color scheme,
  * which it also sends to the shell. One rule in marimo's document,
- * `PANEL_RULE`, reserves room for the rail or the open panel. The browser
- * remembers the panel's width and whether it is open.
+ * `PANEL_RULE`, reserves room for the rail or the open panel. In a window
+ * too narrow for both, the open panel covers marimo's page, which keeps its
+ * width, and closing the panel returns to it. The browser remembers the
+ * panel's width and whether it is open.
  *
  * @module
  */
@@ -49,8 +51,8 @@ export const KEY_HEADER = "Marimo-Studio-Dock";
 const RAIL_WIDTH = 36;
 const DEFAULT_WIDTH = 520;
 const MINIMUM_WIDTH = 360;
-/** The width the panel leaves marimo's page at least. */
-const EDITOR_WIDTH = 360;
+/** The width the panel leaves marimo's page at least: its cells and floating controls. */
+const EDITOR_WIDTH = 640;
 const WIDTH_STEP = 24;
 /** Seconds one exchange waits for Studio to open before it answers. */
 const WAIT = 20;
@@ -65,7 +67,13 @@ export const PANEL_RULE =
   "html[data-marimo-studio-dock] body{position:relative;height:100vh;" +
   "margin-right:var(--marimo-studio-dock-width) !important}";
 
-/** The panel's width for `requested` in a viewport `viewport` pixels wide. */
+/**
+ * Whether the open panel covers marimo's page in a viewport `viewport` pixels
+ * wide, because the page and the narrowest panel do not fit side by side.
+ */
+export const covers = (viewport: number): boolean => viewport < MINIMUM_WIDTH + EDITOR_WIDTH;
+
+/** The panel's width for `requested` beside marimo's page in a viewport `viewport` pixels wide. */
 export const panelWidth = (requested: number, viewport: number): number =>
   Math.round(Math.max(MINIMUM_WIDTH, Math.min(requested, viewport - EDITOR_WIDTH)));
 
@@ -175,8 +183,10 @@ button:hover{background:light-dark(#daeee8,#284840)}
 button:focus-visible,.resize:focus-visible{outline:2px solid var(--focus);outline-offset:-3px}
 img{width:26px;height:26px}
 .panel{position:absolute;inset:0;display:flex;overflow:auto;background:var(--surface)}
+:host([data-covering]){width:100vw;border-left:0 !important}
 .panel[hidden]{display:none}
 .resize{position:absolute;inset:0 auto 0 0;width:6px;cursor:col-resize;z-index:1}
+.resize[hidden]{display:none}
 .resize:hover,.resize[data-dragging]{box-shadow:inset 2px 0 var(--focus)}
 iframe{flex:1;border:0;width:100%;height:100%;background:var(--surface)}
 :host([data-resizing]) iframe{pointer-events:none}
@@ -252,8 +262,14 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
     frame.contentWindow.postMessage(message, origin);
   };
 
+  /** Focus the open panel's first visible control: its resize handle, Close, or the shell. */
+  const focusPanel = () =>
+    [resize, toggle, frame].find((element) => element !== null && !element.hidden)?.focus();
+
   const render = () => {
+    const focused = host.shadowRoot?.activeElement;
     const width = panelWidth(settings.width, globalThis.innerWidth);
+    const covering = covers(globalThis.innerWidth);
     host.style.setProperty("color-scheme", theme);
     mark.src = options.marks[theme];
     toggle.dataset.state = studio.state;
@@ -267,6 +283,8 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
       toggle.removeAttribute("aria-describedby");
     }
     panel.hidden = !settings.open;
+    resize.hidden = covering;
+    host.toggleAttribute("data-covering", settings.open && covering);
     resize.setAttribute("aria-valuenow", String(width));
     resize.setAttribute("aria-valuemin", String(MINIMUM_WIDTH));
     resize.setAttribute(
@@ -275,7 +293,10 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
     );
     const root = document.documentElement;
     root.dataset.marimoStudioDock = "";
-    root.style.setProperty("--marimo-studio-dock-width", `${settings.open ? width : RAIL_WIDTH}px`);
+    root.style.setProperty(
+      "--marimo-studio-dock-width",
+      `${settings.open && !covering ? width : RAIL_WIDTH}px`,
+    );
     if (studio.state === "ready") {
       message.hidden = true;
       if (settings.open && frame === null) {
@@ -294,6 +315,10 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
         studio.state === "failed" ? studio.message : "Studio opens here when it is ready.",
       );
     }
+    // The panel can cover marimo's page, so a control that hides keeps focus in the panel.
+    if (settings.open && focused instanceof HTMLElement && focused.hidden) {
+      focusPanel();
+    }
   };
 
   const update = (next: Partial<Settings>) => {
@@ -304,7 +329,11 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
 
   const setOpen = (open: boolean) => {
     update({ open });
-    (open ? resize : toggle).focus();
+    if (open) {
+      focusPanel();
+    } else {
+      toggle.focus();
+    }
   };
   toggle.addEventListener("click", () => setOpen(!settings.open));
   host.addEventListener("keydown", (event) => {

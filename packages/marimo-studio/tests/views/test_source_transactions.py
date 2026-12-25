@@ -39,7 +39,6 @@ from marimo_studio._views.sources import (
 from marimo_studio._workspace.config import load_studio
 from marimo_studio.errors import (
     SourceConflictError,
-    ViewProjectError,
     WorkspaceGenerationConflictError,
 )
 from marimo_studio.view_providers import (
@@ -345,8 +344,9 @@ def test_source_save_is_not_blocked_by_a_provider_build(
             assert saving.result(timeout=2).content == _document("blue")
         finally:
             release.set()
-        with pytest.raises(ViewProjectError, match="changed while"):
-            building.result(timeout=2)
+        with building.result(timeout=2) as lease:
+            built = (lease.artifact.root / SOURCE_PATH).read_text(encoding="utf-8")
+        assert "blue" not in built
 
 
 @pytest.mark.native_process

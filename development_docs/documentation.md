@@ -73,8 +73,13 @@ runs reuse that proxy.
 `pnpm docs:preview` serves the last build at
 `https://preview.docs.marimo-studio.localhost/` the same way.
 
-`pnpm docs:build` builds the browser assets, runs the source tests, builds
-the site, and runs `verify-build.ts`. The site also emits local search data, `llms.txt`, and
+`pnpm docs:build` builds the browser assets, runs the source tests, exports
+the example views, runs the examples of "Display outputs and variables" and
+"Read and transform values" with `scripts/guide-examples.ts`, builds the site,
+and runs `verify-build.ts`. The guide examples run on the notebook the first
+page shows in full, one view per HTML example, under
+`marimo-studio validate --level runtime`, so keep that notebook complete and
+every example on those pages valid against it. The site also emits local search data, `llms.txt`, and
 `llms-full.txt`. The Python package names the published `llms.txt` as its
 `Documentation Index` project URL.
 

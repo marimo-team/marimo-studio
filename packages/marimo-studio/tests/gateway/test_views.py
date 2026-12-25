@@ -621,7 +621,7 @@ async def test_the_entry_document_loads_the_runtime_through_an_import_map(
 
     head = _Head()
     head.feed(response.text)
-    (import_map, imports), (module, _), (authored, _) = head.scripts
+    (import_map, imports), (module, _), _, (authored, _) = head.scripts
     page = f"{ORIGIN}/runner/"
     runtime = f"{ORIGIN}/_studio/assets/runtime.js"
     assert head.title == "Report"
@@ -655,7 +655,10 @@ async def test_the_entry_document_runs_only_its_own_inline_scripts(
         directive.strip().split(" ", 1)
         for directive in response.headers["content-security-policy"].split(";")
     )
-    assert len(re.findall(r"'sha256-[^']+'", policy["script-src"])) == 2
+    head = _Head()
+    head.feed(response.text)
+    inline = [text for attributes, text in head.scripts if "src" not in attributes]
+    assert len(re.findall(r"'sha256-[^']+'", policy["script-src"])) == len(inline)
     assert policy["frame-ancestors"] == f"'self' http://127.0.0.1:{STUDIO_PORT}"
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["cache-control"] == "no-store"

@@ -157,7 +157,6 @@ main = "src/main.tsx"
 
 [values.order-counts]
 variable = "orders"
-pointer = "/rows"
 transform = "transforms.py:count_by_region"
 accept = ["application/json"]
 ```

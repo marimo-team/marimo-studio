@@ -341,6 +341,26 @@ test("a failed build shows its diagnostics while the last preview stays", async 
   });
 });
 
+test("an error in a script that runs while the page parses opens at its line", async ({
+  studio,
+}) => {
+  await editing(studio, async (file) => {
+    const text = page("Broken script").replace(
+      "</main>",
+      "</main>\n    <script>\n      missingFunction();\n    </script>",
+    );
+    await writeFile(file, text);
+    const shell = await openShell(studio);
+    await choose(shell, "shell");
+    const problems = shell.getByRole("group", { name: "Page problems" });
+    await expect(problems).toContainText("ReferenceError: missingFunction is not defined");
+    const line = text.split("\n").findIndex((row) => row.includes("missingFunction")) + 1;
+    await problems.getByRole("button", { name: `Open index.html:${line}:7 in Source` }).click();
+    await expect(shell.locator(".cm-activeLine")).toHaveText(/missingFunction/);
+    await shell.close();
+  });
+});
+
 test("creates a view, renames it, makes it the default, and removes it", async ({ studio }) => {
   const shell = await openShell(studio);
   await shell.getByLabel(/^Switch view: /).click();
@@ -456,5 +476,106 @@ test("a view page opened on its own reloads when its view publishes", async ({ s
       await view.evaluate(() => document.documentElement.dataset.marimoStudioRevision),
     ).not.toBe(loaded);
     await view.close();
+  });
+});
+
+test("a used Studio link tells another browser how to open Studio", async ({ studio, browser }) => {
+  const other = await browser.newContext();
+  const page = await other.newPage();
+  await page.goto(studio.link);
+  const status = page.locator("#status");
+  await expect(status).toContainText("This link was already used.");
+  await expect(status).toContainText(`go to ${studio.shellOrigin}/ in that browser`);
+  await expect(status).toContainText("run it again to print a new link");
+  await other.close();
+  const shell = await studio.shell();
+  await expect(shell.locator('html[data-marimo-studio-state="ready"]')).toBeAttached();
+  await shell.close();
+});
+
+/**
+ * A page whose content above its text grows once the page has loaded, as
+ * native outputs do when they render after the page is ready.
+ */
+const late = (title: string) =>
+  page(title).replace(
+    '<main id="app-shell">',
+    `<main id="app-shell">
+      <div id="late"></div>
+      <script>
+        setTimeout(() => { document.getElementById("late").style.height = "600px"; }, 400);
+      </script>
+      ${"<p>Paragraph</p>".repeat(200)}`,
+  );
+
+/** Where `position` comes to rest. */
+const settled = async (position: () => Promise<number>) => {
+  let last = Number.NaN;
+  await expect
+    .poll(async () => {
+      const now = await position();
+      const resting = now === last;
+      last = now;
+      return resting;
+    })
+    .toBe(true);
+  return last;
+};
+
+/**
+ * Scroll down, then part of the way back up, with the wheel in 300 pixel
+ * notches, and return where the page rests.
+ */
+const scrollDownThenUp = async (target: Page, position: () => Promise<number>) => {
+  for (let notch = 0; notch < 6; notch += 1) {
+    await target.mouse.wheel(0, 300);
+  }
+  const bottom = await settled(position);
+  for (let notch = 0; notch < 3; notch += 1) {
+    await target.mouse.wheel(0, -300);
+  }
+  const rest = await settled(position);
+  expect(rest).toBeGreaterThan(0);
+  expect(rest).toBeLessThan(bottom);
+  return rest;
+};
+
+test("a view page reloads at the place a person scrolled up to", async ({ studio }) => {
+  await editing(studio, async (file) => {
+    await writeFile(file, late("Article"));
+    const view = await studio.open("shell");
+    const title = view.locator("#title");
+    await expect(title).toHaveText("Article");
+    await expect.poll(() => view.locator("#late").evaluate((late) => late.clientHeight)).toBe(600);
+    const position = () => view.evaluate(() => Math.round(window.scrollY));
+    await title.hover();
+    const rest = await scrollDownThenUp(view, position);
+
+    await writeFile(file, late("Revised article"));
+    await expect(title).toHaveText("Revised article");
+    await expect.poll(() => view.locator("#late").evaluate((late) => late.clientHeight)).toBe(600);
+    expect(await settled(position)).toBe(rest);
+    await view.close();
+  });
+});
+
+test("a preview rebuilds at the place a person scrolled up to", async ({ studio }) => {
+  await editing(studio, async (file) => {
+    await writeFile(file, late("Article"));
+    const shell = await openShell(studio);
+    await choose(shell, "shell");
+    const frame = preview(shell, "shell");
+    const title = frame.locator("#title");
+    await expect(title).toHaveText("Article");
+    await expect.poll(() => frame.locator("#late").evaluate((late) => late.clientHeight)).toBe(600);
+    const position = () => title.evaluate(() => Math.round(window.scrollY));
+    await title.hover();
+    const rest = await scrollDownThenUp(shell, position);
+
+    await writeFile(file, late("Revised article"));
+    await expect(title).toHaveText("Revised article");
+    await expect.poll(() => frame.locator("#late").evaluate((late) => late.clientHeight)).toBe(600);
+    expect(await settled(position)).toBe(rest);
+    await shell.close();
   });
 });

@@ -46,8 +46,25 @@ Element.prototype.getBoundingClientRect = function getBoundingClientRect(this: E
     : measure.call(this);
 };
 
+// jsdom has no layout, so CodeMirror measures text ranges as empty.
+Range.prototype.getClientRects ??= function getClientRects() {
+  return document.createElement("div").getClientRects();
+};
+Range.prototype.getBoundingClientRect ??= function getBoundingClientRect() {
+  return new DOMRect();
+};
+
 // jsdom has no layout, so scrolling a focused starter into view does nothing.
 Element.prototype.scrollIntoView ??= function scrollIntoView() {};
+
+// CodeMirror measures text ranges to scroll the cursor into view. jsdom has
+// no layout, so every range measures empty.
+Range.prototype.getClientRects ??= function getClientRects() {
+  return Object.assign([], { item: () => null });
+};
+Range.prototype.getBoundingClientRect ??= function getBoundingClientRect() {
+  return DOMRect.fromRect();
+};
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", ResizeObserverStub);

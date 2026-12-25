@@ -238,20 +238,25 @@ NOT_FOUND = _page(
 # The page removes it from the address bar and history before it sends it.
 # It then opens its origin's root, `./` beside `/open`, or the view, `../<view>/`
 # beside `/_studio/open`, relative to itself so a path prefix a proxy adds stays.
+# A launch key opens Studio once. A browser that redeemed it keeps a session
+# cookie, so the page names the address another of its tabs opens.
 _LAUNCH = (
     "{const note=document.getElementById('status');"
     "const key=new URLSearchParams(location.hash.slice(1)).get('key');"
     "const view=new URLSearchParams(location.search).get('view');"
+    "const target=new URL(view===null?'./':'../'+encodeURIComponent(view)+'/',"
+    "location.href);"
     "history.replaceState(null,'',location.pathname+location.search);"
     "fetch(location.pathname+location.search,{method:'POST',"
     "credentials:'same-origin',cache:'no-store',"
     "headers:{'content-type':'application/json'},"
     "body:JSON.stringify({key})})"
     ".then((response)=>{if(!response.ok)throw new Error(String(response.status));"
-    "location.replace(new URL(view===null?'./':'../'+encodeURIComponent(view)+'/',"
-    "location.href));})"
-    ".catch(()=>{note.textContent='This link was already used. Open a link '"
-    "+'that marimo-studio open printed in your terminal.';});}"
+    "location.replace(target);})"
+    ".catch(()=>{note.textContent='This link was already used. Each link opens '"
+    "+'Studio in one browser. To open another window there, go to '+target.href"
+    "+' in that browser. For another browser, stop marimo-studio open and run it '"
+    "+'again to print a new link.';});}"
 )
 
 LAUNCH = _page(

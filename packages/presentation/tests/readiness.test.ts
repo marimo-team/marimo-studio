@@ -194,6 +194,26 @@ describe("Readiness", () => {
     ]);
   });
 
+  test("lists each distinct error a page script raised, and tells followers", async () => {
+    const readiness = new Readiness(document.createElement("html"));
+    const seen: Array<ReadonlyArray<string>> = [];
+    readiness.follow((diagnostics) => seen.push(diagnostics.map(({ message }) => message)));
+    const raised = {
+      code: "page-script-error",
+      message: "TypeError: document.body.missingFunction is not a function",
+      severity: "error",
+      scope: "page",
+      location: { url: "http://127.0.0.1:1/brief/", line: 84, column: 21 },
+    } as const;
+
+    readiness.pageError(raised);
+    readiness.pageError(raised);
+    await settle();
+
+    expect(readiness.diagnostics()).toEqual([raised]);
+    expect(seen).toEqual([[], [raised.message]]);
+  });
+
   test("a source settles its recorded update even when another source has failed", async () => {
     const root = document.createElement("html");
     const readiness = new Readiness(root);

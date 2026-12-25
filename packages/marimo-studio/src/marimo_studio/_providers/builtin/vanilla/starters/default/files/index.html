@@ -17,6 +17,12 @@
       crossorigin="anonymous"
     ></script>
     <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
       body {
         margin: 0;
         background: var(--background, Canvas);
@@ -26,6 +32,18 @@
 
       .view-header {
         margin-bottom: 3rem;
+      }
+
+      /* One column as wide as the screen. A wide chart or table scrolls inside its own host. */
+      .view-results {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1.5rem;
+      }
+
+      .view-results > * {
+        min-width: 0;
+        overflow-x: auto;
       }
 
       .view-header p {
@@ -44,7 +62,7 @@
         <p>STARTER_NOTEBOOK_LABEL_HTML</p>
         <h1>STARTER_VIEW_TITLE_HTML</h1>
       </header>
-      <section class="grid gap-6" aria-label="Notebook results">STARTER_NOTEBOOK_CELLS_HTML</section>
+      <section class="view-results" aria-label="Notebook results">STARTER_NOTEBOOK_CELLS_HTML</section>
     </main>
     <script type="module">
       /** Subscribe an explicit `mo-value` host to current values and later updates. */

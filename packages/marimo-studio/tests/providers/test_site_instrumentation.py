@@ -223,7 +223,7 @@ def test_invalid_site_offsets_fail_the_build_at_the_host(
         ("<marimo-cell></marimo-cell>", "requires a non-empty name"),
         (
             '<marimo-cell name="a"><span mo-value="b"></span></marimo-cell>',
-            "cannot contain other projection hosts",
+            "cannot contain another host",
         ),
         (
             '<marimo-output render="../main.typ"></marimo-output>',
@@ -432,7 +432,7 @@ def test_hosts_of_one_output_accept_the_same_media_types(
     )
     assert conflict.severity == "error"
     assert conflict.source == SourceLocation(ENTRY, 5, 1)
-    for detail in ("chart", "image/svg+xml", "index.html:4"):
+    for detail in ("chart", "image/svg+xml", "index.html:4", "index.html:5"):
         assert detail in conflict.message
 
 

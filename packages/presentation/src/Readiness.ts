@@ -9,10 +9,13 @@
  * connection is lost or failed for good. `marimo-studio:runtime-ready` fires
  * on the document each time the connection becomes live, and
  * `marimo-studio:idle` each time the page becomes `ready`. The diagnostics
- * of the connections go to the page's notice.
+ * with scope `runtime`, those of the connections and of an export whose
+ * controls select no recorded state, go to the page's notice.
  *
  * @module
  */
+import type * as Entry from "@marimo-studio/protocol/Entry";
+
 import type { Source } from "./Lens.ts";
 import type { Problem } from "./problems.ts";
 
@@ -40,17 +43,28 @@ export type ConnectionState =
 export type Report = (state: ConnectionState, diagnostic?: Diagnostic | null) => void;
 
 /** One problem the page carries, as `marimoStudio.diagnostics()` lists it. */
-export interface Diagnostic {
+export interface Diagnostic extends Entry.PageDiagnostic {
   readonly code: string;
   readonly message: string;
   readonly hint?: string | undefined;
   readonly severity: "error" | "warning";
-  /** `runtime` for the notebook connection, or the kind of the host it concerns. */
-  readonly scope: "runtime" | "cell" | "output" | "value";
+  /**
+   * `runtime` for the notebook connection, `page` for an error the page's
+   * own scripts raised, or the kind of the host it concerns.
+   */
+  readonly scope: "runtime" | "page" | "cell" | "output" | "value";
   /** The name the page gives the notebook source. */
   readonly source?: string | undefined;
   /** The host's cell name or value selector. */
   readonly target?: string | undefined;
+  /** Where a page script raised the error: the script's URL, line, and column. */
+  readonly location?: Location | undefined;
+}
+
+export interface Location {
+  readonly url: string;
+  readonly line: number;
+  readonly column: number;
 }
 
 /** What a host shows, as `Readiness.report` writes it. */
@@ -84,6 +98,31 @@ export function dispatchHost<Detail extends object>(
 }
 
 const DIAGNOSTIC_LIMIT = 200;
+const PAGE_ERROR_LIMIT = 20;
+
+/** The notice of an exported page whose controls select no recorded state. */
+const UNRECORDED: Diagnostic = {
+  code: "state-unrecorded",
+  message: "This combination of settings was not recorded. The results show the last recorded one.",
+  severity: "warning",
+  scope: "runtime",
+};
+
+/** What a host in the `missing` phase tells the author, by its kind. */
+const missing = (scope: HostReport["scope"], target: string | undefined): Diagnostic => ({
+  code: `${scope}-missing`,
+  message:
+    scope === "cell"
+      ? `No output for “${target ?? ""}”.`
+      : `No notebook value for “${target ?? ""}”.`,
+  hint:
+    scope === "cell"
+      ? "Check the cell name and run the cell in marimo."
+      : "Check the variable name and run the cell that defines it.",
+  severity: "warning",
+  scope,
+  target,
+});
 
 interface ConnectionReport {
   state: ConnectionState;
@@ -134,6 +173,10 @@ export class Readiness {
   readonly #waiters: Array<() => void> = [];
   readonly #entering: Array<() => void> = [];
   readonly #sourceWaiters = new Map<string, Array<{ resolve: () => void; waiting: boolean }>>();
+  readonly #pageErrors: Array<Diagnostic> = [];
+  #unrecorded = false;
+  readonly #listeners = new Set<(diagnostics: ReadonlyArray<Diagnostic>) => void>();
+  #reported = "[]";
   // Pages mount their hosts after the runtime module runs, so the page stays
   // `connecting` until a host or the connection first reports.
   #started = false;
@@ -203,21 +246,59 @@ export class Readiness {
     if (lens !== undefined) {
       Lens.mark(host, lens.source, lens.label);
     }
-    const diagnostic: Diagnostic | null =
-      failure === null
-        ? null
-        : {
-            code: failure.code,
-            message: failure.message,
-            hint: failure.hint,
-            severity: "error",
-            scope,
-            target,
-            source: source ?? undefined,
-          };
+    let diagnostic: Diagnostic | null = null;
+    if (failure !== null) {
+      diagnostic = {
+        code: failure.code,
+        message: failure.message,
+        hint: failure.hint,
+        severity: "error",
+        scope,
+        target,
+        source: source ?? undefined,
+      };
+    } else if (phase === "missing") {
+      diagnostic = { ...missing(scope, target), source: source ?? undefined };
+    }
     this.#started = true;
     this.#hosts.set(host, { source, phase, diagnostic });
     this.#schedule();
+  }
+
+  /**
+   * Count an error a page script raised. The page keeps the latest
+   * `PAGE_ERROR_LIMIT` distinct errors.
+   */
+  pageError(diagnostic: Diagnostic): void {
+    const same = (other: Diagnostic) =>
+      other.message === diagnostic.message &&
+      other.location?.url === diagnostic.location?.url &&
+      other.location?.line === diagnostic.location?.line &&
+      other.location?.column === diagnostic.location?.column;
+    if (this.#pageErrors.some(same)) {
+      return;
+    }
+    this.#pageErrors.push(diagnostic);
+    this.#pageErrors.splice(0, this.#pageErrors.length - PAGE_ERROR_LIMIT);
+    this.#schedule();
+  }
+
+  /** Say whether an exported page's controls select no recorded state. */
+  unrecorded(unrecorded: boolean): void {
+    if (this.#unrecorded !== unrecorded) {
+      this.#unrecorded = unrecorded;
+      this.#schedule();
+    }
+  }
+
+  /**
+   * Call `listener` with the page's diagnostics now and each time they
+   * change, until the returned function stops it.
+   */
+  follow(listener: (diagnostics: ReadonlyArray<Diagnostic>) => void): () => void {
+    this.#listeners.add(listener);
+    listener(this.diagnostics());
+    return () => this.#listeners.delete(listener);
   }
 
   forget(host: Element): void {
@@ -253,6 +334,7 @@ export class Readiness {
   diagnostics(): ReadonlyArray<Diagnostic> {
     const all = [
       ...this.#connectionDiagnostics(),
+      ...this.#pageErrors,
       ...[...this.#hosts.values()].flatMap(({ diagnostic }) =>
         diagnostic === null ? [] : [diagnostic],
       ),
@@ -260,10 +342,14 @@ export class Readiness {
     return all.slice(0, DIAGNOSTIC_LIMIT);
   }
 
+  /** The diagnostics with scope `runtime`, which the page's notice shows. */
   #connectionDiagnostics(): ReadonlyArray<Diagnostic> {
-    return [...this.#connections.values()].flatMap(({ diagnostic }) =>
-      diagnostic === null ? [] : [diagnostic],
-    );
+    return [
+      ...[...this.#connections.values()].flatMap(({ diagnostic }) =>
+        diagnostic === null ? [] : [diagnostic],
+      ),
+      ...(this.#unrecorded ? [UNRECORDED] : []),
+    ];
   }
 
   #schedule(): void {
@@ -278,6 +364,16 @@ export class Readiness {
   }
 
   #evaluate(): void {
+    if (this.#listeners.size > 0) {
+      const diagnostics = this.diagnostics();
+      const reported = JSON.stringify(diagnostics);
+      if (reported !== this.#reported) {
+        this.#reported = reported;
+        for (const listener of this.#listeners) {
+          listener(diagnostics);
+        }
+      }
+    }
     const connections = new Set(Array.from(this.#connections.values(), ({ state }) => state));
     const hosts = Array.from(this.#hosts.values());
     for (const [source, waiters] of this.#sourceWaiters) {

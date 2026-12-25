@@ -15,7 +15,8 @@ runtime uses [Effect](https://effect.website/) internally.
 ## Boot
 
 The gateway inserts into each entry document an import map that resolves
-`marimo-studio` to `runtime.js`, a module script for it, and on `<html>` the
+`marimo-studio` to `runtime.js`, a module script for it, a classic script that
+keeps the errors page scripts raise until the module starts, and on `<html>` the
 `data-marimo-studio-revision` and `data-marimo-studio-root` attributes
 (`_delivery/pages/html.py`). A view whose `view.toml` declares values also
 carries `data-marimo-studio-values`, the variable each declared value reads,
@@ -57,8 +58,16 @@ releases the lease, which interrupts that work. Every host reports through
 `data-marimo-diagnostic-code`, and the host's Lens marks.
 `Readiness.ts` sets `data-marimo-studio-state` on `<html>` to `connecting`,
 `loading`, `reconnecting`, `ready`, or `error`, fires
-`marimo-studio:runtime-ready`, and hands the connections' diagnostics to the
-notice in `src/Notice.ts`.
+`marimo-studio:runtime-ready`, and hands its `runtime` diagnostics, those of
+the connections and an export's `state-unrecorded`, to the one notice element
+`src/Notice.ts` fills. It also owns the page's diagnostics: a host in
+`error` reports its failure, a host in `missing` a warning, and
+`src/PageErrors.ts` the errors the page's own scripts leave uncaught, without
+those of the runtime's modules. In a Preview frame, `composition.ts` posts
+`Entry.PAGE_DIAGNOSTICS` to the shell's origin once the shell's `FRAME_SHOWN`
+arrives, and again on each change. `_delivery/pages/html.py` inserts the
+runtime without adding lines, so a line a browser reports is the line in the
+view's source.
 A value or output host names a value: one the view's `view.toml` declares,
 such as `order-counts`, or a selector, such as `summary.total`. It reads that
 value through `studio.value.read` under the name `hostName` in
@@ -100,7 +109,19 @@ Commands draw their `Idempotency-Key` from `SecureRandom` and keep it for a
 HTTP. `ViewStream.ts` follows
 `<root>/_studio/events` for render records and the view's revision, and
 `Revisions.ts` reloads a top-level page when its view publishes another
-revision.
+revision, and keeps the person's place across the reload and across
+Preview's frames. A place is the chain of elements that span the viewport's
+top edge, each found by its `id` or else by its index and tag, with the
+distance from its top to the edge. It is saved in session storage under the
+page's path. The next page holds the deepest of those elements that it
+still has at that distance, up to the element's height: it turns off the
+browser's scroll anchoring and scrolls to the place each time its body
+resizes, until the person scrolls. Any scroll the hold did not make, such
+as a wheel over a cell's own frame, is the person's. `previewScroll` holds
+the place saved now in each Preview frame, again when the frame shows, and
+saves the frame's own place once the frame is on screen and the person
+scrolls it. `keepScroll` holds the place a reloaded page's predecessor
+saved, and turns off the browser's own scroll restoration for that reload.
 
 `src/connection/Lifecycle.ts` holds each connection's lifecycle as one
 tagged state: `Connecting`, `Live`, `Idle` and `Stopped` for a live notebook
@@ -187,5 +208,6 @@ modules from `@marimo-studio/hosts` and `@marimo-studio/outputs`, which
 | One Lens dock, of the runtime the stream reports          | `packages/presentation/tests/dock-lifecycle.test.ts`, `lens-dock.test.ts`                                                        |
 | Selectors, host names, and accept lists match the gateway | `packages/protocol/tests/values/names.test.ts`                                                                                   |
 | Revision reloads                                          | `packages/presentation/tests/revisions.test.ts`                                                                                  |
+| A reload and a Preview frame keep the person's place      | `packages/presentation/tests/revisions.test.ts`, `preview-scroll-properties.test.ts`, `apps/e2e/tests/shell.spec.ts`             |
 | Cells, values, outputs, controls, reconnects in Chromium  | `apps/e2e/tests/cells.spec.ts`, `values.spec.ts`, `outputs.spec.ts`, `controls.spec.ts`, `reconnect.spec.ts`, `page-api.spec.ts` |
 | A page loses and recovers a site's host in Chromium       | `apps/e2e/tests/site.spec.ts`                                                                                                    |

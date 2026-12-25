@@ -8,7 +8,7 @@ format. Studio builds it with the project's locked Deno and Vite dependencies.
 `src/page.tmpl` supplies the page shell and `src/style.css` supplies styling.
 Keep the template's `<main id="app-shell">` around the notebook output.
 
-Put Studio projection hosts in `type="text/html"` cells or the page template:
+Put Studio hosts in `type="text/html"` cells or the page template:
 
 ```html
 <script id="3" type="text/html">

@@ -1137,9 +1137,7 @@ async def compose_readers(
     )
     for path in files:
         try:
-            await anyio.to_thread.run_sync(
-                partial(measure_copy, path, exclude=_COPY_EXCLUDE, limit=copy_limit)
-            )
+            await _measure(path, copy_limit)
         except CopyLimitError as error:
             raise _folder_too_large(error) from None
     async with AsyncExitStack() as stack:
@@ -1474,6 +1472,33 @@ async def _resolve_sources(
                 f"and select a notebook with --bind {alias} HOST_ID NOTEBOOK_ID."
             ) from error
     return resolved
+
+
+_MEASURE_ATTEMPTS = 3
+_MEASURE_PAUSE_SECONDS = 0.05
+
+
+async def _measure(path: Path, limit: int) -> None:
+    """Measure the copy a reader gets of the folder of `path`. A measurement
+    that overlaps a write to the folder, such as an edit in an open Studio,
+    runs again after a pause that lets the writer finish."""
+    measure = partial(measure_copy, path, exclude=_COPY_EXCLUDE, limit=limit)
+    for _attempt in range(_MEASURE_ATTEMPTS - 1):
+        try:
+            await anyio.to_thread.run_sync(measure)
+            return
+        except CopyLimitError:
+            raise
+        except OSError:
+            await anyio.sleep(_MEASURE_PAUSE_SECONDS)
+    try:
+        await anyio.to_thread.run_sync(measure)
+    except CopyLimitError:
+        raise
+    except OSError as error:
+        raise ConfigurationError(
+            f"Studio could not measure the folder of {path.name}: {error}"
+        ) from error
 
 
 async def _production_views(
