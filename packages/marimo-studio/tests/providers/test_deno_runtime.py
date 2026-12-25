@@ -116,7 +116,7 @@ def test_deno_execution_forwards_command_environment_and_cache(
         "provider",
         {},
     )
-    calls: list[tuple[object, float, Path, dict[str, str]]] = []
+    calls: list[tuple[object, float | None, Path, dict[str, str]]] = []
     cache_root = tmp_path / "live" / ".artifacts" / ".cache"
     cache_root.mkdir(parents=True)
 
@@ -125,7 +125,7 @@ def test_deno_execution_forwards_command_environment_and_cache(
             self,
             command: object,
             *,
-            timeout: float = 120.0,
+            timeout: float | None = None,
             **_kwargs: Any,
         ) -> ProviderCommandResult:
             calls.append(

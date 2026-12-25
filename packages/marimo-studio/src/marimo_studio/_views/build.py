@@ -23,7 +23,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from typing import Protocol
+from typing import NoReturn, Protocol
 
 from marimo_studio._artifacts.codec import receipt_diagnostics
 from marimo_studio._artifacts.inputs import (
@@ -56,6 +56,7 @@ from marimo_studio._processes.cancellation import (
 )
 from marimo_studio._processes.provider_runner import (
     DEFAULT_PROVIDER_COMMAND_TIMEOUT,
+    PROVIDER_DOWNLOAD_TIMEOUT,
     create_provider_runner,
 )
 from marimo_studio._processes.supervisor import (
@@ -110,6 +111,60 @@ PROJECT_CHANGING = "project-changing"
 """The code of a build that found no moment when the project stood still."""
 
 
+def _fail_build(
+    project: CatalogProject,
+    profile: BuildProfile,
+    diagnostics: tuple[ProjectDiagnostic, ...],
+    started: float,
+    project_revision: str | None = None,
+) -> NoReturn:
+    """Record a failed build, led by the time limit it ran out of, if any."""
+    limit = _time_limit_diagnostic(project)
+    record_build_failure(
+        project,
+        profile,
+        diagnostics if limit is None else (limit, *diagnostics),
+        started,
+        project_revision,
+    )
+
+
+def _time_limit_diagnostic(project: CatalogProject) -> ProjectDiagnostic | None:
+    operation = current_provider_operation()
+    if operation is None or operation.cancelled:
+        return None
+    if operation.activity == "downloads-exhausted":
+        return ProjectDiagnostic(
+            code="provider-download-limit",
+            severity="error",
+            message=(
+                f"Downloading the dependencies of {project.provider} ran past "
+                f"the {PROVIDER_DOWNLOAD_TIMEOUT:g} second download limit."
+            ),
+            hint=(
+                "Studio keeps the files that finished downloading, so the next "
+                "build continues from them. Build the view again: run "
+                f"`marimo-studio view build {project.name}`, or save a change to "
+                "one of its files while Studio is open."
+            ),
+        )
+    if operation.activity == "build-exhausted":
+        return ProjectDiagnostic(
+            code="provider-build-limit",
+            severity="error",
+            message=(
+                f"The {project.provider} build commands ran past their "
+                f"{DEFAULT_PROVIDER_COMMAND_TIMEOUT:g} second budget."
+            ),
+            hint=(
+                "Downloads run under their own limit, so the time went to "
+                "compiling or bundling. Look for source that never finishes, "
+                "such as a recursive macro, fix it, and build the view again."
+            ),
+        )
+    return None
+
+
 class BuildProvider(Renderer, Protocol):
     def availability(self) -> ProviderAvailability: ...
 
@@ -139,7 +194,7 @@ def _require_buildable_inspection(
 ) -> ProjectInspection:
     failures = _inspection_failures(inspection)
     if failures:
-        record_build_failure(
+        _fail_build(
             project,
             profile,
             failures,
@@ -159,7 +214,7 @@ def _require_available_provider(
     if not availability.available:
         detail = f": {availability.reason.rstrip('.')}" if availability.reason else ""
         message = f"View provider {project.provider!r} is unavailable{detail}."
-        record_build_failure(
+        _fail_build(
             project,
             profile,
             (
@@ -186,7 +241,7 @@ def _inspect_provider(
         inspection = provider.inspect(inspection_request(project))
     except Exception as error:
         raise_process_cleanup(error)
-        record_build_failure(
+        _fail_build(
             project,
             profile,
             (
@@ -221,7 +276,7 @@ def _inspect_snapshot(
         inspection = provider.inspect(inspection_request(snapshot))
     except Exception as error:
         raise_process_cleanup(error)
-        record_build_failure(
+        _fail_build(
             project,
             profile,
             (
@@ -273,7 +328,7 @@ def _artifact_commit(
                 raise project_build_error(
                     project, (rejection.diagnostic,)
                 ) from rejection
-            record_build_failure(
+            _fail_build(
                 project,
                 profile,
                 (rejection.diagnostic,),
@@ -345,6 +400,17 @@ def publish_view(
         raise ConfigurationError(
             "Prepared view builds require both inspection and input_id"
         )
+    if current_provider_operation() is None:
+        # Install an operation, so the build's runners report the time limit
+        # it runs out of to the diagnostics it records.
+        with provider_cancellation(ProviderOperationControl()):
+            return publish_view(
+                project,
+                profile,
+                inspection=inspection,
+                input_id=input_id,
+                expected_generation=expected_generation,
+            )
     with (
         notebook_tools(project.locations.notebook),
         view_build_lock(project.root.parent, project.name),
@@ -374,7 +440,8 @@ def _publish_locked(
     expected_generation: str | None,
 ) -> ArtifactLease:
     started = time.monotonic()
-    control = current_provider_operation() or ProviderOperationControl()
+    control = current_provider_operation()
+    assert control is not None
     cancellation = control.cancellation
     if inspection is not None:
         assert input_id is not None
@@ -398,7 +465,7 @@ def _publish_locked(
     failures = _inspection_failures(inspection) if inspection is not None else ()
     if failures:
         prepare_artifact_build(project, profile)
-        record_build_failure(
+        _fail_build(
             project,
             profile,
             failures,
@@ -458,7 +525,7 @@ def _publish_locked(
                 provenance,
             )
             if inspection is not None and (input_id is None or revision != input_id):
-                record_build_failure(
+                _fail_build(
                     project,
                     profile,
                     (
@@ -503,9 +570,9 @@ def _publish_locked(
 
             held = _publication_hold_diagnostic(project)
             if held is not None:
-                record_build_failure(project, profile, (held,), started, revision)
+                _fail_build(project, profile, (held,), started, revision)
             if snapshot_inspection.renders and not provider.can_render:
-                record_build_failure(
+                _fail_build(
                     project,
                     profile,
                     (renderer_missing(),),
@@ -515,9 +582,7 @@ def _publish_locked(
             try:
                 load_plan(snapshot.root)
             except PlanError as error:
-                record_build_failure(
-                    project, profile, (error.diagnostic,), started, revision
-                )
+                _fail_build(project, profile, (error.diagnostic,), started, revision)
             try:
                 document = read_toml(snapshot.manifest)
                 manifest = decode_view_manifest(document, snapshot.manifest)
@@ -541,16 +606,14 @@ def _publish_locked(
                     for alias, source in manifest.sources.items()
                 }
             except ValuesError as error:
-                record_build_failure(
-                    project, profile, (error.diagnostic,), started, revision
-                )
+                _fail_build(project, profile, (error.diagnostic,), started, revision)
             try:
                 sites, insertions = instrument_sites(
                     snapshot.root,
                     snapshot_inspection.sites,
                 )
             except DiagnosticsError as error:
-                record_build_failure(
+                _fail_build(
                     project,
                     profile,
                     error.diagnostics,
@@ -578,6 +641,7 @@ def _publish_locked(
                     snapshot.root,
                     cancellation,
                     command_timeout,
+                    report=control.report,
                 ),
                 command_timeout=command_timeout,
             )
@@ -585,7 +649,7 @@ def _publish_locked(
                 report = provider.build(request)
             except Exception as error:
                 raise_process_cleanup(error)
-                record_build_failure(
+                _fail_build(
                     project,
                     profile,
                     (
@@ -613,7 +677,7 @@ def _publish_locked(
                 if diagnostic.severity == "error"
             )
             if failures or report.document is None:
-                record_build_failure(
+                _fail_build(
                     project,
                     profile,
                     failures
@@ -633,7 +697,7 @@ def _publish_locked(
                 {render.source for render in snapshot_inspection.renders},
             )
             if unknown:
-                record_build_failure(project, profile, unknown, started, revision)
+                _fail_build(project, profile, unknown, started, revision)
             template = (
                 TemplateCandidate(
                     candidate.template_root,
@@ -705,7 +769,7 @@ def _publish_locked(
     except (ViewProjectError, ProcessCleanupError):
         raise
     except ConcurrentChangeError as error:
-        record_build_failure(
+        _fail_build(
             project,
             profile,
             (
@@ -723,7 +787,7 @@ def _publish_locked(
             input_id,
         )
     except (OSError, ConfigurationError) as error:
-        record_build_failure(
+        _fail_build(
             project,
             profile,
             (

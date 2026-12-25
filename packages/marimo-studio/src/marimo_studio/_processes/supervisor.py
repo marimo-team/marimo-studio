@@ -327,13 +327,13 @@ def _start_process(
             start_new_session=owns_process_tree,
             text=False,
         )
-    creation_flag = 0
-    if owns_process_tree:
-        creation_flag = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(
-            subprocess,
-            "CREATE_SUSPENDED",
-            0x00000004,
-        )
+    # The process starts suspended so its job holds it before it can start a
+    # descendant.
+    creation_flag = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(
+        subprocess,
+        "CREATE_SUSPENDED",
+        0x00000004,
+    )
     return subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL,

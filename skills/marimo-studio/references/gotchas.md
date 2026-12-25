@@ -76,14 +76,14 @@ Altair. Studio renders matplotlib figures and Altair charts as PDF with
 embedded fonts, at the width the document places them at, so the notebook
 needs no output settings or page widths.
 
-**A LaTeX build reports `latex-compile-unfinished`.**
-Tectonic downloads the TeX packages a document uses on its first compile, and
-that compile outlasted the build. Build the view again. Tectonic keeps what it
-downloaded, so the next build continues. Run `tectonic -X compile main.tex` in
-the view project to download them without a time limit. When that command
-runs past 120 seconds with the packages downloaded, the document is too slow
-for a build or never finishes, for example because of a recursive macro, so
-fix the document.
+**A build reports `provider-download-limit` or `provider-build-limit`.**
+A provider downloads its dependencies, such as npm packages or TeX packages,
+on a view's first build, under a 600 second download limit, and compiles or
+bundles within a 120 second build budget. `provider-download-limit` means the
+download ran out of time. Studio keeps what finished downloading, so build the
+view again to continue. `provider-build-limit` means the compiler or bundler
+ran out of time with its dependencies in place, for example on a recursive
+macro, so fix the source.
 
 **A LaTeX compile fails with `is not among the values Studio supplied`.**
 A marimo command reads a selector that a macro builds, such as

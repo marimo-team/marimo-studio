@@ -59,6 +59,9 @@ from marimo_studio.view_providers import (
 # The worker compares its parent with the Studio process that launched it to
 # detect an orphan.
 LAUNCHER_PROCESS_ENV = "MARIMO_STUDIO_PROVIDER_LAUNCHER_PID"
+ACTIVITY_LOG = "activity"
+"""The file beside the response where a worker appends its request's activity,
+one word per line, for the launcher to relay."""
 
 
 def project_payload(project: ViewProject) -> dict[str, object]:

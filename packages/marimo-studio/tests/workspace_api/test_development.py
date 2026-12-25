@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import errno
 import os
+import sys
 import threading
 from collections.abc import AsyncIterator, Callable
 from functools import partial
@@ -40,9 +41,16 @@ from marimo_studio._workspace_api.changes import ProjectWatchPlan
 from marimo_studio._workspace_api.development import Development
 from marimo_studio._workspace_api.port import Published
 from marimo_studio._workspace_api.watcher import Watcher
-from marimo_studio.view_providers import BuildProfile, BuildRequest, BuildResult
+from marimo_studio.view_providers import (
+    BuildProfile,
+    BuildRequest,
+    BuildResult,
+    InspectionRequest,
+    ProjectInspection,
+)
 
 from ..app_helpers import created_one_view
+from ..process_test_support import kill_survivors, wait_until_dead
 from .support import Event, build_completed, opening, until
 
 pytestmark = pytest.mark.anyio
@@ -291,6 +299,92 @@ async def test_a_change_during_a_build_publishes_the_earlier_state_then_the_late
     assert "first-edit" in earlier and "second-edit" not in earlier
     assert "second-edit" in later
     assert _outcomes([*first, *second]) == ["succeeded", "succeeded"]
+
+
+async def test_a_build_shows_when_its_provider_downloads_dependencies(
+    development: Development,
+    notebook_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = provider_registry().get(
+        load_studio(notebook_path).views["dashboard"].provider
+    )
+    build = provider.build
+
+    def download_then_build(request: BuildRequest) -> BuildResult:
+        request.runner.run(
+            [sys.executable, "-c", "pass"], cwd=request.project.root, downloads=True
+        )
+        return build(request)
+
+    monkeypatch.setattr(provider, "build", download_then_build)
+    async with development.feed.subscribe(None, development.snapshot) as stream:
+        opening(stream)
+        edit(entry(notebook_path), "<p>Revenue</p>")
+        await development.refresh()
+        events = await until(stream, build_completed("dashboard"))
+
+    states = [
+        event.data["build"]["state"] for event in events if event.event == "build"
+    ]
+    assert [state.get("activity", state["status"]) for state in states] == [
+        "building",
+        "downloading",
+        "building",
+        "completed",
+    ]
+    assert states[-1]["outcome"]["kind"] == "succeeded"
+
+
+@pytest.mark.native_process
+async def test_closing_while_a_view_inspects_stops_its_command(
+    notebook_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created_one_view(notebook_path)
+    provider = provider_registry().get(
+        load_studio(notebook_path).views["dashboard"].provider
+    )
+    inspect = provider.inspect
+    marker = tmp_path / "pids"
+
+    def downloading_inspection(request: InspectionRequest) -> ProjectInspection:
+        request.runner.run(
+            [
+                sys.executable,
+                "-c",
+                "import pathlib, psutil, time\n"
+                "process = psutil.Process()\n"
+                f"pathlib.Path({str(marker)!r}).write_text("
+                "f'{process.pid}_{process.create_time()!r}\\n')\n"
+                "time.sleep(30)\n",
+            ],
+            cwd=request.project.root,
+            downloads=True,
+        )
+        return inspect(request)
+
+    monkeypatch.setattr(provider, "inspect", downloading_inspection)
+    processes: tuple[str, ...] = ()
+    try:
+        with anyio.fail_after(15):
+            async with anyio.create_task_group() as group:
+
+                async def serve() -> None:
+                    async with Development(notebook_path):
+                        await anyio.sleep_forever()
+
+                group.start_soon(serve)
+                while (
+                    not marker.read_text(encoding="utf-8").endswith("\n")
+                    if marker.exists()
+                    else True
+                ):
+                    await anyio.sleep(0.05)
+                processes = tuple(marker.read_text(encoding="utf-8").splitlines())
+                group.cancel_scope.cancel()
+        wait_until_dead(processes)
+    finally:
+        kill_survivors(processes)
 
 
 async def test_a_build_that_finds_the_project_changing_builds_again(

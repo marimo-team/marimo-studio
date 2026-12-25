@@ -53,13 +53,11 @@ from marimo_studio.view_providers import (
     ProjectDiagnostic,
     ProjectInspection,
     ProviderAvailability,
-    ProviderCommandError,
     ProviderInfo,
     ProviderStarter,
     RenderFile,
     RenderRequest,
     RenderResult,
-    SourceLocation,
     StarterContext,
     StarterPlan,
     copy_inputs,
@@ -102,37 +100,27 @@ class LatexProvider:
     def build(self, request: BuildRequest) -> BuildResult:
         entry = LATEX.entrypoint(request.project)
         copy_inputs(request, request.template_root)
-        # Compile once under the build's command budget, which outlasts a
-        # render's. Tectonic downloads the packages a document uses on its
-        # first compile, so later renders find them cached.
-        try:
+        # Compile from the packages Tectonic has downloaded, within the build
+        # budget. Tectonic reports a package it lacks in several ways, so any
+        # failure other than an error in the project's source compiles again
+        # with downloads, under the download limit. Later builds find the
+        # packages cached.
+        compiled = compile_latex(
+            request.runner,
+            request.template_root,
+            entry,
+            request.work_root,
+            None,
+            cached_only=True,
+        )
+        if compiled.pdf is None and not compiled.in_source:
             compiled = compile_latex(
                 request.runner,
                 request.template_root,
                 entry,
                 request.work_root,
-                request.command_timeout,
-            )
-        except ProviderCommandError as error:
-            request.cancellation.raise_if_cancelled("The LaTeX build")
-            if not error.timed_out:
-                raise
-            return BuildResult(
                 None,
-                (
-                    ProjectDiagnostic(
-                        "latex-compile-unfinished",
-                        "error",
-                        f"Tectonic did not finish compiling {entry}: {error}.",
-                        "A first compile downloads the TeX packages the document "
-                        "uses and keeps them, so building the view again continues. "
-                        f"Run `tectonic -X compile {entry.name}` in the view folder "
-                        "to download them without a time limit. A document that "
-                        "never finishes compiling, such as one with a recursive "
-                        "macro, also ends this way.",
-                        SourceLocation(entry, 1, 1),
-                    ),
-                ),
+                downloads=True,
             )
         if compiled.pdf is None:
             return BuildResult(None, compiled.diagnostics)

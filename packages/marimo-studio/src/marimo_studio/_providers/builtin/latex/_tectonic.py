@@ -84,6 +84,10 @@ _GENERIC = re.compile(
     r"^(?:something bad happened inside \S+|the \S+ engine had an unrecoverable error"
     r"|halted on potentially-recoverable error as specified)"
 )
+# Errors that can come from a file the cache lacks. TeX and LaTeX say "not
+# found". A package reports a missing library, font, or language in its own
+# words, or fails later on what the file would have defined.
+_MISSING_FILE = re.compile(r"not found|\b(?:(?:Package|Class) \S+|LaTeX3) Error:")
 _BAD_BOX = re.compile(r"^(?:Overfull|Underfull) \\[hv]box")
 _OVERFULL = re.compile(
     r"^Overfull \\[hv]box \((?P<amount>[0-9.]+)pt too (?:wide|high)\)"
@@ -478,12 +482,14 @@ def _read(path: Path) -> str:
 @dataclass(frozen=True)
 class CompiledLatex:
     """The PDF one compile wrote, its diagnostics, the sizes it measured, and
-    the regions it located."""
+    the regions it located. `in_source` marks a compile that stopped at an
+    error in the project's own source that no missing file can cause."""
 
     pdf: PurePosixPath | None
     diagnostics: tuple[ProjectDiagnostic, ...]
     output_sizes: dict[str, Size]
     regions: tuple[RenderRegion, ...] = ()
+    in_source: bool = False
 
 
 def compile_latex(
@@ -491,12 +497,17 @@ def compile_latex(
     root: Path,
     entry: PurePosixPath,
     output: Path,
-    timeout: float,
+    timeout: float | None,
+    *,
+    cached_only: bool = False,
+    downloads: bool = False,
 ) -> CompiledLatex:
     """Compile ``entry`` beneath ``root`` into ``output`` and return the PDF.
 
     Tectonic writes the PDF and its logs into ``output``. Relative paths in the
-    document resolve from the entry document's directory.
+    document resolve from the entry document's directory. ``cached_only``
+    reads only the packages Tectonic has downloaded, and ``downloads`` marks a
+    compile that may download the rest.
     """
     binary = find_tool("tectonic")
     if binary is None:
@@ -509,6 +520,7 @@ def compile_latex(
             binary,
             "-X",
             "compile",
+            *(("--only-cached",) if cached_only else ()),
             "--untrusted",
             "--keep-logs",
             "--outdir",
@@ -519,13 +531,21 @@ def compile_latex(
         cwd=root.joinpath(*entry.parent.parts),
         timeout=timeout,
         environment={**os.environ, "SOURCE_DATE_EPOCH": "0"},
+        downloads=downloads,
     )
     sources = _Sources(root, entry)
     pdf = output / f"{entry.stem}.pdf"
     log = _read(output / f"{entry.stem}.log")
     if completed.returncode != 0 or not pdf.is_file():
+        located, _unlocated, _context = _report(completed.stderr)
+        first = next((item for item in located if item[0] == "error"), None)
         return CompiledLatex(
-            None, (_failure(completed.stderr, log, sources, entry),), {}
+            None,
+            (_failure(completed.stderr, log, sources, entry),),
+            {},
+            in_source=first is not None
+            and sources.resolve(first[1]) is not None
+            and _MISSING_FILE.search(first[3]) is None,
         )
     return CompiledLatex(
         PurePosixPath(pdf.name),

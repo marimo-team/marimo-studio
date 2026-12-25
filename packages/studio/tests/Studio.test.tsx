@@ -569,6 +569,22 @@ describe("builds", () => {
     await waitFor(() => expect(cursorOf(screen.getByRole("textbox"))).toBe("<main>\n".length));
   });
 
+  test("a build whose provider downloads dependencies says so, and that Studio keeps them", async () => {
+    await open({
+      views: [report],
+      documents: [document({ id: "report/index.html", path: "index.html" })],
+      builds: [read(Api.Build, "build-running.json")],
+    });
+
+    const status = await screen.findByRole("status", { name: "View status" });
+    expect(status).toHaveTextContent("Downloading dependencies");
+    expect(
+      screen.getByLabelText("View build details, Downloading dependencies"),
+    ).toBeInTheDocument();
+    // The build details and the Preview notice both say what happens to them.
+    expect(screen.getAllByText(/Studio keeps them for later builds/)).toHaveLength(2);
+  });
+
   test("a published view whose build warns is not up to date", async () => {
     // A notebook change left a target of the view without a producer.
     const warned = build({
