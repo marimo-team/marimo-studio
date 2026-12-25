@@ -307,6 +307,9 @@ importers:
       vue:
         specifier: 'catalog:'
         version: 3.5.43(typescript@7.0.2)
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
 
   apps/e2e:
     devDependencies:
@@ -11885,7 +11888,7 @@ snapshots:
     dependencies:
       '@types/node': 26.6.6
       '@types/tough-cookie': 4.0.5
-      parse5: 8.1.1
+      parse5: 8.0.1
       undici-types: 8.9.0
 
   '@types/linkify-it@5.0.0': {}
