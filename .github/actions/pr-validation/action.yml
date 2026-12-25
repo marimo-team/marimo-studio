@@ -22,8 +22,9 @@ inputs:
     default: "true"
   pending:
     description: >-
-      Validation mode while the comparison base is still running: full, or
-      changed for workflows whose main runs outlast pull request updates.
+      Validation mode while the run on main that a change compares against is
+      still going: full, or changed for workflows whose main runs outlast pull
+      request updates. A stacked pull request validates its changed files.
     default: "full"
 
 outputs:
