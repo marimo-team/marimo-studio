@@ -6,6 +6,7 @@ import ast
 import os
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -558,7 +559,7 @@ def _builtin_provider_violations(
     return failures
 
 
-def _fresh_import(module: str) -> str | None:
+def _fresh_import(module: str, bytecode: str) -> str | None:
     completed = subprocess.run(
         [
             sys.executable,
@@ -570,7 +571,7 @@ def _fresh_import(module: str) -> str | None:
         text=True,
         check=False,
         timeout=30,
-        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+        env={**os.environ, "PYTHONPYCACHEPREFIX": bytecode},
     )
     if completed.returncode == 0:
         return None
@@ -580,10 +581,19 @@ def _fresh_import(module: str) -> str | None:
 
 
 def fresh_import_violations() -> tuple[str, ...]:
-    """Import every regular module in an independent package state."""
+    """Import every regular module in an independent package state.
+
+    The interpreters share compiled modules in a temporary directory, so each
+    dependency compiles once and the source tree stays free of bytecode.
+    """
     modules = tuple(sorted(_module(path) for path in PACKAGE.rglob("*.py")))
-    with ThreadPoolExecutor(max_workers=min(8, len(modules))) as executor:
-        failures = tuple(executor.map(_fresh_import, modules))
+    with (
+        tempfile.TemporaryDirectory(prefix="studio-bytecode-") as bytecode,
+        ThreadPoolExecutor(max_workers=min(8, len(modules))) as executor,
+    ):
+        failures = tuple(
+            executor.map(lambda module: _fresh_import(module, bytecode), modules)
+        )
     return tuple(failure for failure in failures if failure is not None)
 
 

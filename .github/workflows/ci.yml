@@ -41,7 +41,7 @@ jobs:
     name: Quality
     needs: changes
     if: fromJSON(needs.changes.outputs.contracts).quality
-    runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
+    runs-on: "${{ vars.CI_RUNNER_MEDIUM || 'ubuntu-latest' }}"
     timeout-minutes: 30
     steps:
       - name: Check out repository
@@ -61,26 +61,19 @@ jobs:
   # macOS and Windows variants of the native and Deno profiles run in
   # platforms.yml after merge.
   python:
-    name: Python ${{ matrix.profile }} (${{ matrix.python }}, ${{ matrix.os }})
+    name: Python ${{ matrix.profile }}
     needs: changes
     if: fromJSON(needs.changes.outputs.contracts).python_contracts
-    runs-on: >-
-      ${{ matrix.os == 'windows-latest' && (vars.CI_RUNNER_WINDOWS || 'windows-latest') ||
-      (vars.CI_RUNNER_SMALL || 'ubuntu-latest') }}
+    runs-on: "${{ matrix.workers == 4 && vars.CI_RUNNER_MEDIUM || vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { profile: standard, python: "3.12", os: ubuntu-latest }
-          - { profile: supported-python, python: "3.10", os: ubuntu-latest }
-          - { profile: supported-python, python: "3.11", os: ubuntu-latest }
-          - { profile: supported-python, python: "3.13", os: ubuntu-latest }
-          - { profile: supported-python, python: "3.14", os: ubuntu-latest }
-          - { profile: supported-python, python: "3.12", os: windows-latest }
-          - { profile: native, python: "3.12", os: ubuntu-latest }
-          - { profile: deno, python: "3.12", os: ubuntu-latest }
-          - { profile: pixi, python: "3.12", os: ubuntu-latest }
+          - { profile: standard, workers: 4 }
+          - { profile: native, workers: 2 }
+          - { profile: deno, workers: 2 }
+          - { profile: pixi, workers: 2 }
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,7 +86,6 @@ jobs:
         uses: ./.github/actions/setup
         with:
           workspace: ${{ matrix.profile == 'standard' && 'full' || 'scripts' }}
-          python-version: ${{ matrix.python }}
 
       - name: Build the browser assets
         if: matrix.profile == 'standard'
@@ -105,17 +97,62 @@ jobs:
         with:
           tex-cache: ci-pixi
 
+      # pytest-xdist counts physical cores, which is half of a runner's.
       - name: Test the ${{ matrix.profile }} profile
+        env:
+          PYTEST_XDIST_AUTO_NUM_WORKERS: ${{ matrix.workers }}
         run: >-
-          node scripts/test-python.ts --profile ${{ matrix.profile }} --python ${{ matrix.python }}
-          ${{ runner.os != 'Linux' && matrix.profile != 'supported-python' && '--parallel' || '' }}
+          node scripts/test-python.ts --profile ${{ matrix.profile }} --python 3.12 --parallel
           -- -rs --durations=30
+
+  # Each version runs these contracts in seconds, so one job sets up for all.
+  supported-python:
+    name: Supported Python (${{ matrix.os }})
+    needs: changes
+    if: fromJSON(needs.changes.outputs.contracts).python_contracts
+    runs-on: >-
+      ${{ matrix.os == 'windows-latest' && (vars.CI_RUNNER_WINDOWS || 'windows-latest') ||
+      (vars.CI_RUNNER_SMALL || 'ubuntu-latest') }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, versions: "3.10 3.11 3.13 3.14" }
+          - { os: windows-latest, versions: "3.12" }
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the scripts package
+        uses: ./.github/actions/setup
+        with:
+          workspace: scripts
+
+      - name: Test each supported Python
+        shell: bash
+        env:
+          VERSIONS: ${{ matrix.versions }}
+        run: |
+          failed=()
+          for version in $VERSIONS; do
+            echo "::group::Python $version"
+            node scripts/test-python.ts --profile supported-python --python "$version" \
+              -- -rs --durations=30 || failed+=("$version")
+            echo "::endgroup::"
+          done
+          if (( ${#failed[@]} )); then
+            echo "::error::The supported-python profile failed on Python ${failed[*]}."
+            exit 1
+          fi
 
   frontend:
     name: Frontend contracts
     needs: changes
     if: fromJSON(needs.changes.outputs.contracts).frontend_contracts
-    runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
+    runs-on: "${{ vars.CI_RUNNER_MEDIUM || 'ubuntu-latest' }}"
     timeout-minutes: 25
     steps:
       - name: Check out repository
@@ -146,7 +183,7 @@ jobs:
     name: Live marimo hosts (Linux)
     needs: changes
     if: fromJSON(needs.changes.outputs.contracts).python_contracts
-    runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
+    runs-on: "${{ vars.CI_RUNNER_MEDIUM || 'ubuntu-latest' }}"
     timeout-minutes: 30
     steps:
       - name: Check out repository
@@ -161,7 +198,9 @@ jobs:
         run: pnpm build
 
       - name: Test against live marimo hosts
-        run: node scripts/test-python.ts --profile live -- -rs --durations=30
+        env:
+          PYTEST_XDIST_AUTO_NUM_WORKERS: 4
+        run: node scripts/test-python.ts --profile live --parallel -- -rs --durations=30
 
   browser:
     name: Browser suite (Chromium)
@@ -169,7 +208,7 @@ jobs:
     if: >-
       fromJSON(needs.changes.outputs.contracts).frontend_contracts ||
       fromJSON(needs.changes.outputs.contracts).python_contracts
-    runs-on: "${{ vars.CI_RUNNER_MEDIUM || 'ubuntu-latest' }}"
+    runs-on: "${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}"
     timeout-minutes: 30
     steps:
       - name: Check out repository
@@ -279,7 +318,18 @@ jobs:
   gate:
     name: CI gate
     if: always()
-    needs: [changes, quality, python, frontend, live, browser, package, installed-package]
+    needs:
+      [
+        changes,
+        quality,
+        python,
+        supported-python,
+        frontend,
+        live,
+        browser,
+        package,
+        installed-package,
+      ]
     runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
     timeout-minutes: 1
     steps:

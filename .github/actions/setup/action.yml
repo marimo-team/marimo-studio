@@ -12,16 +12,15 @@ inputs:
     default: full
   cache:
     description: >-
-      Restore and save the pnpm, uv, and marimo caches. Release jobs pass
-      "false" so they build from the locked sources alone.
+      Restore the pnpm, uv, and marimo caches, which pushes to main save. Every
+      branch can read a cache from main, while one from a pull request serves
+      that pull request alone. Release jobs pass "false" so they build from the
+      locked sources alone.
     default: "true"
-  python-version:
-    description: Python version for uv.
-    default: "3.12"
   marimo-cache:
     description: >-
-      Restore and save the marimo checkout and the vendored packages through
-      the Actions cache, keyed by their revisions and the scripts that prepare
+      Restore the marimo checkout and the vendored packages from the Actions
+      cache, keyed by their revisions and the scripts that prepare
       them. With "false", node scripts/setup.ts upstream prepares them as in a
       fresh clone.
     default: "true"
@@ -42,6 +41,7 @@ runs:
         node-version-file: package.json
         version: 1.7.0
         cache: ${{ inputs.cache }}
+        cache-save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run-install: false
 
     # Node.js 26 ships without Corepack, which provides the pnpm version that
@@ -65,11 +65,12 @@ runs:
       uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       with:
         enable-cache: ${{ inputs.cache }}
+        save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         cache-dependency-glob: uv.lock
         # A job that only runs the scripts package may start no uv command
         # and leave no cache folder to save.
         ignore-nothing-to-cache: true
-        python-version: ${{ inputs.python-version }}
+        python-version: "3.12"
 
     - name: Read the pinned marimo revision
       id: pins
@@ -77,9 +78,10 @@ runs:
       shell: bash
       run: echo "marimo=$(node -p 'require("./package.json").marimo.revision')" >> "$GITHUB_OUTPUT"
 
-    - name: Cache the marimo checkout and packages
+    - name: Restore the marimo checkout and packages
+      id: marimo
       if: inputs.workspace == 'full' && inputs.marimo-cache == 'true' && inputs.cache == 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           .cache/marimo
@@ -90,6 +92,17 @@ runs:
       if: inputs.workspace == 'full'
       shell: bash
       run: node scripts/setup.ts upstream
+
+    - name: Save the marimo checkout and packages
+      if: >-
+        steps.marimo.outcome == 'success' && steps.marimo.outputs.cache-hit != 'true' &&
+        github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          .cache/marimo
+          vendor/host-protocol
+        key: ${{ steps.marimo.outputs.cache-primary-key }}
 
     - name: Install the workspace
       if: inputs.workspace == 'full'
