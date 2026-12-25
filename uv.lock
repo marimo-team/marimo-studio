@@ -1323,7 +1323,7 @@ wheels = [
 
 [[package]]
 name = "marimo-export"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "agent-plugins" },
@@ -1337,9 +1337,9 @@ dependencies = [
     { name = "tomli", marker = "python_full_version < '3.11'" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/09/5d/03011e27da9415215690d5449185b11ccf57af13b4e6b66bb350b57ecbb0/marimo_export-0.3.0.tar.gz", hash = "sha256:11351bfcce205fbe4bcbbad687825d7b17405fecf486f2d0bc608682a89f11ce", size = 165039, upload-time = "2026-12-09T16:01:19.461Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/33/8e/e07b6042864b12979fe540eb822ae66d4f966f4985475b4ed570b4893237/marimo_export-0.4.0.tar.gz", hash = "sha256:082f3fc6f8d4b934a37109f22d19100f6113c8170478e2f21a636682c40802cd", size = 167419, upload-time = "2026-12-23T16:20:55.44Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6d/b4/8bcd67c1aab31c87adfa06356bf907b2fe937169ac618130782deb6fa185/marimo_export-0.3.0-py3-none-any.whl", hash = "sha256:a78daea2442dfa9af5658458b318256d1c3d3dd12e20feca52ce468aed100231", size = 198563, upload-time = "2026-12-09T16:01:18.178Z" },
+    { url = "https://files.pythonhosted.org/packages/f5/9f/946124010731a69a4b6327091b5387b69d5dd8122c55fb927712a468ffb2/marimo_export-0.4.0-py3-none-any.whl", hash = "sha256:dc1e0ca0ebf67b0d6cbb2353f63d9bb8f7a76529802e4ad0090f0b506b25b966", size = 201085, upload-time = "2026-12-23T16:20:54.584Z" },
 ]
 
 [[package]]
@@ -1387,7 +1387,7 @@ requires-dist = [
     { name = "deno", marker = "extra == 'deno'", specifier = ">=2.9.5" },
     { name = "htpy", specifier = ">=26.5.1" },
     { name = "httpx", specifier = ">=0.28" },
-    { name = "marimo-export", specifier = ">=0.3.0,<0.4" },
+    { name = "marimo-export", specifier = ">=0.4.0,<0.5" },
     { name = "marimo-studio", extras = ["deno"], marker = "extra == 'recommended'", editable = "packages/marimo-studio" },
     { name = "markupsafe", specifier = ">=3" },
     { name = "msgspec", specifier = ">=0.22.0" },

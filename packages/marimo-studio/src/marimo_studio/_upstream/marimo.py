@@ -127,7 +127,9 @@ def _failure(error: ClientError) -> HostError:
         return Closed("The connection to the host was closed")
     if error.code == "timeout":
         return TimedOut(f"The host did not answer in time: {error}")
-    return Unreachable(f"The host could not be reached: {error}")
+    # The client's own message leaves out the reason, such as a certificate
+    # this machine does not trust.
+    return Unreachable(f"The host could not be reached: {error.__cause__ or error}")
 
 
 def _retry_after(response: httpx.Response, default: float) -> float:

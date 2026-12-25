@@ -55,7 +55,11 @@ def refusal(host_id: str, status: HostStatus) -> str:
             )
         case "forbidden":
             return f"Host {host_id!r} does not let this token read its catalog."
-    return f"Host {host_id!r} did not answer with its catalog."
+    return (
+        f"Host {host_id!r} did not answer with its catalog. Check its url and "
+        "your connection. If a private authority signed its certificate, name "
+        "that authority in SSL_CERT_FILE."
+    )
 
 
 class TargetError(Exception):

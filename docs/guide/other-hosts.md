@@ -23,7 +23,7 @@ title = "Coin flips"
 default = "flips"
 
 [hosts.hub]
-url = "http://127.0.0.1:4200/api/host/v1"
+url = "https://hub.example.com/api/host/v1"
 token_file = "~/.config/hub/token"
 
 [sources.coins]
@@ -152,14 +152,22 @@ Source 'coins': pages show no controls or output files. The host serves no opera
 
 ## Addresses and timeouts
 
-The `url` reaches the host through
-[marimo-export](https://github.com/marimo-team/marimo-export)'s host client,
-which decides which addresses Studio may send the token to. The installed
-release accepts plain HTTP to `127.0.0.1`, `[::1]`, or `localhost`. Reach a
-host on another machine through a local tunnel or port forward, such as
-`ssh -L 4200:127.0.0.1:3000 hub-server` for a host whose API listens on
-port 3000 of `hub-server`, and name the local end in `url`.
-Studio stops with the client's reason when it refuses an address.
+Use an `https` URL for a host on another machine, and `http` or `https` for one
+on yours, such as `http://127.0.0.1:4200/api/host/v1`. Studio refuses `http` to
+another machine, because the token would cross the network unencrypted. It
+follows no redirect, so name the URL the API answers at.
+
+Studio checks the host's TLS certificate. For a host behind a company proxy or
+with a private certificate authority, set these environment variables before
+you run Studio:
+
+| Variable                                   | Purpose                                                 |
+| ------------------------------------------ | ------------------------------------------------------- |
+| `HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY` | The proxy to use, and the hosts to reach without it     |
+| `SSL_CERT_FILE` and `SSL_CERT_DIR`         | Certificate authorities to trust, as a file or a folder |
+
+Studio ignores them for a host at `localhost` or another loopback address, an
+address that stays on your machine.
 
 Studio waits 30 seconds for each answer to start. A request that changes the
 notebook and carries an `Idempotency-Key`, such as a runtime start, repeats

@@ -128,13 +128,13 @@ URL. Host names follow the source name rule. See
 
 | Host field   | Meaning                                                                                                                                                           |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `url`        | The host API URL, including its base path, such as `http://127.0.0.1:4200/api/host/v1`. marimo-export's host client decides which addresses it accepts.           |
+| `url`        | The host API URL, including its base path. Uses `https`, or `http` for a host on your own machine, such as `http://127.0.0.1:4200/api/host/v1`.                   |
 | `token_env`  | Name of the environment variable that holds the bearer token                                                                                                      |
 | `token_file` | Path of a file that holds the bearer token, outside the site directory. `~` expands, and a relative path resolves from the site directory. Set exactly one field. |
 
 ```toml
 [hosts.hub]
-url = "http://127.0.0.1:4200/api/host/v1"
+url = "https://hub.example.com/api/host/v1"
 token_env = "HUB_TOKEN"
 
 [sources.coins]

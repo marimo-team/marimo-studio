@@ -73,6 +73,37 @@ async def test_a_token_file_is_read_when_studio_connects(tmp_path: Path) -> None
     assert host.token == "from-file"
 
 
+async def test_a_host_on_another_machine_is_reached_over_https(
+    tmp_path: Path,
+) -> None:
+    url = "https://hub.example.com/api/host/v1"
+    site = load_site(site_with(tmp_path, f'url = "{url}"\ntoken_env = "HUB_TOKEN"\n'))
+
+    (host,) = await _composition.configured_hosts(site, {"HUB_TOKEN": "t"})
+
+    assert host.url == url
+    async with host.connect() as connection:
+        assert connection.client.api_url == url
+
+
+async def test_a_token_is_never_sent_to_another_machine_in_cleartext(
+    tmp_path: Path,
+) -> None:
+    site = load_site(
+        site_with(
+            tmp_path,
+            'url = "http://hub.example.com/api/host/v1"\ntoken_env = "HUB_TOKEN"\n',
+        )
+    )
+
+    with pytest.raises(ConfigurationError) as refused:
+        await _composition.configured_hosts(site, {"HUB_TOKEN": "t"})
+
+    message = str(refused.value)
+    assert "host 'hub' at http://hub.example.com/api/host/v1" in message
+    assert "must use https" in message
+
+
 async def test_an_address_the_host_client_refuses_names_the_host(
     tmp_path: Path,
 ) -> None:
@@ -85,5 +116,5 @@ async def test_an_address_the_host_client_refuses_names_the_host(
 
     message = str(refused.value)
     assert "host 'hub' at ftp://hub.example/api" in message
-    assert "marimo-export host client accepts" in message
+    assert "Change url under [hosts.hub] in studio.toml." in message
     assert "t" not in message.split()

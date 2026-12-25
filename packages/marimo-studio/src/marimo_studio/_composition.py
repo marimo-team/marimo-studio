@@ -1341,7 +1341,7 @@ async def configured_hosts(
         except ValueError as error:
             raise ConfigurationError(
                 f"Studio cannot reach host {name!r} at {host.url}: {error} "
-                "Use an address the installed marimo-export host client accepts."
+                f"Change url under [hosts.{name}] in studio.toml."
             ) from None
         hosts.append(configured)
     return tuple(hosts)
