@@ -72,10 +72,10 @@ from marimo_studio._artifacts.retention import (
 )
 from marimo_studio._filesystem.files import (
     ABSENT,
-    ConditionalWriteError,
     FileTree,
     TreeVersion,
 )
+from marimo_studio._filesystem.ignore import tag_cache_directory
 from marimo_studio._host.grant import ViewCapability
 from marimo_studio._host.values import NO_VALUES, Values
 from marimo_studio._processes.cancellation import ProviderOperationControl
@@ -258,29 +258,6 @@ def prepare_artifact_build(
         return ArtifactBuildPreparation(current, current_snapshot)
 
 
-# https://bford.info/cachedir/ marks a directory that tools can rebuild.
-# Workspace hosts and backup tools skip it, which keeps unfinished build
-# candidates out of saved workspaces and backups.
-_CACHE_DIRECTORY_TAG = (
-    b"Signature: 8a477f597d28d172789f06886806bc55\n"
-    b"# marimo Studio recreates this directory on demand.\n"
-)
-
-
-def _tag_staging_directory(tree: FileTree, directory: Path) -> None:
-    try:
-        tree.write(directory / "CACHEDIR.TAG", _CACHE_DIRECTORY_TAG, expect=ABSENT)
-    except ConditionalWriteError:
-        return
-    except OSError as error:
-        _LOGGER.warning(
-            "Could not tag %s as a cache directory, so saved workspaces and "
-            "backups include it. Check that the directory is writable: %s",
-            directory,
-            error,
-        )
-
-
 @contextmanager
 def capture_artifact_candidate(
     project: CatalogProject,
@@ -292,7 +269,9 @@ def capture_artifact_candidate(
     )
     tree = FileTree(artifact_base(project))
     tree.create_directory(generation_root)
-    _tag_staging_directory(tree, generation_root.parent)
+    # A catalog that keeps state inside its views has no tagged state folder
+    # above this directory.
+    tag_cache_directory(tree, generation_root.parent)
     try:
         captured = snapshot_project(project, inspection, generation_root / "project")
         files_root = project_artifacts(captured.project) / "build" / "files"

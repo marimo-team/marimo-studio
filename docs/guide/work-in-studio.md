@@ -108,12 +108,13 @@ the saved notebook in a separate browser kernel.
 
 - Under `marimo edit folder/`, each open notebook page attaches Studio when its
   panel opens. The folder listing and `marimo run` show no dock.
-- Studio drives controls using marimo's editor token. Under
-  `marimo edit --no-token`, controls show their values without accepting
-  changes.
-- Studio listens on loopback addresses, so the dock appears only when you open
-  marimo at `localhost` or `127.0.0.1` on the same machine. Studio starts and
-  stops with marimo's server.
+- Studio drives controls with marimo's editor token, or without one under
+  `marimo edit --no-token`.
+- When you open marimo at `localhost` or `127.0.0.1`, each view gets a
+  loopback origin of its own. Behind a proxy, below a `--base-url`, or at
+  another `--host`, Studio serves on the editor's address. See
+  [Use Studio behind a proxy](hosted-editors.md). Studio starts and stops
+  with marimo's server.
 
 :::
 

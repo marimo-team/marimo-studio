@@ -3,7 +3,9 @@
  *
  * Studio's extension of marimo's server adds this module to marimo's editor
  * document with a script element whose `data-marimo-studio-dock` names the
- * dock's endpoint and whose `data-key` holds the page's dock key. `startDock`
+ * dock's endpoint, relative to the document, and whose `data-key` holds the
+ * page's dock key. The endpoint answers the shell's link relative to the
+ * endpoint's URL, so the dock works below any path prefix. `startDock`
  * asks the endpoint where Studio stands for the page's notebook and shows a
  * handle on the page's right edge: the Studio mark opens a panel with the
  * Studio shell, and Add view opens the shell's New view dialog. A page that
@@ -106,10 +108,12 @@ const STATE_NOTES = {
 } as const satisfies Record<Answer["state"], string>;
 
 /** Ask `endpoint` where Studio stands, waiting up to `wait` seconds. */
-const ask = async (endpoint: string, key: string, wait: number): Promise<Answer> => {
+const ask = async (endpoint: URL, key: string, wait: number): Promise<Answer> => {
+  const url = new URL(endpoint);
+  url.searchParams.set("wait", String(wait));
   let response: Response;
   try {
-    response = await fetch(`${endpoint}?wait=${wait}`, {
+    response = await fetch(url, {
       headers: { [KEY_HEADER]: key },
       cache: "no-store",
       credentials: "same-origin",
@@ -243,11 +247,12 @@ const make = () => {
  * and key. Returns a function that removes the dock.
  */
 export const startDock = (options: DockOptions, script: HTMLScriptElement): (() => void) => {
-  const endpoint = script.dataset.marimoStudioDock;
+  const named = script.dataset.marimoStudioDock;
   const key = script.dataset.key;
-  if (endpoint === undefined || key === undefined) {
+  if (named === undefined || key === undefined) {
     return () => {};
   }
+  const endpoint = new URL(named, document.baseURI);
   const elements = make();
   const { host, toggle, mark, add, panel, resize, message } = elements;
   const layout = document.createElement("style");
@@ -262,7 +267,8 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
   let stopped = false;
   let theme = pageTheme();
 
-  const shellOrigin = () => (studio.state === "ready" ? new URL(studio.shell).origin : null);
+  const shellOrigin = () =>
+    studio.state === "ready" ? new URL(studio.shell, endpoint).origin : null;
 
   const tellShellTheTheme = () => {
     const origin = shellOrigin();
@@ -310,7 +316,7 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
       if (settings.open && frame === null) {
         frame = document.createElement("iframe");
         frame.title = "Marimo Studio";
-        frame.src = studio.shell;
+        frame.src = new URL(studio.shell, endpoint).href;
         panel.append(frame);
       }
     } else {

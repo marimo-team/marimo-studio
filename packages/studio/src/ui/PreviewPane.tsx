@@ -124,10 +124,14 @@ const announceShown = (frame: HTMLIFrameElement) => {
   frame.contentWindow?.postMessage(message, new URL(frame.src).origin);
 };
 
-/** The scheme and host of `url`, which every view origin of one Studio shares. */
-const siteOf = (url: string) => {
-  const { protocol, hostname } = new URL(url);
-  return `${protocol}//${hostname}`;
+/**
+ * Whether a message from `origin` may come from a page in the frame showing
+ * `url`: the frame's own origin, or another port of its scheme and host,
+ * which every view origin of one Studio shares.
+ */
+const fromViews = (origin: string, url: string) => {
+  const { protocol, hostname, origin: own } = new URL(url);
+  return origin === own || origin.startsWith(`${protocol}//${hostname}:`);
 };
 
 const Frames = ({
@@ -151,7 +155,7 @@ const Frames = ({
       const entry = [...elements.current].find(
         ([, element]) => element.contentWindow === event.source,
       );
-      if (!entry || !event.origin.startsWith(`${siteOf(entry[1].src)}:`)) {
+      if (!entry || !fromViews(event.origin, entry[1].src)) {
         return;
       }
       const shown = decodeViewShown(event.data);
