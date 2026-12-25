@@ -276,7 +276,8 @@
   .studio:has(> .studio-sources) {
     grid-template-columns: minmax(0, 1fr);
   }
-  .studio:has(> .studio-sources) .studio-workspace {
+  .studio:has(> .studio-sources) :is(.studio-workspace, .studio-first-view) {
+    grid-area: 2 / 1;
     visibility: hidden;
   }
   .studio-sources {

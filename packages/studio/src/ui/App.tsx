@@ -1,6 +1,7 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
+import { XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { StudioBrand, StudioTheme } from "./theme.tsx";
@@ -14,30 +15,21 @@ import { StudioThemeProvider, useSystemStudioTheme } from "./theme.tsx";
 /** What the shell document reports as `<html data-marimo-studio-state>`. */
 type DocumentState = "loading" | "ready" | "reconnecting" | "session-ended" | "error";
 
-const decodeAddView = Schema.decodeUnknownOption(DockMessages.AddView);
 const decodeTheme = Schema.decodeUnknownOption(DockMessages.Theme);
 
-/**
- * Follow the dock that frames the shell in marimo's editor: say the shell
- * is ready, take marimo's color scheme, and open the New view dialog when
- * the dock asks, saying it did. Answers the dock's color scheme, or null outside the dock.
- */
+const closeDock = () => {
+  const message: typeof DockMessages.Close.Type = { type: DockMessages.CLOSE };
+  globalThis.parent.postMessage(message, "*");
+};
+
+/** The editor sets the shell's theme when it hosts Studio in the dock. */
 const useDock = (): StudioTheme | null => {
-  const shell = useShell();
-  const create = useAtomSet(shell.creating);
   const [theme, setTheme] = useState<StudioTheme | null>(null);
   useEffect(() => {
     const parent = globalThis.parent;
     const follow = (event: MessageEvent) => {
       if (event.source !== parent) {
         return;
-      }
-      if (Option.isSome(decodeAddView(event.data))) {
-        create(true);
-        const opened: typeof DockMessages.NewViewOpened.Type = {
-          type: DockMessages.NEW_VIEW_OPENED,
-        };
-        parent.postMessage(opened, "*");
       }
       const docked = decodeTheme(event.data);
       if (Option.isSome(docked)) {
@@ -46,13 +38,47 @@ const useDock = (): StudioTheme | null => {
     };
     globalThis.addEventListener("message", follow);
     if (parent !== globalThis.window) {
-      const ready: typeof DockMessages.ShellReady.Type = { type: DockMessages.SHELL_READY };
+      const ready: typeof DockMessages.ShellReady.Type = {
+        type: DockMessages.SHELL_READY,
+        document: globalThis.performance.timeOrigin,
+      };
       // The shell's frame ancestors are only Studio's own pages and marimo's
       // editor, and the message carries nothing else.
       parent.postMessage(ready, "*");
     }
     return () => globalThis.removeEventListener("message", follow);
-  }, [create]);
+  }, []);
+  useEffect(() => {
+    const leave = (event: PageTransitionEvent) => {
+      // A browser that keeps the editor's page for Back keeps its shell too.
+      if (!event.persisted && globalThis.parent !== globalThis.window) {
+        const leaving: typeof DockMessages.ShellLeaving.Type = {
+          type: DockMessages.SHELL_LEAVING,
+          document: globalThis.performance.timeOrigin,
+        };
+        globalThis.parent.postMessage(leaving, "*");
+      }
+    };
+    globalThis.addEventListener("pagehide", leave);
+    return () => globalThis.removeEventListener("pagehide", leave);
+  }, []);
+  useEffect(() => {
+    if (theme === null) {
+      return;
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        !(event.target instanceof Element && event.target.closest("dialog"))
+      ) {
+        closeDock();
+      }
+    };
+    globalThis.addEventListener("keydown", escape);
+    return () => globalThis.removeEventListener("keydown", escape);
+  }, [theme]);
   return theme;
 };
 
@@ -71,7 +97,20 @@ const Mark = ({ brand }: { brand: StudioBrand }) => (
 export const App = ({ brand }: { brand: StudioBrand }) => {
   const shell = useShell();
   const system = useSystemStudioTheme();
-  const theme = useDock() ?? system;
+  const dock = useDock();
+  const theme = dock ?? system;
+  const close =
+    dock === null ? null : (
+      <button
+        type="button"
+        className="studio-control studio-icon-button"
+        aria-label="Close Studio"
+        title="Close Studio"
+        onClick={closeDock}
+      >
+        <XIcon className="studio-control-icon" aria-hidden />
+      </button>
+    );
   const result = useAtomValue(shell.state);
   const shown = useAtomValue(shell.shown);
   const failed = AsyncResult.isFailure(result) && !result.waiting;
@@ -125,7 +164,13 @@ export const App = ({ brand }: { brand: StudioBrand }) => {
   } else {
     body = (
       <>
-        <Studio records={records} workspace={records.workspace} view={view} />
+        <Studio
+          mark={brand.marks[theme]}
+          close={close}
+          records={records}
+          workspace={records.workspace}
+          view={view}
+        />
         {state === "reconnecting" || failed ? (
           <p className="studio-connection" data-state={state} role="status">
             {failed
@@ -144,6 +189,11 @@ export const App = ({ brand }: { brand: StudioBrand }) => {
         data-mode={records?.workspace ? undefined : "opening"}
         data-theme={theme}
       >
+        {close && (ended || !records?.workspace) ? (
+          <header className="studio-toolbar" aria-label="Studio">
+            {close}
+          </header>
+        ) : null}
         {body}
       </div>
     </StudioThemeProvider>

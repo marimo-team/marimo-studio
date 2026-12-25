@@ -401,6 +401,7 @@ export const Sources = ({
       aria-label="Notebook sources"
       onKeyDown={(event) => {
         if (event.key === "Escape") {
+          event.preventDefault();
           if (adding) {
             showAdd(false);
           } else {

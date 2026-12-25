@@ -13,6 +13,7 @@ import { expect, test } from "./proxied.ts";
 
 // The panel opens wide enough for the shell to show Code and Preview side by side.
 const DOCK = JSON.stringify({ open: true, width: 1100 });
+const SHELL = 'marimo-studio-dock iframe[title="Marimo Studio"]';
 
 const editorPage = async (page: Page, url: string) => {
   await page.setViewportSize({ width: 1800, height: 1000 });
@@ -38,12 +39,8 @@ const replaceSource = async (shell: FrameLocator, page: Page, text: string) => {
 };
 
 const authorAView = async (page: Page, editor: FrameLocator | Page) => {
-  const dock = editor.locator("marimo-studio-dock");
-  await expect(dock.getByRole("button", { name: "Close Studio" })).toBeVisible({
-    timeout: 60_000,
-  });
-  await dock.getByRole("button", { name: "Add view" }).click();
-  const shell = editor.frameLocator('marimo-studio-dock iframe[title="Marimo Studio"]');
+  const shell = editor.frameLocator(SHELL);
+  await shell.getByRole("button", { name: "Add view" }).click({ timeout: 60_000 });
   const dialog = shell.getByRole("dialog", { name: "New view" });
   await expect(dialog.getByRole("button", { name: "Create view" })).toBeEnabled({
     timeout: 60_000,
@@ -80,7 +77,7 @@ const authorAView = async (page: Page, editor: FrameLocator | Page) => {
 
 /** Edit a cell in marimo's editor and save, as an author does beside Studio. */
 const saveInEditor = async (page: Page, editor: FrameLocator | Page, notebook: string) => {
-  await editor.locator("marimo-studio-dock").getByRole("button", { name: "Close Studio" }).click();
+  await editor.frameLocator(SHELL).getByRole("button", { name: "Close Studio" }).click();
   await editor.locator(".cm-content").filter({ hasText: "Area" }).first().click();
   await page.keyboard.press("ControlOrMeta+End");
   await page.keyboard.insertText("  # edited in marimo");
@@ -110,5 +107,24 @@ export const proxiedCases = (framed: boolean) => {
     expect(saved).toContain("[tool.marimo-studio]");
     expect(saved).toContain('default = "report"');
     await expect(shell.getByLabel("Switch view: report")).toBeVisible();
+  });
+
+  test("the panel can be closed when its shell cannot load again", async ({ page, proxied }) => {
+    await editorPage(page, framed ? proxied.framing : proxied.editor);
+    const editor = framed ? page.frameLocator('iframe[title="Notebook editor"]') : page;
+    const dock = editor.locator("marimo-studio-dock");
+    const shell = editor.frameLocator(SHELL);
+    await expect(shell.getByRole("button", { name: "Close Studio" })).toBeVisible({
+      timeout: 60_000,
+    });
+    const own = dock.locator("button[aria-controls='marimo-studio-panel']");
+    await expect(own).toBeHidden();
+
+    await page.route("**/_studio/s/*/", (route) => route.abort());
+    await shell.locator("body").evaluate(() => location.reload());
+
+    await expect(own).toHaveAccessibleName("Close Studio");
+    await own.click();
+    await expect(own).toHaveAccessibleName("Open Studio");
   });
 };

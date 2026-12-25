@@ -7,15 +7,14 @@
  * page's dock key. The endpoint answers the shell's link relative to the
  * endpoint's URL, so the dock works below any path prefix. `startDock`
  * asks the endpoint where Studio stands for the page's notebook and shows a
- * handle on the page's right edge: the Studio mark opens a panel with the
- * Studio shell, and Add view opens the shell's New view dialog. A page that
- * shows no notebook, such as a folder's file list, gets no dock.
+ * Studio rail beside the editor. The rail opens a resizable panel. The shell
+ * supplies the panel's close button while its document is loaded, and the dock
+ * supplies one otherwise. A folder listing gets no dock.
  *
  * The dock keeps to its own shadow root and follows marimo's color scheme,
- * which it also sends to the shell. While the panel is open, one rule in
- * marimo's document, `PANEL_RULE`, narrows marimo's page to the space
- * beside it. The panel's width and whether it is open are kept in the
- * browser's local storage.
+ * which it also sends to the shell. One rule in marimo's document,
+ * `PANEL_RULE`, reserves room for the rail or the open panel. The browser
+ * remembers the panel's width and whether it is open.
  *
  * @module
  */
@@ -34,7 +33,8 @@ export type Answer = typeof Answer.Type;
 
 const decodeAnswer = Schema.decodeUnknownOption(Answer);
 const decodeShellReady = Schema.decodeUnknownOption(DockMessages.ShellReady);
-const decodeNewViewOpened = Schema.decodeUnknownOption(DockMessages.NewViewOpened);
+const decodeShellLeaving = Schema.decodeUnknownOption(DockMessages.ShellLeaving);
+const decodeClose = Schema.decodeUnknownOption(DockMessages.Close);
 
 export const Settings = Schema.Struct({ open: Schema.Boolean, width: Schema.Finite });
 export type Settings = typeof Settings.Type;
@@ -45,6 +45,7 @@ const encodeSettings = Schema.encodeSync(StoredSettings);
 
 export const SETTINGS_KEY = "marimo-studio:dock";
 export const KEY_HEADER = "Marimo-Studio-Dock";
+const RAIL_WIDTH = 36;
 const DEFAULT_WIDTH = 520;
 const MINIMUM_WIDTH = 360;
 /** The width the panel leaves marimo's page at least. */
@@ -54,7 +55,7 @@ const WIDTH_STEP = 24;
 const WAIT = 20;
 
 /**
- * Narrows marimo's page to the space beside the open panel. marimo
+ * Narrows marimo's page to the space beside the rail or panel. marimo
  * positions its page and its floating controls against the nearest
  * positioned box, so a positioned body of the viewport's height, with a
  * right margin, reflows them beside the panel.
@@ -76,6 +77,11 @@ const storage = (): Storage | null => {
 };
 
 const loadSettings = (): Settings => {
+  const viewport = globalThis.innerWidth;
+  const closed = {
+    open: false,
+    width: panelWidth(Math.min(DEFAULT_WIDTH, viewport * 0.4), viewport),
+  };
   try {
     const stored = storage()?.getItem(SETTINGS_KEY);
     if (stored !== undefined && stored !== null) {
@@ -87,8 +93,6 @@ const loadSettings = (): Settings => {
   return closed;
 };
 
-const closed: Settings = { open: false, width: DEFAULT_WIDTH };
-
 const saveSettings = (settings: Settings) => {
   try {
     storage()?.setItem(SETTINGS_KEY, encodeSettings(settings));
@@ -99,11 +103,10 @@ const saveSettings = (settings: Settings) => {
 
 const failed = (message: string): Answer => ({ state: "failed", message });
 
-/** What the Studio mark's title adds for each state. */
-const STATE_NOTES = {
-  starting: " (starting)",
-  ready: "",
-  failed: " (needs attention)",
+const labels = {
+  starting: "Studio starting…",
+  ready: "Studio",
+  failed: "Studio unavailable",
   absent: "",
 } as const satisfies Record<Answer["state"], string>;
 
@@ -155,51 +158,30 @@ const STYLE = `
   font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;
   --line:light-dark(#d1d9e0,#3d3d3d);--surface:light-dark(#fff,#151515);
   --text:light-dark(#1f2328,#e6e6e6);--muted:light-dark(#59636e,#a3a3a3);
-  --hover:light-dark(#f3f4f6,#262626);--focus:light-dark(#0969da,#4493f8);
-  pointer-events:none;width:var(--panel)}
-:host([data-open="false"]){width:0}
-.handle{position:absolute;top:50%;right:100%;transform:translateY(-50%);
-  display:flex;flex-direction:column;gap:2px;padding:4px;pointer-events:auto;
-  background:var(--surface);border:1px solid var(--line);border-right:0;
-  border-radius:8px 0 0 8px;box-shadow:-2px 2px 8px rgb(0 0 0/.08)}
-button{all:unset;box-sizing:border-box;display:grid;place-items:center;width:28px;height:28px;
-  border-radius:6px;color:var(--text);cursor:pointer}
-button:hover{background:var(--hover)}
-button:focus-visible,.resize:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
-img,svg{width:18px;height:18px;display:block}
-.toggle[data-state="starting"] img{opacity:.55}
-.toggle[data-state="failed"]{box-shadow:inset 0 0 0 1.5px light-dark(#cf222e,#f85149)}
-.panel{position:absolute;inset:0;display:flex;pointer-events:auto;background:var(--surface);
-  border-left:1px solid var(--line)}
+  --focus:light-dark(#0969da,#4493f8);
+  width:var(--marimo-studio-dock-width);background:light-dark(#f6f9f8,#1a2421);
+  border-left:1px solid var(--line) !important;box-sizing:border-box}
+button{all:unset;box-sizing:border-box;position:absolute;pointer-events:auto;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:5px;color:var(--text);
+  font-weight:600;z-index:1}
+button[hidden]{display:none}
+button[aria-expanded="false"]{writing-mode:vertical-rl;white-space:nowrap;
+  padding:12px 0 15px;width:100%;color:light-dark(#174e42,#c6f5e7)}
+button[aria-expanded="true"]{right:5px;top:5px;width:30px;height:30px;font-size:20px;font-weight:400}
+button[aria-expanded="true"] img{display:none}
+button[aria-expanded="false"][data-state="failed"]{color:light-dark(#9a2d24,#ffaca6)}
+button:hover{background:light-dark(#daeee8,#284840)}
+button:focus-visible,.resize:focus-visible{outline:2px solid var(--focus);outline-offset:-3px}
+img{width:26px;height:26px}
+.panel{position:absolute;inset:0;display:flex;overflow:auto;background:var(--surface)}
 .panel[hidden]{display:none}
-.resize{position:absolute;inset:0 auto 0 -4px;width:8px;cursor:col-resize;z-index:1}
-.resize:hover,.resize[data-dragging]{background:linear-gradient(90deg,transparent 3px,var(--focus) 3px,var(--focus) 5px,transparent 5px)}
+.resize{position:absolute;inset:0 auto 0 0;width:6px;cursor:col-resize;z-index:1}
+.resize:hover,.resize[data-dragging]{box-shadow:inset 2px 0 var(--focus)}
 iframe{flex:1;border:0;width:100%;height:100%;background:var(--surface)}
 :host([data-resizing]) iframe{pointer-events:none}
-.message{margin:auto;max-width:28ch;padding:16px;text-align:center;color:var(--muted)}
+.message{margin:auto;max-width:32ch;overflow-wrap:anywhere;padding:40px 16px;text-align:center;color:var(--muted)}
 .message strong{display:block;margin-bottom:4px;color:var(--text);font-weight:600}
 `;
-
-const SVG = "http://www.w3.org/2000/svg";
-
-/** The plus icon of Add view, as the shell draws it. */
-const plus = () => {
-  const icon = document.createElementNS(SVG, "svg");
-  const path = document.createElementNS(SVG, "path");
-  for (const [name, value] of [
-    ["viewBox", "0 0 24 24"],
-    ["fill", "none"],
-    ["stroke", "currentColor"],
-    ["stroke-width", "2"],
-    ["stroke-linecap", "round"],
-    ["aria-hidden", "true"],
-  ]) {
-    icon.setAttribute(name, value);
-  }
-  path.setAttribute("d", "M12 5v14M5 12h14");
-  icon.append(path);
-  return icon;
-};
 
 /** Elements of the dock, made once. */
 const make = () => {
@@ -207,23 +189,13 @@ const make = () => {
   const root = host.attachShadow({ mode: "open" });
   const style = document.createElement("style");
   style.textContent = STYLE;
-  const handle = document.createElement("div");
-  handle.className = "handle";
-  handle.setAttribute("role", "toolbar");
-  handle.setAttribute("aria-label", "Marimo Studio");
-  handle.setAttribute("aria-orientation", "vertical");
   const toggle = document.createElement("button");
-  toggle.className = "toggle";
   toggle.setAttribute("aria-controls", "marimo-studio-panel");
   const mark = document.createElement("img");
   mark.alt = "";
-  toggle.append(mark);
-  const add = document.createElement("button");
-  add.className = "add";
-  add.setAttribute("aria-label", "Add view");
-  add.title = "Add view";
-  add.append(plus());
-  handle.append(toggle, add);
+  const label = document.createElement("span");
+  label.id = "studio-label";
+  toggle.append(mark, label);
   const panel = document.createElement("section");
   panel.id = "marimo-studio-panel";
   panel.className = "panel";
@@ -234,12 +206,13 @@ const make = () => {
   resize.setAttribute("role", "separator");
   resize.setAttribute("aria-orientation", "vertical");
   resize.setAttribute("aria-label", "Resize Studio");
+  resize.setAttribute("aria-controls", panel.id);
   const message = document.createElement("p");
   message.className = "message";
   message.setAttribute("role", "status");
   panel.append(resize, message);
-  root.append(style, handle, panel);
-  return { host, toggle, mark, add, panel, resize, message };
+  root.append(style, toggle, panel);
+  return { host, toggle, mark, label, panel, resize, message };
 };
 
 /**
@@ -254,16 +227,15 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
   }
   const endpoint = new URL(named, document.baseURI);
   const elements = make();
-  const { host, toggle, mark, add, panel, resize, message } = elements;
+  const { host, toggle, mark, label, panel, resize, message } = elements;
   const layout = document.createElement("style");
   layout.textContent = PANEL_RULE;
 
   let studio: Answer = { state: "starting" };
   let settings = loadSettings();
   let frame: HTMLIFrameElement | null = null;
-  let shellReady = false;
-  /** A person asked for Add view and no shell has opened its New view dialog yet. */
-  let adding = false;
+  /** The document in the frame that announced itself as the shell. */
+  let shell: number | null = null;
   let stopped = false;
   let theme = pageTheme();
 
@@ -272,45 +244,37 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
 
   const tellShellTheTheme = () => {
     const origin = shellOrigin();
-    if (!shellReady || !frame?.contentWindow || origin === null) {
+    if (shell === null || !frame?.contentWindow || origin === null) {
       return;
     }
     const message: typeof DockMessages.Theme.Type = { type: DockMessages.THEME, theme };
     frame.contentWindow.postMessage(message, origin);
   };
 
-  const askShellToAdd = () => {
-    const origin = shellOrigin();
-    if (!adding || !shellReady || !frame?.contentWindow || origin === null) {
-      return;
-    }
-    const request: typeof DockMessages.AddView.Type = { type: DockMessages.ADD_VIEW };
-    frame.contentWindow.postMessage(request, origin);
-  };
-
   const render = () => {
     const width = panelWidth(settings.width, globalThis.innerWidth);
-    host.dataset.open = String(settings.open);
-    host.style.setProperty("--panel", `${width}px`);
     host.style.setProperty("color-scheme", theme);
     mark.src = options.marks[theme];
     toggle.dataset.state = studio.state;
+    toggle.hidden = settings.open && shell !== null;
     toggle.setAttribute("aria-expanded", String(settings.open));
-    const label = settings.open ? "Close Studio" : "Open Studio";
-    toggle.setAttribute("aria-label", label);
-    toggle.title = `${label}${STATE_NOTES[studio.state]}`;
+    label.textContent = settings.open ? "×" : labels[studio.state];
+    toggle.setAttribute("aria-label", settings.open ? "Close Studio" : "Open Studio");
+    if (!settings.open && studio.state !== "ready") {
+      toggle.setAttribute("aria-describedby", label.id);
+    } else {
+      toggle.removeAttribute("aria-describedby");
+    }
     panel.hidden = !settings.open;
     resize.setAttribute("aria-valuenow", String(width));
     resize.setAttribute("aria-valuemin", String(MINIMUM_WIDTH));
-    resize.setAttribute("aria-valuemax", String(globalThis.innerWidth - EDITOR_WIDTH));
+    resize.setAttribute(
+      "aria-valuemax",
+      String(panelWidth(globalThis.innerWidth, globalThis.innerWidth)),
+    );
     const root = document.documentElement;
-    if (settings.open) {
-      root.dataset.marimoStudioDock = "";
-      root.style.setProperty("--marimo-studio-dock-width", `${width}px`);
-    } else {
-      delete root.dataset.marimoStudioDock;
-      root.style.removeProperty("--marimo-studio-dock-width");
-    }
+    root.dataset.marimoStudioDock = "";
+    root.style.setProperty("--marimo-studio-dock-width", `${settings.open ? width : RAIL_WIDTH}px`);
     if (studio.state === "ready") {
       message.hidden = true;
       if (settings.open && frame === null) {
@@ -337,22 +301,21 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
     render();
   };
 
-  toggle.addEventListener("click", () => update({ open: !settings.open }));
-  add.addEventListener("click", () => {
-    adding = true;
-    update({ open: true });
-    askShellToAdd();
-  });
+  const setOpen = (open: boolean) => {
+    update({ open });
+    (open ? resize : toggle).focus();
+  };
+  toggle.addEventListener("click", () => setOpen(!settings.open));
   host.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && settings.open) {
-      update({ open: false });
-      toggle.focus();
+      setOpen(false);
     }
   });
   resize.addEventListener("keydown", (event) => {
+    const width = panelWidth(settings.width, globalThis.innerWidth);
     const steps = new Map([
-      ["ArrowLeft", settings.width + WIDTH_STEP],
-      ["ArrowRight", settings.width - WIDTH_STEP],
+      ["ArrowLeft", width + WIDTH_STEP],
+      ["ArrowRight", width - WIDTH_STEP],
       ["Home", globalThis.innerWidth],
       ["End", MINIMUM_WIDTH],
     ]);
@@ -391,19 +354,23 @@ export const startDock = (options: DockOptions, script: HTMLScriptElement): (() 
   resize.addEventListener("pointerup", endResize);
   resize.addEventListener("pointercancel", endResize);
   const onMessage = (event: MessageEvent) => {
+    const leaving = decodeShellLeaving(event.data);
+    if (Option.isSome(leaving) && leaving.value.document === shell) {
+      shell = null;
+      render();
+      return;
+    }
     if (frame === null || event.source !== frame.contentWindow || event.origin !== shellOrigin()) {
       return;
     }
-    if (Option.isSome(decodeNewViewOpened(event.data))) {
-      adding = false;
+    if (settings.open && Option.isSome(decodeClose(event.data))) {
+      setOpen(false);
     }
-    // The frame's document can reload without a sign the dock can see
-    // across origins, so the dock repeats Add view to each shell that says
-    // it is ready until one opens the dialog.
-    if (Option.isSome(decodeShellReady(event.data))) {
-      shellReady = true;
+    const ready = decodeShellReady(event.data);
+    if (Option.isSome(ready)) {
+      shell = ready.value.document;
+      render();
       tellShellTheTheme();
-      askShellToAdd();
     }
   };
   const onResize = () => render();

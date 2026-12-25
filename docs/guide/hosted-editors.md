@@ -40,7 +40,7 @@ notebooks.example.com {
 ```
 
 Open `https://notebooks.example.com/notebooks/analysis/` and click
-**Open Studio** on the right edge. Everything in
+**Studio** on the right edge. Everything in
 [Work in the Studio shell](work-in-studio.md) works the same way.
 
 ## Where Studio serves its pages {#layouts}
