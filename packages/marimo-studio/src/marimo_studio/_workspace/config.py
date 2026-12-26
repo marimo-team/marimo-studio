@@ -44,6 +44,7 @@ from marimo_studio._workspace.locations import (
     VIEW_MANIFEST,
     CatalogLocations,
     default_view_root,
+    studio_command,
 )
 from marimo_studio._workspace.metadata import (
     _provider_dependency_requirements,
@@ -352,7 +353,8 @@ def _load_config(target: Path) -> tuple[Path, Mapping[str, Any]]:
             return configured
         raise ConfigurationError(
             f"No [tool.marimo-studio] configuration found for {target}. "
-            f"Run `marimo-studio view create {target} dashboard` to create one."
+            f"Run `{studio_command('view', 'create', target, 'dashboard')}` to "
+            "create one."
         )
     start = target if target.is_dir() else target.parent
     # The nearest configured notebook can sit above the start, as for a command
@@ -772,7 +774,7 @@ def materialize_studio_workspace(
         if set(views) != owner_names:
             raise WorkspaceGenerationConflictError()
     if not views:
-        raise WorkspaceInitializationError(definition.default_view)
+        raise WorkspaceInitializationError(definition.path, definition.default_view)
     if definition.default_view is None:
         raise ConfigurationError(
             f"[tool.marimo-studio] in {definition.config_path} names no default "

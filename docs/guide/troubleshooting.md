@@ -21,7 +21,7 @@ If you see `no-host-record`, check the first error marimo printed. Include
 [packages your notebook imports](work-in-studio.md#open-a-notebook)
 with `--with`.
 
-**`The marimo host did not become ready`** (`host-startup-error`). Read the
+**`marimo did not become ready`** (`host-startup-error`). Read the
 underlying error printed after the message. Run with `--json` to inspect the
 host error code and HTTP status.
 

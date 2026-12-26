@@ -39,12 +39,18 @@ from marimo_studio._views.sources import (
     write_document_with_owner,
 )
 from marimo_studio._workspace.config import load_studio_definition
+from marimo_studio._workspace.locations import studio_command
 from marimo_studio._workspace.project_manifest import (
     VIEW_MANIFEST_PATH,
     load_view_project,
 )
 from marimo_studio._workspace.view_owners import PresentViewOwner
-from marimo_studio.errors import ConfigurationError
+from marimo_studio.errors import (
+    ConfigurationError,
+    SourceConflictError,
+    ViewGenerationConflictError,
+    WorkspaceGenerationConflictError,
+)
 from marimo_studio.view_providers import BuildProfile
 
 
@@ -182,24 +188,37 @@ def write(
     workspace = resolve_workspace(notebook)
     document_path = source_path(path)
     environment = resolve_environment_target(notebook, workspace)
-    admit_source_owner(
-        workspace,
-        view,
-        expected_catalog_generation=catalog_generation,
-        expected_generation=view_generation,
-    )
-    if document_path != VIEW_MANIFEST_PATH:
-        _bootstrap_provider_environment(environment)
-    operation = partial(
-        write_document_with_owner,
-        workspace,
-        view,
-        document_path,
-        read_source_input(source),
-        expected_revision=expected_revision,
-        owner=PresentViewOwner(catalog_generation, view_generation),
-    )
-    written = asyncio.run(run_provider_operation(operation))
+    try:
+        admit_source_owner(
+            workspace,
+            view,
+            expected_catalog_generation=catalog_generation,
+            expected_generation=view_generation,
+        )
+        if document_path != VIEW_MANIFEST_PATH:
+            _bootstrap_provider_environment(environment)
+        operation = partial(
+            write_document_with_owner,
+            workspace,
+            view,
+            document_path,
+            read_source_input(source),
+            expected_revision=expected_revision,
+            owner=PresentViewOwner(catalog_generation, view_generation),
+        )
+        written = asyncio.run(run_provider_operation(operation))
+    except (
+        SourceConflictError,
+        ViewGenerationConflictError,
+        WorkspaceGenerationConflictError,
+    ) as error:
+        read = studio_command(
+            "view", "read", workspace, view, document_path.as_posix(), "--json"
+        )
+        error.public_hint = (
+            f"Run `{read}` for the current revision and generations, then write again."
+        )
+        raise
     document = written.document
     if json_output:
         echo_json(

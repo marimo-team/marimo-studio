@@ -10,7 +10,7 @@ from typing import Literal
 
 from marimo_studio._filesystem.paths import PORTABLE_PATH_COMPONENT_MAX_BYTES
 from marimo_studio._host.notebooks import HostAddress, NotebookRef
-from marimo_studio._workspace.locations import CatalogLocations
+from marimo_studio._workspace.locations import CatalogLocations, studio_command
 from marimo_studio._workspace.project_manifest import CatalogProject
 from marimo_studio.errors import (
     ConfigurationError,
@@ -53,14 +53,17 @@ class WorkspaceInitializationError(MarimoStudioError):
 
     code = "workspace-not-initialized"
     status_code = 409
-    public_hint = "Create its first view with `marimo-studio view create VIEW`."
 
-    def __init__(self, default_view: str | None) -> None:
+    def __init__(self, path: Path, default_view: str | None) -> None:
         super().__init__(
             "Studio is configured and needs its first view"
             + (f" {default_view!r}." if default_view is not None else ".")
         )
         self.default_view = default_view
+        create = studio_command(
+            "view", "create", path, default_view or DEFAULT_VIEW_NAME
+        )
+        self.public_hint = f"Create it with `{create}`."
 
     def diagnostic_details(self) -> dict[str, object]:
         return {
@@ -171,12 +174,12 @@ class StudioWorkspace(StudioDefinition):
 
     def __post_init__(self) -> None:
         if not self.views:
-            raise WorkspaceInitializationError(self.default_view)
+            raise WorkspaceInitializationError(self.path, self.default_view)
         if self.default_view not in self.views:
+            choose = studio_command("view", "default", self.path, min(self.views))
             raise ConfigurationError(
                 f"Default view {self.default_view!r} does not exist in "
-                f"{self.view_root}. Choose an existing view with "
-                "`marimo-studio view default VIEW`."
+                f"{self.view_root}. Choose an existing view, as in `{choose}`."
             )
         if self.view_generations.keys() != self.views.keys():
             raise ConfigurationError("View generations must match the view catalog")

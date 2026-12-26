@@ -153,7 +153,7 @@ async def test_author_selects_between_hosts_serving_the_same_file(
         options = (await Locator(environment=env).listing()).targets
         assert len(options) == 2
         with pytest.raises(
-            ConfigurationError, match="2 running marimo hosts"
+            ConfigurationError, match="2 running marimo servers"
         ) as refused:
             async with _composition.compose_host(
                 course, Launch(MARIMO, environment=env), serve=serving

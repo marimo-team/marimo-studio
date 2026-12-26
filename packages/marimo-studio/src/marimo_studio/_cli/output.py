@@ -23,6 +23,7 @@ from marimo_studio._views.records import (
     ViewSetupResult,
 )
 from marimo_studio._views.validation.records import CheckReport
+from marimo_studio._workspace.locations import studio_command
 from marimo_studio.view_providers import (
     ProviderAvailability,
     StarterSetting,
@@ -193,11 +194,10 @@ def render_views(result: StudioOverview) -> None:
             f"{view.provider}{default}"
         )
     if not result.views:
-        target = shown(result.path)
         name = result.default_view or "dashboard"
         echo(
-            f"{target} has no views. Add one with "
-            f"`marimo-studio view create {target} {name}`."
+            f"{shown(result.path)} has no views. Add one with "
+            f"`{studio_command('view', 'create', result.path, name)}`."
         )
 
 

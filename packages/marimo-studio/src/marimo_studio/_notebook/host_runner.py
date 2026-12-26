@@ -77,7 +77,7 @@ class HostNotebookRunner:
                 with anyio.move_on_after(timeout):
                     return await _read_run(opened, tuple(dict.fromkeys(values)))
         except (HostError, msgspec.MsgspecError) as error:
-            raise ProtocolError(f"The marimo host failed: {error}") from error
+            raise ProtocolError(f"marimo failed: {error}") from error
         raise RuntimeTimeoutError(
             f"The notebook run and its value reads exceeded {timeout:g} seconds"
         )
@@ -128,7 +128,7 @@ def _ordered(snapshot: Snapshot) -> tuple[protocol.Cell, ...]:
     }
     documents = snapshot.messages("document", protocol.DocumentMessage)
     if not documents:
-        raise ProtocolError("The marimo host sent a notebook without its document")
+        raise ProtocolError("marimo sent a notebook without its document")
     return tuple(cells[cell_id] for cell_id in documents[-1].document.order)
 
 

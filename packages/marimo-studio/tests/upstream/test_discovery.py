@@ -162,7 +162,7 @@ async def test_a_file_several_hosts_serve_is_a_choice(
     write(records, "a.json", record_data())
     write(records, "b.json", record_data(url="http://127.0.0.1:1002/api/marimo/v1"))
 
-    with pytest.raises(SelectionError, match="2 running marimo hosts") as refused:
+    with pytest.raises(SelectionError, match="2 running marimo servers") as refused:
         await located(records, hosts)
 
     assert len(refused.value.choices) == 2
@@ -215,7 +215,7 @@ async def test_a_slower_host_that_serves_the_file_too_is_still_a_choice(
 
     upstream = Upstream({1001: slow, 1002: prompt})
 
-    with pytest.raises(SelectionError, match="2 running marimo hosts"):
+    with pytest.raises(SelectionError, match="2 running marimo servers"):
         async with Locator(records, connect=upstream).locate(notebook):
             pass
 

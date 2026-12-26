@@ -21,6 +21,7 @@ from marimo_studio._providers.host.registry import provider_registry
 from marimo_studio._views.create import prepare_view
 from marimo_studio._views.sources import read_source
 from marimo_studio._workspace.config import load_studio
+from marimo_studio._workspace.locations import studio_command
 from marimo_studio.errors import ConfigurationError
 
 from ..helpers import replace_app_shell
@@ -517,7 +518,10 @@ def test_a_conflicting_view_write_keeps_the_source_and_names_its_target(
     else:
         hint = output.err.splitlines()[-1]
         assert hint.startswith("Hint: ")
-    assert "marimo-studio view read NOTEBOOK VIEW PATH --json" in hint
+    read = studio_command(
+        "view", "read", notebook_path, "dashboard", "index.html", "--json"
+    )
+    assert f"`{read}`" in hint
     assert setup.root.joinpath("index.html").read_text(encoding="utf-8") == current
 
 

@@ -126,7 +126,7 @@ from marimo_studio._workspace.config import (
     load_studio,
     lone_notebook,
 )
-from marimo_studio._workspace.locations import STUDIO_NAME
+from marimo_studio._workspace.locations import STUDIO_NAME, studio_command
 from marimo_studio._workspace.models import StudioDefinition, StudioWorkspace
 from marimo_studio._workspace.project_manifest import CatalogProject
 from marimo_studio._workspace.view_owners import (
@@ -379,7 +379,7 @@ async def compose_attached(
         await anyio.to_thread.run_sync(validate_browser_sources)
         notebook_id = await upstream.resolve(notebook)
         if notebook_id is None:
-            raise ConfigurationError(f"The marimo host does not serve {notebook}")
+            raise ConfigurationError(f"marimo does not serve {notebook}")
         definition = await anyio.to_thread.run_sync(
             discover_studio_definition, notebook
         )
@@ -463,7 +463,7 @@ class _Attached:
             )
             if attachment is None:
                 raise ConfigurationError(
-                    f"No running marimo host serves {reference}. Open it in marimo."
+                    f"No running marimo serves {reference}. Open it in marimo."
                 )
             assert attachment.notebook is not None
             if attachment.started and not studio.runs_in_browser(name):
@@ -1118,8 +1118,9 @@ async def compose_readers(
     if studio.default_host == "browser":
         raise ConfigurationError(
             f'{studio.config_path.name} sets host = "browser", so its views run in '
-            "each reader's browser. Export them with `marimo-studio export` "
-            "and serve the folder from a static file server."
+            "each reader's browser. Export them with "
+            f"`{studio_command('export', target, '-o', 'dist')}` and serve the "
+            "folder from a static file server."
         )
     references = _references(studio, studio.views, attach or {})
     launch = replace(launch, hosts=studio.hosts)

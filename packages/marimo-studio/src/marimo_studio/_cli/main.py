@@ -76,15 +76,8 @@ _GENERATION_CONFLICTS = frozenset(
 
 def _hint(error: MarimoStudioError, command: str | None) -> str:
     # Each CLI run opens the workspace again, so the browser and agent hints
-    # for stale state become a rerun or, for a conditional write, a new read.
-    if command == "view write" and (
-        error.code in _GENERATION_CONFLICTS or error.code == "source-conflict"
-    ):
-        return (
-            "Run `marimo-studio view read NOTEBOOK VIEW PATH --json` for the current "
-            "revision and generations, then write again."
-        )
-    if error.code in _GENERATION_CONFLICTS:
+    # for stale state become a rerun. `view write` names the read it needs.
+    if error.code in _GENERATION_CONFLICTS and command != "view write":
         return "Run the command again."
     return error.public_hint
 

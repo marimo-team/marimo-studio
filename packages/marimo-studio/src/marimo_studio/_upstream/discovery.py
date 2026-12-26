@@ -151,7 +151,7 @@ def select(
     if isinstance(reference, Path):
         if len(matches) > 1:
             raise SelectionError(
-                f"{len(matches)} running marimo hosts serve {reference}.",
+                f"{len(matches)} running marimo servers serve {reference}.",
                 [target.ref for target in matches],
             )
         return matches[0] if matches else None

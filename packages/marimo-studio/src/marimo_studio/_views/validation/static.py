@@ -13,6 +13,7 @@ from marimo_studio._views.validation.check_results import (
     source_location,
 )
 from marimo_studio._views.validation.records import CheckResult, StaticReport
+from marimo_studio._workspace.locations import studio_command
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio.errors import MarimoStudioError
 from marimo_studio.view_providers._artifact_sites import ArtifactSite
@@ -72,8 +73,8 @@ def check_studio(
             code="listed-view-missing",
             details={
                 "source": source_location(studio.config_path),
-                "hint": f"Run `marimo-studio view create {name}`, or remove it "
-                "from views.",
+                "hint": f"Run `{studio_command('view', 'create', studio.path, name)}`, "
+                "or remove it from views.",
             },
         )
         for name in (studio.planned if view_name is None else ())

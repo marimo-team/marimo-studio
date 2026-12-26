@@ -29,6 +29,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shlex
+import subprocess
 import sys
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
@@ -47,6 +49,18 @@ ARTIFACT_DIRECTORY = ".artifacts"
 VIEW_MANIFEST = "view.toml"
 STATE_DIR_ENV = "MARIMO_STUDIO_STATE_DIR"
 _NOTEBOOK_STEM_MAX_BYTES = PORTABLE_PATH_COMPONENT_MAX_BYTES - len(".py")
+
+
+def studio_command(*arguments: str | Path) -> str:
+    """The `marimo-studio` command a message tells a person to run. A path is
+    relative when it is below the folder they are in."""
+    here = Path.cwd()
+    words = ["marimo-studio"]
+    for argument in arguments:
+        if isinstance(argument, Path) and argument.is_relative_to(here):
+            argument = argument.relative_to(here)
+        words.append(str(argument))
+    return subprocess.list2cmdline(words) if os.name == "nt" else shlex.join(words)
 
 
 def _stem(notebook: Path) -> str:

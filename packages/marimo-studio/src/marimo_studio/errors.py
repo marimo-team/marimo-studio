@@ -41,25 +41,6 @@ class ConfigurationError(MarimoStudioError):
     code = "configuration-error"
 
 
-class ViewProjectMissingError(ConfigurationError):
-    """A view the catalog names has no project folder on disk."""
-
-    code = "view-project-missing"
-    status_code = 404
-
-    def __init__(self, name: str, root: Path) -> None:
-        super().__init__(f"View {name!r} has no project folder. {root} was removed.")
-        self.name = name
-        self.root = root
-        self.public_hint = (
-            f"Run `marimo-studio view create {name}` to start the view again, or "
-            "choose another default view with `marimo-studio view default VIEW`."
-        )
-
-    def diagnostic_details(self) -> dict[str, object]:
-        return {"view": self.name, "path": str(self.root)}
-
-
 class BrowserRequirementError(ConfigurationError):
     """The notebook pins a package version the browser runtime cannot install.
 
