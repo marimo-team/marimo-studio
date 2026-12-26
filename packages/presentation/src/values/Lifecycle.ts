@@ -1,13 +1,11 @@
-import { Data } from "effect";
-
 /**
  * The lifecycle of a host that shows one read of a variable, as pure data:
  * a `mo-value` host and a `<marimo-output value>` host.
  *
  * The host follows its target. When the target's record first appears, and
  * whenever its id or revision changes, `transition` asks for a read of it.
- * While a read is on its way the host is `loading`, or `stale` when it shows
- * an earlier value, which it keeps. A read answered at an older revision
+ * While a read is on its way the host is `loading`, or `updating` when it
+ * shows an earlier value, which it keeps. A read answered at an older revision
  * than it asked for is read again, up to `RETRIES` times. One answered at a
  * newer revision waits for the record that names it. An error clears what
  * the host shows.
@@ -16,6 +14,10 @@ import { Data } from "effect";
  *
  * @module
  */
+import type { Freshness } from "@marimo-studio/notebook/Freshness";
+
+import { Data } from "effect";
+
 import type { Source } from "../Lens.ts";
 import type { Problem } from "../problems.ts";
 import type { Phase } from "../Readiness.ts";
@@ -122,20 +124,38 @@ export function phase(state: State): Phase {
   const { target, shown } = state;
   switch (target.kind) {
     case "connecting":
-      return shown === null ? "connecting" : "stale";
+      return shown === null ? "connecting" : "updating";
     case "unavailable":
       return "error";
     case "missing":
       return "missing";
     case "pending":
-      return shown === null ? "loading" : "stale";
+      return shown === null ? "loading" : "updating";
     case "bound":
       if (shown !== null && sameKey(shown.key, target.key) && state.reading === null) {
         return "ready";
       }
-      return shown === null ? "loading" : "stale";
+      return shown === null ? "loading" : "updating";
   }
 }
+
+/**
+ * Whether the value the host shows is outdated: as a result that read it is
+ * by the protocol's rule. A value whose record is gone or bound again was
+ * replaced, one with a later update was updated, and any other is as fresh
+ * as the execution that bound it. Null while the host shows no value.
+ */
+export const freshness = ({ shown, target }: State): Freshness | null => {
+  if (shown === null || target.kind === "connecting") {
+    return null;
+  }
+  if (target.kind !== "bound" || target.key.executionId !== shown.key.executionId) {
+    return { kind: "outdated", reason: "replaced" };
+  }
+  return target.key.update === shown.key.update
+    ? target.freshness
+    : { kind: "outdated", reason: "updated" };
+};
 
 /**
  * The cell that bound the value the host shows and the host's `selector`, as
@@ -208,7 +228,7 @@ const observed = <P>(state: State, target: Target): Step<P> => {
 
 const answered = <P>(state: State, key: Key, attempt: number, answer: Answer<P>): Step<P> => {
   const { reading, target } = state;
-  // An answer to a read the host replaced or stopped since is stale.
+  // The host replaced or stopped the read this answers.
   if (
     reading === null ||
     !sameKey(reading.key, key) ||

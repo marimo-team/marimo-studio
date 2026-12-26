@@ -61,6 +61,7 @@ test("an exported page shows its values, an Arrow table, and native output", asy
   await expect(page.locator("#rows")).toHaveText("100000");
   for (const id of ["#total", "#metrics", "#large", "#chart", "#figure"]) {
     await expect(page.locator(id)).toHaveAttribute("data-state", "ready");
+    await expect(page.locator(id)).toHaveAttribute("data-freshness", "current");
   }
   await expect(page.locator("#figure img")).toHaveJSProperty("complete", true);
   expect(await page.evaluate(() => document.querySelector("#metrics")?.marimoValue)).toMatchObject({

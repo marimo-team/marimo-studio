@@ -14,7 +14,7 @@ import type * as OutputRenderer from "@marimo-studio/notebook/OutputRenderer";
 
 import { isTextMediaType } from "@marimo-team/marimo-export";
 
-import type { JsonValue } from "../api.ts";
+import type { JsonValue, MarimoTable, MarimoValue } from "../api.ts";
 import type { Problem } from "../problems.ts";
 import type * as Arrow from "./arrow-table.ts";
 
@@ -32,7 +32,7 @@ export const OUTPUT_LIMIT = 5_000_000;
 
 export type Decoded =
   | { readonly codec: "json-v1"; readonly value: JsonValue; readonly text: string }
-  | { readonly codec: "arrow-ipc-v1"; readonly value: Arrow.MarimoArrowTable };
+  | { readonly codec: "arrow-ipc-v1"; readonly value: MarimoTable };
 
 export type Result<A> =
   | { readonly ok: true; readonly value: A }
@@ -207,6 +207,10 @@ export function toMedia(content: Content): Result<Media> {
     return undecodable(`The output is not UTF-8 text: ${String(cause)}`);
   }
 }
+
+/** A JSON value in a copy of its own, and a table, which is immutable, as it is. */
+export const copy = (decoded: Decoded): MarimoValue =>
+  decoded.codec === "json-v1" ? structuredClone(decoded.value) : decoded.value;
 
 /** The text a `mo-value` host shows for `value`. */
 export function text(decoded: Decoded): string {

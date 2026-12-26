@@ -8,6 +8,7 @@
  * notebook.subscribe((snapshot) => console.log(snapshot.cells));
  * await notebook.run(["summary"]);
  * const { value } = await notebook.value("metrics.total");
+ * const stop = notebook.follow("metrics.total", (state) => console.log(state.status, state.value));
  * ```
  *
  * `connect()` shares the page's one notebook connection with its
@@ -37,8 +38,8 @@ export type CellStatus =
   | "cancelled"
   | "skipped";
 
-/** Whether a result still reflects its cell's code and the values it read. */
-export type CellFreshness =
+/** Whether a result still reflects its cell's code and the values that cell read. */
+export type Freshness =
   | { readonly kind: "current" }
   | { readonly kind: "outdated"; readonly reason: "replaced" | "updated" | "edited" };
 
@@ -50,7 +51,7 @@ export interface CellResult {
   /** The output the latest execution set, or null when it set none. */
   readonly output: Media | null;
   /** Null while the cell runs or when it has no result. */
-  readonly freshness: CellFreshness | null;
+  readonly freshness: Freshness | null;
   /** The error the cell raised. */
   readonly error: { readonly name: string | null; readonly message: string } | null;
 }
@@ -80,23 +81,54 @@ export type JsonValue =
 /** One cell of a `MarimoTable`. */
 export type MarimoCell = string | number | bigint | boolean | object | null;
 
+/** One row of a `MarimoTable`, by column name. */
+export interface MarimoRow {
+  // The notebook decides its tables' columns.
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type
+  readonly [column: string]: MarimoCell;
+}
+
 /** One column of a `MarimoTable`. */
-export interface MarimoColumn {
+export interface MarimoColumn<Cell = MarimoCell> extends Iterable<Cell | null> {
   readonly length: number;
   readonly nullCount: number;
-  at(index: number): MarimoCell;
-  toArray(): ArrayLike<MarimoCell>;
+  at(index: number): Cell | null;
+  toArray(): ArrayLike<Cell | null> & Iterable<Cell | null>;
+}
+
+/** The key a `MarimoTable` keeps its `DataSource` under. */
+export const DATA_SOURCE: unique symbol = Symbol.for("marimo-studio.data-source");
+
+/** The Arrow IPC bytes a table was decoded from, which its readers share. */
+export interface DataSource {
+  readonly codec: "arrow-ipc-v1";
+  /** Equal for tables read from the same value. */
+  readonly fingerprint: string;
+  readonly bytes: Uint8Array<ArrayBuffer>;
 }
 
 /**
- * A value read as `arrow-ipc-v1`: a Flechette `Table`. Its codec,
- * fingerprint, and Arrow IPC bytes are under
- * `Symbol.for("marimo-studio.data-source")`.
+ * A value read as `arrow-ipc-v1`: an immutable Flechette `Table`, whose rows
+ * have the fields of `Row`.
  */
-export interface MarimoTable {
+export interface MarimoTable<Row extends object = MarimoRow> extends Iterable<Row> {
+  /** The bytes of a table a read delivered. A table `select()` makes has none. */
+  readonly [DATA_SOURCE]?: DataSource;
   readonly numRows: number;
   readonly numCols: number;
-  getChild(name: string): MarimoColumn | undefined;
+  readonly names: ReadonlyArray<keyof Row & string>;
+  readonly schema: {
+    readonly fields: ReadonlyArray<{
+      readonly name: string;
+      readonly type: { readonly typeId: number };
+      readonly nullable: boolean;
+    }>;
+  };
+  get(index: number): Row;
+  getChild<Name extends keyof Row & string>(name: Name): MarimoColumn<Row[Name]> | undefined;
+  select<Name extends keyof Row & string>(names: ReadonlyArray<Name>): MarimoTable<Pick<Row, Name>>;
+  toColumns(): { readonly [Name in keyof Row]: ArrayLike<Row[Name]> & Iterable<Row[Name]> };
+  toArray(): Array<Row>;
 }
 
 /** A decoded value, as a `mo-value` host's `marimoValue` holds it. */
@@ -109,9 +141,42 @@ export interface NotebookValue<Value> {
 }
 
 export interface ValueOptions extends RequestOptions {
-  /** `json-v1`, the default, or `arrow-ipc-v1` for a table. */
+  /**
+   * `json-v1`, or `arrow-ipc-v1` for a table. Without one, `value()` reads
+   * `json-v1`, and `follow()` a table as Arrow and any other value as JSON.
+   */
   readonly codec?: "json-v1" | "arrow-ipc-v1" | undefined;
 }
+
+/**
+ * A followed value, as an element that shows it reports itself in
+ * `data-state`. `updating` keeps the previous value while a new one is on
+ * its way. `connecting` comes before the notebook's first state.
+ */
+export type ValueState<Value = MarimoValue> =
+  | {
+      readonly status: "ready" | "updating";
+      readonly value: Value;
+      /** The revision of the variable `value` was read at. */
+      readonly revision: { readonly executionId: string; readonly update: number };
+      /** Whether `value` is outdated, or null while the cell that bound it still runs. */
+      readonly freshness: Freshness | null;
+      readonly error?: undefined;
+    }
+  | {
+      readonly status: "connecting" | "loading" | "missing";
+      readonly value?: undefined;
+      readonly revision?: undefined;
+      readonly freshness?: undefined;
+      readonly error?: undefined;
+    }
+  | {
+      readonly status: "error";
+      readonly error: StudioError;
+      readonly value?: undefined;
+      readonly revision?: undefined;
+      readonly freshness?: undefined;
+    };
 
 /** The page's notebook. */
 export interface Notebook {
@@ -137,6 +202,18 @@ export interface Notebook {
    * reports, such as `projection-target-not-allowed` or `value-missing`.
    */
   value(name: string, options?: ValueOptions): Promise<NotebookValue<MarimoValue>>;
+  /**
+   * Call `listener` with the state of the value `name` names, soon after this
+   * returns and then whenever it changes. Takes the names `value()` takes,
+   * and reports a failure as the `error` state. The value is never older than
+   * one the listener already received. Returns the function that stops it,
+   * as aborting `options.signal` and `close()` do.
+   */
+  follow<Value = MarimoValue>(
+    name: string,
+    listener: (state: ValueState<Value>) => void,
+    options?: ValueOptions,
+  ): () => void;
   /** Stop following the notebook. The page's hosts keep their connection. */
   close(): void;
 }

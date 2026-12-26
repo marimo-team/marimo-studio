@@ -253,7 +253,7 @@ const holds = Effect.fnUntraced(function* (commands: ReadonlyArray<Command>) {
     Queue.offer(
       hosts[index].inbox,
       Lifecycle.Message.Observed({
-        target: { kind: "bound", key: keyOf(announced), cellId: "c1" },
+        target: { kind: "bound", key: keyOf(announced), cellId: "c1", freshness: null },
       }),
     );
   const waiting = () => fetches.all.filter((fetch) => !fetch.interrupted && !fetch.answered);

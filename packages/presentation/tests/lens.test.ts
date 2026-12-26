@@ -61,6 +61,7 @@ const target = (command: ValueCommand): Target => {
           update: command.update,
         },
         cellId: CELLS[command.variable],
+        freshness: null,
       };
     case "Unavailable":
       return { kind: "unavailable", failure: { code: "forbidden", message: "No." } };
@@ -193,6 +194,7 @@ const message = (command: CellCommand): Cells.Message => {
         observation: Cells.Observation.Result({
           runtimeId: "rt-1",
           completed: command.completed,
+          freshness: null,
           shown: {
             cellId: EXECUTIONS.get(command.execution) ?? null,
             executionId: command.execution,

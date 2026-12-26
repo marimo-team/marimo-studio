@@ -130,7 +130,7 @@ interface State {
 const phases: ReadonlyArray<Phase> = [
   "connecting",
   "loading",
-  "stale",
+  "updating",
   "ready",
   "missing",
   "error",

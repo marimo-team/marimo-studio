@@ -1,11 +1,19 @@
-import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import type { Lease } from "../src/Connection.ts";
 
 import { Claims } from "../src/cells/Claims.ts";
 import * as Host from "../src/cells/Host.ts";
 import { Readiness } from "../src/Readiness.ts";
-import { execution, fakeConnection, fakeHost, output, run, snapshot } from "./fake-notebook.ts";
+import {
+  edited,
+  execution,
+  fakeConnection,
+  fakeHost,
+  output,
+  run,
+  snapshot,
+} from "./fake-notebook.ts";
 
 const connection = fakeConnection();
 const readiness = new Readiness(document.documentElement);
@@ -58,6 +66,12 @@ const next = (element: Element, type: string) =>
     );
   });
 
+/** What `element` says about its result: whether it is outdated, and why. */
+const freshness = (element: Element) => [
+  element.getAttribute("data-freshness"),
+  element.getAttribute("data-freshness-reason"),
+];
+
 /** Whether `part` leaves `element` at any moment until `stop` is called. */
 const watchDetach = (element: Element, part: Node | null) => {
   let detached = false;
@@ -104,6 +118,23 @@ describe("<marimo-cell>", () => {
     expect(summary.querySelector("[data-marimo-cell-output] #summary")?.textContent).toBe("20");
   });
 
+  test("say why their result is outdated, without firing an update", async () => {
+    const summary = mount("summary");
+    await opened();
+    await reaches(summary, "ready");
+    expect(freshness(summary)).toEqual(["current", null]);
+    let updates = 0;
+    summary.addEventListener("marimo-cell-updated", () => (updates += 1));
+
+    await host.send(...edited);
+    await vi.waitFor(() => expect(freshness(summary)).toEqual(["outdated", "edited"]));
+
+    expect(summary.getAttribute("data-state")).toBe("ready");
+    expect(updates).toBe(0);
+    summary.setAttribute("name", "chart");
+    expect(freshness(summary)).toEqual([null, null]);
+  });
+
   test("keeps the previous output while a rerun is pending, then fires marimo-cell-updated", async () => {
     const summary = mount("summary");
     await opened();
@@ -118,8 +149,9 @@ describe("<marimo-cell>", () => {
         id: "c-3",
       },
     );
-    await reaches(summary, "stale");
+    await reaches(summary, "updating");
     expect(summary.querySelector("#summary")?.textContent).toBe("20");
+    expect(freshness(summary)).toEqual(["outdated", "replaced"]);
 
     await host.send(
       { ...output("e22", "<p id='summary'>110</p>"), id: "c-4" },
@@ -157,7 +189,7 @@ describe("<marimo-cell>", () => {
         data: { output: { id: "e22:output", execution_id: "e22", media: null } },
       },
     );
-    await reaches(summary, "stale");
+    await reaches(summary, "updating");
     expect(summary.querySelector("[data-marimo-cell-output]")).toBe(shown);
     expect(summary.querySelector("#summary")?.textContent).toBe("20");
 
@@ -336,7 +368,7 @@ describe("<marimo-cell> Lens provenance", () => {
         id: "c-3",
       },
     );
-    await reaches(summary, "stale");
+    await reaches(summary, "updating");
 
     expect(lens(summary)).toEqual({ cellId: "c1", selector: null, output: "c1" });
   });

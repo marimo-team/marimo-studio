@@ -9,11 +9,16 @@ import * as Notebook from "@marimo-studio/notebook/Notebook";
 import * as Problems from "@marimo-team/host-protocol/Problems";
 import { Cause, Option, Schema } from "effect";
 
+import type { StudioError } from "./api.ts";
+
 export interface Problem {
   readonly code: string;
   readonly message: string;
   readonly hint?: string | undefined;
 }
+
+/** Make the error the page API reports `problem` with. */
+export type Fail = (problem: Problem) => StudioError;
 
 /** A problem the page finds itself, such as a name no cell binds. */
 export class PageError extends Schema.TaggedError<PageError>()("PageError", {

@@ -66,6 +66,18 @@ export interface Studio {
   readonly shell: () => Promise<Page>;
   /** Run the named cell through the host surface, as a client other than the page. */
   readonly run: (cell: string) => Promise<void>;
+  /**
+   * Edit the named cell's code with `change` through the host surface, without
+   * running it. Resolves to the function that restores the code.
+   */
+  readonly edit: (cell: string, change: (code: string) => string) => Promise<() => Promise<void>>;
+}
+
+interface Cell {
+  readonly id: string;
+  readonly name: string;
+  readonly code: string;
+  readonly config: unknown;
 }
 
 interface Status {
@@ -75,7 +87,7 @@ interface Status {
 /** The records of the frames this harness reads. */
 interface FrameData {
   readonly notebook?: { readonly id: string };
-  readonly cell?: { readonly id: string; readonly name: string };
+  readonly cell?: Cell;
   readonly runtime?: Status;
   readonly run?: Status & { readonly id: string };
   readonly execution?: Status & { readonly id: string; readonly cell_id: string | null };
@@ -83,9 +95,14 @@ interface FrameData {
   readonly id?: string;
 }
 
-/** The cells of a run. */
+/** The cells of a run, or the changes of an edit. */
 interface RequestBody {
   readonly cells?: ReadonlyArray<{ readonly id: string | undefined }>;
+  readonly changes?: ReadonlyArray<{
+    readonly kind: "replace_cell";
+    readonly base_etag: "*";
+    readonly cell: Cell;
+  }>;
 }
 
 interface Frame {
@@ -350,6 +367,26 @@ export const test = base.extend<{ studio: Studio }, { worker: Studio }>({
             request("POST", `/notebooks/${notebook}/runtime/runs`, {
               cells: [{ id: cells.get(cell) }],
             }),
+          edit: async (name, change) => {
+            const frames = await untilReady(stream, bearer);
+            const cell = frames.find((frame) => frame.data.cell?.name === name)?.data.cell;
+            if (cell === undefined) {
+              throw new Error(`The fixture notebook has no cell ${name}`);
+            }
+            const { id, code, config } = cell;
+            const replace = (next: string) =>
+              request("POST", `/notebooks/${notebook}/edits`, {
+                changes: [
+                  {
+                    kind: "replace_cell",
+                    base_etag: "*",
+                    cell: { id, name, config, code: next },
+                  },
+                ],
+              });
+            await replace(change(code));
+            return () => replace(code);
+          },
         });
         await context.close();
       } catch (cause) {

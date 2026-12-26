@@ -13,7 +13,7 @@ describe("pageState", () => {
     ["closed", [], "ready"],
     ["connecting", ["connecting"], "connecting"],
     ["live", ["ready", "missing", "error"], "ready"],
-    ["live", ["ready", "stale"], "loading"],
+    ["live", ["ready", "updating"], "loading"],
     ["live", ["loading"], "loading"],
     ["reconnecting", ["ready"], "loading"],
     ["failed", ["ready"], "error"],
@@ -30,7 +30,7 @@ describe("pageState", () => {
 const Command = Schema.Union([
   Schema.TaggedStruct("Report", {
     host: Schema.Literals([0, 1]),
-    phase: Schema.Literals(["connecting", "loading", "stale", "ready", "missing", "error"]),
+    phase: Schema.Literals(["connecting", "loading", "updating", "ready", "missing", "error"]),
   }),
   Schema.TaggedStruct("Forget", { host: Schema.Literals([0, 1]) }),
   Schema.TaggedStruct("Connect", {}),
@@ -157,7 +157,7 @@ describe("Readiness", () => {
     await Promise.resolve();
     expect(entered).toBe(false);
 
-    readiness.report(host, cell("stale"));
+    readiness.report(host, cell("updating"));
     await Promise.resolve();
     expect(root.getAttribute("data-marimo-studio-state")).toBe("loading");
     readiness.report(host, cell("ready"));

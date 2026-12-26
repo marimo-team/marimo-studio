@@ -14,6 +14,7 @@ const bound = (update: number, variableId = "v1"): Target => ({
   kind: "bound",
   key: key(update, variableId),
   cellId: "c1",
+  freshness: { kind: "current" },
 });
 const answer = (update: number, fingerprint = "42"): Lifecycle.Answer<string> => ({
   ok: true,
@@ -68,19 +69,19 @@ describe("value host lifecycle", () => {
     expect(last).toEqual([]);
   });
 
-  test("a new revision reads again and is stale over the value it shows", () => {
+  test("a new revision reads again and is updating over the value it shows", () => {
     const { state, last } = run(observed(bound(0)), answered(0), observed(bound(1)));
 
     expect(last).toEqual([{ _tag: "Read", key: key(1), attempt: 0 }]);
-    expect(Lifecycle.phase(state)).toBe("stale");
+    expect(Lifecycle.phase(state)).toBe("updating");
     expect(state.shown?.fingerprint).toBe("42");
   });
 
-  test("a rerun that removes the record is stale while its run is pending", () => {
+  test("a rerun that removes the record is updating while its run is pending", () => {
     const { state, last } = run(observed(bound(0)), answered(0), observed({ kind: "pending" }));
 
     expect(last).toEqual([]);
-    expect(Lifecycle.phase(state)).toBe("stale");
+    expect(Lifecycle.phase(state)).toBe("updating");
   });
 
   test("a new record shows its value and reports it changed", () => {

@@ -422,6 +422,7 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
       readiness.report(this, {
         phase,
         failure,
+        freshness: Lifecycle.freshness(state),
         scope: "output",
         target: this.#selector,
         lens: { source: Lifecycle.source(state, this.#selector), label: this.#selector },

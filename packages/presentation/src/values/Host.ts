@@ -24,7 +24,7 @@ import type { Visible } from "./Driver.ts";
 import type { Declared } from "./Target.ts";
 
 import { dispatchHost } from "../Readiness.ts";
-import { ARROW_LIMIT, text } from "./Decode.ts";
+import { ARROW_LIMIT, copy, text } from "./Decode.ts";
 import { follow, visible } from "./Driver.ts";
 import * as Lifecycle from "./Lifecycle.ts";
 import * as Reads from "./Reads.ts";
@@ -46,10 +46,6 @@ export interface ValueError {
   readonly message: string;
   readonly hint?: string;
 }
-
-/** A JSON value in a copy of its own, and a table as it is. */
-const snapshot = (decoded: Decoded) =>
-  decoded.codec === "json-v1" ? structuredClone(decoded.value) : decoded.value;
 
 const ERROR_ATTRIBUTES = [
   "data-marimo-error",
@@ -153,7 +149,7 @@ class ValueHost {
     const element = this.#element;
     switch (effect._tag) {
       case "Show":
-        this.#value = snapshot(effect.payload);
+        this.#value = copy(effect.payload);
         element.textContent = text(effect.payload);
         return;
       case "Clear":
@@ -198,6 +194,7 @@ class ValueHost {
     this.#dependencies.readiness.report(element, {
       phase,
       failure,
+      freshness: Lifecycle.freshness(state),
       scope: "value",
       target: this.#selector,
       lens: { source: Lifecycle.source(state, this.#selector), label: this.#selector },

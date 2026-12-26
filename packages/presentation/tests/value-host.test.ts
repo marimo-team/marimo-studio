@@ -1,6 +1,6 @@
 import * as ProtocolValues from "@marimo-studio/protocol/experimental/Values";
 import * as Problems from "@marimo-team/host-protocol/Problems";
-import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import type { Lease } from "../src/Connection.ts";
 
@@ -8,6 +8,7 @@ import { Readiness } from "../src/Readiness.ts";
 import * as Values from "../src/values/Host.ts";
 import {
   completed,
+  edited,
   execution,
   fakeConnection,
   fakeHost,
@@ -150,7 +151,7 @@ describe("mo-value hosts", () => {
     expect(counts.marimoValue).toEqual({ north: 2 });
 
     await rerun();
-    await reaches(counts, "stale");
+    await reaches(counts, "updating");
     await rebound();
     await host.read(json('{"north":3}', 0, "e2"));
     await reaches(counts, "ready");
@@ -164,7 +165,7 @@ describe("mo-value hosts", () => {
     await reaches(total, "ready");
 
     await rerun();
-    await reaches(total, "stale");
+    await reaches(total, "updating");
     expect(total.getAttribute("aria-busy")).toBe("true");
     expect(total.marimoValue).toBe(42);
     expect(total.textContent).toBe("42");
@@ -174,6 +175,29 @@ describe("mo-value hosts", () => {
     await host.read(json("43", 0, "e2"));
     expect((await updated).detail).toEqual({ selector: "metrics.total", value: 43 });
     expect(total.getAttribute("data-state")).toBe("ready");
+  });
+
+  test("say when the execution that bound their value is outdated", async () => {
+    const total = mount("metrics.total");
+    const freshness = () => [
+      total.getAttribute("data-freshness"),
+      total.getAttribute("data-freshness-reason"),
+    ];
+    await opened();
+    await host.read(json("42"));
+    await reaches(total, "ready");
+    expect(freshness()).toEqual(["current", null]);
+
+    await host.send(...edited);
+    await vi.waitFor(() => expect(freshness()).toEqual(["outdated", "edited"]));
+    expect(total.getAttribute("data-state")).toBe("ready");
+
+    await host.send({ ...variable("v1", "e1", "metrics", 1), id: "c-2" });
+    await reaches(total, "updating");
+    expect(freshness()).toEqual(["outdated", "updated"]);
+
+    await rerun();
+    await vi.waitFor(() => expect(freshness()).toEqual(["outdated", "replaced"]));
   });
 
   test("discard an answer older than their record and read again", async () => {
@@ -346,7 +370,7 @@ describe("mo-value Lens provenance", () => {
     await reaches(total, "ready");
 
     await rerun();
-    await reaches(total, "stale");
+    await reaches(total, "updating");
     expect(lens(total)).toEqual({ cellId: "c1", selector: "metrics.total" });
 
     await host.send(

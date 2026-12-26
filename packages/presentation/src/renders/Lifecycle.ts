@@ -127,7 +127,7 @@ export function phase(state: State): Phase {
   const { status, shown } = state;
   switch (status._tag) {
     case "Connecting":
-      return shown === null ? "connecting" : "stale";
+      return shown === null ? "connecting" : "updating";
     case "Unavailable":
       return "error";
     case "Following": {
@@ -138,7 +138,7 @@ export function phase(state: State): Phase {
       if (record.state.status === "ready" && current(state, record)) {
         return "ready";
       }
-      return shown === null ? "loading" : "stale";
+      return shown === null ? "loading" : "updating";
     }
   }
 }

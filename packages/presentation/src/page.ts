@@ -20,21 +20,20 @@ import type {
   NotebookSnapshot,
   RequestOptions,
   ValueOptions,
+  ValueState,
 } from "./api.ts";
 import type { Connection, Lease, Services } from "./Connection.ts";
-import type { Failure, Problem } from "./problems.ts";
+import type { Fail, Failure } from "./problems.ts";
 import type { Decoded } from "./values/Decode.ts";
 import type { Answer } from "./values/Lifecycle.ts";
 import type { Declared, Key, Target } from "./values/Target.ts";
 
 import { describe, PageError } from "./problems.ts";
 import { ARROW, ARROW_LIMIT, JSON_LIMIT, JSON_TYPE } from "./values/Decode.ts";
+import * as Follow from "./values/Follow.ts";
 import { RETRIES } from "./values/Lifecycle.ts";
 import * as Reads from "./values/Reads.ts";
 import { observe, rootOf, sameKey } from "./values/Target.ts";
-
-/** Make the error a page API call rejects with. */
-export type Fail = (problem: Problem) => Error;
 
 /**
  * Run `effect` on `lease`, rejecting with `fail`'s error for the problem it
@@ -137,7 +136,7 @@ export async function open(
       signal,
       fail,
     );
-    return follow(lease, notebook, registry, state, declared, fail);
+    return follow(connection, lease, notebook, registry, state, declared, fail);
   } catch (cause) {
     lease.release();
     throw cause;
@@ -145,6 +144,7 @@ export async function open(
 }
 
 function follow(
+  shared: Connection,
   lease: Lease,
   notebook: NotebookPort.Interface,
   registry: AtomRegistry.AtomRegistry,
@@ -156,6 +156,7 @@ function follow(
   let connection: NotebookSnapshot["connection"] = "live";
   let snapshot: NotebookSnapshot | undefined;
   const listeners = new Set<(snapshot: NotebookSnapshot) => void>();
+  const followers = new Set<() => void>();
   let closed = false;
   const current = (): NotebookSnapshot => (snapshot ??= snapshotOf(state, connection));
   const stop = registry.subscribe(
@@ -288,12 +289,43 @@ function follow(
         fail,
       );
     },
+    follow: <Value>(
+      name: string,
+      listener: (state: ValueState<Value>) => void,
+      options: ValueOptions = {},
+    ) => {
+      const { codec, signal } = options;
+      if (closed || signal?.aborted) {
+        return () => {};
+      }
+      const release = Follow.follow({
+        connection: shared,
+        declared,
+        name,
+        codec,
+        // SAFETY: the page names the type of the value it reads.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        listener: listener as (state: ValueState) => void,
+        fail,
+      });
+      const stop = () => {
+        followers.delete(stop);
+        signal?.removeEventListener("abort", stop);
+        release();
+      };
+      followers.add(stop);
+      signal?.addEventListener("abort", stop);
+      return stop;
+    },
     close: () => {
       if (closed) {
         return;
       }
       closed = true;
       listeners.clear();
+      for (const release of followers) {
+        release();
+      }
       stop();
       lease.release();
     },

@@ -10,10 +10,12 @@
  *
  * @module
  */
+import type { Freshness } from "@marimo-studio/notebook/Freshness";
 import type * as Notebook from "@marimo-studio/notebook/Notebook";
 import type { Code } from "@marimo-studio/protocol/experimental/ValueNames";
 import type * as S from "@marimo-team/host-protocol/Schemas";
 
+import { forState } from "@marimo-studio/notebook/Freshness";
 import * as State from "@marimo-studio/notebook/State";
 import { compile } from "@marimo-studio/protocol/experimental/ValueNames";
 import * as Operations from "@marimo-studio/protocol/Operations";
@@ -39,8 +41,13 @@ export type Target =
   | { readonly kind: "missing" }
   /** No record binds the name while a run is queued or running. */
   | { readonly kind: "pending" }
-  /** The record that binds the name, and the cell whose execution bound it. */
-  | { readonly kind: "bound"; readonly key: Key; readonly cellId: string | null };
+  /** The record that binds the name, with the cell and freshness of the execution that bound it. */
+  | {
+      readonly kind: "bound";
+      readonly key: Key;
+      readonly cellId: string | null;
+      readonly freshness: Freshness | null;
+    };
 
 /** The variable each value the view's `view.toml` declares reads, by value name. */
 export type Declared = ReadonlyMap<string, string>;
@@ -105,6 +112,7 @@ export function observe(
   if (variable === undefined) {
     return pending(state) ? { kind: "pending" } : { kind: "missing" };
   }
+  const binder = state.executions[variable.execution_id];
   return {
     kind: "bound",
     key: {
@@ -112,6 +120,7 @@ export function observe(
       executionId: variable.revision.execution_id,
       update: variable.revision.update,
     },
-    cellId: state.executions[variable.execution_id]?.cell_id ?? null,
+    cellId: binder?.cell_id ?? null,
+    freshness: binder === undefined ? null : forState(state)(binder),
   };
 }

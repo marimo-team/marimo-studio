@@ -158,7 +158,7 @@ describe("<marimo-output render>", () => {
     await ready;
 
     renders.publish(render({ status: "rendering" }, bundle("a")));
-    expect(element.getAttribute("data-state")).toBe("stale");
+    expect(element.getAttribute("data-state")).toBe("updating");
     expect(element.marimoRender?.bundle).toBe("a".repeat(64));
 
     const updated = next(element, "marimo-output-updated");

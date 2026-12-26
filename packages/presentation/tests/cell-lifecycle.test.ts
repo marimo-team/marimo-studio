@@ -16,6 +16,7 @@ const result = (executionId: string, data: string, completed = true) =>
     observation: Observation.Result({
       runtimeId: "rt-1",
       completed,
+      freshness: completed ? { kind: "current" } : null,
       shown: shown(executionId, data),
     }),
   });
@@ -48,12 +49,12 @@ describe("Lifecycle.transition", () => {
     });
   });
 
-  test("a rerun keeps the previous result as stale until the new execution sets output", () => {
+  test("a rerun keeps the previous result updating until the new execution sets output", () => {
     const ready = run([result("e1", "<p>20</p>")]).state;
     const pending = run([observed(Observation.Missing())], ready);
     const queued = run([observed(Observation.Pending({ cellId: "c1" }))], ready);
 
-    expect(Lifecycle.phase(queued.state)).toBe("stale");
+    expect(Lifecycle.phase(queued.state)).toBe("updating");
     expect(queued.effects).toEqual([]);
     expect(Lifecycle.phase(pending.state)).toBe("missing");
     expect(pending.effects).toEqual([Lifecycle.Effect.Clear()]);
@@ -99,6 +100,7 @@ describe("Lifecycle.transition", () => {
       observation: Observation.Result({
         runtimeId: "rt-1",
         completed: true,
+        freshness: null,
         shown: { cellId: "c1", executionId: "e3", media: null, console: [], failure },
       }),
     });
@@ -124,6 +126,7 @@ describe("Lifecycle.transition", () => {
         readied: true,
         failure,
         shown: { cellId: null, executionId: null, media: null, console: [], failure },
+        freshness: null,
       }),
     );
     expect(dispatched(effects)).toEqual(["marimo-cell-error"]);

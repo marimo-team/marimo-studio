@@ -109,18 +109,24 @@ it in JavaScript. The attribute takes a
 
 Numbers, strings, and booleans render as text, `None` as an empty string, lists
 and dictionaries as JSON, and dataframes as `N rows × M columns`. To consume
-the decoded data in JavaScript, read `element.marimoValue` or listen for
-`marimo-value-updated` (fires on the initial value and every update):
+the decoded data in JavaScript, keep the host and
+[follow the value](../reference/page-api.md#follow) by the same name:
 
 ```html
-<span id="orders" hidden mo-value="summary.orders"></span>
+<span hidden mo-value="summary.orders"></span>
 <script type="module">
-  const host = document.querySelector("#orders");
-  host.addEventListener("marimo-value-updated", (event) => {
-    console.log("orders", event.detail.value);
+  import { connect } from "marimo-studio";
+
+  const notebook = await connect();
+  notebook.follow("summary.orders", ({ status, value }) => {
+    if (status === "ready") console.log("orders", value);
   });
 </script>
 ```
+
+The host declares the selector, so the view may read it. A `[values.NAME]` entry
+in `view.toml` declares a value without a host. `element.marimoValue` and the
+`marimo-value-updated` event also carry a host's value.
 
 Dataframes from pandas, Polars, or PyArrow arrive as Arrow IPC decoded into a
 [Flechette](https://github.com/uwdata/flechette) `Table`. Other values arrive
@@ -168,7 +174,8 @@ Every served page maps the `marimo-studio` module for programmatic access:
 ```
 
 `connect()` resolves once initial notebook state arrives. `notebook.value()`
-requires the `values` capability and a declared value name or selector.
+reads a value once and `notebook.follow()` keeps reading it. Both require the
+`values` capability and a declared value name or selector.
 `notebook.run()` requires `run`. Calls outside the view's capabilities reject
 with a `StudioError` whose `code` is `forbidden`. See
 [Page API](../reference/page-api.md).
@@ -177,8 +184,9 @@ with a `StudioError` whose `code` is `forbidden`. See
 
 `<html data-marimo-studio-state>` transitions through `connecting`, `loading`,
 `ready`, and `error`. Individual hosts carry `data-state`: `connecting`,
-`loading`, `stale` (while a rerun is in flight), `ready`, `missing`, or
-`error`. Await full page readiness before measuring or screenshotting:
+`loading`, `updating` (while a rerun is in flight), `ready`, `missing`, or
+`error`. A host whose cell was edited or whose inputs changed since it ran carries
+`data-freshness="outdated"`. Await full page readiness before measuring or screenshotting:
 
 ```js
 await globalThis.marimoStudio.ready();

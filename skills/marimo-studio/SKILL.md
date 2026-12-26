@@ -226,8 +226,9 @@ browser:
   of the defaults.
 
 Reference a declared value by its `NAME` in `mo-value="order-counts"`,
-`<marimo-output value="order-counts">`, or
-`await notebook.value("order-counts")`.
+`<marimo-output value="order-counts">`,
+`await notebook.value("order-counts")`, or
+`notebook.follow("order-counts", listener)`.
 
 ## Project notebook results
 
@@ -257,12 +258,15 @@ const notebook = await connect();
 notebook.subscribe((snapshot) => console.log(snapshot.cells));
 await notebook.run(["summary"]);
 const { value } = await notebook.value("order-counts");
+notebook.follow("order-counts", ({ status, value, freshness, error }) => {});
 ```
 
 `connect()` resolves once notebook state arrives and shares the page's
 connection with its hosts. `notebook.cell(name)` returns a cell's latest
 `status`, `output`, `freshness`, and `error`. `run()` requires `run`, and
-`value()` requires `values` plus a declared value or selector. Failures
+`value()` and `follow()` require `values` plus a declared value or selector.
+`follow()` calls its listener now and after each change, and returns the function
+that stops it. Failures
 reject with `StudioError` carrying a stable `code`.
 
 Read [projections](references/projections.md) for Flechette Arrow tables,

@@ -84,7 +84,7 @@ test("presentation readiness waits for value and output hosts", async ({ studio 
   await page.close();
 });
 
-test("a rerun outside the page updates every host, stale before ready", async ({ studio }) => {
+test("a rerun outside the page updates every host, updating before ready", async ({ studio }) => {
   const page = await studio.open("values");
   await expect(page.locator(pageReady)).toBeAttached();
   await expect(page.locator("#figure img")).toBeAttached();
@@ -119,10 +119,49 @@ test("a rerun outside the page updates every host, stale before ready", async ({
   await expect(page.locator(pageReady)).toBeAttached();
   for (const selector of REPORT_HOSTS) {
     const states = (await page.locator(selector).getAttribute("data-observed-states")) ?? "";
-    expect(states, selector).toMatch(/\bstale\b.*\bready$/);
+    expect(states, selector).toMatch(/\bupdating\b.*\bready$/);
   }
   expect(await metrics()).not.toEqual(before);
   await expect(page.locator("#rows")).toHaveText("100000");
+  await page.close();
+});
+
+test("hosts and page code say when the cell behind a value was edited", async ({ studio }) => {
+  const page = await studio.open("values");
+  await expect(page.locator(pageReady)).toBeAttached();
+  const hosts = ["#total", "#chart"];
+  for (const selector of hosts) {
+    await expect(page.locator(selector)).toHaveAttribute("data-freshness", "current");
+  }
+  await page.evaluate(async () => {
+    const { connect } = await import("marimo-studio");
+    const notebook = await connect();
+    notebook.follow("metrics.total", ({ status, value, freshness }) => {
+      document.body.dataset.followed = JSON.stringify([status, value, freshness]);
+    });
+  });
+  const followed = page.locator("body");
+  await expect(followed).toHaveAttribute(
+    "data-followed",
+    JSON.stringify(["ready", 42, { kind: "current" }]),
+  );
+
+  const restore = await studio.edit("report", (code) => `${code}\n_edited = True`);
+  try {
+    for (const selector of hosts) {
+      const host = page.locator(selector);
+      await expect(host).toHaveAttribute("data-freshness", "outdated");
+      await expect(host).toHaveAttribute("data-freshness-reason", "edited");
+      await expect(host).toHaveAttribute("data-state", "ready");
+    }
+    await expect(followed).toHaveAttribute(
+      "data-followed",
+      JSON.stringify(["ready", 42, { kind: "outdated", reason: "edited" }]),
+    );
+  } finally {
+    await restore();
+  }
+  await expect(page.locator("#total")).toHaveAttribute("data-freshness", "current");
   await page.close();
 });
 

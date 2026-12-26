@@ -82,7 +82,7 @@ A declared value runs its `transform` on the variable it selects, while a
 selector navigates variables directly. To display a single field of a
 transformed value in a host, declare a separate `[values.NAME]` entry that
 returns that field, or read the full declared value in JavaScript with
-`notebook.value()`:
+`notebook.value()` or `notebook.follow()`:
 
 ```toml
 [values.order-counts]
@@ -100,7 +100,8 @@ transform = "transforms.py:north_count"
 
 ## Value codecs {#value-codecs}
 
-`mo-value` hosts and `notebook.value()` decode values in one of two codecs:
+`mo-value` hosts, `notebook.value()`, and `notebook.follow()` decode values in
+one of two codecs:
 
 | Codec          | Python value                                                                    | Page receives                                                                           |
 | -------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -118,7 +119,8 @@ value on `element.marimoValue`, and formats `element.textContent` as:
 | Table                   | `N rows × M columns` |
 
 `notebook.value()` defaults to `json-v1` unless `options.codec` is
-`"arrow-ipc-v1"`. A `<marimo-output>` host renders at most 5,000,000 bytes.
+`"arrow-ipc-v1"`. `notebook.follow()` reads as a `mo-value` host does unless
+`options.codec` names one codec. A `<marimo-output>` host renders at most 5,000,000 bytes.
 
 ## States {#states}
 
@@ -128,17 +130,39 @@ Each host reflects its lifecycle on `data-state`:
 | ------------ | ---------------------------------------------------------- |
 | `connecting` | No notebook state has arrived yet. Host is empty           |
 | `loading`    | Waiting for a result. Host is empty                        |
-| `stale`      | Showing the previous result while a new one arrives        |
+| `updating`   | Showing the previous result while a new one arrives        |
 | `ready`      | Showing the current result                                 |
 | `missing`    | Target cell or variable does not exist. Host is empty      |
 | `error`      | Showing an error and setting `data-marimo-diagnostic-code` |
 
 Busy hosts set `aria-busy="true"`: `<marimo-cell>` while `connecting` or
-`loading`, and all other hosts while `connecting`, `loading`, or `stale`. A
+`loading`, and all other hosts while `connecting`, `loading`, or `updating`. A
 `mo-value` host in `error` sets `data-marimo-error`, `data-marimo-error-code`,
 and `data-marimo-diagnostic-hint`. A render host in `error` keeps its previous
 rendered files and sets `data-marimo-diagnostic-message` and
 `data-marimo-diagnostic-hint`.
+
+### Freshness {#freshness}
+
+A `<marimo-cell>`, `<marimo-output value>`, or `mo-value` host that shows a
+result also says whether that result is up to date with the notebook, by the
+[host protocol](../concepts/host-protocol.md)'s freshness rule:
+
+| Attribute               | Values                         |
+| ----------------------- | ------------------------------ |
+| `data-freshness`        | `current` or `outdated`        |
+| `data-freshness-reason` | Why an `outdated` result is so |
+
+| Reason     | Condition                                                                         |
+| ---------- | --------------------------------------------------------------------------------- |
+| `replaced` | A cell that bound a value the result depends on ran again, or the host's cell did |
+| `updated`  | A value the result depends on changed in place, as when a control moves           |
+| `edited`   | The code of the cell, or of a cell it depends on, changed since it ran            |
+
+`data-state` and `data-freshness` are independent: after an edit that nobody has
+run, a host stays `ready` and becomes `outdated`. The attributes are absent
+while a host shows no result and while the cell behind it runs. A
+`<marimo-output render>` host has neither.
 
 ### Lens source attributes
 
@@ -159,12 +183,12 @@ author-defined `data-marimo-lens-*` attributes.
 
 `<html data-marimo-studio-state>` summarizes the whole page:
 
-| Value        | Condition                                                                    |
-| ------------ | ---------------------------------------------------------------------------- |
-| `connecting` | Before the notebook's first state arrives                                    |
-| `loading`    | While reconnecting, or while any host is `connecting`, `loading`, or `stale` |
-| `ready`      | Every host is `ready`, `missing`, or `error`                                 |
-| `error`      | The connection failed permanently                                            |
+| Value        | Condition                                                                       |
+| ------------ | ------------------------------------------------------------------------------- |
+| `connecting` | Before the notebook's first state arrives                                       |
+| `loading`    | While reconnecting, or while any host is `connecting`, `loading`, or `updating` |
+| `ready`      | Every host is `ready`, `missing`, or `error`                                    |
+| `error`      | The connection failed permanently                                               |
 
 `globalThis.marimoStudio.ready()` resolves when `<html data-marimo-studio-state>`
 is `ready`. `globalThis.marimoStudio.diagnostics()` returns up to 200 current

@@ -71,7 +71,7 @@ export const fakeHost = (lease: Lease): Steering => {
   return host;
 };
 
-export const cell = (id: string, name: string) => ({
+export const cell = (id: string, name: string, version = 1) => ({
   event: "cell",
   data: {
     cell: {
@@ -80,12 +80,35 @@ export const cell = (id: string, name: string) => ({
       code: `${name} = 1`,
       name,
       config: { column: null, disabled: false, hide_code: false, expand_output: false },
-      etag: `etag-${id}`,
-      code_fingerprint: `fp-${id}`,
-      version: 1,
+      etag: version === 1 ? `etag-${id}` : `etag-${id}-${version}`,
+      code_fingerprint: version === 1 ? `fp-${id}` : `fp-${id}-${version}`,
+      version,
     },
   },
 });
+
+/** The document of cells `c1` and `c2` at `version`. */
+const documentAt = (version = 1) => ({
+  event: "document",
+  data: {
+    document: {
+      notebook_id: "nb-1",
+      order: ["c1", "c2"],
+      app_config: {},
+      etag: `doc-${version}`,
+      saved_etag: null,
+      order_etag: "order-1",
+      app_config_etag: "config",
+      version,
+    },
+  },
+});
+
+/** An edit to the code of cell `summary` (c1), which nothing runs. */
+export const edited: ReadonlyArray<Fake.WireEvent> = [
+  { ...cell("c1", "summary", 2), id: "edit-cell" },
+  { ...documentAt(2), id: "edit-document" },
+];
 
 /** An execution's `state` as a host writes it. */
 export type WireState = typeof S.ExecutionState.Encoded;
@@ -196,21 +219,7 @@ export const snapshot = (options: SnapshotOptions = {}): ReadonlyArray<Fake.Wire
   },
   cell("c1", "summary"),
   cell("c2", "chart"),
-  {
-    event: "document",
-    data: {
-      document: {
-        notebook_id: "nb-1",
-        order: ["c1", "c2"],
-        app_config: {},
-        etag: "doc-1",
-        saved_etag: null,
-        order_etag: "order-1",
-        app_config_etag: "config",
-        version: 1,
-      },
-    },
-  },
+  documentAt(),
   execution("e1", "c1"),
   output("e1", "<p id='summary'>20</p>"),
   ...(options.records ?? []),

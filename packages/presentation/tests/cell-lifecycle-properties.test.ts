@@ -60,6 +60,7 @@ const messageOf = (command: Command): Lifecycle.Message => {
             failure: command.failure === null ? null : failures[command.failure],
           },
           completed: command.completed,
+          freshness: null,
         }),
       });
     case "Retargeted":

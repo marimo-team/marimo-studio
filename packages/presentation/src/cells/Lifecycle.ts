@@ -7,14 +7,16 @@
  * dispatch. Neither touches the DOM.
  *
  * A host keeps the result it shows until its cell's next execution sets an
- * output, so a rerun shows `stale` over the previous result rather than an
- * empty host.
+ * output, so a rerun shows `updating` over the previous result rather than
+ * an empty host.
  *
  * @module
  */
+import type { Freshness } from "@marimo-studio/notebook/Freshness";
 import type * as Notebook from "@marimo-studio/notebook/Notebook";
 import type * as S from "@marimo-team/host-protocol/Schemas";
 
+import { forState } from "@marimo-studio/notebook/Freshness";
 import * as State from "@marimo-studio/notebook/State";
 import { Data } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -60,6 +62,8 @@ export type Observation = Data.TaggedEnum<{
     readonly runtimeId: string | null;
     readonly shown: Shown;
     readonly completed: boolean;
+    /** The execution's freshness, or null while it runs. */
+    readonly freshness: Freshness | null;
   };
 }>;
 export const Observation = Data.taggedEnum<Observation>();
@@ -68,23 +72,36 @@ export const Observation = Data.taggedEnum<Observation>();
 export type HostState = Data.TaggedEnum<{
   Connecting: { readonly readied: boolean };
   Loading: { readonly readied: boolean };
-  Stale: { readonly readied: boolean; readonly shown: Shown };
-  Ready: { readonly shown: Shown };
+  Updating: {
+    readonly readied: boolean;
+    readonly shown: Shown;
+    readonly freshness: Freshness | null;
+  };
+  Ready: { readonly shown: Shown; readonly freshness: Freshness | null };
   Missing: { readonly readied: boolean };
-  Failed: { readonly readied: boolean; readonly failure: Failure; readonly shown: Shown | null };
+  Failed: {
+    readonly readied: boolean;
+    readonly failure: Failure;
+    readonly shown: Shown | null;
+    readonly freshness: Freshness | null;
+  };
 }>;
 export const HostState = Data.taggedEnum<HostState>();
 
 const phases = {
   Connecting: "connecting",
   Loading: "loading",
-  Stale: "stale",
+  Updating: "updating",
   Ready: "ready",
   Missing: "missing",
   Failed: "error",
 } as const satisfies Record<HostState["_tag"], Phase>;
 
 export const phase = (state: HostState): Phase => phases[state._tag];
+
+/** Whether the result the host shows is outdated, or null without one to compare. */
+export const freshness = (state: HostState): Freshness | null =>
+  "freshness" in state ? state.freshness : null;
 
 export type Message = Data.TaggedEnum<{
   /** The target was observed in a new notebook state. */
@@ -128,7 +145,7 @@ export const initial: HostState = HostState.Connecting({ readied: false });
 
 const shownOf = (state: HostState): Shown | null => {
   switch (state._tag) {
-    case "Stale":
+    case "Updating":
     case "Ready":
       return state.shown;
     case "Failed":
@@ -181,6 +198,7 @@ const fail = (
   state: HostState,
   failure: Failure,
   shown: Shown | null,
+  freshness: Freshness | null = null,
   context: Detail = {},
 ): Step => {
   const entering = state._tag !== "Failed" || !sameFailure(state.failure, failure);
@@ -192,7 +210,7 @@ const fail = (
     failure,
   };
   return {
-    state: HostState.Failed({ readied: readiedOf(state), failure, shown: visible }),
+    state: HostState.Failed({ readied: readiedOf(state), failure, shown: visible, freshness }),
     effects: [
       ...render(shownOf(state), visible),
       ...(entering
@@ -217,7 +235,9 @@ export function transition(state: HostState, message: Message): Step {
     case "Connecting":
       return {
         state:
-          shown === null ? HostState.Connecting({ readied }) : HostState.Stale({ readied, shown }),
+          shown === null
+            ? HostState.Connecting({ readied })
+            : HostState.Updating({ readied, shown, freshness: null }),
         effects: [],
       };
     case "Unavailable":
@@ -230,25 +250,34 @@ export function transition(state: HostState, message: Message): Step {
     case "Pending":
       return {
         state:
-          shown === null ? HostState.Loading({ readied }) : HostState.Stale({ readied, shown }),
+          shown === null
+            ? HostState.Loading({ readied })
+            : HostState.Updating({
+                readied,
+                shown,
+                freshness: { kind: "outdated", reason: "replaced" },
+              }),
         effects: [],
       };
     case "Result": {
-      const next = observation.shown;
+      const { shown: next, freshness } = observation;
       const context: Detail = {
         cellId: next.cellId ?? undefined,
         runtimeId: observation.runtimeId ?? undefined,
       };
       if (!observation.completed) {
-        return { state: HostState.Stale({ readied, shown: next }), effects: render(shown, next) };
+        return {
+          state: HostState.Updating({ readied, shown: next, freshness }),
+          effects: render(shown, next),
+        };
       }
       if (next.failure !== null) {
-        return fail(state, next.failure, next, context);
+        return fail(state, next.failure, next, freshness, context);
       }
       const changed = !sameShown(shown, next);
       const entering = state._tag !== "Ready";
       return {
-        state: HostState.Ready({ shown: next }),
+        state: HostState.Ready({ shown: next, freshness }),
         effects: [
           ...render(shown, next),
           ...(entering || changed
@@ -348,6 +377,7 @@ export function observe(input: {
   return Observation.Result({
     runtimeId: execution.runtime_id,
     completed,
+    freshness: forState(state)(execution),
     shown: {
       cellId: cell.id,
       executionId: execution.id,

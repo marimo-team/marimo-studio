@@ -1,19 +1,24 @@
 import * as Problems from "@marimo-team/host-protocol/Problems";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
-import type { NotebookSnapshot, RequestOptions } from "../src/api.ts";
+import type { Freshness, NotebookSnapshot, RequestOptions, ValueState } from "../src/api.ts";
 import type { Lease } from "../src/Connection.ts";
 
 import { StudioError } from "../src/api.ts";
 import { open } from "../src/page.ts";
+import { Readiness } from "../src/Readiness.ts";
+import * as Values from "../src/values/Host.ts";
 import { arrowBytes } from "./arrow-fixture.ts";
 import {
+  completed,
+  edited,
   fakeConnection,
   fakeHost,
   execution,
   notebook as record,
   output,
   reading,
+  run,
   snapshot,
   variable,
 } from "./fake-notebook.ts";
@@ -289,5 +294,227 @@ describe("Notebook.value()", () => {
 
     await expect(value).rejects.toThrow("left the page");
     notebook.close();
+  });
+});
+
+describe("Notebook.follow()", () => {
+  const withMetrics = async (update = 0) => {
+    const pending = connect();
+    await host.connected();
+    await host.send(
+      ...snapshot({ operations: reading, records: [variable("v1", "e1", "metrics", update)] }),
+    );
+    return pending;
+  };
+  const json = (data: string, update = 0, execution = "e1") => ({
+    kind: "media" as const,
+    revision: { execution_id: execution, update },
+    media: { mimetype: "application/json", data },
+  });
+  /** A listener that keeps every state it received, and waits for one. */
+  const listening = () => {
+    const states: Array<ValueState> = [];
+    return {
+      states,
+      listener: (state: ValueState) => {
+        states.push(state);
+      },
+      reaches: (state: Partial<ValueState>) =>
+        vi.waitFor(() => expect(states.at(-1)).toEqual(expect.objectContaining(state))),
+    };
+  };
+  const current: Freshness = { kind: "current" };
+
+  test("reports the value's state now and after each change", async () => {
+    const notebook = await withMetrics();
+    const { states, listener, reaches } = listening();
+    notebook.follow("metrics.total", listener);
+    expect(states).toEqual([]);
+
+    await host.read(json("42"));
+    await reaches({ status: "ready" });
+    await host.send(run("c-2", { status: "queued" }), {
+      event: "variable.removed",
+      id: "c-3",
+      data: { id: "v1" },
+    });
+    await reaches({ status: "updating" });
+    await host.send(
+      { ...execution("e2", "c1"), id: "c-4" },
+      { ...variable("v2", "e2", "metrics"), id: "c-5" },
+      run("c-6", completed),
+    );
+    await host.read(json("43", 0, "e2"));
+    await reaches({ status: "ready", value: 43 });
+
+    const first = { value: 42, revision: { executionId: "e1", update: 0 } };
+    expect(states).toEqual([
+      { status: "loading" },
+      { status: "ready", ...first, freshness: current },
+      { status: "updating", ...first, freshness: { kind: "outdated", reason: "replaced" } },
+      {
+        status: "ready",
+        value: 43,
+        revision: { executionId: "e2", update: 0 },
+        freshness: current,
+      },
+    ]);
+    notebook.close();
+  });
+
+  test("reports a value outdated once the cell that bound it is edited", async () => {
+    const notebook = await withMetrics();
+    const { states, listener, reaches } = listening();
+    notebook.follow("metrics", listener);
+    await host.read(json('{"total":42}'));
+    await reaches({ status: "ready", freshness: current });
+
+    await host.send(...edited);
+    await reaches({ freshness: { kind: "outdated", reason: "edited" } });
+
+    expect(states.at(-1)).toMatchObject({ status: "ready", value: { total: 42 } });
+    notebook.close();
+  });
+
+  test("shares one read with the page's hosts and gives each reader its own copy", async () => {
+    const notebook = await withMetrics();
+    const element = document.createElement("span");
+    element.setAttribute("mo-value", "metrics");
+    document.body.append(element);
+    const stop = Values.start(document.body, {
+      connection,
+      readiness: new Readiness(document.createElement("html")),
+      declared: new Map(),
+    });
+    const first = listening();
+    const second = listening();
+    notebook.follow("metrics", first.listener);
+    notebook.follow("metrics", second.listener);
+
+    await host.read(json('{"total":42}'));
+
+    await first.reaches({ status: "ready", value: { total: 42 } });
+    await second.reaches({ status: "ready", value: { total: 42 } });
+    await vi.waitFor(() => expect(element.textContent).toBe('{"total":42}'));
+    expect(first.states.at(-1)?.value).not.toBe(second.states.at(-1)?.value);
+    element.remove();
+    stop();
+    notebook.close();
+  });
+
+  test("never reports a value older than the record that names it", async () => {
+    const notebook = await withMetrics(1);
+    const { states, listener, reaches } = listening();
+    notebook.follow("metrics.total", listener);
+
+    await host.read(json("41", 0));
+    await host.read(json("42", 1));
+    await reaches({ status: "ready" });
+
+    expect(states.map(({ status, value }) => [status, value])).toEqual([
+      ["loading", undefined],
+      ["ready", 42],
+    ]);
+    notebook.close();
+  });
+
+  test("reads a table as Arrow, and only the codec a page asks for", async () => {
+    const notebook = await withMetrics();
+    const { listener, reaches } = listening();
+    const stop = notebook.follow("metrics", listener);
+    const request = await host.read({
+      kind: "bytes",
+      revision: { execution_id: "e1", update: 0 },
+      mimetype: "application/vnd.apache.arrow.stream",
+      bytes: arrowBytes(),
+    });
+    await reaches({ status: "ready", value: expect.objectContaining({ numRows: 2 }) });
+    stop();
+    notebook.follow("metrics", listener, { codec: "json-v1" });
+    const narrowed = await host.read(json("[]"));
+
+    expect(request.accept).toBe("application/vnd.apache.arrow.stream,application/json");
+    expect(narrowed.accept).toBe("application/json");
+    notebook.close();
+  });
+
+  test("reports an invalid name, a missing variable, and a refused read", async () => {
+    const notebook = await withMetrics();
+    const [invalid, missing, refused] = [listening(), listening(), listening()];
+    notebook.follow("metrics.", invalid.listener);
+    notebook.follow("nothing", missing.listener);
+    notebook.follow("metrics.secret", refused.listener);
+    await host.read({ kind: "reject", problem: Problems.ForbiddenProblem.make() });
+
+    await invalid.reaches({ status: "error" });
+    await missing.reaches({ status: "missing" });
+    await refused.reaches({ status: "error" });
+    expect(invalid.states).toEqual([{ status: "error", error: expect.any(StudioError) }]);
+    expect(invalid.states[0]?.error?.code).toBe("projection-target-invalid");
+    expect(refused.states.at(-1)?.error?.code).toBe("projection-target-not-allowed");
+    notebook.close();
+  });
+
+  test("a listener that throws is reported and keeps following", async () => {
+    const notebook = await withMetrics();
+    const error = new Error("listener failed");
+    const report = vi.fn<(error: unknown) => void>();
+    vi.stubGlobal("reportError", report);
+    try {
+      const states: Array<string> = [];
+      notebook.follow("metrics.total", ({ status }) => {
+        states.push(status);
+        throw error;
+      });
+      await host.read(json("42"));
+      await vi.waitFor(() => expect(states).toEqual(["loading", "ready"]));
+      expect(report.mock.calls).toEqual([[error], [error]]);
+    } finally {
+      notebook.close();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("the returned function, an aborted signal, and close() each stop a follower", async () => {
+    const notebook = await withMetrics();
+    const controller = new AbortController();
+    const { signal } = controller;
+    const [stopped, aborted, open] = [listening(), listening(), listening()];
+    const stop = notebook.follow("metrics.total", stopped.listener);
+    notebook.follow("metrics.total", aborted.listener, { signal });
+    notebook.follow("metrics.total", open.listener);
+    await open.reaches({ status: "loading" });
+    stop();
+    controller.abort();
+    await host.read(json("42"));
+    await open.reaches({ status: "ready" });
+    notebook.close();
+    await host.send(...edited);
+    notebook.follow("metrics.total", stopped.listener);
+    notebook.follow("metrics.total", aborted.listener, { signal });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    const statuses = [stopped, aborted, open].map(({ states }) =>
+      states.map(({ status }) => status),
+    );
+    expect(statuses).toEqual([["loading"], ["loading"], ["loading", "ready"]]);
+  });
+
+  test("a stopped follower gives up its hold on the connection", async () => {
+    const notebook = await withMetrics();
+    const { listener, reaches } = listening();
+    notebook.follow("metrics.total", listener)();
+    notebook.follow("metrics.total", listener);
+    await reaches({ status: "loading" });
+
+    notebook.close();
+    lease.release();
+    await Promise.resolve();
+    const next = connection.hold();
+
+    expect(next.runtime).not.toBe(lease.runtime);
+    next.release();
   });
 });

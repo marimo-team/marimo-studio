@@ -320,6 +320,7 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
       readiness.report(this, {
         phase: Lifecycle.phase(this.#state),
         failure: this.#state._tag === "Failed" ? this.#state.failure : null,
+        freshness: Lifecycle.freshness(this.#state),
         scope: "cell",
         target: name ?? undefined,
         lens: { source: Lifecycle.source(this.#state), label: name ?? "" },

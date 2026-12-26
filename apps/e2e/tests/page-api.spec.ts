@@ -42,6 +42,32 @@ test("connect() resolves and run() reruns a cell in a view that may run cells", 
   await page.close();
 });
 
+test("follow() reports a value as its cell reruns", async ({ studio }) => {
+  const page = await studio.open("values");
+  await expect(page.locator(pageReady)).toBeAttached();
+  await page.evaluate(async () => {
+    const { connect } = await import("marimo-studio");
+    const notebook = await connect();
+    const statuses: Array<string> = [];
+    const values = new Set<string>();
+    notebook.follow("metrics", ({ status, value }) => {
+      statuses.push(status);
+      if (value !== undefined) {
+        values.add(JSON.stringify(value));
+      }
+      document.body.dataset.followed = statuses.join(" ");
+      document.body.dataset.values = String(values.size);
+    });
+  });
+  await expect(page.locator("body")).toHaveAttribute("data-followed", /ready$/);
+
+  await studio.run("report");
+
+  await expect(page.locator("body")).toHaveAttribute("data-followed", /ready.*updating.*ready$/);
+  await expect(page.locator("body")).toHaveAttribute("data-values", "2");
+  await page.close();
+});
+
 test("run() rejects with forbidden in a view that may not run cells", async ({ studio }) => {
   const page = await studio.open("viewer");
   await expect(page.locator(pageReady)).toBeAttached();

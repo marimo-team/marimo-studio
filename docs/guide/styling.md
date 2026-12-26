@@ -120,7 +120,7 @@ Reveal.js starter does for slides).
 
 Studio's built-in host rules have zero CSS specificity, so any selector you
 write overrides them. Each host sets `data-state` (`connecting`, `loading`,
-`stale`, `ready`, `missing`, or `error`) and `aria-busy="true"` while waiting.
+`updating`, `ready`, `missing`, or `error`) and `aria-busy="true"` while waiting.
 Reserve space for charts to prevent layout shifts and dim hosts during reruns:
 
 ```css
@@ -129,11 +129,19 @@ marimo-output[value="revenue_chart"] {
   min-height: 24rem;
 }
 
-[data-state="stale"] {
+[data-state="updating"] {
   opacity: 0.6;
   transition: opacity 150ms;
 }
+
+[data-freshness="outdated"]:not([data-state="updating"]) {
+  outline: 1px dashed currentColor;
+}
 ```
+
+`data-freshness="outdated"` marks a result whose cell was edited, or whose inputs
+changed, since it ran. [Freshness](../reference/projections.md#freshness) lists
+the reasons.
 
 Error and console blocks expose `[data-marimo-cell-error]`,
 `[data-marimo-output-error]`, and `[data-marimo-cell-console]`. Controls that

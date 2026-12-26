@@ -31,11 +31,24 @@ export type Freshness =
 const ranked: ReadonlyArray<Reason> = ["replaced", "updated", "edited"];
 const current: Freshness = { kind: "current" };
 
+type Lookup = (execution: Execution) => Freshness | null;
+
+const lookups = new WeakMap<State, Lookup>();
+
 /**
- * The freshness of each completed cell execution in `state`, memoized for
- * one state. Pending and scratch executions have none.
+ * The freshness of each completed cell execution in `state`, computed once
+ * for one state. Pending and scratch executions have none.
  */
-export function forState(state: State): (execution: Execution) => Freshness | null {
+export function forState(state: State): Lookup {
+  let lookup = lookups.get(state);
+  if (lookup === undefined) {
+    lookup = compare(state);
+    lookups.set(state, lookup);
+  }
+  return lookup;
+}
+
+function compare(state: State): Lookup {
   const cells = new Map(state.document?.cells.map((cell) => [cell.id, cell]));
   const byName = Map.groupBy(Object.values(state.variables), (variable) => variable.name);
   const memo = new Map<string, Reason | null>();

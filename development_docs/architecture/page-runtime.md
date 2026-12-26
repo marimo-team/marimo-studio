@@ -54,8 +54,13 @@ holder's release interrupts a read still on its way.
 Each host's lifecycle is a pure `transition` over tagged states. A custom
 element runs its work on a lease of the connection, and its disconnect
 releases the lease, which interrupts that work. Every host reports through
-`Readiness.report`, which writes `data-state`, `aria-busy`,
-`data-marimo-diagnostic-code`, and the host's Lens marks.
+`Readiness.report`, which writes `data-state`, `aria-busy`, `data-freshness`,
+`data-freshness-reason`, `data-marimo-diagnostic-code`, and the host's Lens
+marks. `Freshness.forState` in `packages/notebook` computes freshness once per
+notebook state. A cell host reports its execution's. A value or output host
+compares the revision it shows with the variable's record: a gone or rebound
+variable is `replaced`, a later update is `updated`, and otherwise the value is
+as fresh as the execution that bound it.
 `Readiness.ts` sets `data-marimo-studio-state` on `<html>` to `connecting`,
 `loading`, `ready`, or `error`, and fires `marimo-studio:runtime-ready`.
 A value or output host names a value: one the view's `view.toml` declares,
@@ -81,8 +86,11 @@ selector, host name, and host accept-list cases the gateway's tests read too.
 ## Page API
 
 `src/api.ts` is the `marimo-studio` module. `connect()` returns a `Notebook`
-with `snapshot()`, `subscribe()`, `cell()`, `run()`, `value()`, and
+with `snapshot()`, `subscribe()`, `cell()`, `run()`, `value()`, `follow()`, and
 `close()`, and failures are `StudioError` with a stable `code`.
+`src/values/Follow.ts` runs a follower on the lifecycle and shared reads of a
+`mo-value` host, on a lease of its own that stopping it releases. A follower does
+not count toward the page's readiness.
 `apps/browser/page-types.ts` emits `runtime.d.ts` from it.
 
 ## Streams and reconnects
@@ -144,6 +152,7 @@ modules from `@marimo-studio/hosts` and `@marimo-studio/outputs`, which
 | Invariant                                                 | Test                                                                                                                             |
 | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Every transport meets the `Notebook` contract             | `packages/notebook/tests/Notebook.test.ts`, `Browser.test.ts`, `Snapshot.test.ts`                                                |
+| The page API, `follow()` included                         | `packages/presentation/tests/page-api.test.ts`                                                                                   |
 | State reduction and freshness                             | `packages/notebook/tests/State.test.ts`, `Freshness.test.ts`                                                                     |
 | Host lifecycles                                           | `packages/presentation/tests/cell-lifecycle.test.ts`, `value-lifecycle.test.ts`, `render-lifecycle.test.ts`                      |
 | Shared value reads and the connection's lifetime          | `packages/presentation/tests/value-reads.test.ts`, `connection.test.ts`                                                          |

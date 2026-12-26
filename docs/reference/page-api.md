@@ -17,6 +17,10 @@ const unsubscribe = notebook.subscribe((snapshot) => {
 });
 await notebook.run(["summary"]);
 const { value } = await notebook.value("metrics.total");
+const stop = notebook.follow("metrics.total", (state) => {
+  console.log(state.status, state.value);
+});
+stop();
 unsubscribe();
 notebook.close();
 ```
@@ -53,20 +57,26 @@ interface Notebook {
   cell(name: string): CellResult | undefined;
   run(names: readonly string[], options?: RequestOptions): Promise<void>;
   value(name: string, options?: ValueOptions): Promise<NotebookValue<MarimoValue>>;
+  follow<Value = MarimoValue>(
+    name: string,
+    listener: (state: ValueState<Value>) => void,
+    options?: ValueOptions,
+  ): () => void;
   close(): void;
 }
 ```
 
-| Member                  | Signature / Type                                                                | Behavior                                                                                                                                                                 |
-| ----------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `id`, `name`            | `readonly string`                                                               | Notebook ID on its host and notebook name                                                                                                                                |
-| `operations`            | `readonly string[]`                                                             | Host protocol operations granted to this view (such as `runtime.run`)                                                                                                    |
-| `snapshot()`            | `() => NotebookSnapshot`                                                        | Current snapshot of named cells and runtime status. Cells named `_` are omitted                                                                                          |
-| `subscribe(listener)`   | `(listener: (snapshot: NotebookSnapshot) => void) => () => void`                | Calls `listener` on every state change and returns an unsubscribe function. A listener that throws is reported and the others still run. Returns a no-op after `close()` |
-| `cell(name)`            | `(name: string) => CellResult \| undefined`                                     | Latest result for the cell named `name`, or `undefined`                                                                                                                  |
-| `run(names, options?)`  | `(names: readonly string[], options?: RequestOptions) => Promise<void>`         | Runs the named cells and resolves once the host accepts the run. Requires the `run` capability                                                                           |
-| `value(name, options?)` | `(name: string, options?: ValueOptions) => Promise<NotebookValue<MarimoValue>>` | Reads the current value of a [declared value or selector](projections.md#value-names) once bound. Requires `values` and a declared name                                  |
-| `close()`               | `() => void`                                                                    | Releases this `Notebook` handle and removes its listeners. Page hosts keep their own connection                                                                          |
+| Member                             | Signature / Type                                                                              | Behavior                                                                                                                                                                 |
+| ---------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`, `name`                       | `readonly string`                                                                             | Notebook ID on its host and notebook name                                                                                                                                |
+| `operations`                       | `readonly string[]`                                                                           | Host protocol operations granted to this view (such as `runtime.run`)                                                                                                    |
+| `snapshot()`                       | `() => NotebookSnapshot`                                                                      | Current snapshot of named cells and runtime status. Cells named `_` are omitted                                                                                          |
+| `subscribe(listener)`              | `(listener: (snapshot: NotebookSnapshot) => void) => () => void`                              | Calls `listener` on every state change and returns an unsubscribe function. A listener that throws is reported and the others still run. Returns a no-op after `close()` |
+| `cell(name)`                       | `(name: string) => CellResult \| undefined`                                                   | Latest result for the cell named `name`, or `undefined`                                                                                                                  |
+| `run(names, options?)`             | `(names: readonly string[], options?: RequestOptions) => Promise<void>`                       | Runs the named cells and resolves once the host accepts the run. Requires the `run` capability                                                                           |
+| `value(name, options?)`            | `(name: string, options?: ValueOptions) => Promise<NotebookValue<MarimoValue>>`               | Reads the current value of a [declared value or selector](projections.md#value-names) once bound. Requires `values` and a declared name                                  |
+| `follow(name, listener, options?)` | `(name: string, listener: (state: ValueState) => void, options?: ValueOptions) => () => void` | [Follows a value](#follow) and returns the function that stops it. Returns a no-op after `close()`                                                                       |
+| `close()`                          | `() => void`                                                                                  | Releases this `Notebook` handle, removes its listeners, and stops its followers. Page hosts keep their own connection                                                    |
 
 **Errors:**
 
@@ -77,6 +87,39 @@ interface Notebook {
   listed in [Codes](projections.md#codes), such as `forbidden`,
   `projection-target-not-allowed`, `value-missing`, `value-unavailable`,
   `value-too-large`, or `value-changed`.
+
+### `follow(name, listener, options?)` {#follow}
+
+```js
+import { connect } from "marimo-studio";
+
+const notebook = await connect();
+notebook.follow("metrics.total", ({ status, value, freshness, error }) => {
+  if (status === "ready") console.log(value, freshness?.kind);
+  if (status === "error") console.error(error.code, error.message);
+});
+```
+
+Calls `listener` with the [state](#value-state) of a value, first in a task
+after `follow()` returns and then each time that state changes. `name` is a
+[declared value or selector](projections.md#value-names) the view may read, as
+for `value()`.
+
+- **Reads:** Without `options.codec`, a table arrives as Arrow and any other
+  value as JSON, as on a `mo-value` host. A follower and the page's hosts share
+  one read of the same value.
+- **Order:** A state never carries a value older than one the listener already
+  received.
+- **Identity:** `value` stays the same object until the value changes, so a
+  listener that redraws on each new value can compare it with the last one. Each
+  listener gets its own copy of a JSON value.
+- **Errors:** A failure arrives as the `error` state, with the codes `value()`
+  rejects with. A variable no cell binds is `missing`. The next revision of the
+  variable is read again. An exception the listener throws is reported to
+  `window` and the follower continues.
+- **Stopping:** The returned function, aborting `options.signal`, and `close()`
+  each stop the follower, cancel a read no one else waits for, and release its
+  hold on the notebook connection.
 
 ## `StudioError` {#studioerror}
 
@@ -111,13 +154,13 @@ interface CellResult {
   readonly id: string;
   readonly status: CellStatus;
   readonly output: Media | null;
-  readonly freshness: CellFreshness | null;
+  readonly freshness: Freshness | null;
   readonly error: { readonly name: string | null; readonly message: string } | null;
 }
 
 type CellStatus = "idle" | "queued" | "running" | "succeeded" | "failed" | "cancelled" | "skipped";
 
-type CellFreshness =
+type Freshness =
   | { readonly kind: "current" }
   | { readonly kind: "outdated"; readonly reason: "replaced" | "updated" | "edited" };
 
@@ -157,27 +200,78 @@ type JsonValue =
   | readonly JsonValue[]
   | { readonly [key: string]: JsonValue };
 
-interface MarimoTable {
+interface MarimoTable<Row extends object = MarimoRow> extends Iterable<Row> {
+  readonly [DATA_SOURCE]?: DataSource;
   readonly numRows: number;
   readonly numCols: number;
-  getChild(name: string): MarimoColumn | undefined;
+  readonly names: readonly (keyof Row & string)[];
+  readonly schema: {
+    readonly fields: readonly {
+      readonly name: string;
+      readonly type: { readonly typeId: number };
+      readonly nullable: boolean;
+    }[];
+  };
+  get(index: number): Row;
+  getChild<Name extends keyof Row & string>(name: Name): MarimoColumn<Row[Name]> | undefined;
+  select<Name extends keyof Row & string>(names: readonly Name[]): MarimoTable<Pick<Row, Name>>;
+  toColumns(): { readonly [Name in keyof Row]: ArrayLike<Row[Name]> & Iterable<Row[Name]> };
+  toArray(): Row[];
 }
 
-interface MarimoColumn {
+interface MarimoRow {
+  readonly [column: string]: MarimoCell;
+}
+
+interface MarimoColumn<Cell = MarimoCell> extends Iterable<Cell | null> {
   readonly length: number;
   readonly nullCount: number;
-  at(index: number): MarimoCell;
-  toArray(): ArrayLike<MarimoCell>;
+  at(index: number): Cell | null;
+  toArray(): ArrayLike<Cell | null> & Iterable<Cell | null>;
 }
 
 type MarimoCell = string | number | bigint | boolean | object | null;
+
+const DATA_SOURCE: unique symbol;
+
+interface DataSource {
+  readonly codec: "arrow-ipc-v1";
+  readonly fingerprint: string;
+  readonly bytes: Uint8Array<ArrayBuffer>;
+}
 ```
 
-`codec` defaults to `"json-v1"`. Pass `codec: "arrow-ipc-v1"` to read a table
-as a [Flechette](https://github.com/uwdata/flechette) `Table`, whose metadata
-symbol `Symbol.for("marimo-studio.data-source")` exposes its codec,
-fingerprint, and Arrow IPC bytes. [Value codecs](projections.md#value-codecs)
-lists size limits.
+For `value()`, `codec` defaults to `"json-v1"`. Pass `codec: "arrow-ipc-v1"` to
+read a table as a [Flechette](https://github.com/uwdata/flechette) `Table`. A
+table is immutable. `table[DATA_SOURCE]`, with `DATA_SOURCE` imported from
+`marimo-studio`, holds the Arrow IPC bytes it was decoded from, and is absent on
+a table that `select()` made. Copy the bytes before writing to them.
+[Value codecs](projections.md#value-codecs) lists size limits.
+
+### Value state {#value-state}
+
+```ts
+type ValueState<Value = MarimoValue> =
+  | {
+      readonly status: "ready" | "updating";
+      readonly value: Value;
+      readonly revision: { readonly executionId: string; readonly update: number };
+      readonly freshness: Freshness | null;
+    }
+  | { readonly status: "connecting" | "loading" | "missing" }
+  | { readonly status: "error"; readonly error: StudioError };
+```
+
+`status` uses the words of [`data-state`](projections.md#states). `value`,
+`revision`, `freshness`, and `error` are `undefined` in the states that lack
+them, so a listener can destructure every state.
+
+- `updating` keeps the previous value while a rerun or read is in flight.
+- `connecting` comes before the notebook's first state. Use it as a component's
+  initial state while `connect()` is pending.
+- `freshness` says whether the cell that bound the value is
+  [current or outdated](projections.md#freshness). It is `null` while that cell
+  still runs.
 
 ### Render records {#render-records}
 

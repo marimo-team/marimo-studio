@@ -11,13 +11,15 @@
  *
  * @module
  */
+import type { Freshness } from "@marimo-studio/notebook/Freshness";
+
 import type { Source } from "./Lens.ts";
 import type { Problem } from "./problems.ts";
 
 import * as Lens from "./Lens.ts";
 
 /** A host's lifecycle phase, as its `data-state` reports it. */
-export type Phase = "connecting" | "loading" | "stale" | "ready" | "missing" | "error";
+export type Phase = "connecting" | "loading" | "updating" | "ready" | "missing" | "error";
 
 export type PageState = "connecting" | "loading" | "ready" | "error";
 
@@ -43,6 +45,8 @@ export interface HostReport {
   readonly phase: Phase;
   /** Why the host shows an error, while its phase is `error`. */
   readonly failure: Problem | null;
+  /** Whether the result the host shows is outdated, or null without one to compare. */
+  readonly freshness?: Freshness | null | undefined;
   readonly scope: "cell" | "output" | "value";
   /** The host's cell name, value selector, or render source. */
   readonly target?: string | undefined;
@@ -50,12 +54,12 @@ export interface HostReport {
   readonly lens?: { readonly source: Source | null; readonly label: string } | undefined;
 }
 
-// A cell keeps its previous result on screen while it runs again, so a stale
-// cell is not busy.
+// A cell keeps its previous result on screen while it runs again, so an
+// updating cell is not busy.
 const BUSY: Readonly<Record<HostReport["scope"], ReadonlySet<Phase>>> = {
   cell: new Set(["connecting", "loading"]),
-  output: new Set(["connecting", "loading", "stale"]),
-  value: new Set(["connecting", "loading", "stale"]),
+  output: new Set(["connecting", "loading", "updating"]),
+  value: new Set(["connecting", "loading", "updating"]),
 };
 
 /** Dispatch a host event that bubbles and crosses shadow boundaries. */
@@ -66,6 +70,15 @@ export function dispatchHost<Detail extends object>(
 ): void {
   host.dispatchEvent(new CustomEvent(type, { bubbles: true, composed: true, detail }));
 }
+
+/** Set the attribute `name` of `host`, or remove it without a `value`. */
+const write = (host: Element, name: string, value: string | undefined): void => {
+  if (value === undefined) {
+    host.removeAttribute(name);
+  } else {
+    host.setAttribute(name, value);
+  }
+};
 
 const DIAGNOSTIC_LIMIT = 200;
 
@@ -80,7 +93,7 @@ export function pageState(connection: ConnectionState, phases: Iterable<Phase>):
     return "loading";
   }
   for (const phase of phases) {
-    if (phase === "connecting" || phase === "loading" || phase === "stale") {
+    if (phase === "connecting" || phase === "loading" || phase === "updating") {
       return "loading";
     }
   }
@@ -143,23 +156,26 @@ export class Readiness {
   }
 
   /**
-   * Write a host's phase to its `data-state` and `aria-busy`, its failure's
+   * Write a host's phase to its `data-state` and `aria-busy`, its result's
+   * freshness to `data-freshness` and `data-freshness-reason`, its failure's
    * code to `data-marimo-diagnostic-code`, and the Lens attributes of what
    * it shows, and count the phase and failure toward the page's state.
    */
   report(host: Element, report: HostReport): void {
-    const { phase, failure, scope, target, lens } = report;
+    const { phase, failure, freshness, scope, target, lens } = report;
     host.setAttribute("data-state", phase);
     if (BUSY[scope].has(phase)) {
       host.setAttribute("aria-busy", "true");
     } else {
       host.removeAttribute("aria-busy");
     }
-    if (failure === null) {
-      host.removeAttribute("data-marimo-diagnostic-code");
-    } else {
-      host.setAttribute("data-marimo-diagnostic-code", failure.code);
-    }
+    write(host, "data-freshness", freshness?.kind);
+    write(
+      host,
+      "data-freshness-reason",
+      freshness?.kind === "outdated" ? freshness.reason : undefined,
+    );
+    write(host, "data-marimo-diagnostic-code", failure?.code);
     if (lens !== undefined) {
       Lens.mark(host, lens.source, lens.label);
     }

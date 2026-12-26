@@ -1,5 +1,5 @@
 import * as Values from "@marimo-studio/protocol/experimental/Values";
-import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import type { Lease } from "../src/Connection.ts";
 
@@ -8,6 +8,7 @@ import * as Outputs from "../src/outputs/Host.ts";
 import { Readiness } from "../src/Readiness.ts";
 import {
   completed,
+  edited,
   fakeConnection,
   fakeHost,
   reading,
@@ -116,6 +117,18 @@ describe("<marimo-output value>", () => {
       mimetype: "text/html",
     });
     expect(chart.querySelector("[data-marimo-output-content] #chart")?.textContent).toBe("bars");
+  });
+
+  test("says when the execution that bound its value is outdated", async () => {
+    const chart = mount({ value: "chart" });
+    await opened();
+    await host.read(media("text/plain", "bars"));
+    await reaches(chart, "ready");
+    expect(chart.getAttribute("data-freshness")).toBe("current");
+
+    await host.send(...edited);
+    await vi.waitFor(() => expect(chart.getAttribute("data-freshness")).toBe("outdated"));
+    expect(chart.getAttribute("data-freshness-reason")).toBe("edited");
   });
 
   test("reads a value view.toml declares by its host name and follows its variable", async () => {

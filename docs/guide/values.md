@@ -40,7 +40,7 @@ reads `report` at `/rows/0/total`.
 
 Each selector authorizes only that exact read: declaring `summary.orders` does
 not grant `summary` or `summary.region`. When page code reads a value through
-`notebook.value("summary.orders")`, keep a matching `mo-value` host or a
+`notebook.value("summary.orders")` or follows it with `notebook.follow()`, keep a matching `mo-value` host or a
 `[values.NAME]` entry in `view.toml`.
 
 ## Declare named values in `view.toml`
@@ -114,7 +114,8 @@ second `[values.NAME]` entry whose transform returns that field.
 ## Media types and dataframes
 
 By default, `mo-value` hosts request `application/vnd.apache.arrow.stream`
-first and `application/json` second, while `notebook.value()` defaults to
+first and `application/json` second, as `notebook.follow()` does, while
+`notebook.value()` defaults to
 `application/json` (pass `{ codec: "arrow-ipc-v1" }` for Arrow). On `mo-value`
 hosts, dataframes from pandas, Polars, or PyArrow and lists of records such as
 `[{"day": "Mon", "events": 41}, ...]` arrive as Arrow IPC and decode into a
