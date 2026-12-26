@@ -6,8 +6,8 @@ from __future__ import annotations
 import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from functools import partial
 from pathlib import Path
+from typing import Any
 
 import pytest
 from marimo_export.host import HostRecord
@@ -17,12 +17,12 @@ from marimo_studio._attach import attach
 from marimo_studio._composition import compose_host, create_notebook_runner
 from marimo_studio._gateway.startup import Ran
 from marimo_studio._host.keys import RequestKey
+from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._protocol import protocol
 from marimo_studio._serving import serving
-from marimo_studio._upstream.discovery import DiscoveryLocator
+from marimo_studio._upstream.discovery import Locator
 from marimo_studio._upstream.port import (
     Launch,
-    NotebookRef,
     PrivateCopy,
     UpstreamHost,
 )
@@ -97,7 +97,7 @@ class Machine:
         )
 
     def connect(self, record: HostRecord) -> UpstreamHost:
-        return self.running[record.id]
+        return self.running[record.id].connection()
 
     @asynccontextmanager
     async def start(
@@ -121,9 +121,12 @@ def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Machine:
     notebook.write_text(SMALL, encoding="utf-8")
     machine = Machine(notebook)
     monkeypatch.setattr(_attach, "start_upstream", machine.start)
-    monkeypatch.setattr(
-        _attach, "DiscoveryLocator", partial(DiscoveryLocator, connect=machine.connect)
-    )
+
+    class Connecting(Locator):
+        def __init__(self, *arguments: Any, **options: Any) -> None:
+            super().__init__(*arguments, connect=machine.connect, **options)
+
+    monkeypatch.setattr(_attach, "Locator", Connecting)
     return machine
 
 
@@ -131,7 +134,8 @@ async def test_a_file_attaches_to_the_host_that_runs_it(machine: Machine) -> Non
     host = machine.runs("a")
 
     async with attach(machine.notebook, machine.launch) as attachment:
-        assert (attachment.host, attachment.started) == (host, False)
+        assert not attachment.started
+        assert attachment.reference == NotebookRef(host.notebook_id)
         assert attachment.notebook == host.notebook_id
 
     assert machine.started == []
@@ -163,7 +167,7 @@ async def test_a_private_copy_leaves_the_running_host_alone(machine: Machine) ->
         assert attachment.started
         with pytest.raises(ConfigurationError, match="needs the notebook's file"):
             async with attach(
-                NotebookRef("a", host.notebook_id), machine.launch, private=private
+                NotebookRef(host.notebook_id), machine.launch, private=private
             ):
                 pass
 
@@ -177,8 +181,8 @@ async def test_a_file_several_hosts_run_names_the_choices(machine: Machine) -> N
         async with attach(machine.notebook, machine.launch):
             pass
 
-    assert f"--attach a/{first.notebook_id}" in str(refused.value)
-    assert f"--attach b/{second.notebook_id}" in str(refused.value)
+    assert f"--attach {first.notebook_id}" in str(refused.value)
+    assert f"--attach {second.notebook_id}" in str(refused.value)
     assert machine.started == []
 
 
@@ -193,14 +197,12 @@ async def test_an_id_that_names_another_file_of_this_machine_is_refused(
     link.symlink_to(machine.notebook)
 
     with pytest.raises(ConfigurationError) as refused:
-        async with attach(
-            NotebookRef("a", host.notebook_id), machine.launch, file=other
-        ):
+        async with attach(NotebookRef(host.notebook_id), machine.launch, file=other):
             pass
     async with attach(
-        NotebookRef("b", linked.notebook_id), machine.launch, file=link
+        NotebookRef(linked.notebook_id), machine.launch, file=link
     ) as attachment:
-        assert attachment.host is linked
+        assert attachment.notebook == linked.notebook_id
 
     assert str(machine.notebook) in str(refused.value)
     assert str(other) in str(refused.value)
@@ -215,14 +217,14 @@ async def test_an_id_whose_path_this_machine_does_not_have_is_trusted(
     machine.record("a")
 
     async with attach(
-        NotebookRef("a", host.notebook_id), machine.launch, file=machine.notebook
+        NotebookRef(host.notebook_id), machine.launch, file=machine.notebook
     ) as attachment:
-        assert attachment.host is host
+        assert attachment.notebook == host.notebook_id
 
 
 async def test_an_id_no_host_serves_never_starts_a_host(machine: Machine) -> None:
-    with pytest.raises(ConfigurationError, match="No running marimo host"):
-        async with attach(NotebookRef("a", "nb-1"), machine.launch):
+    with pytest.raises(ConfigurationError, match="marimo pair list"):
+        async with attach(NotebookRef("nb-1"), machine.launch):
             pass
 
     assert machine.started == []
@@ -282,7 +284,7 @@ async def test_opening_reads_the_running_notebook_an_id_names(
         machine.notebook,
         machine.launch,
         serve=serving,
-        attach={None: NotebookRef("b", host.notebook_id)},
+        attach={None: NotebookRef(host.notebook_id)},
     ) as assembly:
         assert (assembly.opened, assembly.lacking) == ({}, {None: "results"})
 
@@ -307,7 +309,9 @@ async def test_a_runtime_check_reads_the_results_a_running_notebook_has(
     host = machine.runs("a")
     await host.ran()
 
-    run = await create_notebook_runner(machine.launch)(machine.notebook)
+    run = await create_notebook_runner(machine.launch, machine.notebook)(
+        machine.notebook
+    )
 
     assert [cell.outcome for cell in run.cells.values()] == ["succeeded"]
     assert host.runs == 0
@@ -323,7 +327,9 @@ async def test_a_runtime_check_runs_a_private_copy_beside_a_notebook_without_a_l
         await host.ran()
         host.end_runtime(host.notebook_id)
 
-    run = await create_notebook_runner(machine.launch)(machine.notebook)
+    run = await create_notebook_runner(machine.launch, machine.notebook)(
+        machine.notebook
+    )
 
     assert [cell.outcome for cell in run.cells.values()] == ["succeeded"]
     assert host.runs == 0
@@ -334,7 +340,7 @@ async def test_a_runtime_check_runs_a_private_copy_beside_a_notebook_without_a_l
 async def test_a_runtime_check_runs_a_notebook_no_host_serves(
     machine: Machine,
 ) -> None:
-    await create_notebook_runner(machine.launch)(machine.notebook)
+    await create_notebook_runner(machine.launch, machine.notebook)(machine.notebook)
 
     ((host, private),) = machine.started
     # In place, where the notebook's relative paths and its project are.
@@ -353,7 +359,9 @@ async def test_a_runtime_check_reads_the_notebook_an_id_names(
     other, host = machine.runs("a"), machine.runs("b")
     await host.ran()
     named = create_notebook_runner(
-        machine.launch, attach={None: NotebookRef("b", host.notebook_id)}
+        machine.launch,
+        machine.notebook,
+        attach={None: NotebookRef(host.notebook_id)},
     )
 
     run = await named(machine.notebook)
@@ -367,7 +375,9 @@ async def test_a_runtime_check_never_runs_beside_the_notebook_an_id_names(
 ) -> None:
     host = machine.runs("a")
     named = create_notebook_runner(
-        machine.launch, attach={None: NotebookRef("a", host.notebook_id)}
+        machine.launch,
+        machine.notebook,
+        attach={None: NotebookRef(host.notebook_id)},
     )
 
     with pytest.raises(ConfigurationError, match="leave out --attach"):

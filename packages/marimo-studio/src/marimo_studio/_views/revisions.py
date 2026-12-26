@@ -39,13 +39,13 @@ def _configuration_identity(studio: StudioWorkspace) -> tuple[object, ...]:
         str(studio.config_path),
         studio.config_source,
         tuple(
-            (name, str(source.notebook), source.delivery)
+            (name, str(source.reference), source.delivery)
             for name, source in studio.sources.items()
         ),
         str(studio.view_root),
         studio.default_view,
         studio.default_host,
-        studio.hosts,
+        tuple(studio.hosts.items()),
         tuple(
             (
                 name,

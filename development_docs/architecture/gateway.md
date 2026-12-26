@@ -273,6 +273,10 @@ that was already running, the views show the results the notebook has, and
 `Assembly.lacking` tells the CLI to warn when it has none, or none in a live
 runtime.
 
+When marimo answers the start with `decision-required`, the run ends in `Failed`
+with marimo's question, and the author answers it by running the notebook in
+marimo's editor.
+
 Inside marimo's editor, the author starts the runtime and runs the cells, and
 `compose_attached` runs nothing. A page's hosts stay `missing` until their
 cells run.

@@ -26,6 +26,9 @@ serving.
   the editor.
 - `marimo-studio serve` starts one marimo host per reader on a private folder
   copy and serves every view on one public origin.
+- Any workspace configuration can name a host by API URL and bearer token under
+  `hosts.NAME`, and a source reads a notebook there with `attach`. Past
+  `_upstream/discovery.py`, nothing asks where a host was found.
 - `marimo-studio view export` records a view from a private notebook run, or
   from a running notebook with `--attach`, under the view's grant into static
   files, or emits a Pyodide browser-host bundle when the notebook sets

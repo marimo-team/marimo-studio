@@ -138,7 +138,6 @@ class StudioOverview:
     """Replaceable view build state, one directory per view."""
     default_view: str | None
     default_host: str | None
-    hosts: tuple[str, ...]
     views: tuple[ViewOverview, ...]
     launch_requirements: tuple[str, ...]
 
@@ -146,6 +145,7 @@ class StudioOverview:
         sources = {
             name: {
                 "notebook": _text(source.notebook),
+                **({} if source.attach is None else {"attach": str(source.attach)}),
                 "delivery": source.delivery,
             }
             for name, source in self.sources.items()
@@ -163,7 +163,6 @@ class StudioOverview:
             "state_root": str(self.state_root),
             "default_view": self.default_view,
             "default_host": self.default_host,
-            "hosts": list(self.hosts),
             "views": [view.to_dict() for view in self.views],
             "launch_requirements": list(self.launch_requirements),
         }

@@ -52,9 +52,12 @@ in `editor` whether marimo's editor has it `open`, is `closed`, or is
 stream with the identity of its session. Studio's own streams attach with the
 kind `studio`, so another Studio on the host is not taken for an editor.
 
-`source.open` asks the notebook's host for `notebook.open`, which opens the
-editor in the author's browser. The host's answer holds an address with its
-access token, so `open_notebook` in `_upstream/port.py` returns nothing.
+`source.open` asks the notebook's host for `notebook.open`. marimo opens a browser
+on the machine it runs on, which is the author's for a host of this machine. A
+host the workspace names may run elsewhere, so `source.open` answers with its
+page, and the shell opens it. marimo's answer holds its access token and the name
+it has for itself. `editor_page` in `_upstream/configured.py` drops the token and
+puts the workspace's address of the host in place of a loopback one.
 
 `src/ui/Absence.tsx` says what a notebook lacks, in **Results** while it is open
 and otherwise over Preview. It offers **Open in marimo** for a `closed` editor.

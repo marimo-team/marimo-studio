@@ -16,7 +16,7 @@ from marimo_studio import _composition
 from marimo_studio._protocol import protocol
 from marimo_studio._serving import serving
 from marimo_studio._upstream.connection import start_upstream
-from marimo_studio._upstream.discovery import targets
+from marimo_studio._upstream.discovery import Locator
 from marimo_studio._upstream.port import Launch
 from marimo_studio.errors import ConfigurationError
 
@@ -77,7 +77,7 @@ async def test_a_page_without_capabilities_leaves_the_authors_host_alone(
         host,
         ids,
     ):
-        (target,) = await targets(env)
+        (target,) = (await Locator(environment=env).listing()).targets
         async with _composition.compose_host(
             course,
             Launch(MARIMO, environment=env),
@@ -103,8 +103,8 @@ async def test_a_page_without_capabilities_leaves_the_authors_host_alone(
         assert not (await host.notebook(ids[0])).messages(
             "runtime", protocol.RuntimeMessage
         )
-        assert list(await targets(env)) == [target]
-    assert not await targets(env)
+        assert list((await Locator(environment=env).listing()).targets) == [target]
+    assert not (await Locator(environment=env).listing()).targets
 
 
 async def test_a_page_reads_a_notebook_another_studio_serves(
@@ -120,13 +120,11 @@ async def test_a_page_reads_a_notebook_another_studio_serves(
     ) as inner:
         assert inner.record is not None
         inner.record.write()
-        host_id = inner.record.path.stem
-        (target,) = [item for item in await targets(env) if item.ref.host_id == host_id]
         async with _composition.compose_host(
             course,
             Launch(MARIMO, environment=env),
             serve=serving,
-            attach={"lab": target.ref},
+            attach={"lab": inner.attached[None]},
         ) as opened:
             origin = opened.views[0].origin
             async with httpx.AsyncClient(
@@ -152,7 +150,7 @@ async def test_author_selects_between_hosts_serving_the_same_file(
         start_upstream(notebook, Launch(MARIMO, environment=env)),
         start_upstream(notebook, Launch(MARIMO, environment=env)),
     ):
-        options = await targets(env)
+        options = (await Locator(environment=env).listing()).targets
         assert len(options) == 2
         with pytest.raises(
             ConfigurationError, match="2 running marimo hosts"
@@ -180,7 +178,7 @@ async def test_author_selects_between_hosts_serving_the_same_file(
                 assert (
                     await source_notebook(http, "lab")
                 ).id == selected.ref.notebook_id
-        assert set(await targets(env)) == set(options)
+        assert set((await Locator(environment=env).listing()).targets) == set(options)
 
 
 async def test_directory_host_exposes_distinct_notebooks_to_one_page(
@@ -215,7 +213,7 @@ async def test_directory_host_exposes_distinct_notebooks_to_one_page(
                 assert "runtime.run" in theory.operations
                 wrong = f"/results/sources/lab/api/marimo/v1/notebooks/{theory.id}"
                 assert (await http.get(f"{wrong}/events")).status_code == 404
-        assert len(await targets(env)) == 2
+        assert len((await Locator(environment=env).listing()).targets) == 2
 
 
 @asynccontextmanager

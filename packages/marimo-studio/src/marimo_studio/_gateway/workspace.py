@@ -145,7 +145,9 @@ class Sources:
 
     inspect: Callable[[], Awaitable[workspace.SourceList]]
     add: Callable[[workspace.AddSourceRequest, str], Awaitable[None]]
-    open: Callable[[workspace.OpenSourceRequest, str], Awaitable[None]]
+    open: Callable[
+        [workspace.OpenSourceRequest, str], Awaitable[workspace.OpenedSource]
+    ]
 
 
 class WorkspaceApi:
@@ -321,8 +323,7 @@ class WorkspaceApi:
                 requested = _decode(body, workspace.OpenSourceRequest)
 
                 async def show() -> _Answer:
-                    await self._sources.open(requested, etag)
-                    return _Answer(204, b"")
+                    return _json(200, await self._sources.open(requested, etag))
 
                 return show
             case "view.create":

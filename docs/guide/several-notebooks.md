@@ -99,15 +99,15 @@ uvx --with "marimo>=0.26.0" \
 ## Choose a running notebook {#running-notebooks}
 
 Studio uses the marimo that already has a notebook open, and starts one for each
-of the others. If two have it open, choose with `--attach`. This command lists
-what to write:
+of the others. If two have it open, choose with `--attach` and the `id` that marimo
+prints for the notebook:
 
 ```console
-uvx marimo-studio notebook list
+uvx marimo pair list
 ```
 
 ```console
-uvx marimo-studio open studio-coin-lab --attach lab=HOST_ID/NOTEBOOK_ID
+uvx marimo-studio open studio-coin-lab --attach lab=NOTEBOOK_ID
 ```
 
 A notebook outside the folder works too. **Add notebook** saves its name without

@@ -609,10 +609,11 @@ class FakeHost:
 
     async def open_notebook(
         self, notebook_id: protocol.NotebookId, key: RequestKey
-    ) -> None:
+    ) -> str:
         self._check()
         self._notebook(notebook_id)
         self.shown.append(notebook_id)
+        return f"http://localhost:2718/lab/?file={notebook_id}&access_token=secret"
 
     async def run(
         self,
@@ -658,6 +659,10 @@ class FakeHost:
     ) -> protocol.Run:
         async with self.events(notebook_id, kinds=("run",), run_id=run_id) as stream:
             return await follow(stream, run_id)
+
+    def connection(self) -> UpstreamHost:
+        """One connection to this host, which goes on once it closes."""
+        return cast("UpstreamHost", _Connection(self))
 
     async def aclose(self) -> None:
         if self._closed:
@@ -1484,3 +1489,13 @@ class FakeLocator:
         finally:
             self.released.append(notebook)
             self._change()
+
+
+class _Connection:
+    def __init__(self, host: FakeHost) -> None:
+        self._host = host
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._host, name)
+
+    async def aclose(self) -> None: ...

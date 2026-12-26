@@ -30,7 +30,8 @@ from marimo_studio._cli.targets import (
     resolve_workspace,
 )
 from marimo_studio._composition import create_notebook_runner
-from marimo_studio._upstream.port import Launch, NotebookRef
+from marimo_studio._host.notebooks import NotebookRef
+from marimo_studio._upstream.port import Launch
 from marimo_studio._views.validation.records import ValidationLevel
 from marimo_studio._views.validation.workspace import validate_workspace
 
@@ -89,7 +90,7 @@ def validate(
                 runtime_timeout=runtime_timeout,
                 run_notebook=(
                     create_notebook_runner(
-                        Launch(command, marimo_arguments), attach=attach
+                        Launch(command, marimo_arguments), path, attach=attach
                     )
                     if level == "runtime"
                     else None

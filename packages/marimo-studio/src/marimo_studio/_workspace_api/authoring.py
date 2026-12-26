@@ -18,6 +18,7 @@ from typing import TypeVar
 import anyio
 from msgspec import UnsetType
 
+from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._protocol import workspace
 from marimo_studio._providers.host.identity import DEFAULT_STARTER_ID
@@ -186,9 +187,12 @@ class Authoring:
             revision=workspace.Etag(written.revision),
         )
 
-    async def add_notebook(self, name: str, notebook: Path | None, etag: str) -> None:
+    async def add_notebook(
+        self, name: str, notebook: Path | NotebookRef | None, etag: str
+    ) -> None:
         """Give a running notebook the name `name` in the workspace's
-        configuration, beside its file when that is in the workspace's folder."""
+        configuration, beside its file in the workspace's folder or its
+        reference on a host the configuration names."""
         try:
             await run_provider_operation(
                 partial(

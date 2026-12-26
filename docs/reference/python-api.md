@@ -101,28 +101,28 @@ Reopen the workspace handle and retry.
 `settings` maps starter setting keys to `str` or `bool`. `marimo` is a sequence
 of command arguments, and `arguments` are appended to `marimo edit`.
 `runtime_timeout` is in seconds (`0 < x <= 300.0`). `attach` names a running
-notebook as `"HOST_ID/NOTEBOOK_ID"`, or takes a mapping from each
+notebook as `"NOTEBOOK_ID"`, or takes a mapping from each
 [notebook's name](configuration.md#other-notebooks) to one.
 
 ### `View`
 
-| Member                                                                                                   | Type / Returns            | Behavior                                                                                                         |
-| -------------------------------------------------------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `workspace`                                                                                              | `Workspace`               | Owning workspace                                                                                                 |
-| `name`                                                                                                   | `str`                     | View name                                                                                                        |
-| `catalog_generation`                                                                                     | `str`                     | Catalog generation captured by this handle                                                                       |
-| `generation`                                                                                             | `str \| None`             | View generation captured when the view existed, or `None`                                                        |
-| `await inspect()`                                                                                        | `ViewInspection`          | Source documents, diagnostics, build freshness, and publication hold                                             |
-| `await read(path)`                                                                                       | `ViewDocument`            | Reads one source document (`str` or `PurePosixPath`) with its `revision`                                         |
-| `await write(path, content, *, expected_revision)`                                                       | `ViewDocument`            | Replaces an editable document when `expected_revision` matches                                                   |
-| `await build(*, profile="development")`                                                                  | `ViewBuild`               | Builds and publishes the view for `"development"` or `"production"`                                              |
-| `await validate(*, level="static", runtime_timeout=60.0, attach=None, marimo=("marimo",), arguments=())` | `ValidationReport`        | Validates this view                                                                                              |
-| `await export(output, *, force=False, attach=None, marimo=("marimo",), arguments=(), progress=None)`     | `ExportResult`            | Exports the view to `output` (`Path`), matching `marimo-studio view export`. `attach` is `"HOST_ID/NOTEBOOK_ID"` |
-| `await hold_publication(*, owner, ttl=300.0)`                                                            | `PublicationHold`         | Holds the published revision until release or expiry (`0 < ttl <= 3600.0`)                                       |
-| `await release_publication(token)`                                                                       | `PublicationHold \| None` | Releases the matching hold, or returns `None` when none is active                                                |
-| `await make_default()`                                                                                   | `View`                    | Sets this view as the default and returns a handle on the updated catalog                                        |
-| `await rename(new_name)`                                                                                 | `View`                    | Renames the view and returns a handle for `new_name`                                                             |
-| `await remove()`                                                                                         | `ViewCatalog`             | Removes the view and returns the remaining catalog                                                               |
+| Member                                                                                                   | Type / Returns            | Behavior                                                                                                 |
+| -------------------------------------------------------------------------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `workspace`                                                                                              | `Workspace`               | Owning workspace                                                                                         |
+| `name`                                                                                                   | `str`                     | View name                                                                                                |
+| `catalog_generation`                                                                                     | `str`                     | Catalog generation captured by this handle                                                               |
+| `generation`                                                                                             | `str \| None`             | View generation captured when the view existed, or `None`                                                |
+| `await inspect()`                                                                                        | `ViewInspection`          | Source documents, diagnostics, build freshness, and publication hold                                     |
+| `await read(path)`                                                                                       | `ViewDocument`            | Reads one source document (`str` or `PurePosixPath`) with its `revision`                                 |
+| `await write(path, content, *, expected_revision)`                                                       | `ViewDocument`            | Replaces an editable document when `expected_revision` matches                                           |
+| `await build(*, profile="development")`                                                                  | `ViewBuild`               | Builds and publishes the view for `"development"` or `"production"`                                      |
+| `await validate(*, level="static", runtime_timeout=60.0, attach=None, marimo=("marimo",), arguments=())` | `ValidationReport`        | Validates this view                                                                                      |
+| `await export(output, *, force=False, attach=None, marimo=("marimo",), arguments=(), progress=None)`     | `ExportResult`            | Exports the view to `output` (`Path`), matching `marimo-studio view export`. `attach` is `"NOTEBOOK_ID"` |
+| `await hold_publication(*, owner, ttl=300.0)`                                                            | `PublicationHold`         | Holds the published revision until release or expiry (`0 < ttl <= 3600.0`)                               |
+| `await release_publication(token)`                                                                       | `PublicationHold \| None` | Releases the matching hold, or returns `None` when none is active                                        |
+| `await make_default()`                                                                                   | `View`                    | Sets this view as the default and returns a handle on the updated catalog                                |
+| `await rename(new_name)`                                                                                 | `View`                    | Renames the view and returns a handle for `new_name`                                                     |
+| `await remove()`                                                                                         | `ViewCatalog`             | Removes the view and returns the remaining catalog                                                       |
 
 **Errors:** `write()` raises `SourceConflictError` (`source-conflict`) when the
 file changed after `read()`. `make_default()`, `rename()`, `remove()`,
@@ -144,7 +144,7 @@ Every result record implements `to_dict()` for JSON serialization.
 
 | Record             | Fields                                                                                                                                                                                                                            |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `StudioOverview`   | `path`, `notebook`, `state`, `generation`, `config_path`, `config_source`, `title`, `sources`, `view_root`, `state_root`, `default_view`, `default_host`, `hosts`, `views`, `launch_requirements`                                 |
+| `StudioOverview`   | `path`, `notebook`, `state`, `generation`, `config_path`, `config_source`, `title`, `sources`, `view_root`, `state_root`, `default_view`, `default_host`, `views`, `launch_requirements`                                          |
 | `Starter`          | `id`, `title`, `summary`, `provider`, `documents`, `availability`, `format`, `icon`, `preview`, `homepage`, `requirement`, `settings`                                                                                             |
 | `ViewInspection`   | `view`, `provider`, `documents`, `diagnostics`, `freshness`, `build`, `root`, `generation`, `catalog_generation`, `project_revision`, `published_project_revision`, `latest_build`, `files`, `files_complete`, `publication_hold` |
 | `ViewDocument`     | `path`, `language`, `access`, `content`, `revision`                                                                                                                                                                               |

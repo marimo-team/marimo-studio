@@ -75,6 +75,7 @@ OWNER_DEPENDENCIES = {
         DELIVERY,
         NOTEBOOK,
         PROCESSES,
+        f"{HOST}.notebooks",
         f"{UPSTREAM}.port",
         VIEWS,
         WORKSPACE,
@@ -102,6 +103,7 @@ OWNER_DEPENDENCIES = {
     VIEWS: (
         ARTIFACTS,
         FILESYSTEM,
+        f"{HOST}.notebooks",
         f"{HOST}.values",
         f"{NOTEBOOK}.inspection",
         f"{NOTEBOOK}.records",
@@ -190,6 +192,7 @@ OWNER_DEPENDENCIES = {
     ),
     WORKSPACE_API: (
         PROTOCOL,
+        f"{HOST}.notebooks",
         ARTIFACTS,
         FILESYSTEM,
         PROCESSES,

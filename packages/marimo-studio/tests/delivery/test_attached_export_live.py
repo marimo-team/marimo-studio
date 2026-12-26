@@ -21,13 +21,16 @@ from marimo_export.wire import canonical_json_bytes
 
 from marimo_studio._composition import compose_host
 from marimo_studio._gateway.startup import OpenRun, Ran
+from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._protocol import protocol
 from marimo_studio._providers.builtin.typst import provider as typst
 from marimo_studio._serving import serving
 from marimo_studio._upstream.connection import start_upstream
-from marimo_studio._upstream.discovery import read_records
 from marimo_studio._upstream.marimo import MarimoHost
-from marimo_studio._upstream.port import FrameReader, Launch, NotebookRef
+from marimo_studio._upstream.port import (
+    FrameReader,
+    Launch,
+)
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 from marimo_studio.authoring import open_workspace
 from marimo_studio.errors import ExportError
@@ -99,11 +102,10 @@ async def running(
         notebook, Launch(KERNEL_MARIMO, environment=environment(state))
     ) as (host, (notebook_id,)):
         assert isinstance(host, MarimoHost)
-        ((record, _),) = read_records(state / "marimo" / "hosts-v1")
         book = Running(
             host,
             notebook,
-            NotebookRef(record.stem, notebook_id),
+            NotebookRef(notebook_id),
             environment(state),
         )
         if ran:

@@ -14,9 +14,10 @@ from marimo_studio._cli.environment import (
 )
 from marimo_studio._cli.print import echo, green, light_blue, red, yellow
 from marimo_studio._delivery.export import ExportResult
+from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._notebook.records import CellRun, InspectionResult
 from marimo_studio._protocol.workspace import NotebookSource, SourceItem
-from marimo_studio._upstream.port import NotebookRef, Target
+from marimo_studio._upstream.port import Target
 from marimo_studio._views.overview import StudioOverview
 from marimo_studio._views.records import (
     ViewCatalog,
@@ -239,16 +240,11 @@ def render_status(result: StudioOverview) -> None:
         echo(f"  {light_blue('config')}{source} {result.config_path}")
     echo(f"  {light_blue('views')} {result.view_root}")
     echo(f"  {light_blue('build state')} {result.state_root}")
-    if len(result.hosts) > 1:
-        hosts = ", ".join(
-            f"{host} (default)" if host == result.default_host else host
-            for host in result.hosts
-        )
-        echo(f"  {light_blue('hosts')} {hosts}")
-    elif result.default_host is not None:
+    if result.default_host is not None:
         echo(f"  {light_blue('host')} {result.default_host}")
     for name, source in result.sources.items():
-        echo(f"  {light_blue('notebook')} {name} {source.notebook or 'runs elsewhere'}")
+        place = source.reference or "runs elsewhere"
+        echo(f"  {light_blue('notebook')} {name} {place}")
     for view in result.views:
         suffix = " (default)" if view.default else ""
         echo(f"  {light_blue(view.name)}{suffix}\n    {view.path}")

@@ -28,12 +28,13 @@ from marimo_studio._composition import (
     notebook_results,
     running_notebooks,
 )
+from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._host.references import Reference
 from marimo_studio._notebook.inspection import inspect_notebook_result
 from marimo_studio._notebook.records import CellSelector, InspectionContext
 from marimo_studio._notebook.runtime_inspection import inspect_runtime
 from marimo_studio._protocol.workspace import NotebookSource, SourceItem
-from marimo_studio._upstream.port import Launch, NotebookRef
+from marimo_studio._upstream.port import Launch
 from marimo_studio.errors import ConfigurationError
 
 
@@ -101,7 +102,7 @@ def inspect(
         raise click.UsageError("--attach needs --runtime.")
     if any(name is not None for name in attach):
         raise click.UsageError(
-            "Pass the notebook as --target, and --attach HOST_ID/NOTEBOOK_ID."
+            "Pass the notebook as --target, and --attach NOTEBOOK_ID."
         )
     notebook_path = resolve_notebook(target)
     if not notebook_path.is_file():
@@ -121,7 +122,9 @@ def inspect(
                 limit=limit,
                 runtime_timeout=runtime_timeout,
                 run_notebook=create_notebook_runner(
-                    Launch(command, marimo_arguments), attach=attach
+                    Launch(command, marimo_arguments),
+                    notebook_path,
+                    attach=attach,
                 ),
             )
         )

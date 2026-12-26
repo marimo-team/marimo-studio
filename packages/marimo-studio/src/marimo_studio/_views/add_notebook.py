@@ -8,6 +8,7 @@ from typing import Any
 
 import tomlkit
 
+from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._workspace.config import load_studio, updated_studio_config_source
 from marimo_studio._workspace.config_snapshot import snapshot_workspace_config
 from marimo_studio._workspace.models import StudioWorkspace
@@ -24,7 +25,7 @@ from marimo_studio.errors import ConfigurationError, WorkspaceGenerationConflict
 def add_notebook(
     workspace: Path,
     name: str,
-    notebook: Path | None,
+    notebook: Path | NotebookRef | None,
     *,
     expected_catalog_generation: str,
     require_saved: RequireSaved | None = None,
@@ -32,8 +33,9 @@ def add_notebook(
     """Declare `[sources.NAME]` and return the updated workspace. Each view
     grants itself the notebook in its own `view.toml`.
 
-    The configuration names the file of a `notebook` below its folder. Any
-    other is one that `--attach` names each time the workspace opens.
+    The configuration names the file of a `notebook` below its folder, and one
+    on a host it gives an address. Any other is one that `--attach` names each
+    time the workspace opens.
     """
     studio = load_studio(workspace)
     if studio.catalog_generation != expected_catalog_generation:
@@ -43,7 +45,9 @@ def add_notebook(
         raise ConfigurationError(f"The workspace has a notebook named {name!r}.")
     root = studio.root.resolve()
     entry = tomlkit.table()
-    if notebook is not None and notebook.resolve().is_relative_to(root):
+    if isinstance(notebook, NotebookRef):
+        entry["attach"] = str(notebook)
+    elif notebook is not None and notebook.resolve().is_relative_to(root):
         entry["notebook"] = notebook.resolve().relative_to(root).as_posix()
 
     def declare(config: MutableMapping[str, Any]) -> None:

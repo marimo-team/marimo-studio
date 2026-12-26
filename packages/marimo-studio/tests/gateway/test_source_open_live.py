@@ -108,7 +108,7 @@ async def test_the_host_opens_a_notebook_without_results_and_keeps_its_token(
         answer = await shell.open()
         address = await written(opened)
 
-        assert (answer.status_code, answer.content) == (204, b"")
+        assert (answer.status_code, answer.json()) == (200, {"url": None})
         assert "small.py" in address and "access_token=" in address
         token = address.partition("access_token=")[2]
         assert (

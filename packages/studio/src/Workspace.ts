@@ -68,11 +68,14 @@ export interface Interface {
     readonly etag: State.Workspace["etag"];
     readonly request: typeof Api.AddSourceRequest.Type;
   }) => Effect.Effect<void, CommandError>;
-  /** Ask the host of the notebook of `name`, or of the default one for null, to open marimo's editor. */
+  /**
+   * Ask the host of the notebook of `name`, or of the default one for null, to
+   * open its editor. The page it answers with is the client's to open.
+   */
   readonly openSource: (input: {
     readonly etag: State.Workspace["etag"];
     readonly name: string | null;
-  }) => Effect.Effect<void, CommandError>;
+  }) => Effect.Effect<typeof Api.OpenedSource.Type, CommandError>;
   readonly providers: Effect.Effect<typeof Api.ProviderList.Type, CommandError>;
   readonly starters: Effect.Effect<typeof Api.StarterList.Type, CommandError>;
   /** Create a view against the workspace `etag` the author saw. */

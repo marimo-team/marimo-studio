@@ -10,6 +10,8 @@ from typing import Any, cast
 
 import pytest
 
+from marimo_studio._host.notebooks import HostAddress, NotebookRef
+from marimo_studio._views.add_notebook import add_notebook
 from marimo_studio._views.build import publish_view
 from marimo_studio._views.create import create_view
 from marimo_studio._views.default_view import set_default_view
@@ -433,3 +435,76 @@ def test_a_name_only_an_added_notebook_has_is_offered_with_its_prefix(
         "Name the notebook cell or define the variable, then update the view.",
         "Write value to read it from the notebook that has it.",
     ]
+
+
+HUB = '[hosts.hub]\nurl = "https://hub.example/api"\ntoken_env = "HUB_TOKEN"\n'
+
+
+def test_a_workspace_names_a_host_and_a_notebook_on_it(course: Path) -> None:
+    course.write_text(course.read_text() + f'attach = "hub/p:nb/1"\n{HUB}')
+
+    studio = load_studio(course)
+
+    assert studio.sources["lab"] == Source(None, attach=NotebookRef("p:nb/1", "hub"))
+    assert studio.hosts == {
+        "hub": HostAddress("https://hub.example/api", token_env="HUB_TOKEN")
+    }
+    assert overview(course).to_dict()["sources"] == {
+        "lab": {"notebook": None, "attach": "hub/p:nb/1", "delivery": "private"}
+    }
+
+
+def test_a_notebook_beside_its_views_names_a_host_too(notebook: Path) -> None:
+    add_source(
+        notebook,
+        '[tool.marimo-studio.sources.rates]\nattach = "hub/nb-1"\n'
+        '[tool.marimo-studio.hosts.hub]\nurl = "http://localhost:1/api"\n'
+        'token_env = "HUB_TOKEN"',
+    )
+
+    studio = load_studio(notebook)
+
+    assert studio.sources["rates"].reference == NotebookRef("nb-1", "hub")
+    assert tuple(studio.hosts) == ("hub",)
+
+
+def test_an_added_notebook_of_a_named_host_keeps_its_reference(course: Path) -> None:
+    course.write_text(course.read_text() + HUB)
+    studio = load_studio(course)
+
+    added = add_notebook(
+        course,
+        "coins",
+        NotebookRef("nb-1", "hub"),
+        expected_catalog_generation=studio.catalog_generation,
+    )
+
+    assert added.sources["coins"].attach == NotebookRef("nb-1", "hub")
+
+
+@pytest.mark.parametrize(
+    ("source", "host", "message"),
+    [
+        ('attach = "hub/nb"', "", r"Add a hosts\.hub table"),
+        ('attach = "nb"', HUB, "needs the name of its host, as HOST/nb"),
+        ("", "[hosts.Hub]\n", "Invalid host name 'Hub'"),
+        ("", '[hosts.hub]\nurl = "u"\n', r"token_env or hosts\.hub\.token_file"),
+        ("", HUB + 'token_file = "/t"\n', "either"),
+        ("", HUB + 'token = "secret"\n', r"Unsupported field hosts\.hub\.token"),
+        (
+            "",
+            '[hosts.hub]\nurl = "u"\ntoken_file = "token"\n',
+            "Keep the token outside the project's folder",
+        ),
+    ],
+)
+def test_bad_host_configuration(
+    course: Path, source: str, host: str, message: str
+) -> None:
+    course.write_text(f"{course.read_text()}{source}\n{host}")
+
+    with pytest.raises(ConfigurationError, match=message) as refused:
+        load_studio(course)
+
+    assert str(course) in str(refused.value)
+    assert "secret" not in str(refused.value)

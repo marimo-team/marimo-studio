@@ -10,7 +10,6 @@
 #
 # [tool.marimo-studio]
 # default = "explainer"
-# hosts = ["server", "snapshot"]
 # ///
 
 import marimo

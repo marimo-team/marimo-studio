@@ -41,7 +41,6 @@ def overview(target: str | Path) -> StudioOverview:
             state_root=catalog.state_root,
             default_view=None,
             default_host=None,
-            hosts=(),
             views=(),
             launch_requirements=resolve_launch_requirements(()),
         )
@@ -68,7 +67,6 @@ def overview(target: str | Path) -> StudioOverview:
         state_root=definition.state_root,
         default_view=definition.default_view,
         default_host=definition.default_host,
-        hosts=definition.hosts,
         views=views,
         launch_requirements=resolve_launch_requirements(
             view.provider for view in views

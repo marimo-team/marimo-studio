@@ -11,6 +11,7 @@ from typing import TypeAlias, TypeVar
 
 from marimo_studio._delivery.export import ExportResult
 from marimo_studio._delivery.progress import StaticExportProgress
+from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._notebook.inspection import inspect_notebook_result
 from marimo_studio._notebook.ports import RUNTIME_TIMEOUT
 from marimo_studio._notebook.records import (
@@ -20,7 +21,7 @@ from marimo_studio._notebook.records import (
 )
 from marimo_studio._notebook.runtime_inspection import inspect_runtime
 from marimo_studio._processes.cancellation import run_provider_operation
-from marimo_studio._upstream.port import Launch, NotebookRef
+from marimo_studio._upstream.port import Launch
 from marimo_studio._views.build import build_view
 from marimo_studio._views.catalog import starters
 from marimo_studio._views.create import create_view
@@ -103,8 +104,8 @@ __all__ = [
 
 
 Attach: TypeAlias = str | Mapping[str | None, str] | None
-"""The running notebook to read, as `HOST_ID/NOTEBOOK_ID`, or one for each
-notebook the workspace names, by its name."""
+"""The running notebook to read, by the ID `marimo pair list` prints, or one for
+each notebook the workspace names, by its name."""
 
 _Workspace = TypeVar("_Workspace", bound="Workspace")
 _View = TypeVar("_View", bound="View")
@@ -213,7 +214,7 @@ class Workspace:
         execution on a marimo host. A running host that serves the notebook
         answers with the results it has. Without results there, the cells run
         on a private copy of the notebook's folder. `attach` selects the running
-        notebook as `HOST_ID/NOTEBOOK_ID`. `marimo` starts a host when one is
+        notebook by its ID. `marimo` starts a host when one is
         needed, with `arguments` added to its `marimo edit`. Raises
         `ConfigurationError` for a workspace without a default notebook."""
         notebook = self.notebook
@@ -234,7 +235,7 @@ class Workspace:
                 limit=limit,
                 runtime_timeout=runtime_timeout,
                 run_notebook=create_notebook_runner(
-                    Launch(marimo, arguments), attach=_references(attach)
+                    Launch(marimo, arguments), self.path, attach=_references(attach)
                 ),
             )
         return await asyncio.to_thread(
@@ -373,7 +374,7 @@ class Workspace:
             from marimo_studio._composition import create_notebook_runner
 
             runner = create_notebook_runner(
-                Launch(marimo, arguments), attach=_references(attach)
+                Launch(marimo, arguments), self.path, attach=_references(attach)
             )
         return await validate_workspace(
             self.path,
@@ -568,7 +569,9 @@ class View:
             from marimo_studio._composition import create_notebook_runner
 
             runner = create_notebook_runner(
-                Launch(marimo, arguments), attach=_references(attach)
+                Launch(marimo, arguments),
+                self.workspace.path,
+                attach=_references(attach),
             )
         return await validate_workspace(
             self.workspace.path,

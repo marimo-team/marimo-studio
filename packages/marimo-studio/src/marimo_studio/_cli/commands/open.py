@@ -20,8 +20,9 @@ from marimo_studio._cli.options import (
 from marimo_studio._cli.output import echo_json, render_served
 from marimo_studio._cli.signals import until_signal
 from marimo_studio._composition import Assembly, Lacking, compose_host
+from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._serving import serving
-from marimo_studio._upstream.port import Launch, NotebookRef
+from marimo_studio._upstream.port import Launch
 from marimo_studio._workspace.locations import STUDIO_NAME
 
 
@@ -120,10 +121,14 @@ _LACKING: dict[Lacking, tuple[str, str]] = {
 """What `open` warns of a running notebook, by what its pages lack."""
 
 
-def _warn(lacking: Lacking, *, source: str | None) -> None:
+def _warn_lacking(lacking: Lacking, *, source: str | None) -> None:
     """Warn of a notebook that waits for the author to run it in marimo."""
     code, message = _LACKING[lacking]
     message += " Run it in marimo."
+    _warn(code, message, source=source)
+
+
+def _warn(code: str, message: str, *, source: str | None) -> None:
     if source is not None:
         message = f"{source}: {message}"
     if not diagnostics().emit(
@@ -156,16 +161,6 @@ async def _serve(
         elif output == "json":
             echo_json(_opened(assembly))
         else:
-            if (
-                None in assembly.attached
-                and None not in assembly.editors
-                and not assembly.controls
-            ):
-                click.echo(
-                    "Controls are read-only on the attached marimo host. "
-                    "Stop that host and rerun this command to let Studio start marimo.",
-                    err=True,
-                )
             render_served(
                 assembly.studio,
                 [(link.view, link.url) for link in assembly.views],
@@ -175,7 +170,9 @@ async def _serve(
                 record=None if record is None else record.path,
             )
         for source, lacking in assembly.lacking.items():
-            _warn(lacking, source=source)
+            _warn_lacking(lacking, source=source)
+        for source, limits in assembly.limits.items():
+            _warn("notebook-limited", limits, source=source)
         await interrupt.wait()
 
 

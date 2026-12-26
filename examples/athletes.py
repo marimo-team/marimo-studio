@@ -8,7 +8,6 @@
 # [tool.marimo-studio]
 # default = "overview"
 # host = "server"
-# hosts = ["server", "browser", "snapshot"]
 # ///
 
 import marimo

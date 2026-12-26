@@ -406,7 +406,7 @@ class MarimoHost:
 
     async def open_notebook(
         self, notebook_id: protocol.NotebookId, key: RequestKey
-    ) -> None:
+    ) -> str:
         path = operations.route_path(operations.NOTEBOOK_OPEN, notebook_id=notebook_id)
         async with self._response(
             "POST", path, params=[], headers=[("Idempotency-Key", key)]
@@ -416,6 +416,7 @@ class MarimoHost:
             raise problem_error(
                 response.status_code, response.headers.get("content-type"), body
             )
+        return msgspec.json.decode(body, type=protocol.OpenNotebookResponse).url
 
     async def run(
         self,

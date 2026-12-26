@@ -308,6 +308,10 @@ export const RunningNotebook = Schema.Struct({
   }),
   name: Schema.String,
   path: Schema.NullOr(Schema.String),
+  saved: Schema.Boolean.annotateKey({
+    description:
+      "Whether the workspace's configuration can name the notebook. Any other takes `--attach` each time the workspace opens.",
+  }),
 }).annotate({ identifier: "RunningNotebook" });
 
 export const NotebookSource = Schema.Struct({
@@ -324,6 +328,12 @@ export const NotebookSource = Schema.Struct({
   results: Schema.Literals(["none", "running", "live", "saved"]).annotateKey({
     description:
       "What the notebook has to show. `live` results come from its runtime, whose values pages can read. `saved` results come from an earlier runtime. `running` is a run of a notebook without live results, or one Studio started.",
+  }),
+  reason: Schema.NullOr(Schema.String).annotateKey({
+    description: "Why Studio does not read the notebook from the host the workspace names.",
+  }),
+  limits: Schema.NullOr(Schema.String).annotateKey({
+    description: "What pages cannot do with the notebook because of its host.",
   }),
   items: Schema.Array(SourceItem),
   views: Schema.Array(Schema.String),
@@ -359,6 +369,13 @@ export const OpenSourceRequest = Schema.Struct({
     description: "The notebook to open, by its name in the workspace. Null for the default.",
   }),
 }).annotate({ identifier: "OpenSourceRequest" });
+
+export const OpenedSource = Schema.Struct({
+  url: Schema.NullOr(Schema.String).annotateKey({
+    description:
+      "The editor's page for the client to open. Null when the host opened it in the author's browser.",
+  }),
+}).annotate({ identifier: "OpenedSource" });
 
 export const ViewList = Schema.Struct({ views: Schema.Array(View) }).annotate({
   identifier: "ViewList",
@@ -630,14 +647,14 @@ export const AddSource = HttpApiEndpoint.post("addSource", "/sources", {
 export const OpenSource = HttpApiEndpoint.post("openSource", "/sources/open", {
   headers: preconditioned("The workspace etag the author saw."),
   payload: OpenSourceRequest,
-  success: [HttpApiSchema.NoContent],
+  success: [OpenedSource.pipe(HttpApiSchema.status(200))],
   error: [...Mutation, WorkspaceChangedProblem],
 })
   .annotate(OpenApi.Identifier, "source.open")
   .annotate(OpenApi.Summary, "Show a notebook in marimo's editor")
   .annotate(
     OpenApi.Description,
-    "Asks the notebook's host for `notebook.open`, which opens the editor in the\nauthor's browser. A notebook that no host serves is a `conflict`.\n",
+    "Asks the notebook's host for `notebook.open`. marimo on this machine opens the\neditor in the author's browser. A host the workspace names may run elsewhere, so\nthe client opens the page it answers with, which carries no access token. A\nnotebook that no host serves is a `conflict`.\n",
   );
 
 export const ListViews = HttpApiEndpoint.get("listViews", "/views", {

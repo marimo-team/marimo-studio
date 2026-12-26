@@ -95,6 +95,30 @@ async def test_a_runtime_that_does_not_start_is_a_failed_outcome(
     assert await runs_of(fake, notebook_id) == []
 
 
+async def test_a_run_marimo_asks_about_says_where_to_answer(fake: FakeHost) -> None:
+    notebook_id = fake.add_notebook("report.py", ("load",))
+    fake.reject(
+        "runtime.start",
+        protocol.DecisionRequiredProblem(
+            decisions=(
+                protocol.Decision(
+                    id="environment",
+                    prompt="Which environment should run this notebook?",
+                    options=(protocol.DecisionOption(id="project", label="Project"),),
+                ),
+            )
+        ),
+    )
+
+    outcome = await OpenRun(fake, notebook_id).run()
+
+    assert outcome == Failed(
+        "marimo asks: Which environment should run this notebook? "
+        "Run the notebook in marimo's editor to answer."
+    )
+    assert await runs_of(fake, notebook_id) == []
+
+
 async def test_the_cells_run_once_a_slow_runtime_is_ready(fake: FakeHost) -> None:
     notebook_id = fake.add_notebook("report.py", ("load",))
     fake.start_slowly(notebook_id)

@@ -32,9 +32,9 @@ export const absence = (source: Source, subject = "This notebook"): string | nul
   }
   switch (source.status) {
     case "offline":
-      return `${subject} is not open in marimo.`;
+      return source.reason ?? `${subject} is not open in marimo.`;
     case "unavailable":
-      return "marimo did not answer.";
+      return source.reason ?? "marimo did not answer.";
     case "ambiguous":
       return "Several hosts serve this file. Reopen with --attach to choose one.";
     case "connected":
@@ -65,6 +65,8 @@ const useOpen = (workspace: State.Workspace, source: Source) => {
     setBusy(false);
     if (Exit.isFailure(result)) {
       setRefusal(describeCause(result.cause));
+    } else if (result.value.url !== null) {
+      window.open(result.value.url, "_blank", "noopener");
     }
   };
   return { busy, refusal, open };

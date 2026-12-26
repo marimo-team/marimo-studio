@@ -341,7 +341,7 @@ capabilities = ["values", "controls"]
             }
           },
         }),
-      editing ? [] : ["--attach", `forecast=${hostId}/${notebook.id}`],
+      editing ? [] : ["--attach", `forecast=${notebook.id}`],
       editing ? "studio" : "view",
     );
   } finally {

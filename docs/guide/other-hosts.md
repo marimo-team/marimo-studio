@@ -1,0 +1,104 @@
+---
+title: Use a notebook on another server
+description: Name a notebook server such as marimohub by its address and token, and show results of its notebooks in a view.
+---
+
+# Use a notebook on another server
+
+A view can show results of a notebook that runs on another server, such as
+[marimohub](https://github.com/marimo-team/marimohub), beside or in place of one
+on your machine. You need the address of the server's
+[host protocol](../concepts/host-protocol.md) API and a token. The notebook
+needs no file on your machine.
+
+## Name the server and the notebook
+
+Add the server under `hosts`, and give the notebook a name under `sources`. In a
+notebook's script header:
+
+```python
+# /// script
+# [tool.marimo-studio]
+# default = "dashboard"
+#
+# [tool.marimo-studio.hosts.hub]
+# url = "http://127.0.0.1:4200/api/host/v1"
+# token_file = "~/.config/hub/token"
+#
+# [tool.marimo-studio.sources.coins]
+# attach = "hub/proj-vy3520knwts9dkne:nb-ts5q3espzb61mewp"
+# ///
+```
+
+`pyproject.toml` takes the same tables, and a `studio.toml` takes them as
+`[hosts.hub]` and `[sources.coins]`.
+
+`attach` is the name of the server, a slash, and the server's ID of the
+notebook. **Add notebook** in Studio's **Results** lists the notebooks the token
+can read and writes the `sources` table for you. When the server has no notebook
+with the ID you wrote, `open` lists those it has.
+
+## Keep the token out of the project
+
+Studio reads the token from the file `token_file` names, or from the environment
+variable `token_env` names, each time it connects. Keep the file outside the
+project's folder. Studio refuses one inside it, so the token stays out of what
+you commit, export, or share. Pages never receive it.
+
+## Show its results
+
+Grant the notebook in `view.toml` and write its name in front of a result, as for
+[any other notebook](several-notebooks.md):
+
+```toml
+[sources.coins]
+capabilities = ["values"]
+```
+
+```html
+<span mo-value="coins:heads"></span> <marimo-cell name="coins:chart"></marimo-cell>
+```
+
+`open`, `validate`, `serve`, and `view export` then read the notebook where it
+runs. `serve` needs `delivery = "recorded"` for it, since a reader's private copy
+needs a file. `--attach coins=hub/NOTEBOOK_ID` reads another notebook under that
+name for one command.
+
+## Run it
+
+Run the notebook on its server, in its own editor. **Open in marimo**, in
+**Results** and over a preview without results, opens it in your browser when the
+server offers that. The server asks you to sign in as it always does. Pages show
+the results the notebook has, saved ones included, and follow it while it runs.
+Studio starts and runs nothing there.
+
+`attach` always reads the notebook whose ID it holds. When a server gives you a
+private copy to run, the copy is another notebook with an ID of its own, and
+your pages go on showing the original. To show the copy, put its ID in `attach`,
+or pass it for one command with `--attach`.
+
+## What pages can do there
+
+A page may do what its `view.toml` grants and the server allows the token. A
+server gives Studio no access as marimo's editor, so unless it offers calls for
+them, controls are read-only and files that outputs link to are missing. `open`
+says so once for each notebook, and **Results** shows it beside the notebook:
+
+```text
+coins: Pages cannot change controls or show files that outputs link to. The host offers Studio no operation for it and no access as marimo's editor.
+```
+
+To work with controls, open Studio
+[inside marimo's editor](work-in-studio.md#studio-inside-marimo-edit) on the server.
+
+## Addresses
+
+Studio reaches a server through
+[marimo-export](https://github.com/marimo-team/marimo-export), which accepts plain
+HTTP to `127.0.0.1`, `[::1]`, or `localhost`. Reach a server on another machine
+through a tunnel, such as `ssh -L 4200:127.0.0.1:3000 hub-server`, and name the
+local end in `url`.
+
+When a server refuses the token or does not answer, `open` stops with the reason,
+and **Results** shows the same one. Studio reads the token
+again on the next connection, so an updated token needs no other change.

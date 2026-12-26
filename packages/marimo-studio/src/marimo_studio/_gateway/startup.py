@@ -63,8 +63,7 @@ class OpenRun:
         try:
             outcome = await self._run()
         except Rejected as error:
-            detail = error.problem.detail
-            outcome = Failed(str(error) if not isinstance(detail, str) else detail)
+            outcome = Failed(_refusal(error))
         except HostError as error:
             outcome = Failed(str(error))
         finally:
@@ -100,6 +99,15 @@ class OpenRun:
             new_shared_key(),
         )
         return Ran(await self._upstream.follow_run(self._notebook_id, run.id))
+
+
+def _refusal(error: Rejected) -> str:
+    """Why marimo refused the run, and where to answer what it asks first."""
+    problem = error.problem
+    if isinstance(problem, protocol.DecisionRequiredProblem) and problem.decisions:
+        asked = " ".join(decision.prompt for decision in problem.decisions)
+        return f"marimo asks: {asked} Run the notebook in marimo's editor to answer."
+    return problem.detail if isinstance(problem.detail, str) else str(error)
 
 
 async def _ready(

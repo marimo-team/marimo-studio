@@ -80,6 +80,7 @@ from marimo_studio._host import operations
 from marimo_studio._host.capability import Receive, Scope, Send
 from marimo_studio._host.errors import Conflict
 from marimo_studio._host.grant import Grant
+from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._host.operations import API_BASE
 from marimo_studio._host.values import Values
 from marimo_studio._notebook.host_runner import HostNotebookRunner, Opened
@@ -100,10 +101,13 @@ from marimo_studio._renders.recorded import (
     rendered_media_types,
 )
 from marimo_studio._renders.service import Renders
-from marimo_studio._upstream.discovery import GATEWAY_NAME, listing, select, targets
+from marimo_studio._upstream.discovery import (
+    GATEWAY_NAME,
+    Locator,
+    select,
+)
 from marimo_studio._upstream.port import (
     Launch,
-    NotebookRef,
     PrivateCopy,
     SelectionError,
     Target,
@@ -180,7 +184,8 @@ class Assembly:
 
     `attached` names each notebook as `--attach` does, by source. `opened`
     holds Studio's run of each notebook it runs. `lacking` says what pages
-    miss from each notebook Studio reads and does not run. `editors` opens each
+    miss from each notebook Studio reads and does not run. `limits` says what
+    pages cannot do with a notebook because of its host. `editors` opens each
     notebook in the marimo editor of a host Studio started, which shares the
     views' session. `controls` reports whether pages read and send the default
     notebook's widget state.
@@ -194,6 +199,7 @@ class Assembly:
     views: tuple[ViewLink, ...] = ()
     opened: Mapping[str | None, OpenRun] = field(default_factory=dict)
     lacking: Mapping[str | None, Lacking] = field(default_factory=dict)
+    limits: Mapping[str | None, str] = field(default_factory=dict)
     editors: Mapping[str | None, str] = field(default_factory=dict)
     controls: bool = False
 
@@ -219,17 +225,17 @@ async def compose_host(
     on loopback ports the operating system picks. A folder without a
     `studio.toml` gets a host of its own and no views.
 
-    Each notebook the views read is the one `attach` names for its source, the
-    one a running host serves from its file, or its file on a host `launch`
-    starts. The host surface relays the default notebook's host, with every
-    operation the gateway serves and every value, on an origin of its own. The
-    gateway also serves each view from its current publication on an origin of
-    the view's own, which opens when the view appears and closes when it goes,
-    and the Studio shell and the workspace API on the Studio origin. Pages run
-    the notebooks of a workspace whose host is `browser` in a worker, and
-    Studio renders the others' results. A view without a publication is built
-    first, and a view whose build inputs change is built again while Studio
-    serves.
+    Each notebook the views read is the one `attach` or the configuration names
+    for its source, the one a running host serves from its file, or its file on
+    a host `launch` starts. The host surface relays the default notebook's
+    host, with every operation the gateway serves and every value, on an origin
+    of its own. The gateway also serves each view from its current publication
+    on an origin of the view's own, which opens when the view appears and closes
+    when it goes, and the Studio shell and the workspace API on the Studio
+    origin. Pages run the notebooks of a workspace whose host is `browser` in a
+    worker, and Studio renders the others' results. A view without a publication
+    is built first, and a view whose build inputs change is built again while
+    Studio serves.
 
     On a host Studio started, a notebook's cells run once while Studio serves,
     unless pages run it in the browser. On a host it found, the views show the
@@ -256,6 +262,7 @@ async def compose_host(
     if definition is None:
         definition = lone_notebook(path)
     require_sources(named, definition.sources)
+    launch = replace(launch, hosts=definition.hosts)
     async with AsyncExitStack() as stack:
         listener = token = None
         record = None
@@ -311,6 +318,11 @@ async def compose_host(
             served.views,
             notebooks.ran,
             await notebooks.lacking(),
+            {
+                name: limits
+                for name in opened
+                if (limits := notebooks.limits(definition, name)) is not None
+            },
             {
                 name: attachment.editor
                 for name, attachment in opened.items()
@@ -372,10 +384,16 @@ async def compose_attached(
         own = await stack.enter_async_context(
             attach_host(upstream, notebook_id, lens=True)
         )
+        definition = definition or lone_notebook(notebook)
         served = await _serve_workspace(
             stack,
-            definition or lone_notebook(notebook),
-            _Attached({}, None, here=(notebook, own), report=_to_stderr),
+            definition,
+            _Attached(
+                {},
+                Launch((), hosts=definition.hosts),
+                here=(notebook, own),
+                report=_to_stderr,
+            ),
             serve=serve,
             token=None,
             host=None,
@@ -387,9 +405,9 @@ async def compose_attached(
 class _Attached:
     """The notebooks of an open workspace, each held by its source.
 
-    `attach` names a running notebook for a source, and `launch` starts a
-    host for a file none serves, or is None where Studio starts nothing.
-    `here` is a notebook and the attachment to it that the caller holds.
+    `attach` names a running notebook for a source. `launch` reaches the hosts,
+    and starts one for a file none serves. `here`, in marimo's editor, is its
+    notebook and the attachment to it, and Studio then starts and runs nothing.
     `opened` fills as notebooks open, and `ran` with the runs Studio starts as
     it opens them.
     """
@@ -397,7 +415,7 @@ class _Attached:
     def __init__(
         self,
         attach: Mapping[str | None, NotebookRef],
-        launch: Launch | None,
+        launch: Launch,
         *,
         report: Callable[[str], None],
         here: tuple[Path, Attachment] | None = None,
@@ -406,7 +424,7 @@ class _Attached:
         self._launch = launch
         self._report = report
         self._here = here
-        self._files: dict[str | None, Path | None] = {}
+        self._references: dict[str | None, Path | NotebookRef | None] = {}
         self.opened: dict[str | None, Attachment] = {}
         self.ran: dict[str | None, OpenRun] = {}
 
@@ -417,24 +435,25 @@ class _Attached:
         """Attach to the notebook of source `name`, and run its cells on a host
         Studio starts for it."""
         source = studio.sources[name]
-        self._files[name] = source.notebook
+        self._references[name] = source.reference
         if self._here is not None and source.notebook == self._here[0]:
             self.opened[name] = self._here[1]
             yield self._here[1]
             return
-        reference = self._attach.get(name) or source.notebook
+        reference = self._attach.get(name) or source.reference
         if reference is None:
             raise _unnamed_notebook(name)
+        opening = attach_to if self._here is None else attach_running
         async with AsyncExitStack() as stack:
-            opening = partial(
-                attach_running if self._launch is None else attach_to,
-                reference,
-                self._launch or Launch(()),
-                file=source.notebook,
-                source=name,
-                lens=name is None,
+            attachment = await stack.enter_async_context(
+                opening(
+                    reference,
+                    self._launch,
+                    file=source.notebook,
+                    source=name,
+                    lens=name is None,
+                )
             )
-            attachment = await stack.enter_async_context(opening())
             if attachment is None:
                 raise ConfigurationError(
                     f"No running marimo host serves {reference}. Open it in marimo."
@@ -450,13 +469,26 @@ class _Attached:
             yield attachment
 
     @property
-    def environment(self) -> Mapping[str, str] | None:
-        """The environment whose discovery records Studio reads."""
-        return None if self._launch is None else self._launch.environment
+    def locator(self) -> Locator:
+        return Locator.of(self._launch)
 
     def name(self, source: str, reference: NotebookRef) -> None:
         """Read running notebook `reference` for a source added meanwhile."""
         self._attach[source] = reference
+
+    def limits(self, studio: StudioDefinition, name: str | None) -> str | None:
+        """What pages cannot do with the notebook of source `name` because of
+        the host Studio found it on, and what helps."""
+        held = self.opened.get(name)
+        if held is None or held.limits is None:
+            return None
+        source = studio.sources.get(name)
+        if source is None or source.notebook is None:
+            return held.limits
+        return (
+            f"{held.limits} Stop that host and reopen Studio, which then starts "
+            "marimo itself."
+        )
 
     def inputs(
         self, studio: StudioDefinition, views: Mapping[str, CatalogProject]
@@ -473,7 +505,11 @@ class _Attached:
                 )
             ran = self.ran.get(item.name)
             inputs.append(
-                replace(item, running=ran is not None and ran.outcome is None)
+                replace(
+                    item,
+                    running=ran is not None and ran.outcome is None,
+                    limits=self.limits(studio, item.name),
+                )
             )
         return inputs
 
@@ -495,7 +531,7 @@ class _Attached:
         """Refuse a source that names another notebook than the one it opened
         with, which needs a new start."""
         source = studio.sources.get(name)
-        if source is None or source.notebook != self._files[name]:
+        if source is None or source.reference != self._references[name]:
             raise ConfigurationError(
                 f"The configuration of {_named(name)} changed. Reopen the workspace."
             )
@@ -522,7 +558,7 @@ class _Attached:
 def _unnamed_notebook(source: str | None) -> ConfigurationError:
     return ConfigurationError(
         f"{source} names no notebook file. Pass --attach "
-        f"{source}=HOST_ID/NOTEBOOK_ID with one `marimo-studio notebook list` shows."
+        f"{source}=NOTEBOOK_ID with one `marimo pair list` prints."
     )
 
 
@@ -536,7 +572,7 @@ def require_sources(
         names = ", ".join(sorted(item for item in sources if item is not None))
         raise ConfigurationError(
             f"--attach needs the name of the notebook it stands for, such as "
-            f"{names.partition(',')[0]}=HOST_ID/NOTEBOOK_ID. The workspace names: "
+            f"{names.partition(',')[0]}=NOTEBOOK_ID. The workspace names: "
             f"{names}."
             if name is None
             else f"--attach names {name!r}, and the workspace has no notebook of "
@@ -673,31 +709,40 @@ async def _serve_workspace(
         views = {} if studio is None else studio.views
         return await inspect_sources(
             attached.inputs(studio or definition, views),
-            attached.environment,
+            attached.locator,
+            definition.root.resolve(),
             snippets=await anyio.to_thread.run_sync(snippet_records, views),
         )
 
     async def add(request: workspace.AddSourceRequest, etag: str) -> None:
         try:
             reference = NotebookRef.parse(request.attach)
-            chosen = select(await listing(attached.environment, [reference]), reference)
+            locator = attached.locator
+            chosen = select(await locator.listing([reference]), reference)
         except (ValueError, SelectionError) as error:
             raise Conflict(
                 "This notebook stopped running. Refresh the list."
             ) from error
         assert chosen is not None
         with anyio.CancelScope(shield=True):
-            await authoring.add_notebook(request.name, chosen.path, etag)
+            await authoring.add_notebook(
+                request.name,
+                chosen.path if reference.host is None else reference,
+                etag,
+            )
             attached.name(request.name, reference)
 
-    async def show(request: workspace.OpenSourceRequest, etag: str) -> None:
+    async def show(
+        request: workspace.OpenSourceRequest, etag: str
+    ) -> workspace.OpenedSource:
         current = authoring.read_workspace()
         if current.etag != etag:
             raise StaleWorkspace("The workspace changed.", current)
         for source in attached.inputs(development.studio or definition, {}):
             if source.name == request.name:
-                await open_source(source, attached.environment)
-                return
+                return workspace.OpenedSource(
+                    url=await open_source(source, attached.locator)
+                )
         raise Conflict(f"The workspace has no notebook named {request.name}.")
 
     listeners = await stack.enter_async_context(
@@ -788,13 +833,17 @@ async def _check_running(
 
 
 def create_notebook_runner(
-    launch: Launch, *, attach: Mapping[str | None, NotebookRef] | None = None
+    launch: Launch,
+    workspace: Path,
+    *,
+    attach: Mapping[str | None, NotebookRef] | None = None,
 ) -> LiveNotebookRunner:
     """The runner that reads a notebook's results on a marimo host.
 
     A running host's notebook whose cells ran in its live runtime is read as
-    it is, and Studio runs nothing there. `attach` names that notebook by
-    source, and one without such results is refused. A source without a file
+    it is, and Studio runs nothing there. `attach`, or the configuration at
+    `workspace`, names that notebook by source, and one without such results is
+    refused. A source without a file
     needs one. Otherwise, the cells run once on a host `launch` starts: on a
     private copy of the folder beside a running host, whose files are its own,
     and otherwise in place, where the notebook's relative paths and project
@@ -806,13 +855,18 @@ def create_notebook_runner(
     async def connect(
         notebook: Path | None, source: str | None
     ) -> AsyncGenerator[Opened]:
-        reference = (attach or {}).get(source)
+        studio = await anyio.to_thread.run_sync(discover_studio_definition, workspace)
+        configured = None if studio is None else studio.sources.get(source)
+        reaching = replace(launch, hosts={} if studio is None else studio.hosts)
+        reference = (attach or {}).get(source) or (
+            None if configured is None else configured.attach
+        )
         found = reference or notebook
         if found is None:
             raise _unnamed_notebook(source)
         async with AsyncExitStack() as stack:
             running = await stack.enter_async_context(
-                attach_running(found, launch, file=notebook, source=source)
+                attach_running(found, reaching, file=notebook, source=source)
             )
             if running is not None:
                 assert running.notebook is not None
@@ -990,6 +1044,7 @@ async def compose_readers(
             "and serve the folder from a static file server."
         )
     references = _references(studio, studio.views, attach or {})
+    launch = replace(launch, hosts=studio.hosts)
     copied: dict[str | None, Path] = {}
     for name, reference in references.items():
         if isinstance(reference, Path):
@@ -1124,15 +1179,9 @@ def require_saved(notebook: Path) -> None:
 
 
 async def running_notebooks() -> tuple[Target, ...]:
-    """The notebooks `--attach` can name. One that Studio relays is listed by
-    the host that runs it, and by Studio only when that host is not."""
-    found = await targets()
-    running = {target.ref.notebook_id for target in found if not target.relayed}
-    return tuple(
-        target
-        for target in found
-        if not target.relayed or target.ref.notebook_id not in running
-    )
+    """The notebooks `--attach` can name."""
+    listed = await Locator().listing()
+    return tuple(target for target in listed.targets if not target.relayed)
 
 
 async def notebook_results(
@@ -1147,6 +1196,8 @@ async def notebook_results(
     views = await anyio.to_thread.run_sync(discover_views, definition.locations)
     return await inspect_sources(
         _inputs(definition, views, attach),
+        Locator(hosts=definition.hosts),
+        definition.root.resolve(),
         snippets=await anyio.to_thread.run_sync(snippet_records, views),
     )
 
@@ -1159,7 +1210,7 @@ def _inputs(
     return [
         Input(
             name,
-            attach.get(name) or source.notebook,
+            attach.get(name) or source.reference,
             source.notebook,
             tuple(view for view, project in views.items() if name in project.sources),
         )
@@ -1187,7 +1238,7 @@ def _references(
         for name in studio.view(view).sources:
             if studio.runs_in_browser(name):
                 continue
-            reference = attach.get(name) or studio.sources[name].notebook
+            reference = attach.get(name) or studio.sources[name].reference
             if reference is None:
                 raise _unnamed_notebook(name)
             references[name] = reference
@@ -1386,6 +1437,7 @@ async def export_views(
         )
     views = tuple(studio.views) if view is None else (studio.view(view).name,)
     references = _references(studio, views, attach or {})
+    launch = replace(launch, hosts=studio.hosts)
     folder = await anyio.to_thread.run_sync(
         partial(destination, output, studio, force=force)
     )
