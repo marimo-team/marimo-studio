@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeAlias
 
 from marimo_studio._host.grant import Grant
+from marimo_studio._host.keys import RequestKey
 from marimo_studio._host.operations import Operation
 from marimo_studio._protocol import protocol
 from marimo_studio._protocol.routes import Route
@@ -63,8 +64,14 @@ async def read_body(receive: Receive, *, limit: int) -> bytes:
 
 class Shown(Protocol):
     """The controls and widget models a caller's page shows of the notebook it
-    addresses. A handler reports each answer that shows some before it sends
-    the answer."""
+    addresses. A handler asks `admit` before it sends a request to them, and
+    reports each answer that shows some before it sends the answer."""
+
+    async def admit(self, request: protocol.WidgetRequest, key: RequestKey) -> None:
+        """Raise `Forbidden` unless the page shows each control and model that
+        `request` acts on. The page then hears the result of a function call
+        it sends under `key`."""
+        ...
 
     def value(
         self,

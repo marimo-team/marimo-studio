@@ -2,8 +2,8 @@
 
 The gateway has already authorized each route's operation for the caller's
 surface. The send handler parses the `Idempotency-Key` and the strict request
-body, and both handlers answer with the channel's records. A read answers the
-widgets the caller's page shows.
+body, and both handlers answer with the channel's records. A send reaches, and
+a read answers, only the widgets the caller's page shows.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def routes(channel: WidgetChannel) -> Mapping[Route, Handler]:
     """The handlers of the send and read routes, served by `channel`."""
 
     async def send_request(
-        _caller: Caller, scope: Scope, receive: Receive, send: Send
+        caller: Caller, scope: Scope, receive: Receive, send: Send
     ) -> None:
         notebook_id = protocol.NotebookId(scope["path_params"]["notebook_id"])
         key = header(scope, b"idempotency-key")
@@ -60,6 +60,7 @@ def routes(channel: WidgetChannel) -> Mapping[Route, Handler]:
         ids = query.get("runtime_id", [])
         if len(ids) > 1 or ids == [""]:
             raise Invalid("Supply one nonempty runtime_id.")
+        await caller.shown.admit(request, RequestKey(key))
         runtime = await channel.send(
             notebook_id,
             request,

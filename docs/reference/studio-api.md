@@ -194,9 +194,10 @@ Content-Type: application/json
 `{ runtime_id, values, models }`, the recoverable state a renderer reads on
 mount and after every stream `reset`. Live widget notifications arrive on the
 notebook event stream as `custom` events of type `studio.widget-message`
-for clients permitted either widget operation. A view's read and messages
-cover the controls and widget models its page shows, and a view with `edit` or
-`execute` gets all of them. The runtime opens a widget model before the output
+for clients permitted either widget operation. A view reads, hears about, and
+sends to the controls and widget models its page shows, and a send to another
+one answers `403`. The result of a function call reaches the view that made
+it. A view with `edit` or `execute` reaches all of them. The runtime opens a widget model before the output
 that shows it, so read the state again when an output, or another model's
 state, names a model you do not hold.
 

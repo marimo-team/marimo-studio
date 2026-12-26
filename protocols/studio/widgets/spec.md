@@ -130,6 +130,11 @@ controls without permission to edit or run code. A host answers
 `403 forbidden` to one the notebook does not permit for this client. Widget
 messages reach the clients the notebook permits either operation.
 
+Studio serves each view the controls and widget models its page shows. A send
+to another one answers `403 forbidden`, the state leaves it out, and its
+messages, and the results of functions another view called, stay off the
+view's stream.
+
 ## No runtime
 
 Widget state belongs to a runtime. When the notebook has no runtime, or its

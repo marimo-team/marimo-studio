@@ -279,6 +279,12 @@ id, and `Results.widgets` says which ones it shows:
   belong to a cell the page does not show or to Studio's own scratch run
 - the models that a shown model names in its state as `anywidget:<id>` or
   `IPY_MODEL_<id>`
+- those in the result of a function the view called on one of these controls,
+  such as what `mo.lazy` loads or the next page of a table
+
+A cell that runs again keeps what it last showed until the run completes. The
+host drops the cell's output when the run starts, while the page still shows
+it and a reader may be dragging a control in it.
 
 `_host/rendered.py` finds the controls and models marimo's renderer mounts for
 a medium, by the media types, elements, and attributes it reads, down to the
@@ -286,10 +292,17 @@ controls `mo.ui.array` nests as HTML inside JSON inside an attribute. Text that
 only quotes a control's markup mounts none.
 
 `Results` follows the outputs on the stream. `Answered` in `protocol/shown.py`
-holds what the answers to one surface's requests showed, which each handler
-reports to the `shown` of its `Caller`. The relay passes a widget message about
-a shown widget, and the widget read answers their state. An export asks the
-same `Shown` for the widget models it records.
+holds what one surface's pages still show that a read of the notebook does not
+hold: what each cell last showed, and what answers to the surface's requests
+showed, which each handler reports to the `shown` of its `Caller`.
+
+One rule then covers every route. The relay passes a widget message about a
+shown widget, the widget read answers their state, and `Shown.admit` refuses a
+send to any other with `403`, before it reaches the kernel. A model update may
+name only shown models, since a name in a shown model's state would count as
+showing the model it names. The result of a function call reaches the view
+that made the call. An export asks the same `Shown` for the widget models it
+records.
 
 ## Experimental features and capabilities
 
@@ -346,16 +359,16 @@ cells run.
 
 ## Tests
 
-| Invariant                                         | Test in `packages/marimo-studio/tests/gateway/`                                       |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Admission, origins, and session cookies           | `test_auth.py`, `test_origin.py`, `test_origins.py`, `test_views.py`                  |
-| View origins follow views and close on shutdown   | `test_workspace.py`, `../cli/test_open.py` (live profile)                             |
-| The editor's origin: tokens and relative links    | `test_mounted.py`, `../marimo_server/test_dock.py`                                    |
-| `501` before `403`, words to operations           | `test_grants.py`, `../host/test_host_domain.py`                                       |
-| Relay decisions and kept cursors                  | `test_frames.py`, `test_gateway.py`                                                   |
-| A page receives only the content its grant names  | `test_disclosure.py`, `test_disclosure_cases.py`, `test_disclosure_properties.py`     |
-| A page reaches every widget it shows and no other | `test_widgets.py`, `test_widgets_live.py`, `test_lens.py`, `../host/test_rendered.py` |
-| Problem mapping                                   | `test_problems.py`                                                                    |
-| Record privacy                                    | `test_record.py`                                                                      |
-| Open run                                          | `test_startup.py`, `../test_attach.py`                                                |
-| Shutdown releases everything                      | `../cli/test_open.py`                                                                 |
+| Invariant                                         | Test in `packages/marimo-studio/tests/gateway/`                                                                                     |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Admission, origins, and session cookies           | `test_auth.py`, `test_origin.py`, `test_origins.py`, `test_views.py`                                                                |
+| View origins follow views and close on shutdown   | `test_workspace.py`, `../cli/test_open.py` (live profile)                                                                           |
+| The editor's origin: tokens and relative links    | `test_mounted.py`, `../marimo_server/test_dock.py`                                                                                  |
+| `501` before `403`, words to operations           | `test_grants.py`, `../host/test_host_domain.py`                                                                                     |
+| Relay decisions and kept cursors                  | `test_frames.py`, `test_gateway.py`                                                                                                 |
+| A page receives only the content its grant names  | `test_disclosure.py`, `test_disclosure_cases.py`, `test_disclosure_properties.py`                                                   |
+| A page reaches every widget it shows and no other | `test_widget_scope_live.py`, `test_shown.py`, `test_widgets.py`, `test_widgets_live.py`, `test_lens.py`, `../host/test_rendered.py` |
+| Problem mapping                                   | `test_problems.py`                                                                                                                  |
+| Record privacy                                    | `test_record.py`                                                                                                                    |
+| Open run                                          | `test_startup.py`, `../test_attach.py`                                                                                              |
+| Shutdown releases everything                      | `../cli/test_open.py`                                                                                                               |

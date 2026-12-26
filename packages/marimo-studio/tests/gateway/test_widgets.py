@@ -38,7 +38,7 @@ from marimo_studio._gateway.app import Gateway, ViewSite
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._host.capability import Capability
 from marimo_studio._host.grant import Grant, ViewCapability
-from marimo_studio._host.keys import new_key
+from marimo_studio._host.keys import new_key, new_shared_key
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Frame, FrameReader
 from marimo_studio._views.build import publish_view
@@ -515,6 +515,98 @@ async def test_a_view_reads_the_controls_its_page_mounts_for_an_output(
     state = msgspec.json.decode(read.content, type=protocol.WidgetState)
     assert state.values == values
     assert [model["model_id"] for model in state.models] == models
+
+
+def model_update(model: str, **state: object) -> dict[str, object]:
+    message = {"kind": "update", "state": state, "buffer_paths": []}
+    return {"kind": "model", "model_id": model, "message": message, "buffers": []}
+
+
+def call(control: str) -> dict[str, object]:
+    return {"kind": "invoke", "namespace": control, "name": "search", "args": {}}
+
+
+@pytest.mark.parametrize(
+    "request_body",
+    [
+        {"kind": "set_values", "values": {"Hid-0": 5}},
+        {"kind": "set_values", "values": {"Xref-0": 5, "Hid-0": 5}},
+        model_update("m-hidden", count=5),
+        model_update("m-1", child="anywidget:m-hidden"),
+        call("Hid-0"),
+    ],
+    ids=["value", "one of two", "model", "a model it names", "function"],
+)
+async def test_a_view_reaches_no_control_it_does_not_show(
+    setup: Setup,
+    views: dict[str, ArtifactLease],
+    tmp_path: Path,
+    request_body: dict[str, object],
+) -> None:
+    async with browser(gateway_for(setup, views, tmp_path)) as http:
+        response = await http.post(
+            setup.path("controls", send=True),
+            json=request_body,
+            headers={**PAGE, "Idempotency-Key": new_key()},
+        )
+
+    assert isinstance(problem_of(response), protocol.ForbiddenProblem)
+    assert setup.channel.sent == []
+
+
+async def up_to(stream: AsyncIterator[Frame], last: Frame) -> AsyncIterator[Frame]:
+    async for frame in stream:
+        yield frame
+        if frame.id == last.id:
+            return
+
+
+async def test_the_result_of_a_call_reaches_the_view_that_made_it(
+    setup: Setup, views: dict[str, ArtifactLease], tmp_path: Path
+) -> None:
+    def path(view: str) -> str:
+        return f"/{view}{API}/notebooks/{setup.notebook_id}/events"
+
+    def returned(key: str) -> bytes:
+        result = {
+            "op": "function-call-result",
+            "function_call_id": key,
+            "return_value": {"html": control("Lazy-0")},
+        }
+        return msgspec.json.encode({"marimo": result})
+
+    gateway = gateway_for(setup, views, tmp_path)
+    with anyio.fail_after(5):
+        async with (
+            browser(gateway) as http,
+            browser(gateway, "plain") as other,
+            http.stream("GET", path("controls"), headers=PAGE) as mine,
+            other.stream("GET", path("plain"), headers=PAGE) as theirs,
+        ):
+            heard, unheard = frames(mine), frames(theirs)
+            await until_ready(heard)
+            await until_ready(unheard)
+            key = new_shared_key()
+            move = {"kind": "set_values", "values": {"Lazy-0": 5}}
+
+            async def post(body: Mapping[str, object], key: str) -> httpx.Response:
+                return await http.post(
+                    setup.path("controls", send=True),
+                    json=body,
+                    headers={**PAGE, "Idempotency-Key": key},
+                )
+
+            assert (await post(move, new_key())).status_code == 403
+            assert (await post(call("Xref-0"), key)).status_code == 202
+            setup.fake.publish(setup.notebook_id, "marimo", returned(new_shared_key()))
+            own = setup.fake.publish(setup.notebook_id, "marimo", returned(key))
+            marker = setup.fake.publish(setup.notebook_id, "document", MARKER)
+            for stream, last, results in ((heard, own, 1), (unheard, marker, 0)):
+                seen = [frame async for frame in up_to(stream, last)]
+                assert [f.event for f in seen].count("custom") == results
+
+            # The page shows what the function returned.
+            assert (await post(move, new_key())).status_code == 202
 
 
 class DisplayedControl(FakeValueReader):

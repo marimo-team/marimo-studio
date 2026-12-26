@@ -93,7 +93,8 @@ marimo's widget notifications into `studio.widget-message` custom
 events, one for one. The gateway decides
 [which widgets a page shows](gateway.md#what-a-page-shows). A handler whose
 answer shows a page widgets, such as a value or the Lens dock, reports it to
-`Caller.shown`, and the read route cuts its answer by it.
+`Caller.shown`. The send route asks it to admit each request, and the read
+route cuts its answer by it.
 
 ## Lens
 

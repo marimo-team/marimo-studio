@@ -42,7 +42,7 @@ holds.
 | Capability | The page may                                              | Host protocol operations                                                             |
 | ---------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `values`   | Read declared values and render them as outputs           | `studio.value.read` (and media handles)                                              |
-| `controls` | Update interactive controls and widgets                   | `studio.widget.send`                                                                 |
+| `controls` | Update the controls and widgets the page shows            | `studio.widget.send`                                                                 |
 | `run`      | Run cells, interrupt or cancel runs, and answer `input()` | `runtime.start`, `runtime.run`, `runtime.interrupt`, `runtime.cancel`, `input.reply` |
 | `edit`     | Edit and save notebook cells                              | `notebook.edit`, `notebook.save`                                                     |
 | `execute`  | Execute Python code outside notebook cells                | `runtime.execute` (also permits `runtime.interrupt` and `runtime.cancel`)            |
@@ -74,17 +74,17 @@ the document order, the runtime, runs, executions, and each variable's name
 and revision. Content reaches the page only as the grant names it, on the
 stream and in the answers to the page's own requests:
 
-| Content                                                        | Reaches the page                                                                                                                             |
-| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| A cell's output, console, `input()` prompts, and error message | When a `<marimo-cell>` host on the page names the cell, `cells` in `view.toml` lists it, or a host on the page picks its cell at runtime     |
-| Cell source, and tracebacks in errors and consoles             | With `code`                                                                                                                                  |
-| Variable values                                                | Through `values`, for the values the view declares. Variable records carry no preview or type                                                |
-| Scratch runs and their results                                 | Never                                                                                                                                        |
-| A control's value, its widget model, and messages to it        | When the page shows the control in the output of a cell, in a value it displays, or in the Lens dock. The models a widget holds come with it |
-| Custom events, such as an agent's messages                     | Never                                                                                                                                        |
-| Other events marimo publishes, such as editor settings         | Never                                                                                                                                        |
-| The notebook's path, app settings, and the project's directory | Never                                                                                                                                        |
-| Why a run or the notebook's runtime failed as a whole          | Never                                                                                                                                        |
+| Content                                                        | Reaches the page                                                                                                                                                                                                  |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A cell's output, console, `input()` prompts, and error message | When a `<marimo-cell>` host on the page names the cell, `cells` in `view.toml` lists it, or a host on the page picks its cell at runtime                                                                          |
+| Cell source, and tracebacks in errors and consoles             | With `code`                                                                                                                                                                                                       |
+| Variable values                                                | Through `values`, for the values the view declares. Variable records carry no preview or type                                                                                                                     |
+| Scratch runs and their results                                 | Never                                                                                                                                                                                                             |
+| A control's value, its widget model, and messages to it        | When the page shows the control in the output of a cell, in a value it displays, or in the Lens dock. The models a widget holds come with it. With `controls`, the page can change what it shows and nothing else |
+| Custom events, such as an agent's messages                     | Never                                                                                                                                                                                                             |
+| Other events marimo publishes, such as editor settings         | Never                                                                                                                                                                                                             |
+| The notebook's path, app settings, and the project's directory | Never                                                                                                                                                                                                             |
+| Why a run or the notebook's runtime failed as a whole          | Never                                                                                                                                                                                                             |
 
 List the cells your scripts read in `cells` when no `<marimo-cell>` shows
 them. For example, a page that draws its own chart from the output of
@@ -111,6 +111,15 @@ A page still sees the notebook's cell names, variable names, which cells
 each cell depends on, the marimo version, and the kind and name of other
 clients attached to the notebook. Keep a notebook whose names alone are
 private out of the pages you publish.
+
+::: warning Print a reader's text as text
+marimo writes a control into a cell's output as HTML. Text that a cell prints as
+HTML can hold the same tag and name any control of the notebook, and the page
+then reads that control, and changes it with `controls`. So print what a reader
+typed as text, with `mo.plain_text(name.value)`, or with
+`html.escape(name.value)` inside `mo.md`. `mo.md(name.value)`,
+`mo.Html(name.value)`, and the contents of `mo.accordion` print it as HTML.
+:::
 
 When a cell the page shows fails, the page shows the exception's name and
 message, and its traceback only with `code`. The author reads the full

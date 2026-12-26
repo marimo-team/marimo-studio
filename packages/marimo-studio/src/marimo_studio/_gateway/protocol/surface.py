@@ -10,16 +10,22 @@ the same routing, authorization, forwarding, and relay with their own
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection, Iterable
 from dataclasses import dataclass, field
 
 from marimo_studio._gateway.protocol import frames
 from marimo_studio._gateway.protocol.disclosure import SEEDED, Results
 from marimo_studio._gateway.protocol.frames import OwnAttachments
 from marimo_studio._gateway.protocol.grants import WIDGETS, Access
-from marimo_studio._gateway.protocol.shown import Answered, Mounted
+from marimo_studio._gateway.protocol.shown import (
+    Answered,
+    Call,
+    Mounted,
+    references,
+)
 from marimo_studio._host.capability import Caller
-from marimo_studio._host.errors import Unreachable
+from marimo_studio._host.errors import Forbidden, Unreachable
+from marimo_studio._host.keys import RequestKey
 from marimo_studio._host.rendered import widgets_of
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Frame, UpstreamHost
@@ -147,6 +153,27 @@ class ShownWidgets:
             else widgets_of(media.mimetype, media.data).models
         )
 
+    async def admit(self, request: protocol.WidgetRequest, key: RequestKey) -> None:
+        grant = self.surface.access.grant
+        if grant.whole:
+            return
+        results = await self.surface.results(self.host, self.notebook_id)
+        controls = results.shown(grant)
+        if isinstance(request, protocol.InvokeFunction):
+            _require("control", (request.namespace,), controls)
+            self.surface.answered.call(
+                key,
+                Call(request.namespace, request.name, controls[request.namespace]),
+            )
+        elif isinstance(request, protocol.SetValues):
+            _require("control", request.values, controls)
+        else:
+            models = results.widgets(grant).models
+            _require("widget", (request.model_id,), models)
+            if isinstance(request.message, protocol.ModelUpdate):
+                # A model a page names in a state it writes would count as shown.
+                _require("widget", references(request.message.state), models)
+
     async def state(self, state: protocol.WidgetState) -> protocol.WidgetState:
         grant = self.surface.access.grant
         if grant.whole:
@@ -179,3 +206,10 @@ class ShownWidgets:
                 named.append((model, body))
         kept = answered.within(models)
         return tuple(body for model, body in named if model in kept)
+
+
+def _require(kind: str, ids: Iterable[str], shown: Collection[str]) -> None:
+    """Raise `Forbidden` for the first of `ids` that is not in `shown`."""
+    for name in ids:
+        if name not in shown:
+            raise Forbidden(f"This view does not show the {kind} {name}")

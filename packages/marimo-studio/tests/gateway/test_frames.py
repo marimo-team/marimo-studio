@@ -10,6 +10,7 @@ from hypothesis.stateful import RuleBasedStateMachine, precondition, rule
 from marimo_studio._gateway.protocol.disclosure import Results
 from marimo_studio._gateway.protocol.frames import OwnAttachments, relay
 from marimo_studio._gateway.protocol.grants import Access
+from marimo_studio._gateway.protocol.shown import Answered, Call
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.keys import IDENTITY, new_identity, new_key
 from marimo_studio._host.operations import Operation
@@ -217,16 +218,21 @@ def heard(notification: bytes, *granted: str) -> Frame | None:
 
 
 def mounted() -> Results:
-    """The cell `controls`, whose output shows what the notifications name."""
+    """The cell `controls`, whose output shows what the notifications name, and
+    the page's function call `call-1`."""
     markup = control("Xref-0") + widget("Xref-1", "d7126adc")
     media = {"mimetype": "text/html", "data": markup}
+    call = Call("Xref-0", "search", "ex-1")
     return Results(
-        Frame.of(kind, msgspec.json.encode({kind: record}))
-        for kind, record in (
-            ("cell", {"id": "Xref", "name": "controls"}),
-            ("execution", {"id": "ex-1", "cell_id": "Xref"}),
-            ("output", {"id": "o-1", "execution_id": "ex-1", "media": media}),
-        )
+        (
+            Frame.of(kind, msgspec.json.encode({kind: record}))
+            for kind, record in (
+                ("cell", {"id": "Xref", "name": "controls"}),
+                ("execution", {"id": "ex-1", "cell_id": "Xref"}),
+                ("output", {"id": "o-1", "execution_id": "ex-1", "media": media}),
+            )
+        ),
+        Answered(calls={"call-1": call}),
     )
 
 
@@ -257,6 +263,12 @@ def test_a_function_result_carries_its_call_id_as_the_request_id() -> None:
     assert relayed is not None
     message = msgspec.json.decode(relayed.data, type=protocol.CustomMessage)
     assert message.request_id == "call-1"
+
+
+def test_the_result_of_a_call_another_view_made_is_dropped() -> None:
+    result = WIDGET_NOTIFICATIONS[-1].replace(b"call-1", b"call-2")
+
+    assert heard(result, *WIDGETS) is None
 
 
 def test_other_widget_messages_carry_no_request_id() -> None:

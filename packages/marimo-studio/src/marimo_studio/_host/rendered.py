@@ -18,7 +18,8 @@ mounts, so text that only looks like a widget names none:
   table holds the media of its cells, and labels are HTML.
 
 An element whose content arrives through a function call, such as `mo.lazy`
-and the later pages of a table, holds none of it here.
+and the later pages of a table, holds none of it here. `widgets_returned`
+reads it from the call's result.
 """
 
 from __future__ import annotations
@@ -77,6 +78,16 @@ def widgets_of(mimetype: str, data: str) -> Widgets:
         return Widgets()
     found = _Found()
     found.media(mimetype, data)
+    return Widgets(frozenset(found.controls), frozenset(found.models))
+
+
+def widgets_returned(value: object) -> Widgets:
+    """The controls and widget models a page mounts for what a control's
+    function returned: the HTML of `mo.lazy`, or the rows of a table."""
+    found = _Found()
+    if isinstance(value, dict):
+        found.html(value.get("html"))
+        found.rows(value.get("data"))
     return Widgets(frozenset(found.controls), frozenset(found.models))
 
 

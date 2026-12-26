@@ -8,10 +8,10 @@ renders a control and a widget model, and the runtime then sends a marked
 message to each of them, removes the cell's controls, and answers a function
 call. The oracle written out below says what a grant shows: a cell's results
 and its controls' messages when `Grant.shows` its name, cell source with
-`code`, a function call's result to a grant that may send to widgets, and
-everything for a grant that may edit or execute. A replay may start anywhere
-in the stream, as a page that resumes from a cursor does, with the relay's
-record seeded from a read of the notebook's cells, executions, and outputs.
+`code`, the result of a function call its own view made, and everything for a
+grant that may edit or execute. A replay may start anywhere in the stream, as
+a page that resumes from a cursor does, with the relay's record seeded from a
+read of the notebook's cells, executions, and outputs.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from hypothesis import strategies as st
 from marimo_studio._gateway.protocol.disclosure import SEEDED, Results
 from marimo_studio._gateway.protocol.frames import relay
 from marimo_studio._gateway.protocol.grants import STABLE, WIDGETS, Access
+from marimo_studio._gateway.protocol.shown import Answered, Call
 from marimo_studio._host import operations
 from marimo_studio._host.grant import VIEW_OPERATIONS, WHOLE, Grant
 from marimo_studio._host.operations import Operation
@@ -206,7 +207,7 @@ def streams(draw: st.DrawFn) -> Stream:
                     {
                         "op": "function-call-result",
                         "function_call_id": f"call-{index}",
-                        "return_value": "MARK-CALL",
+                        "return_value": f"MARK-CALL-{'other' if index % 2 else 'own'}",
                     },
                 ),
             ]
@@ -240,14 +241,16 @@ def may_see(grant: Grant, marker: str) -> bool:
     if kind == "SOURCE":
         return grant.code and owner != "scratch"
     if kind == "CALL":
-        return grant.allows(operations.WIDGET_SEND)
+        return owner == "own"
     return False
 
 
 def relayed(stream: Stream, grant: Grant) -> list[Frame]:
     access = Access.of(STABLE, WIDGETS, grant)
+    calls = {f"call-{index}": Call("ctl", "load", "ex") for index in range(0, 6, 2)}
     seed = Results(
-        frame for frame in stream.frames[: stream.start] if frame.event in SEEDED
+        (frame for frame in stream.frames[: stream.start] if frame.event in SEEDED),
+        Answered(calls=calls),
     )
     sent = (
         relay(frame, access, "nb", None, None, seed)
