@@ -467,6 +467,8 @@ describe("notebook", () => {
 });
 
 describe("connection", () => {
+  const ended = (detail: string) => Problems.UnauthorizedProblem.make({ detail });
+
   test("keeps the last state while it reconnects", async () => {
     const shell = await open({ views: [report] });
     await answerLaunch(shell, "report");
@@ -480,13 +482,38 @@ describe("connection", () => {
     const shell = await open({ views: [report] });
     await answerLaunch(shell, "report");
     await act(async () => {
-      await shell.run(shell.server.refuseWith(Problems.UnauthorizedProblem.make()));
+      await shell.run(shell.server.refuseWith(ended("Run marimo-studio open in your terminal.")));
       await shell.run(shell.server.drop);
     });
     expect(
       await screen.findByText("Your Studio session ended", {}, { timeout: 3000 }),
     ).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("marimo-studio open");
+    expect(screen.queryByRole("button", { name: "Reload editor" })).toBeNull();
+  });
+
+  test("leads back to marimo's editor when the sign-in there ended", async () => {
+    const shell = await open({ views: [report] });
+    await answerLaunch(shell, "report");
+    act(() => {
+      globalThis.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: DockMessages.THEME, theme: "dark" },
+          source: globalThis.parent,
+        }),
+      );
+    });
+    await act(async () => {
+      await shell.run(shell.server.refuseWith(ended("Reload marimo's editor to sign in again.")));
+      await shell.run(shell.server.drop);
+    });
+    const alert = await screen.findByRole("alert", {}, { timeout: 3000 });
+    expect(alert).toHaveTextContent("Reload marimo's editor to sign in again.");
+    expect(alert).not.toHaveTextContent("marimo-studio open");
+    const post = vi.spyOn(globalThis.parent, "postMessage");
+    fireEvent.click(within(alert).getByRole("button", { name: "Reload editor" }));
+    expect(post).toHaveBeenCalledWith({ type: DockMessages.RELOAD_EDITOR }, "*");
+    post.mockRestore();
   });
 });
 

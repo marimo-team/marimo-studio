@@ -205,11 +205,11 @@ const recordingFor = (source: string | null, recording: URL): Recording => {
       }));
 };
 
-/** The root of a notebook's Studio API and files. */
 /** Requests to Studio below `baseUrl`, with the headers its server requires. */
 const session = (baseUrl: URL) =>
   Session.layer({ baseUrl, headers: Entry.headersOf(document.documentElement) });
 
+/** The root of a notebook's Studio API and files. */
 const sourceRoot = (name: string | null): URL =>
   name === null ? viewRoot() : new URL(`sources/${name}/`, viewRoot());
 

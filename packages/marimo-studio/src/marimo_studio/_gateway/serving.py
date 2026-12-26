@@ -271,7 +271,9 @@ class ServingGateway:
             if target.fetched or not reading:
                 await send_problem(
                     send,
-                    protocol.UnauthorizedProblem(detail="Open the view to sign in"),
+                    protocol.UnauthorizedProblem(
+                        detail="Your session ended. Reload the page."
+                    ),
                 )
                 return
             if self._password is not None:

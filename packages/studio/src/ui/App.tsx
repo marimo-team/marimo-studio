@@ -127,9 +127,12 @@ export const App = ({ brand }: { brand: StudioBrand }) => {
       <main className="studio-opening" role="alert">
         <Mark brand={brand} />
         <strong>Your Studio session ended</strong>
-        <p>
-          Run <code>marimo-studio open</code> in your terminal and open the Studio link it prints.
-        </p>
+        <p>{describeCause(result.cause)}</p>
+        {dock === null ? null : (
+          <button type="button" className="studio-control" onClick={reloadEditor}>
+            Reload editor
+          </button>
+        )}
       </main>
     );
   } else if (failed && records === null) {
