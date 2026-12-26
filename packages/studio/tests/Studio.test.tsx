@@ -293,6 +293,28 @@ describe("new views", () => {
     expect(screen.getByRole("button", { name: "Create view" })).toBeInTheDocument();
   });
 
+  test("the Name field explains its rule and says under it what is wrong", async () => {
+    const shell = await open({ views: [report] });
+    await answerLaunch(shell, "report");
+    fireEvent.click(await screen.findByRole("button", { name: "Add view" }));
+    await shell.run(
+      shell.server.answer({ kind: "accept", body: read(Api.StarterList, "starter-list.json") }),
+    );
+    const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
+    expect(name).toHaveAccessibleDescription(
+      "The view name is also its folder name and part of its address. Use lowercase letters, digits, and hyphens, starting with a letter, such as sales-summary.",
+    );
+
+    fireEvent.change(name, { target: { value: "My Summary" } });
+    expect(name).toBeInvalid();
+    expect(screen.getByText(/^Use lowercase letters, digits, and hyphens/)).toBeVisible();
+    fireEvent.change(name, { target: { value: "" } });
+    expect(name.validationMessage).toBe("Enter a name for the view.");
+    fireEvent.change(name, { target: { value: "my-summary" } });
+    expect(name).toBeValid();
+    expect(screen.queryByText(/^Use lowercase letters, digits, and hyphens/)).toBeNull();
+  });
+
   test("a notebook without views offers to add its first view", async () => {
     const shell = await open({ workspace: workspace({ editor: null }), views: [] });
     const main = await screen.findByRole("main");

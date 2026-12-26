@@ -128,6 +128,8 @@ is missing: `marimo-studio[deno]` (React, Reveal.js, Svelte, Notebook Kit),
 `marimo-studio[typst]` (Typst), Quarto 1.9.38+ (Quarto), or Tectonic 0.15+
 (LaTeX). Run `marimo-studio starters` or check setup commands in
 [Choose a format](formats.md).
+The diagnostic's **What you can do** gives the command that restarts Studio
+with a missing extra.
 
 **`The <marimo-cell> start tag is not closed`.** A start tag lost its `>`,
 as in `<marimo-cell name="chart"</marimo-cell>`, so the browser reads the next
