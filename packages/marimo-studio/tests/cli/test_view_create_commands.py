@@ -404,3 +404,40 @@ def test_view_create_accepts_only_true_or_false_for_a_switch(
 
     assert result.exit_code == 2
     assert "toc is a switch" in unstyle(result.output)
+
+
+def test_view_create_dry_run_reports_each_script_header_change(
+    notebook_path: Path,
+) -> None:
+    source = notebook_path.read_text(encoding="utf-8")
+    notebook_path.write_text(
+        '# /// script\n# requires-python = ">=3.10"\n# dependencies = ["marimo"]\n'
+        "# ///\n" + source,
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "view",
+            "create",
+            "dash",
+            "--target",
+            str(notebook_path),
+            "--dry-run",
+            "--json",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    changes = {
+        change["key"]: (change["before"], change["after"])
+        for change in json.loads(result.stdout)["header_changes"]
+    }
+    assert changes["tool.marimo-studio.default"] == (None, "dash")
+    before, after = changes["dependencies"]
+    assert before == ["marimo"]
+    assert any(item.startswith("marimo-studio") for item in after)
+    assert notebook_path.read_text(encoding="utf-8").startswith(
+        "# /// script\n# requires"
+    )
