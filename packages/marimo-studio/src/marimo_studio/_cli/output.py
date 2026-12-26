@@ -130,11 +130,15 @@ def render_results(
             echo(f"{label} is not running. Run `marimo edit {label}`.", err=True)
 
 
-def render_export(result: ExportResult) -> None:
-    """Write where an export is and how to open it."""
-    for warning in result.warnings:
-        place = "".join(f"{name}: " for name in (warning.place or {}).values())
-        _problem("warning", warning.code, f"{place}{warning.message}", None, None)
+def render_export(result: ExportResult, hint: str | None) -> None:
+    """Write where an export is and how to open it. `hint` says what to do
+    about its cells that failed."""
+    for severity, found, advice in (
+        *(("error", item, hint) for item in result.failures),
+        *(("warning", item, None) for item in result.warnings),
+    ):
+        place = "".join(f"{name}: " for name in (found.place or {}).values())
+        _problem(severity, found.code, f"{place}{found.message}", None, advice)
     folder = shown(result.output)
     echo(f"Exported {result.view or ', '.join(result.views)} to {folder}.")
     echo(f"Try it with `python -m http.server --directory {folder}`.")

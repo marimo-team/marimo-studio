@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -210,6 +211,60 @@ def test_open_says_which_options_an_open_notebook_ignores(
         )
 
 
+@pytest.mark.parametrize("header", [True, False], ids=["packages", "no-packages"])
+def test_an_export_whose_cells_failed_keeps_the_folder_and_exits_1(
+    notebook_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, header: bool
+) -> None:
+    prepare_view(notebook_path)
+    if not header:
+        source = notebook_path.read_text(encoding="utf-8")
+        notebook_path.write_text(
+            re.sub(r"(?m)^# dependencies = .*", "# dependencies = []", source),
+            encoding="utf-8",
+        )
+
+    async def export_views(target: Path, output: Path, *_: Any, **__: Any) -> Any:
+        return ExportResult(
+            target,
+            target,
+            None,
+            {"dashboard": "sha256:1"},
+            output,
+            7,
+            1200,
+            (
+                ExportWarning(
+                    "cell-execution-error",
+                    "Cell 'load' raised ModuleNotFoundError: No module named 'cvxpy'",
+                ),
+            ),
+            (),
+        )
+
+    monkeypatch.setattr(export_command, "export_views", export_views)
+    monkeypatch.setattr(export_command, "provider_bootstrap_required", lambda _: False)
+    arguments = ["export", str(notebook_path), "-o", str(tmp_path / "dist")]
+
+    said = CliRunner().invoke(cli, arguments)
+    data = CliRunner().invoke(cli, [*arguments, "--json"])
+
+    assert (said.exit_code, data.exit_code) == (1, 1)
+    lines = unstyle(said.stdout).splitlines()
+    assert lines[0] == (
+        "error[cell-execution-error]: Cell 'load' raised ModuleNotFoundError: "
+        "No module named 'cvxpy'"
+    )
+    assert any("--sandbox" in line for line in lines) is header
+    assert f"Exported dashboard to {tmp_path / 'dist'}." in lines
+    assert unstyle(said.stderr) == (
+        "Error: Export was successful, but some cells failed to execute.\n"
+    )
+    result = json.loads(data.stdout)
+    assert (result["ok"], len(result["failures"])) == (False, 1)
+    (event,) = map(json.loads, data.stderr.splitlines())
+    assert (event["severity"], event["code"]) == ("error", "cell-execution-error")
+
+
 @pytest.mark.parametrize(
     ("values", "message"),
     [
@@ -273,6 +328,7 @@ def test_export_without_a_view_publishes_every_one(
             destination,
             7,
             1200,
+            (),
             (warning,),
         )
 
@@ -319,6 +375,8 @@ def test_export_without_a_view_publishes_every_one(
         "entrypoint": str(output / "index.html"),
         "files": 7,
         "bytes": 1200,
+        "ok": True,
+        "failures": [],
         "warnings": [
             {
                 "code": "value-missing",

@@ -30,6 +30,9 @@ Studio started marimo, but the initial cell run failed. If an import failed, add
 the package with `--with` before `marimo-studio` in the command, or pass
 `--sandbox` when the notebook's script header lists its packages.
 
+**`Some cells failed to execute.`** `open`, `export`, and `check --runtime` name
+the first cell that failed. For a `ModuleNotFoundError`, add the package as above.
+
 ## A page does not show results
 
 **This page needs a session.** The link that `open` prints works in one browser,
@@ -46,11 +49,11 @@ its own once it answers. The diagnostic's code in `marimoStudio.diagnostics()`
 names the cause
 ([Connection diagnostics](../reference/projections.md#connection-diagnostics)):
 
-- `host-unavailable`: the notebook's marimo host stopped. Start it again.
+- `host-unavailable`: the marimo that runs the notebook stopped. Start it again.
 - `connection-failed`: Studio itself stopped. `marimo-studio open` exits with
-  `host-stopped` when the marimo host it serves stops. Run `open` again and
+  `host-stopped` when that marimo stops. Run `open` again and
   open a link it prints.
-- `host-unauthorized`: the marimo host refused Studio's token, for example
+- `host-unauthorized`: marimo refused Studio's token, for example
   after it restarted with a new one. Run `open` again.
 
 **The page says the notebook is not running.** Its host holds the notebook

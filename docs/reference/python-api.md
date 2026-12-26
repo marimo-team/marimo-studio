@@ -141,7 +141,7 @@ Every result record implements `to_dict()` for JSON serialization.
 | `ViewCatalog`     | `path`, `notebook`, `default_view`, `views`, `catalog_generation`                                                                                                                                                                 |
 | `CheckReport`     | `path`, `notebook`, `view`, `ok`, `issues`, `evidence`                                                                                                                                                                            |
 | `PublicationHold` | `token`, `owner`, `generation`, `expires_at`, `released`                                                                                                                                                                          |
-| `ExportResult`    | `notebook`, `view`, `revision`, `output`, `files`, `size`, `warnings`, and property `entrypoint`                                                                                                                                  |
+| `ExportResult`    | `notebook`, `view`, `revision`, `output`, `files`, `size`, `failures`, `warnings`, and properties `ok` and `entrypoint`                                                                                                           |
 
 ### Export progress {#export-progress}
 

@@ -21,6 +21,7 @@ import msgspec
 
 from marimo_studio._capabilities.values.port import ValueReader, ValueUnavailable
 from marimo_studio._host.errors import HostError, NotFound, Rejected, Unsupported
+from marimo_studio._host.failures import raised
 from marimo_studio._notebook.cell_refs import cell_refs
 from marimo_studio._notebook.ports import RUNTIME_TIMEOUT
 from marimo_studio._notebook.records import (
@@ -41,12 +42,14 @@ from marimo_studio.errors import ProtocolError, RuntimeTimeoutError
 class Opened:
     """A notebook on a marimo host. `reader` reads its values, or is None
     when the host offers no way to. `run` runs its cells first, and is None
-    for a notebook whose results are read as they are."""
+    for a notebook whose results are read as they are. `unsandboxed` says that
+    Studio started the host without `--sandbox`."""
 
     host: UpstreamHost
     notebook_id: protocol.NotebookId
     reader: ValueReader | None
     run: Callable[[], Awaitable[None]] | None = None
+    unsandboxed: bool = False
 
 
 Connect = Callable[[Path | None, str | None], AbstractAsyncContextManager[Opened]]
@@ -102,7 +105,7 @@ async def _read_run(opened: Opened, requests: tuple[ValueRequest, ...]) -> Noteb
             variables.get(request.read.variable),
             request,
         )
-    return NotebookRun(_cells(snapshot), values, _listed(snapshot))
+    return NotebookRun(_cells(snapshot), values, _listed(snapshot), opened.unsandboxed)
 
 
 async def _settled(host: UpstreamHost, notebook_id: protocol.NotebookId) -> Snapshot:
@@ -171,7 +174,7 @@ def _cell_run(
         ended = state.outcome
         outcome = str(ended.__struct_config__.tag)
         if isinstance(ended, protocol.ExecutionFailedOutcome):
-            errors = (_described(ended.error),)
+            errors = (raised(ended.error),)
         elif isinstance(ended, protocol.ExecutionSkippedOutcome):
             errors = (ended.message,)
     media = outputs.get(execution.id)
@@ -181,12 +184,6 @@ def _cell_run(
         errors=errors,
         output=media.mimetype if media is not None and media.data else None,
     )
-
-
-def _described(error: protocol.Error) -> str:
-    if error.name and not error.message.startswith(error.name):
-        return f"{error.name}: {error.message}"
-    return error.message
 
 
 async def _read(

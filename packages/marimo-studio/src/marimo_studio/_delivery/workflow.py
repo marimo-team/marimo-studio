@@ -141,6 +141,8 @@ async def export_views(
         for view, lease in leases.items()
         for warning in _unrendered(studio, lease, view if export.view is None else None)
     ]
+    # Views that read one notebook run it alike, so each of its cells fails once.
+    failures: dict[ExportWarning, None] = {}
     staging = recording_directory(target.path)
     captures = Path(
         await anyio.to_thread.run_sync(
@@ -182,6 +184,9 @@ async def export_views(
                     )
                 progress(step("record_finished", message=source))
                 reads[source] = recorded.reads
+                failures |= dict.fromkeys(
+                    replace(failure, source=source) for failure in recorded.failures
+                )
                 named = view if export.view is None else None
                 warnings += [
                     replace(warning, view=named, source=source)
@@ -243,6 +248,7 @@ async def export_views(
         output=target.path,
         files=count,
         size=size,
+        failures=tuple(failures),
         warnings=tuple(warnings),
     )
 

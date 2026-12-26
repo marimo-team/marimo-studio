@@ -186,7 +186,7 @@ def test_a_failing_cell_and_an_unbound_variable_fail_the_run(host: Host) -> None
         issue for issue in report["issues"] if issue["code"] == "cell-execution-error"
     )
     assert failed["stage"] == "runtime"
-    assert failed["message"].startswith("ValueError: invalid literal for int()")
+    assert " raised ValueError: invalid literal for int()" in failed["message"]
     assert host.released()
 
 

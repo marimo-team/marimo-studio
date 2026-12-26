@@ -27,7 +27,8 @@ project that has Studio. Each takes the notebook first, then the view.
 
    It uses the marimo that already has the notebook open, or starts one. If the
    notebook imports packages, add them with `--with` before `marimo-studio`, or
-   pass `--sandbox` when its script header lists them. Stop it with Ctrl+C.
+   pass `--sandbox` when its script header lists them. If cells fail, `open` says
+   so on stderr. Stop it with Ctrl+C.
 
 2. **See what a page can show.**
 
@@ -122,7 +123,8 @@ marimo-studio export notebook.py dashboard -o dist/dashboard
 marimo-studio serve notebook.py
 ```
 
-`export` writes static files. Open them over HTTP, for example with
+`export` writes static files, and exits with status 1 when cells failed. Open
+them over HTTP, for example with
 `python -m http.server --directory dist/dashboard`. `states.yaml` beside
 `view.toml` lists the control settings a reader can
 [switch between](https://marimo-team.github.io/marimo-studio/guide/recorded-states).

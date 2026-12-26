@@ -168,5 +168,6 @@ asyncio.run(main())
 Pass `attach="NOTEBOOK_ID"` to record a running notebook, and call
 `export()` on the workspace to export every view.
 
-See [Python API](../reference/python-api.md) for `ExportResult` and progress
+`result.ok` is `False` when cells failed, and `result.failures` names them. See
+[Python API](../reference/python-api.md) for `ExportResult` and progress
 callbacks.

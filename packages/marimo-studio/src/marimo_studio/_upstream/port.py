@@ -15,6 +15,7 @@ from typing import NewType, Protocol, TypeVar
 
 import msgspec
 
+from marimo_studio._host.failures import FailedCell, failed_cells
 from marimo_studio._host.keys import RequestKey
 from marimo_studio._host.notebooks import HostAddress, NotebookRef
 from marimo_studio._protocol import protocol
@@ -283,6 +284,18 @@ class Snapshot:
             if not isinstance(message.runtime.state, protocol.RuntimeEnded)
         }
         return any(execution.runtime_id in live for execution in self._ran())
+
+    @property
+    def failed(self) -> tuple[FailedCell, ...]:
+        """The cells that failed, in the notebook's order."""
+        return failed_cells(
+            (message.cell for message in self.messages("cell", protocol.CellMessage)),
+            {
+                message.execution.cell_id: message.execution
+                for message in self.messages("execution", protocol.ExecutionMessage)
+                if message.execution.cell_id is not None
+            },
+        )
 
     @property
     def busy(self) -> bool:

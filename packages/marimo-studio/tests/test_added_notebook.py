@@ -149,7 +149,10 @@ async def test_a_page_runs_one_notebook_and_plays_the_recording_of_another(
     async def record_source(*arguments: Any, **_options: object) -> Recorded:
         shutil.copytree(REPORT, arguments[4])
         return Recorded(
-            open_recording(arguments[4]), (), RecordedReads("default", {"default": {}})
+            open_recording(arguments[4]),
+            (),
+            (),
+            RecordedReads("default", {"default": {}}),
         )
 
     monkeypatch.setattr(workflow, "record_source", record_source)

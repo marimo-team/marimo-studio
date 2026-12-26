@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import re
 from collections.abc import Collection, Mapping, MutableMapping
 from pathlib import Path
 from typing import Any, cast
@@ -53,7 +55,9 @@ class Runner:
         self,
         cells: Mapping[CellRef, CellRun] | None = None,
         values: Mapping[ValueRequest, ValueAnswer | ValueFailure] | None = None,
+        unsandboxed: bool = False,
     ) -> None:
+        self.unsandboxed = unsandboxed
         self.cells = dict(cells or {})
         self.values = dict(values or {})
         self.requested: tuple[ValueRequest, ...] = ()
@@ -73,6 +77,7 @@ class Runner:
                 request: self.values.get(request, ValueAnswer("application/json"))
                 for request in values
             },
+            unsandboxed=self.unsandboxed,
         )
 
 
@@ -331,6 +336,42 @@ if __name__ == "__main__":
     return notebook
 
 
+CHAIN = """\
+import marimo
+
+app = marimo.App()
+
+
+@app.cell
+def other():
+    other = 1
+    return (other,)
+
+
+@app.cell
+def chart(model):
+    model
+    return
+
+
+@app.cell
+def model(cvxpy):
+    model = cvxpy.Problem()
+    return (model,)
+
+
+@app.cell
+def load():
+    import cvxpy
+
+    return (cvxpy,)
+
+
+if __name__ == "__main__":
+    app.run()
+"""
+
+
 def test_runtime_check_reports_the_cell_exception_the_run_raised(
     tmp_path: Path,
 ) -> None:
@@ -347,7 +388,10 @@ def test_runtime_check_reports_the_cell_exception_the_run_raised(
     ]
 
     assert failure.code == "cell-execution-error"
-    assert failure.message == "ValueError: bad input"
+    line = inspect_notebook(notebook).cells[0].source.start_line
+    assert failure.message == (
+        f"Cell 'broken' at line {line} of {notebook.name} raised ValueError: bad input."
+    )
 
 
 def test_runtime_check_reports_a_value_whose_producer_failed(
@@ -365,14 +409,67 @@ def test_runtime_check_reports_a_value_whose_producer_failed(
 
     failures = _failures(_check_runtime(load_studio(notebook), runner))
 
-    assert list(failures) == ["runtime-producer:broken"]
-    failure = failures["runtime-producer:broken"]
+    assert list(failures) == ["runtime-cell:broken"]
+    failure = failures["runtime-cell:broken"]
     assert failure.code == "cell-execution-error"
-    assert "Cell 'broken' at line" in failure.message
-    assert "ValueError: bad input" in failure.message
-    assert "total" in failure.message
+    assert failure.message.endswith(
+        " raised ValueError: bad input. The page needs it for total."
+    )
     assert failure.details is not None
     assert failure.details["target"] == "broken"
+
+
+@pytest.mark.parametrize(
+    ("unsandboxed", "header", "hint"),
+    [
+        (True, ["cvxpy"], "Check again with --sandbox"),
+        (False, ["cvxpy"], "Fix the cell"),
+        (True, [], "Fix the cell"),
+    ],
+    ids=["bare", "sandboxed", "no-packages"],
+)
+def test_runtime_check_names_the_cell_that_failed_first(
+    tmp_path: Path, unsandboxed: bool, header: list[str], hint: str
+) -> None:
+    notebook = tmp_path / "chain.py"
+    notebook.write_text(CHAIN, encoding="utf-8")
+    prepare_view(notebook)
+    source = notebook.read_text(encoding="utf-8")
+    listed = re.sub(
+        r"dependencies = .*", f"dependencies = {json.dumps(header)}", source
+    )
+    assert listed != source
+    notebook.write_text(listed, encoding="utf-8")
+    _shell(
+        load_studio(notebook),
+        "dashboard",
+        '<marimo-cell name="chart"></marimo-cell><b mo-value="model"></b>'
+        '<b mo-value="other"></b>',
+    )
+    cells = {cell.name: cell for cell in inspect_notebook(notebook).cells}
+    error = "ModuleNotFoundError: No module named 'cvxpy'"
+    skipped = CellRun("completed", "skipped", (f"An ancestor raised ({error})",), None)
+    runner = Runner(
+        cells={
+            cells["other"].ref: completed(),
+            cells["load"].ref: failed(error),
+            cells["model"].ref: skipped,
+            cells["chart"].ref: skipped,
+        },
+        unsandboxed=unsandboxed,
+    )
+
+    failures = _failures(_check_runtime(load_studio(notebook), runner))
+
+    assert list(failures) == ["runtime-cell:load"]
+    failure = failures["runtime-cell:load"]
+    assert failure.code == "cell-execution-error"
+    assert failure.message == (
+        f"Cell 'load' at line {cells['load'].source.start_line} of chain.py raised "
+        f"{error}. The page needs it for chart, model."
+    )
+    assert failure.details is not None
+    assert failure.details["hint"].startswith(hint)
 
 
 def test_runtime_check_reports_a_variable_the_running_notebook_lacks(

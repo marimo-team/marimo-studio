@@ -140,7 +140,9 @@ async def _serve(
 ) -> None:
     async with (
         until_signal() as interrupt,
-        compose_host(target, launch, serve=serving, attach=attach) as assembly,
+        compose_host(
+            target, launch, serve=serving, attach=attach, report=warn
+        ) as assembly,
     ):
         if assembly.record is not None:
             await anyio.to_thread.run_sync(assembly.record.write)

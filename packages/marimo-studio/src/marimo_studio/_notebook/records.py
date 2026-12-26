@@ -200,9 +200,11 @@ class NotebookRun:
 
     ``cells`` holds every cell the host holds, by the ref its source has.
     ``values`` answers each requested read. ``listed`` holds the cells as the
-    host lists them, in order.
+    host lists them, in order. ``unsandboxed`` says that the cells ran on a
+    marimo Studio started without ``--sandbox``.
     """
 
     cells: Mapping[CellRef, CellRun]
     values: Mapping[ValueRequest, ValueAnswer | ValueFailure]
     listed: tuple[ListedCell, ...] = ()
+    unsandboxed: bool = False

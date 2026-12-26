@@ -131,6 +131,16 @@ def lists_dependencies(path: Path) -> bool:
     return bool((read_notebook_metadata(path) or {}).get("dependencies"))
 
 
+def lacks_listed_package(notebook: Path | None, error: str) -> bool:
+    """Whether a sandbox may prevent `error`, which a cell raised without one:
+    an import that failed in a notebook whose script header lists packages."""
+    return (
+        notebook is not None
+        and error.startswith(("ModuleNotFoundError", "ImportError"))
+        and lists_dependencies(notebook)
+    )
+
+
 def _notebook_config(
     document: Mapping[str, Any] | None,
     path: Path,

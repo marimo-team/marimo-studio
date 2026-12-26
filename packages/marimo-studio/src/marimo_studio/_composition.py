@@ -82,7 +82,7 @@ from marimo_studio._gateway.studio import Studio
 from marimo_studio._gateway.workspace import Sources
 from marimo_studio._host import operations
 from marimo_studio._host.capability import Receive, Scope, Send
-from marimo_studio._host.errors import Conflict, Unauthorized
+from marimo_studio._host.errors import Conflict, HostError, Unauthorized
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._host.operations import API_BASE
@@ -127,6 +127,7 @@ from marimo_studio._workspace.config import (
     lone_notebook,
 )
 from marimo_studio._workspace.locations import STUDIO_NAME, studio_command
+from marimo_studio._workspace.metadata import lacks_listed_package
 from marimo_studio._workspace.models import StudioDefinition, StudioWorkspace
 from marimo_studio._workspace.project_manifest import CatalogProject
 from marimo_studio._workspace.view_owners import (
@@ -172,6 +173,11 @@ Lacking: TypeAlias = Literal["results", "runtime"]
 """What pages miss when they read a running notebook as it is: `results` when
 it has none, and `runtime` when no cell ran in a live runtime, so pages show
 saved cell outputs while values, renders, and controls cannot work."""
+
+
+Report: TypeAlias = Callable[[str, str, str | None], None]
+"""Hears a warning about a notebook that runs: its code, its message, and the
+source it is about."""
 
 
 @dataclass(frozen=True)
@@ -222,7 +228,7 @@ async def compose_host(
     *,
     serve: Serve,
     attach: Mapping[str | None, NotebookRef] | None = None,
-    report: Callable[[str], None] | None = None,
+    report: Report | None = None,
 ) -> AsyncGenerator[Assembly]:
     """Compose Studio for the workspace `target` names, served through `serve`
     on loopback ports the operating system picks.
@@ -241,8 +247,8 @@ async def compose_host(
 
     On a host Studio started, a notebook's cells run once while Studio serves,
     unless pages run it in the browser. On a host it found, the views show the
-    results the notebook has. `report` receives the message when a run fails,
-    and defaults to standard error. The context returns once every origin
+    results the notebook has. `report` hears of a run that fails and of cells
+    that do, and defaults to standard error. The context returns once every origin
     serves, and the caller writes `record`.
 
     Leaving the context closes the Studio origin, then each view's origin, then
@@ -424,7 +430,7 @@ class _Attached:
         attach: Mapping[str | None, NotebookRef],
         launch: Launch,
         *,
-        report: Callable[[str], None],
+        report: Report,
         here: tuple[Path, Attachment] | None = None,
     ) -> None:
         self._attach = dict(attach)
@@ -470,10 +476,39 @@ class _Attached:
                 opened = OpenRun(attachment.host, attachment.notebook)
                 tasks = await stack.enter_async_context(anyio.create_task_group())
                 stack.callback(tasks.cancel_scope.cancel)
-                tasks.start_soon(_open, opened, self._report)
+                tasks.start_soon(self._run, name, opened, attachment, source.notebook)
                 self.ran[name] = opened
             self.opened[name] = attachment
             yield attachment
+
+    async def _run(
+        self,
+        name: str | None,
+        opened: OpenRun,
+        attachment: Attachment,
+        notebook: Path | None,
+    ) -> None:
+        """Run the notebook of source `name`, and say in one line that cells of
+        it failed."""
+        await _open(opened, self._report, name)
+        if isinstance(opened.outcome, Failed):
+            return
+        try:
+            assert attachment.notebook is not None
+            failed = (await attachment.host.notebook(attachment.notebook)).failed
+        except HostError:
+            return
+        if not failed:
+            return
+        message = f"Some cells failed to execute. {failed[0]}"
+        if not self._launch.sandboxed and await anyio.to_thread.run_sync(
+            lacks_listed_package, notebook, failed[0].error
+        ):
+            message += (
+                ". The notebook's script header lists packages. Open it again with "
+                "--sandbox to install them"
+            )
+        self._report("cell-execution-error", f"{message.rstrip('.')}.", name)
 
     def locator(self, studio: StudioDefinition) -> Locator:
         """The hosts of this machine and those `studio` names."""
@@ -976,6 +1011,7 @@ def create_notebook_runner(
                 started.notebook,
                 started.reader,
                 run=partial(_run, OpenRun(started.host, started.notebook)),
+                unsandboxed=not launch.sandboxed,
             )
 
     return HostNotebookRunner(connect)
@@ -1030,18 +1066,18 @@ def _gateway(
     )
 
 
-async def _open(opened: OpenRun, report: Callable[[str], None]) -> None:
+async def _open(opened: OpenRun, report: Report, source: str | None) -> None:
     outcome = await opened.run()
     if isinstance(outcome, Failed):
-        report(_not_run(outcome))
+        report("notebook-not-run", _not_run(outcome), source)
 
 
 def _not_run(failed: Failed) -> str:
     return f"Studio could not run the notebook's cells: {failed.message}"
 
 
-def _to_stderr(message: str) -> None:
-    sys.stderr.write(message + "\n")
+def _to_stderr(_code: str, message: str, source: str | None) -> None:
+    sys.stderr.write(f"{message}\n" if source is None else f"{source}: {message}\n")
 
 
 @dataclass(frozen=True)
@@ -1078,7 +1114,7 @@ async def compose_readers(
     idle: float,
     copy_limit: int,
     attach: Mapping[str | None, NotebookRef] | None = None,
-    report: Callable[[str], None] | None = None,
+    report: Report | None = None,
 ) -> AsyncGenerator[ReaderAssembly]:
     """Serve the views of the workspace `target` names to readers, each on
     marimo hosts of their own, at `host` and `port`.
@@ -1186,7 +1222,7 @@ async def compose_readers(
         readers = await stack.enter_async_context(
             RuntimePool(
                 lambda _: _notebooks(
-                    lambda name: start(copied[name]),
+                    lambda name: start(copied[name], source=name),
                     views,
                     idle=idle,
                     # Every page reads these, so a reader's first page starts them.
@@ -1227,7 +1263,8 @@ async def _reader_attachment(
     *,
     launch: Launch,
     private: PrivateCopy,
-    report: Callable[[str], None],
+    report: Report,
+    source: str | None,
 ) -> AsyncGenerator[Attachment]:
     """Start the reader's host and run its notebook."""
     async with (
@@ -1236,7 +1273,7 @@ async def _reader_attachment(
     ):
         assert attachment.notebook is not None
         opened = OpenRun(attachment.host, attachment.notebook)
-        tasks.start_soon(_open, opened, report)
+        tasks.start_soon(_open, opened, report, source)
         yield attachment
         tasks.cancel_scope.cancel()
 
@@ -1597,7 +1634,7 @@ async def _record_shared(
     captures: Path,
     open_source: Recorder,
     fresh: Fresh,
-    report: Callable[[str], None],
+    report: Report,
 ) -> SharedRecordings:
     """Record the sources `plans` holds for each view that reads them, and
     render what reads those alone."""
@@ -1626,8 +1663,8 @@ async def _record_shared(
                         plan=plan,
                     )
                 reads.setdefault(view, {})[name] = recorded.reads
-                for warning in recorded.warnings:
-                    report(f"{view}, {_named(name)}: {warning.message}")
+                for item in (*recorded.failures, *recorded.warnings):
+                    report(item.code, f"{view}, {_named(name)}: {item.message}", None)
             if view in reads:
                 records = await render_states(
                     view, views, lease, reads[view], root, plans=plans[view].values()

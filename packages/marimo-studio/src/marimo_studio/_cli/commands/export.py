@@ -18,13 +18,14 @@ from marimo_studio._cli.options import (
     names,
     sandbox_option,
 )
-from marimo_studio._cli.output import echo_json, render_export
+from marimo_studio._cli.output import echo_error, echo_json, render_export
 from marimo_studio._cli.sandbox import with_sandbox
 from marimo_studio._cli.targets import resolve_environment_target, resolve_workspace
 from marimo_studio._composition import export_views
 from marimo_studio._delivery.recording import RECORD_TIMEOUT
 from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._upstream.port import Launch
+from marimo_studio._workspace.metadata import lacks_listed_package
 
 
 @click.command("export", cls=MarimoCommand)
@@ -93,7 +94,28 @@ def export(
                 record_timeout=record_timeout,
             )
         )
+    hint = (
+        "Export again with --sandbox, which installs the packages the notebook's "
+        "script header lists."
+        if not attach
+        and not launch.sandboxed
+        and any(
+            lacks_listed_package(
+                result.notebook, failure.message.partition(" raised ")[2]
+            )
+            for failure in result.failures
+        )
+        else None
+    )
     stream = diagnostics()
+    for failure in result.failures:
+        stream.emit(
+            code=failure.code,
+            message=failure.message,
+            severity="error",
+            status="fail",
+            details={**(failure.place or {}), **({"hint": hint} if hint else {})},
+        )
     for warning in result.warnings:
         stream.emit(
             code=warning.code,
@@ -104,5 +126,11 @@ def export(
         )
     if json_output:
         echo_json(result.to_dict())
-        return
-    render_export(result)
+    else:
+        render_export(result, hint)
+    if not result.ok:
+        if not json_output:
+            echo_error(
+                "Error: Export was successful, but some cells failed to execute."
+            )
+        raise click.exceptions.Exit(1)

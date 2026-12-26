@@ -98,8 +98,9 @@ Studio uses the marimo that already has the notebook open and shows the results
 it has. Otherwise it starts one and runs every cell once. When several have the
 notebook open, `open` stops and lists an `--attach` option for each. `open` warns
 when a running notebook has no results (`notebook-without-results`), has stopped
-(`notebook-without-runtime`), or gives Studio no access as an editor, so controls
-are read-only (`notebook-limited`).
+(`notebook-without-runtime`), or was started outside Studio, which leaves its
+controls read-only (`notebook-limited`). When Studio runs the cells and some
+fail, `open` names the first one and its error (`cell-execution-error`).
 
 With `--json`, `open` prints a link for each view and Studio's
 [host API](studio-api.md#the-host-protocol) for scripts:
@@ -158,6 +159,9 @@ cells have not run there, Studio runs them in a private copy of the notebook's
 folder. If the notebook is not open, Studio starts marimo in place, and stops it
 again.
 
+When a cell fails, `check` names the cell that failed first, its error, and what
+the page needs it for.
+
 Exits with status 1 when it finds an error. See
 [Check codes](errors-and-json.md#check-codes).
 
@@ -193,14 +197,18 @@ Exported dashboard to dist/dashboard.
 Try it with `python -m http.server --directory dist/dashboard`.
 ```
 
-With `--json`:
+When cells fail in the state the page opens with, `export` keeps the folder,
+names each cell and its error, and exits with status 1, as `marimo export` does.
+With `--json`, `ok` is then `false` and `failures` lists the cells:
 
 ```json
 {
   "bytes": 20773546,
   "entrypoint": "/home/you/dist/dashboard/index.html",
+  "failures": [],
   "files": 370,
   "notebook": "/home/you/analysis.py",
+  "ok": true,
   "output": "/home/you/dist/dashboard",
   "revision": "sha256:fdb6a2d58e0fd685b6132fbabab32f7731c01606b21bcf12eed266a0b35c3126",
   "schema": 1,

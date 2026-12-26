@@ -70,7 +70,8 @@ ENTRY = PurePosixPath("index.html")
 @dataclass(frozen=True)
 class ExportResult:
     """One committed export: where it is, what it holds, and the parts of
-    its pages that show a problem, as the live pages showed them. `views` holds
+    its pages that show a problem, as the live pages showed them. `failures`
+    holds each cell that failed in the state the pages open with. `views` holds
     the artifact revision of each view, and `view` names the one an export of
     one view holds."""
 
@@ -81,7 +82,13 @@ class ExportResult:
     output: Path
     files: int
     size: int
+    failures: tuple[ExportWarning, ...]
     warnings: tuple[ExportWarning, ...]
+
+    @property
+    def ok(self) -> bool:
+        """Whether every cell ran in the state the pages open with."""
+        return not self.failures
 
     @property
     def revision(self) -> str | None:
@@ -105,6 +112,8 @@ class ExportResult:
             "entrypoint": str(self.entrypoint),
             "files": self.files,
             "bytes": self.size,
+            "ok": self.ok,
+            "failures": [failure.to_dict() for failure in self.failures],
             "warnings": [warning.to_dict() for warning in self.warnings],
         }
 

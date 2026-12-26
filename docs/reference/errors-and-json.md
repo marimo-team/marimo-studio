@@ -29,8 +29,8 @@ Results carry `"schema": 1`, except the startup summaries printed by `demo`,
 ## Failures
 
 A failing command writes nothing to stdout, emits one diagnostic object to
-stderr, and exits with the error's status code. `check` and `results`
-print their result also when they exit with status 1:
+stderr, and exits with the error's status code. `check`, `export`, and
+`results` print their result also when they exit with status 1:
 
 ```json
 {
@@ -95,7 +95,7 @@ value.
 | Status | Meaning                                                                                                                                |
 | ------ | -------------------------------------------------------------------------------------------------------------------------------------- |
 | 0      | Command succeeded                                                                                                                      |
-| 1      | `check` found an error, or a warning with `--strict`. `results` found no notebook running |
+| 1      | `check` found an error, or a warning with `--strict`. `export` wrote the folder, and cells failed. `results` found no notebook running |
 | 2      | Invalid arguments or options, or a notebook that does not exist (`usage-error`)                                                        |
 | 3      | Any other Studio error                                                                                                                 |
 | 6      | `protocol-error`                                                                                                                       |
@@ -159,7 +159,10 @@ notebook asks for, which runs the command, `heartbeat` reports ongoing work, and
   have not run. Run the notebook in marimo.
 - `notebook-without-runtime` when they have not run in a live runtime, so pages
   show saved cell outputs alone. Run the notebook in marimo.
-- `notebook-limited` about what pages cannot do because of a notebook's marimo.
+- `notebook-limited` about what pages lack because Studio did not start the
+  notebook's marimo, and what to do.
+- `notebook-not-run` when Studio could not run the cells.
+- `cell-execution-error` when some of the cells it ran failed.
 - `options-ignored` about options that do nothing because marimo already has the
   notebook open. `check --runtime` warns of these too.
 

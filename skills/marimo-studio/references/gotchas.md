@@ -118,9 +118,9 @@ seconds and `error` after 30, or `ready` while another notebook of the page
 answers. The page keeps its last results, shows a notice, and keeps
 reconnecting. `marimoStudio.diagnostics()` lists one
 diagnostic with scope `runtime` whose code names the cause:
-`host-unavailable` (the marimo host stopped), `connection-failed` (Studio
+`host-unavailable` (marimo stopped), `connection-failed` (Studio
 stopped), or `host-unauthorized` (the host refused Studio's token, which
-reconnecting cannot fix). When the marimo host that `marimo-studio open`
+reconnecting cannot fix). When the marimo that `marimo-studio open`
 serves stops, `open` exits with status 3 and a `host-stopped` diagnostic.
 Start `open` again and open the view from its link.
 
