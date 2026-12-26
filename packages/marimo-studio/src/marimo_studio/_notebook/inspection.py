@@ -124,7 +124,6 @@ def _notebook_snapshot(
                 disabled=cell.disabled,
                 hide_code=cell.hide_code,
             ),
-            has_output_expression=cell.has_output_expression,
             may_display_output=cell.may_display_output,
             markdown=cell.markdown,
             code=None,
@@ -147,7 +146,7 @@ def inspect_notebook_result(
     *,
     include_code: bool = False,
     selectors: tuple[CellSelector, ...] = (),
-    output_expressions: bool = False,
+    may_display_output: bool = False,
     context: InspectionContext = "selected",
     limit: int | None = None,
 ) -> InspectionResult:
@@ -156,7 +155,7 @@ def inspect_notebook_result(
         *_notebook_snapshot(path),
         include_code=include_code,
         selectors=selectors,
-        output_expressions=output_expressions,
+        may_display_output=may_display_output,
         context=context,
         limit=limit,
     )
@@ -167,7 +166,7 @@ def inspect_notebook_generation(
     *,
     include_code: bool = False,
     selectors: tuple[CellSelector, ...] = (),
-    output_expressions: bool = False,
+    may_display_output: bool = False,
     context: InspectionContext = "selected",
     limit: int | None = None,
 ) -> tuple[InspectionResult, NotebookSourceGeneration]:
@@ -180,7 +179,7 @@ def inspect_notebook_generation(
         static,
         include_code=include_code,
         selectors=selectors,
-        output_expressions=output_expressions,
+        may_display_output=may_display_output,
         context=context,
         limit=limit,
     )
@@ -195,14 +194,14 @@ def _selected(
     *,
     include_code: bool,
     selectors: tuple[CellSelector, ...],
-    output_expressions: bool,
+    may_display_output: bool,
     context: InspectionContext,
     limit: int | None,
 ) -> InspectionResult:
     cells = select_cells(
         notebook,
         selectors=selectors,
-        output_expressions=output_expressions,
+        may_display_output=may_display_output,
         context=context,
         limit=limit,
     )

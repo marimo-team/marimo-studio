@@ -1474,15 +1474,24 @@ visibility.
 | `definitions` and `references` | Variable names the cell defines and reads                          |
 | `upstream` and `downstream`    | Ordered `CellRef` dependencies                                     |
 | `config`                       | Saved `CellConfigSpec`                                             |
-| `has_output_expression`        | Whether the cell ends with an output expression                    |
 | `may_display_output`           | Whether the cell may display output                                |
 | `markdown`                     | Literal Markdown text when static inspection can recover it        |
 | `code`                         | Complete source when the inspection requested it, otherwise `None` |
 
-`may_display_output` is `True` when the cell ends in an output expression, when
-static analysis finds a marimo output call, or when analysis cannot reach a
-definite answer. `has_output_expression` reports the narrower final-expression
-case.
+`may_display_output` is `True` in two cases:
+
+- The cell ends in an expression other than `None`, with no trailing semicolon.
+- The cell calls `mo.output.append`, `mo.output.replace`,
+  `mo.output.replace_at_index`, or `mo.sql` by that name or with `marimo` in
+  place of `mo`. `mo.sql(..., output=False)` does not count.
+
+It is `False` for cells of kind `function` and `class`.
+
+Studio reads the source and runs nothing, so the answer can differ from what
+the cell shows. A final call that returns `None` counts, and so does an output
+call inside a function the cell defines. An output call made through another
+name, such as `show = mo.output.append`, does not count. End the cell with an
+expression to have starters include it.
 
 ### Limits and built-in examples
 

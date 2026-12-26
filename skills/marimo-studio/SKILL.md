@@ -238,7 +238,7 @@ Reference a declared value by its `NAME` in `mo-value="order-counts"`,
 | JSON-compatible data or eager dataframe for browser code | `<strong mo-value="metrics.total"></strong>`        |
 | Files a provider renders, such as a Typst or LaTeX PDF   | `<marimo-output render="main.typ"></marimo-output>` |
 
-Check each cell's `name`, `definitions`, and `has_output_expression` first.
+Check each cell's `name`, `definitions`, and `may_display_output` first.
 Name an anonymous cell's function in the notebook before projecting it with
 `<marimo-cell>`. Project a bound object that a cell does not display using
 `<marimo-output value="...">` or `mo-value="..."`.

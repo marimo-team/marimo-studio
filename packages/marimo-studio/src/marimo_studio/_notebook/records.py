@@ -94,7 +94,6 @@ class CellSpec:
     upstream: tuple[CellRef, ...]
     downstream: tuple[CellRef, ...]
     config: CellConfigSpec
-    has_output_expression: bool
     may_display_output: bool
     markdown: str | None
     code: str | None = None
@@ -113,7 +112,6 @@ class CellSpec:
             "upstream": [str(ref) for ref in self.upstream],
             "downstream": [str(ref) for ref in self.downstream],
             "config": asdict(self.config),
-            "has_output_expression": self.has_output_expression,
             "may_display_output": self.may_display_output,
             "markdown": self.markdown,
         }
@@ -181,7 +179,7 @@ def select_cells(
     notebook: NotebookSpec,
     *,
     selectors: Sequence[CellSelector] = (),
-    output_expressions: bool = False,
+    may_display_output: bool = False,
     context: InspectionContext = "selected",
     limit: int | None = None,
 ) -> tuple[CellSpec, ...]:
@@ -213,7 +211,7 @@ def select_cells(
         cell
         for cell in notebook.cells
         if (selected_refs is None or cell.ref in selected_refs)
-        and (not output_expressions or cell.has_output_expression)
+        and (not may_display_output or cell.may_display_output)
     )
     cells = cells if limit is None else cells[:limit]
     if context == "selected":

@@ -34,9 +34,9 @@ def notebook() -> None:
 @target_option
 @click.option("--include-code", is_flag=True, help="Include complete cell source.")
 @click.option(
-    "--output-expressions",
+    "--may-display-output",
     is_flag=True,
-    help="Return cells with a final output expression.",
+    help="Return cells that may display output.",
 )
 @click.option(
     "--runtime",
@@ -63,7 +63,7 @@ def notebook() -> None:
 def inspect(
     target: Path | None,
     include_code: bool,
-    output_expressions: bool,
+    may_display_output: bool,
     runtime: bool,
     limit: int | None,
     cell_selectors: tuple[str, ...],
@@ -95,7 +95,7 @@ def inspect(
                 notebook_path,
                 include_code=include_code,
                 selectors=selectors,
-                output_expressions=output_expressions,
+                may_display_output=may_display_output,
                 context=context,
                 limit=limit,
                 runtime_timeout=runtime_timeout,
@@ -107,7 +107,7 @@ def inspect(
             notebook_path,
             include_code=include_code,
             selectors=selectors,
-            output_expressions=output_expressions,
+            may_display_output=may_display_output,
             context=context,
             limit=limit,
         )

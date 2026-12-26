@@ -28,7 +28,7 @@ async def inspect_runtime(
     *,
     include_code: bool = False,
     selectors: tuple[CellSelector, ...] = (),
-    output_expressions: bool = False,
+    may_display_output: bool = False,
     context: InspectionContext = "selected",
     limit: int | None = None,
     runtime_timeout: float = RUNTIME_TIMEOUT,
@@ -45,7 +45,7 @@ async def inspect_runtime(
             notebook,
             include_code=include_code,
             selectors=selectors,
-            output_expressions=output_expressions,
+            may_display_output=may_display_output,
             context=context,
             limit=limit,
         )

@@ -47,7 +47,6 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
 
-from marimo_studio._notebook.output_prediction import may_display_output
 from marimo_studio._notebook.records import CellKind, SourceSpan
 from marimo_studio.errors import NotebookSourceError
 
@@ -71,7 +70,6 @@ class StaticCell:
     name: str
     kind: CellKind
     markdown: str | None
-    has_output_expression: bool
     may_display_output: bool
     definitions: tuple[str, ...]
     references: tuple[str, ...]
@@ -357,16 +355,12 @@ class _Reader:
         refs = frozenset(scope.refs)
         if scope.queries_sql:
             refs |= frozenset(cell.parameters)
-        final = module.body[-1] if module.body else None
-        output_expression = isinstance(final, ast.Expr) and not _ends_with_semicolon(
-            cell.code
-        )
         return _AnalyzedCell(
             source=cell,
             defs=defs,
             refs=refs,
-            has_output_expression=output_expression,
-            may_display_output=output_expression or may_display_output(module),
+            may_display_output=cell.kind not in {"function", "class"}
+            and _may_display_output(module, cell.code),
             markdown=_markdown(module, cell.code, defs, refs),
         )
 
@@ -414,7 +408,6 @@ class _Reader:
                 name=cell.source.name,
                 kind=cell.source.kind,
                 markdown=cell.markdown,
-                has_output_expression=cell.has_output_expression,
                 may_display_output=cell.may_display_output,
                 definitions=tuple(sorted(cell.defs)),
                 references=tuple(sorted(cell.refs)),
@@ -434,7 +427,6 @@ class _AnalyzedCell:
     source: _CellSource
     defs: frozenset[str]
     refs: frozenset[str]
-    has_output_expression: bool
     may_display_output: bool
     markdown: str | None
 
@@ -645,6 +637,43 @@ def _dedent(text: str) -> str:
         else (line if number in protected else line.lstrip(" \t"))
         for number, line in enumerate(lines)
     )
+
+
+def _may_display_output(module: ast.Module, code: str) -> bool:
+    """Return whether a cell ends in a displayed expression or calls a marimo
+    output function by name.
+
+    A call inside a function counts even when the cell never calls the
+    function. An empty host in a new view is easier to notice than a missing
+    result.
+    """
+    match module.body[-1:]:
+        case [ast.Expr(value=ast.Constant(value=None))]:
+            pass
+        case [ast.Expr()] if not _ends_with_semicolon(code):
+            return True
+    return any(_writes_output(node) for node in ast.walk(module))
+
+
+def _writes_output(node: ast.AST) -> bool:
+    match node:
+        case ast.Call(
+            func=ast.Attribute(value=ast.Name(id="mo" | "marimo"), attr="sql")
+        ):
+            return not any(
+                keyword.arg == "output"
+                and isinstance(keyword.value, ast.Constant)
+                and keyword.value.value is False
+                for keyword in node.keywords
+            )
+        case ast.Call(
+            func=ast.Attribute(
+                value=ast.Attribute(value=ast.Name(id="mo" | "marimo"), attr="output"),
+                attr="append" | "replace" | "replace_at_index",
+            )
+        ):
+            return True
+    return False
 
 
 def _ends_with_semicolon(code: str) -> bool:

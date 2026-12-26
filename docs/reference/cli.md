@@ -344,8 +344,11 @@ marimo-studio doctor --dependencies --target analysis.py
 marimo-studio notebook inspect [OPTIONS] [-- MARIMO_ARGS]...
 ```
 
-Lists saved cells of the target notebook with index, kind (`output` or
-`compute`), line number, cell name, opaque `CellRef`, and defined variables.
+Lists saved cells of the target notebook with index, kind, line number, cell
+name, opaque `CellRef`, and defined variables. The kind is `output` when the
+cell [may display output](provider-api.md#notebook-records), and `compute`
+otherwise. With `--json`, each cell carries the same answer as
+`may_display_output`.
 
 | Option                         | Type / Default            | Behavior                                                           |
 | ------------------------------ | ------------------------- | ------------------------------------------------------------------ |
@@ -353,7 +356,7 @@ Lists saved cells of the target notebook with index, kind (`output` or
 | `--cell TEXT`                  | Repeatable                | Select a cell by reference, name, or zero-based index              |
 | `--context selected\|upstream` | `selected`                | Return selected cells only, or include every cell they depend on   |
 | `--include-code`               | Flag                      | Include complete cell source                                       |
-| `--output-expressions`         | Flag                      | Return only cells that end with an output expression               |
+| `--may-display-output`         | Flag                      | Return only cells that may display output                          |
 | `--limit INTEGER`              | `>= 1`                    | Return at most this many cells                                     |
 | `--runtime`                    | Flag                      | Add latest execution status and bound variables from a marimo host |
 | `--runtime-timeout FLOAT`      | `60.0` (`0 < x <= 300.0`) | Seconds the runtime inspection may take                            |
@@ -366,7 +369,7 @@ With `--runtime`, Studio finds results as
 **Example:**
 
 ```console
-marimo-studio notebook inspect --target analysis.py --output-expressions
+marimo-studio notebook inspect --target analysis.py --may-display-output
 ```
 
 **Errors:** `invalid-inspection-request` (exit 2), `configuration-error`,

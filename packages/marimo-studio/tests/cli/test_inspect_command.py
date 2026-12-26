@@ -121,6 +121,19 @@ def test_static_inspection_runs_no_notebook(
     assert runner.commands == []
 
 
+def test_inspection_returns_only_cells_that_may_display_output(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = _inspect(
+        notebook_path, Runner(), monkeypatch, "--may-display-output", "--json"
+    )
+
+    assert result.exit_code == 0, result.output
+    (cell,) = json.loads(result.stdout)["cells"]
+    assert cell["index"] == 1
+    assert cell["may_display_output"] is True
+
+
 def test_runtime_inspection_prints_each_cell_s_execution_and_variables(
     notebook_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

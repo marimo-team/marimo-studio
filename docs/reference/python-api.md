@@ -49,9 +49,8 @@ Parses the saved marimo notebook at `path` without executing it and returns a
 `NotebookSpec` carrying `path`, `revision`, `app_config`, and `cells`. Each
 `CellSpec` carries `ref`, `index`, `kind`, `name`, `source`, `code_sha256`,
 `preview`, `definitions`, `references`, `upstream`, `downstream`, `config`,
-`has_output_expression`, `may_display_output`, `markdown`, and (when
-`include_code=True`) `code`. Pass `source` to inspect notebook text in memory
-with `path` as its source location.
+`may_display_output`, `markdown`, and (when `include_code=True`) `code`. Pass
+`source` to inspect notebook text in memory with `path` as its source location.
 
 ```python
 from marimo_studio import inspect_notebook
@@ -94,7 +93,7 @@ Reopen the workspace handle and retry.
 | `await starters()`                                                                                                                                                                             | `tuple[Starter, ...]` | Installed starters with availability                                                       |
 | `await create_view(name, *, starter=None, title=None, settings=None, make_default=False)`                                                                                                      | `View`                | Creates a view from `starter` (ID string or `Starter`) and returns its handle              |
 | `view(name)`                                                                                                                                                                                   | `View`                | Returns a handle for one view by non-empty `name`. Raises `ValueError` for an empty string |
-| `await inspect_notebook(*, runtime=False, include_code=False, selectors=(), output_expressions=False, context="selected", limit=None, runtime_timeout=60.0, marimo=("marimo",), arguments=())` | `InspectionResult`    | Static cell inventory, plus runtime execution and bound variables when `runtime=True`      |
+| `await inspect_notebook(*, runtime=False, include_code=False, selectors=(), may_display_output=False, context="selected", limit=None, runtime_timeout=60.0, marimo=("marimo",), arguments=())` | `InspectionResult`    | Static cell inventory, plus runtime execution and bound variables when `runtime=True`      |
 | `await validate(*, level="static", view=None, runtime_timeout=60.0, marimo=("marimo",), arguments=())`                                                                                         | `ValidationReport`    | Validates every view, or only `view`                                                       |
 
 `settings` maps starter setting keys to `str` or `bool`. `marimo` is a sequence

@@ -264,7 +264,7 @@ def render_inspection(result: InspectionResult) -> None:
         if position:
             echo()
         name = cell.name or f"cell {cell.index}"
-        kind = "output" if cell.has_output_expression else "compute"
+        kind = "output" if cell.may_display_output else "compute"
         echo(f"{cell.index:>3}  {kind:<7} line {cell.source.start_line:<4} {name}")
         echo(f"     {cell.ref}")
         if cell.definitions:

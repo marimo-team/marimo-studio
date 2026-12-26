@@ -290,7 +290,6 @@ _RECORD_FIELDS = {
         "upstream",
         "downstream",
         "config",
-        "has_output_expression",
         "may_display_output",
         "markdown",
         "code",

@@ -366,14 +366,8 @@ def validate_starter_context(
             )
         if item.code is None or not isinstance(item.code, str):
             raise conformance_error(key, "requires starter notebook cell code")
-        if (
-            type(item.has_output_expression) is not bool
-            or type(item.may_display_output) is not bool
-        ):
-            raise conformance_error(
-                key,
-                "requires has_output_expression and may_display_output to be booleans",
-            )
+        if type(item.may_display_output) is not bool:
+            raise conformance_error(key, "requires may_display_output to be a boolean")
         source_bytes += len(item.code.encode("utf-8"))
         context_bytes += 256 + sum(
             len(text.encode("utf-8"))

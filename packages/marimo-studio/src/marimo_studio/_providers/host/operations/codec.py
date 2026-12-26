@@ -369,7 +369,6 @@ def _cell_spec(value: object) -> CellSpec:
             "upstream",
             "downstream",
             "config",
-            "has_output_expression",
             "may_display_output",
             "markdown",
             "code",
@@ -377,13 +376,8 @@ def _cell_spec(value: object) -> CellSpec:
         "starter notebook cell",
     )
     index = data["index"]
-    has_output_expression = data["has_output_expression"]
     may_display_output = data["may_display_output"]
-    if (
-        type(index) is not int
-        or type(has_output_expression) is not bool
-        or type(may_display_output) is not bool
-    ):
+    if type(index) is not int or type(may_display_output) is not bool:
         raise ValueError("Starter notebook cell scalars are invalid")
     return CellSpec(
         ref=CellRef.parse(_text(data["ref"], "starter notebook cell ref")),
@@ -410,7 +404,6 @@ def _cell_spec(value: object) -> CellSpec:
             for item in _items(data["downstream"])
         ),
         config=_cell_config(data["config"]),
-        has_output_expression=has_output_expression,
         may_display_output=may_display_output,
         markdown=_optional_text(
             data["markdown"],

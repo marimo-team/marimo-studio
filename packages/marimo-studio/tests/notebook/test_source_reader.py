@@ -147,7 +147,7 @@ def test_an_async_cell_reads_like_any_other_cell() -> None:
     assert two.code == "x = 0\nawait asyncio.sleep(1)\nx"
     assert two.definitions == ("x",)
     assert two.references == ("asyncio",)
-    assert two.has_output_expression
+    assert two.may_display_output
 
 
 def test_a_literal_markdown_cell_exposes_its_text() -> None:

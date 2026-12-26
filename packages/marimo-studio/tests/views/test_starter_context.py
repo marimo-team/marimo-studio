@@ -31,6 +31,11 @@ def conclusion():
     "Conclusion"
     return
 
+@app.cell
+def parameters():
+    limit = 3
+    return (limit,)
+
 if __name__ == "__main__":
     app.run()
 """,
@@ -42,13 +47,14 @@ def test_starter_context_targets_each_named_cell_by_its_name(tmp_path: Path) -> 
     path = tmp_path / "analysis.py"
     _notebook(path)
     notebook = inspect_notebook(path, include_code=True)
-    first, _second, third = notebook.cells
+    first, _second, third, fourth = notebook.cells
 
     context = starter_context(notebook, "dashboard")
 
     assert {ref: target.target for ref, target in context.cell_targets.items()} == {
         first.ref: "summary",
         third.ref: "conclusion",
+        fourth.ref: "parameters",
     }
     assert [target.target for target in context.output_cells] == [
         "summary",
