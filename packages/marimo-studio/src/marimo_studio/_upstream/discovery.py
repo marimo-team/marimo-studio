@@ -90,6 +90,40 @@ def process_liveness(record: HostRecord) -> Callable[[], bool]:
     return lambda: False
 
 
+def started_by_studio(record: HostRecord, studios: Path) -> bool | None:
+    """Whether a running Studio started the host that published `record`: one
+    of the Studios with a record in `studios` is the host's process or above
+    it. None when that cannot be told, as for a Studio that has not written
+    its record yet.
+    """
+    try:
+        process = psutil.Process(record.pid)
+        if abs(process.create_time() - record.started_at.timestamp()) >= 1:
+            return None
+        family = [process, *process.parents()]
+        pids = {member.pid for member in family}
+        if any(studio.pid in pids for studio in discover_hosts(directory=studios)):
+            return True
+        return None if any(map(_runs_studio, family)) else False
+    except (psutil.Error, OSError):
+        return None
+
+
+def _runs_studio(process: psutil.Process) -> bool:
+    """Whether the command of `process` names Studio's program or module. The
+    system hides the command of another user's process, which is no Studio of
+    this one's."""
+    try:
+        command = process.cmdline()[:4]
+    except psutil.Error:
+        return False
+    return any(
+        part == "marimo_studio"
+        or (Path(part).stem == "marimo-studio" and not Path(part).is_dir())
+        for part in command
+    )
+
+
 def _running(process: psutil.Process) -> bool:
     try:
         return process.is_running() and process.status() != psutil.STATUS_ZOMBIE

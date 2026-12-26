@@ -4,6 +4,8 @@ the notebook."""
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 from collections.abc import (
     AsyncIterator,
     Callable,
@@ -13,6 +15,7 @@ from collections.abc import (
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
+from uuid import uuid4
 
 import anyio
 import httpx
@@ -30,7 +33,9 @@ from marimo_studio._upstream.discovery import (
     Found,
     Listing,
     Locator,
+    read_records,
     select,
+    started_by_studio,
 )
 from marimo_studio._upstream.marimo import (
     CatalogNotebook,
@@ -1047,3 +1052,52 @@ def test_a_host_on_another_machine_is_reached_over_https() -> None:
         connect("hub", HostAddress(url, token_env="T"), {"T": "t"}).client.api_url
         == url
     )
+
+
+SLEEPER = "import time; print(flush=True); time.sleep(60)"
+
+
+def recorded(directory: Path, pid: int) -> HostRecord:
+    """The record in `directory` of a host that runs in process `pid`."""
+    process = {"pid": pid, "started_at": started_at(pid).isoformat()}
+    write(directory, f"{uuid4()}.json", record_data(process=process))
+    return next(
+        record for _path, record in read_records(directory) if record.pid == pid
+    )
+
+
+def test_a_studio_above_a_host_started_it(tmp_path: Path) -> None:
+    hosts, studios = tmp_path / "marimo", tmp_path / "studio"
+    with subprocess.Popen([sys.executable, "-c", SLEEPER]) as host:
+        try:
+            record = recorded(hosts, host.pid)
+            assert started_by_studio(record, studios) is False
+            # This process stands for a Studio, which published its record.
+            recorded(studios, os.getpid())
+            assert started_by_studio(record, studios) is True
+        finally:
+            host.kill()
+
+
+def test_a_studio_that_has_no_record_yet_leaves_it_open_who_started_a_host(
+    tmp_path: Path,
+) -> None:
+    program = tmp_path / "bin" / "marimo-studio"
+    program.parent.mkdir()
+    program.write_text(
+        "import subprocess, sys\n"
+        f"host = subprocess.Popen([sys.executable, '-c', {SLEEPER!r}])\n"
+        "print(host.pid, flush=True)\n"
+        "host.wait()\n",
+        encoding="utf-8",
+    )
+    with subprocess.Popen(
+        [sys.executable, str(program)], stdout=subprocess.PIPE, text=True
+    ) as studio:
+        assert studio.stdout is not None
+        host = int(studio.stdout.readline())
+        try:
+            record = recorded(tmp_path / "marimo", host)
+            assert started_by_studio(record, tmp_path / "studio") is None
+        finally:
+            psutil.Process(host).kill()

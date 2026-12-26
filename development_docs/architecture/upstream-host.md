@@ -95,8 +95,9 @@ names a file on another machine.
 
 `refusal` words why such a host did not answer. `Listing` holds that text in place
 of the host's notebooks, so `open`, `results`, and the shell give the
-same reason. `Attachment.limits` says in one text what pages cannot
-do on a host that gives Studio no editor access, whichever way it was found.
+same reason. `Attachment.limits` says what pages lack on a host that
+gives Studio no editor access, whichever way it was found. `limits` in
+`_composition.py` adds the reason and what the author can do.
 
 A connection keeps the token it was made with. Once a named host answers one of
 its requests with `401`, `Attachment.connected` is false, the runtime pool drops

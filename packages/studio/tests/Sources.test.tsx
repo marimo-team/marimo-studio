@@ -287,11 +287,7 @@ test.each([
     "Host 'hub' refused Studio's token.",
     false,
   ],
-  [
-    { results: "live", limits: "Pages cannot change controls." },
-    "Pages cannot change controls.",
-    false,
-  ],
+  [{ results: "live", limits: "Controls are read-only." }, "Controls are read-only.", false],
 ] as const)("a notebook with %o leads to marimo", async (source, text, opens) => {
   await open(list(source));
   expect(await screen.findByText(text)).toBeInTheDocument();

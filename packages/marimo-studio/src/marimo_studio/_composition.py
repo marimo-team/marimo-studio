@@ -193,7 +193,7 @@ class Assembly:
     `attached` names each notebook as `--attach` does, by source. `opened`
     holds Studio's run of each notebook it runs. `lacking` says what pages
     miss from each notebook Studio reads and does not run. `limits` says what
-    pages cannot do with a notebook because of its host. `editors` opens each
+    pages lack of a notebook because Studio did not start its host. `editors` opens each
     notebook in the marimo editor of a host Studio started, which shares the
     views' session. `controls` reports whether pages read and send the default
     notebook's widget state, and `alive` whether the process of its host runs.
@@ -519,18 +519,29 @@ class _Attached:
         self._attach[source] = reference
 
     def limits(self, studio: StudioDefinition, name: str | None) -> str | None:
-        """What pages cannot do with the notebook of source `name` because of
-        the host Studio found it on, and what helps."""
+        """What pages lack of the notebook of source `name` because Studio did
+        not start its host, and what the author can do."""
         held = self.opened.get(name)
         if held is None or held.limits is None:
             return None
+        server = None if held.reference is None else held.reference.host
+        if server is not None:
+            return (
+                f"{held.limits}, because the notebook runs on server {server}. To "
+                "use them, open Studio in marimo's editor there."
+            )
+        if held.studio is None:
+            return f"{held.limits}."
+        if held.studio:
+            return (
+                f"{held.limits}, because another Studio started this marimo. To use "
+                "them, work in that Studio's window."
+            )
+        reason = f"{held.limits}, because this marimo was started outside Studio."
         source = studio.sources.get(name)
         if source is None or source.notebook is None:
-            return held.limits
-        return (
-            f"{held.limits} Stop that host and reopen Studio, which then starts "
-            "marimo itself."
-        )
+            return reason
+        return f"{reason} To use them, stop it and reopen Studio."
 
     def inputs(
         self, studio: StudioDefinition, views: Mapping[str, CatalogProject]

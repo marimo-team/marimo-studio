@@ -252,9 +252,9 @@ async def test_a_page_reads_a_notebook_on_another_machine_beside_its_own(
     ):
         assert str(assembly.attached["rates"]) == f"hub/{remote.notebook_id}"
         assert assembly.limits == {
-            "rates": "Pages cannot change controls or show files that outputs link "
-            "to. The host offers Studio no operation for it and no access as "
-            "marimo's editor."
+            "rates": "Controls are read-only and linked files are missing, because "
+            "the notebook runs on server hub. To use them, open Studio in marimo's "
+            "editor there."
         }
         own, other = await read(http, ""), await read(http, "sources/rates/")
 

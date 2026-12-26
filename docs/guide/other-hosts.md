@@ -79,17 +79,15 @@ or pass it for one command with `--attach`.
 
 ## What pages can do there
 
-A page may do what its `view.toml` grants and the server allows the token. A
-server gives Studio no access as marimo's editor, so unless it offers calls for
-them, controls are read-only and files that outputs link to are missing. `open`
-says so once for each notebook, and **Results** shows it beside the notebook:
+A page may do what its `view.toml` grants and the server allows the token. Only
+marimo's editor can change controls and read the files that outputs link to, so
+unless the server offers calls for them, pages do without. `open` says so once for each notebook, and **Results** shows it beside the notebook:
 
 ```text
-coins: Pages cannot change controls or show files that outputs link to. The host offers Studio no operation for it and no access as marimo's editor.
+coins: Controls are read-only and linked files are missing, because the notebook runs on server hub. To use them, open Studio in marimo's editor there.
 ```
 
-To work with controls, open Studio inside marimo's editor
-[on the server](hosted-editors.md).
+See [how to open Studio on the server](hosted-editors.md).
 
 ## Addresses
 
