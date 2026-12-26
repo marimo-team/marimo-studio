@@ -481,6 +481,11 @@ Timestamp: TypeAlias = Annotated[
 ]
 
 
+class UnansweredHost(Struct, frozen=True):
+    name: str
+    reason: str
+
+
 class UnauthorizedProblem(
     Struct,
     frozen=True,
@@ -1012,6 +1017,12 @@ class SourceList(Struct, frozen=True):
         ),
     ]
     sources: tuple[NotebookSource, ...]
+    unanswered: Annotated[
+        tuple[UnansweredHost, ...],
+        Meta(
+            description="The hosts the workspace names that did not list their notebooks, and why."
+        ),
+    ]
 
 
 class Starter(Struct, frozen=True):

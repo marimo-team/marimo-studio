@@ -264,7 +264,6 @@ async def compose_host(
     if definition is None:
         definition = lone_notebook(path)
     require_sources(named, definition.sources)
-    launch = replace(launch, hosts=definition.hosts)
     async with AsyncExitStack() as stack:
         listener = token = None
         record = None
@@ -412,7 +411,7 @@ async def compose_attached(
             definition,
             _Attached(
                 {},
-                Launch((), hosts=definition.hosts),
+                Launch(()),
                 here=(notebook, own),
                 report=_to_stderr,
             ),
@@ -432,11 +431,11 @@ async def compose_attached(
 class _Attached:
     """The notebooks of an open workspace, each held by its source.
 
-    `attach` names a running notebook for a source. `launch` reaches the hosts,
-    and starts one for a file none serves. `here`, in marimo's editor, is its
-    notebook and the attachment to it, and Studio then starts and runs nothing.
-    `opened` fills as notebooks open, and `ran` with the runs Studio starts as
-    it opens them.
+    `attach` names a running notebook for a source. `launch` starts a host for
+    a file none serves, and each call takes the hosts the workspace names now.
+    `here`, in marimo's editor, is its notebook and the attachment to it, and
+    Studio then starts and runs nothing. `opened` fills as notebooks open, and
+    `ran` with the runs Studio starts as it opens them.
     """
 
     def __init__(
@@ -451,7 +450,7 @@ class _Attached:
         self._launch = launch
         self._report = report
         self._here = here
-        self._references: dict[str | None, Path | NotebookRef | None] = {}
+        self._places: dict[str | None, object] = {}
         self.opened: dict[str | None, Attachment] = {}
         self.ran: dict[str | None, OpenRun] = {}
 
@@ -462,7 +461,7 @@ class _Attached:
         """Attach to the notebook of source `name`, and run its cells on a host
         Studio starts for it."""
         source = studio.sources[name]
-        self._references[name] = source.reference
+        self._places[name] = self._place(studio, name)
         if self._here is not None and source.notebook == self._here[0]:
             self.opened[name] = self._here[1]
             yield self._here[1]
@@ -475,7 +474,7 @@ class _Attached:
             attachment = await stack.enter_async_context(
                 opening(
                     reference,
-                    self._launch,
+                    replace(self._launch, hosts=studio.hosts),
                     file=source.notebook,
                     source=name,
                     lens=name is None,
@@ -495,9 +494,9 @@ class _Attached:
             self.opened[name] = attachment
             yield attachment
 
-    @property
-    def locator(self) -> Locator:
-        return Locator.of(self._launch)
+    def locator(self, studio: StudioDefinition) -> Locator:
+        """The hosts of this machine and those `studio` names."""
+        return Locator.of(replace(self._launch, hosts=studio.hosts))
 
     def name(self, source: str, reference: NotebookRef) -> None:
         """Read running notebook `reference` for a source added meanwhile."""
@@ -555,11 +554,21 @@ class _Attached:
             if source.notebook == file
         ]
 
+    def _place(self, studio: StudioDefinition, name: str | None) -> object:
+        """The notebook of source `name`, and the address of its host when the
+        configuration gives one."""
+        source = studio.sources.get(name)
+        if source is None:
+            return None
+        reference = self._attach.get(name) or source.reference
+        host = reference.host if isinstance(reference, NotebookRef) else None
+        address = None if host is None else studio.hosts.get(host)
+        return source.reference, None if address is None else address.url
+
     def check(self, studio: StudioDefinition, name: str | None) -> None:
         """Refuse a source that names another notebook than the one it opened
-        with, which needs a new start."""
-        source = studio.sources.get(name)
-        if source is None or source.reference != self._references[name]:
+        with, or another address of its host, which needs a new start."""
+        if self._place(studio, name) != self._places[name]:
             raise ConfigurationError(
                 f"The configuration of {_named(name)} changed. Reopen the workspace."
             )
@@ -764,21 +773,37 @@ async def _serve_workspace(
         await _served(stack, serve, gateway, host)
     authoring = Authoring(development, require_saved)
 
+    async def configured() -> StudioDefinition:
+        """The workspace as its configuration is now. A file with a mistake in
+        it leaves the workspace as it last loaded."""
+        if development.studio is not None:
+            return development.studio
+        try:
+            current = await anyio.to_thread.run_sync(
+                discover_studio_definition, definition.path
+            )
+        except ConfigurationError:
+            current = None
+        return current or definition
+
     async def inspect() -> workspace.SourceList:
-        studio = development.studio
-        views = {} if studio is None else studio.views
+        studio = await configured()
+        views = {} if development.studio is None else development.studio.views
         return await inspect_sources(
-            attached.inputs(studio or definition, views),
-            attached.locator,
+            attached.inputs(studio, views),
+            attached.locator(studio),
             definition.root.resolve(),
             snippets=await anyio.to_thread.run_sync(snippet_records, views),
         )
 
     async def add(request: workspace.AddSourceRequest, etag: str) -> None:
+        refused = None
         try:
             reference = NotebookRef.parse(request.attach)
-            locator = attached.locator
-            chosen = select(await locator.listing([reference]), reference)
+            locator = attached.locator(await configured())
+            listed = await locator.listing([reference])
+            refused = reference.host and listed.refusal(reference.host)
+            chosen = select(listed, reference)
         except (ValueError, SelectionError) as error:
             raise Conflict(
                 refused or "This notebook stopped running. Refresh the list."
@@ -798,10 +823,11 @@ async def _serve_workspace(
         current = authoring.read_workspace()
         if current.etag != etag:
             raise StaleWorkspace("The workspace changed.", current)
-        for source in attached.inputs(development.studio or definition, {}):
+        studio = await configured()
+        for source in attached.inputs(studio, {}):
             if source.name == request.name:
                 return workspace.OpenedSource(
-                    url=await open_source(source, attached.locator)
+                    url=await open_source(source, attached.locator(studio))
                 )
         raise Conflict(f"The workspace has no notebook named {request.name}.")
 

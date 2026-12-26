@@ -38,6 +38,7 @@ from ..helpers import replace_app_shell, update_notebook_config
 from ..live_support import MARIMO, SMALL, environment
 from .asgi_support import redeem
 from .test_serving import opening
+from .test_source_open_live import shell_at
 
 pytestmark = [
     pytest.mark.anyio,
@@ -314,6 +315,87 @@ async def test_a_page_reads_a_named_host_again_once_its_token_file_changes(
 
         token.write_text("rotated", encoding="utf-8")
         assert b"7" in await read(http, "sources/rates/")
+
+
+async def test_a_new_address_of_a_named_host_asks_to_reopen_the_workspace(
+    notebook: Path, remote: Remote, tmp_path: Path
+) -> None:
+    await remote.run()
+
+    def move(config) -> None:
+        config["hosts"]["hub"]["url"] = "http://127.0.0.1:9/elsewhere"
+
+    async with (
+        _composition.compose_host(
+            notebook, launch(tmp_path), serve=serving
+        ) as assembly,
+        page_of(assembly) as http,
+    ):
+        assert b"7" in await read(http, "sources/rates/")
+        update_notebook_config(notebook, move)
+        with anyio.fail_after(30):
+            while True:
+                async with http.stream(
+                    "GET", "/report/sources/rates/api/marimo/v1/events"
+                ) as answer:
+                    if answer.status_code == 409:
+                        await answer.aread()
+                        break
+                await anyio.sleep(0.2)
+
+    assert "notebook 'rates' changed. Reopen the workspace" in answer.json()["detail"]
+
+
+@pytest.mark.parametrize("viewed", [True, False], ids=["with a view", "without one"])
+async def test_a_host_named_while_studio_is_open_lists_its_notebooks(
+    remote: Remote, tmp_path: Path, viewed: bool
+) -> None:
+    notebook = tmp_path / "work" / "analysis.py"
+    notebook.parent.mkdir()
+    header = '# /// script\n# dependencies = ["marimo"]\n# ///\n'
+    notebook.write_text(f"{header}\n{SMALL}", encoding="utf-8")
+    if viewed:
+        create_view(notebook, "report")
+    hosts = "" if viewed else '# [tool.marimo-studio]\n# default = "report"\n'
+    hosts += "".join(
+        f'# [tool.marimo-studio.hosts.{name}]\n# url = "{remote.url}"\n'
+        f'# token_env = "{name.upper()}_TOKEN"\n'
+        for name in ("hub", "old")
+    )
+    environ = {**environment(tmp_path / "state"), "HUB_TOKEN": TOKEN, "OLD_TOKEN": "x"}
+    async with (
+        _composition.compose_host(
+            notebook, Launch(MARIMO, environment=environ), serve=serving
+        ) as assembly,
+        shell_at(assembly.studio) as shell,
+    ):
+        assert (await shell.http.get("/api/sources")).json()["available"] == []
+        source = notebook.read_text(encoding="utf-8")
+        notebook.write_text(
+            source.replace("# ///\n", f"{hosts}# ///\n", 1), encoding="utf-8"
+        )
+        with anyio.fail_after(30):
+            while not (listed := (await shell.http.get("/api/sources")).json())[
+                "available"
+            ]:
+                await anyio.sleep(0.2)
+        attach = f"hub/{remote.notebook_id}"
+        etag = (await shell.http.get("/api/workspace")).json()["etag"]
+        added = await shell.http.post(
+            "/api/sources",
+            json={"name": "rates", "attach": attach},
+            headers={"If-Match": etag, "Idempotency-Key": "add"},
+        )
+
+    assert [item["attach"] for item in listed["available"]] == [attach]
+    assert listed["unanswered"] == [
+        {
+            "name": "old",
+            "reason": "Host 'old' refused Studio's token. Check the one in OLD_TOKEN.",
+        }
+    ]
+    # A notebook joins the workspace once it has a view to show it.
+    assert added.status_code == (204 if viewed else 409), added.text
 
 
 async def test_an_export_and_a_runtime_check_read_a_named_host(

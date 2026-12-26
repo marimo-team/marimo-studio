@@ -76,10 +76,12 @@ const reference = (
 
 const AddNotebook = ({
   targets,
+  unanswered,
   workspace,
   onDone,
 }: {
   targets: ReadonlyArray<Running>;
+  unanswered: (typeof Api.SourceList.Type)["unanswered"];
   workspace: State.Workspace;
   onDone: () => void;
 }) => {
@@ -94,7 +96,9 @@ const AddNotebook = ({
     return (
       <div className="studio-targets">
         <strong>Running notebooks</strong>
-        {targets.length === 0 ? <p>Open another notebook in marimo to see it here.</p> : null}
+        {targets.length === 0 && unanswered.length === 0 ? (
+          <p>Open another notebook in marimo to see it here.</p>
+        ) : null}
         {targets.map((target) => (
           <button
             type="button"
@@ -117,6 +121,11 @@ const AddNotebook = ({
             </span>
             <ChevronRightIcon aria-hidden />
           </button>
+        ))}
+        {unanswered.map(({ name: host, reason }) => (
+          <p key={host} role="alert">
+            {reason}
+          </p>
         ))}
       </div>
     );
@@ -444,6 +453,7 @@ export const Sources = ({
       {list && adding ? (
         <AddNotebook
           targets={list.available}
+          unanswered={list.unanswered}
           workspace={workspace}
           onDone={() => {
             showAdd(false);

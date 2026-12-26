@@ -51,6 +51,7 @@ test("opens a notebook in marimo through its host", async () => {
       { ...notebook, name: "remote", editor: "unavailable" },
     ],
     available: [],
+    unanswered: [],
   });
   fireEvent.click(await screen.findByRole("button", { name: "Open lab in marimo" }));
   const asked = await shell.run(shell.server.answer(here, "source.open"));
@@ -69,6 +70,7 @@ test("the picker distinguishes matching filenames by folder", async () => {
       { ...notebook, attach: "b/analysis", path: "/tmp/session/east/analysis.py" },
       { ...notebook, attach: "a/summary", path: "/tmp/session/summary.py" },
     ],
+    unanswered: [],
   });
   fireEvent.click(await screen.findByRole("button", { name: "Add notebook" }));
   expect(await screen.findByRole("button", { name: "summary.py" })).toBeInTheDocument();
@@ -81,9 +83,17 @@ test("the picker distinguishes matching filenames by folder", async () => {
   expect(request.payload).toEqual({ name: "analysis", attach: "b/analysis" });
 });
 
+test("the picker says why a host the workspace names lists nothing", async () => {
+  const reason = "Host 'hub' refused Studio's token. Check the one in HUB_TOKEN.";
+  await open({ sources: [], available: [], unanswered: [{ name: "hub", reason }] });
+  fireEvent.click(await screen.findByRole("button", { name: "Add notebook" }));
+  expect(await screen.findByText(reason)).toHaveAttribute("role", "alert");
+  expect(screen.queryByText(/Open another notebook in marimo/)).toBeNull();
+});
+
 test("returns to the picker if the selected notebook disappears during refresh", async () => {
   const notebook = { attach: "a/analysis", name: "analysis.py", path: null, saved: true };
-  await open({ sources: [], available: [notebook] });
+  await open({ sources: [], available: [notebook], unanswered: [] });
   fireEvent.click(await screen.findByRole("button", { name: "Add notebook" }));
   fireEvent.click(await screen.findByRole("button", { name: "analysis.py" }));
   expect(screen.getByLabelText("Name")).toBeInTheDocument();
@@ -93,7 +103,12 @@ test("returns to the picker if the selected notebook disappears during refresh",
     shell.server.answer(
       {
         kind: "accept",
-        body: { sources: [], snippets: [], available: [{ ...notebook, attach: "b/analysis" }] },
+        body: {
+          sources: [],
+          snippets: [],
+          available: [{ ...notebook, attach: "b/analysis" }],
+          unanswered: [],
+        },
       },
       "source.list",
     ),
@@ -118,6 +133,7 @@ const inventory = {
     },
   ],
   available: [],
+  unanswered: [],
 } as const;
 
 const one = inventory.sources[0];
@@ -129,6 +145,7 @@ test("notebook headings show the filename when it differs from the name", async 
       { ...one, name: "lab", path: "/course/experiment.py" },
     ],
     available: [],
+    unanswered: [],
   });
   expect((await screen.findByTitle("/course/theory.py")).textContent).toBe("theory");
   expect(screen.getByTitle("/course/experiment.py")).toHaveTextContent("experiment.py");
@@ -145,6 +162,7 @@ test("one notebook shows and copies plain names", async () => {
   await open({
     sources: [{ ...one, name: null, path: "/work/analysis.py", views: ["report"] }],
     available: [],
+    unanswered: [],
   });
   const variable = await screen.findByRole("button", { name: /^variable expected_heads/ });
   fireEvent.mouseEnter(variable);
@@ -166,6 +184,7 @@ test("a result of a second notebook copies its name", async () => {
       { ...one, name: "lab", path: "/work/lab.py" },
     ],
     available: [],
+    unanswered: [],
   });
   fireEvent.click(
     await screen.findByRole("button", { name: /^analysis.py cell probability_chart/ }),
@@ -191,6 +210,7 @@ test("the only notebook a view reads needs no name on it", async () => {
       { ...one, name: "lab", views: [] },
     ],
     available: [],
+    unanswered: [],
   });
   fireEvent.click(await screen.findByRole("button", { name: /^theory variable/ }));
   expect(writeText).toHaveBeenLastCalledWith('<span mo-value="expected_heads"></span>');
@@ -248,6 +268,7 @@ const list = (source: Partial<typeof Api.NotebookSource.Type>) => ({
   sources: [{ ...lab, ...source }],
   snippets: [],
   available: [],
+  unanswered: [],
 });
 
 const ran = "This notebook has not run.";
@@ -356,6 +377,7 @@ test("the preview names each notebook that waits once a view reads several", asy
     ],
     snippets: [],
     available: [],
+    unanswered: [],
   };
   await shell.run(shell.server.answer({ kind: "accept", body }, "source.list"));
   expect(await screen.findByText("theory has not run.")).toBeInTheDocument();
