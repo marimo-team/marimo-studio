@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import gzip
 from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
 
 import anyio
 import httpx
 import msgspec
 import pytest
+from marimo_export.host import HostClient
 
 from marimo_studio._capabilities.media.client import ClientFiles
 from marimo_studio._host.errors import (
@@ -20,6 +22,7 @@ from marimo_studio._host.errors import (
 )
 from marimo_studio._host.keys import is_own, new_key
 from marimo_studio._protocol import protocol
+from marimo_studio._upstream import marimo
 from marimo_studio._upstream.marimo import MarimoHost
 from marimo_studio._upstream.port import Forward
 
@@ -70,6 +73,13 @@ async def execute(upstream: MarimoHost) -> protocol.Run:
     )
 
 
+@dataclass(frozen=True)
+class Record:
+    url: str
+    token: str = "host-token"
+    name: str | None = "marimo"
+
+
 @pytest.mark.parametrize(
     "url",
     [
@@ -84,16 +94,244 @@ async def execute(upstream: MarimoHost) -> protocol.Run:
         "http://127.0.0.1:0/api/marimo/v1",
     ],
 )
-def test_a_host_url_must_be_plain_http_to_loopback(url: str) -> None:
+def test_a_discovery_record_must_name_plain_http_to_loopback(url: str) -> None:
     with pytest.raises(ValueError, match="loopback"):
-        MarimoHost.connect(url, "host-token")
+        MarimoHost.from_record(Record(url))
 
 
 @pytest.mark.parametrize(
     "url", ["http://127.0.0.1:2718/api/marimo/v1", "http://[::1]:2718/api/marimo/v1"]
 )
 def test_a_loopback_host_url_is_accepted(url: str) -> None:
-    assert not MarimoHost.connect(url, "host-token").client.editor_access
+    assert not MarimoHost.from_record(Record(url)).client.editor_access
+
+
+def test_a_configured_url_reaches_the_host_client_unchanged() -> None:
+    # `localhost` passes the host client although discovery refuses it.
+    upstream = MarimoHost.connect("http://localhost:2718/hub/api/host/v1/", "t")
+    assert upstream.client.api_url == "http://localhost:2718/hub/api/host/v1"
+    assert upstream.client.name is None
+
+
+def test_the_host_client_decides_which_configured_urls_it_reaches() -> None:
+    url = "http://192.168.1.2:2718/api/host/v1"
+    with pytest.raises(ValueError) as client:
+        HostClient(url, "t")
+    with pytest.raises(ValueError) as studio:
+        MarimoHost.connect(url, "t")
+    assert str(studio.value) == str(client.value)
+
+
+RUN = {
+    "created_at": "2026-11-23T16:00:56Z",
+    "id": "run-1",
+    "notebook_id": NOTEBOOK,
+    "origin": {"kind": "code", "code": "1"},
+    "runtime_id": "rt-1",
+    "state": {"status": "queued"},
+}
+STARTING = {
+    "type": "urn:marimo:problem:internal",
+    "title": "Service Unavailable",
+    "status": 503,
+}
+
+
+@pytest.fixture
+def quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(marimo, "RETRY_DELAY", 0.0)
+
+
+@pytest.mark.usefixtures("quick_retries")
+async def test_a_keyed_mutation_repeats_its_key_while_the_host_answers_503() -> None:
+    keys: list[str | None] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        keys.append(request.headers.get("idempotency-key"))
+        if len(keys) < 3:
+            return respond(
+                503,
+                msgspec.json.encode(STARTING),
+                content_type="application/problem+json",
+                retry_after="0",
+            )
+        return respond(202, msgspec.json.encode(RUN), content_type="application/json")
+
+    key = new_key()
+    run = await host(answer).execute(NOTEBOOK, protocol.ExecuteRequest(code="1"), key)
+
+    assert run.id == "run-1"
+    assert keys == [key, key, key]
+
+
+@pytest.mark.usefixtures("quick_retries")
+async def test_a_keyed_mutation_repeats_its_key_after_an_attempt_times_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(marimo, "CALL_TIMEOUT", 0.2)
+    keys: list[str | None] = []
+
+    async def answer(request: httpx.Request) -> httpx.Response:
+        keys.append(request.headers.get("idempotency-key"))
+        if len(keys) == 1:
+            await anyio.sleep(5)
+        return respond(202, msgspec.json.encode(RUN), content_type="application/json")
+
+    key = new_key()
+    upstream = MarimoHost.connect(
+        API, "host-token", transport=httpx.MockTransport(answer)
+    )
+    run = await upstream.execute(NOTEBOOK, protocol.ExecuteRequest(code="1"), key)
+
+    assert run.id == "run-1"
+    assert keys == [key, key]
+
+
+@pytest.mark.usefixtures("quick_retries")
+async def test_a_keyed_mutation_repeats_its_key_after_its_connection_times_out() -> (
+    None
+):
+    keys: list[str | None] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        keys.append(request.headers.get("idempotency-key"))
+        if len(keys) == 1:
+            raise httpx.ReadTimeout("Operation timed out", request=request)
+        return respond(202, msgspec.json.encode(RUN), content_type="application/json")
+
+    key = new_key()
+    run = await host(answer).execute(NOTEBOOK, protocol.ExecuteRequest(code="1"), key)
+
+    assert run.id == "run-1"
+    assert keys == [key, key]
+
+
+async def test_a_keyed_mutation_reports_a_refused_connection_at_once() -> None:
+    calls = 0
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        raise httpx.ConnectError("Connection refused", request=request)
+
+    with pytest.raises(Unreachable):
+        await execute(host(refuse))
+
+    assert calls == 1
+
+
+async def test_a_keyed_mutation_waits_as_long_as_retry_after_asks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(marimo, "RETRY_DELAY", 0.0)
+    monkeypatch.setattr(marimo, "RETRY_DELAY_LIMIT", 0.0)
+    asked: list[float] = []
+
+    def answer(_request: httpx.Request) -> httpx.Response:
+        asked.append(anyio.current_time())
+        if len(asked) == 1:
+            return respond(
+                503,
+                msgspec.json.encode(STARTING),
+                content_type="application/problem+json",
+                retry_after="1",
+            )
+        return respond(202, msgspec.json.encode(RUN), content_type="application/json")
+
+    await execute(host(answer))
+
+    assert asked[1] - asked[0] >= 1
+
+
+async def test_a_retry_after_past_the_deadline_reports_the_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(marimo, "READ_DEADLINE", 5.0)
+    calls = 0
+
+    def answer(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return respond(
+            503,
+            msgspec.json.encode(STARTING),
+            content_type="application/problem+json",
+            retry_after="60",
+        )
+
+    with pytest.raises(Unreachable) as failed:
+        await execute(host(answer))
+
+    assert failed.value.problem is not None
+    assert failed.value.problem.status == 503
+    assert calls == 1
+
+
+@pytest.mark.usefixtures("quick_retries")
+async def test_a_keyed_mutation_reports_503_once_the_deadline_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(marimo, "READ_DEADLINE", 0.3)
+    monkeypatch.setattr(marimo, "RETRY_DELAY", 0.05)
+    calls = 0
+
+    def answer(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return respond(
+            503, msgspec.json.encode(STARTING), content_type="application/problem+json"
+        )
+
+    with pytest.raises(Unreachable) as failed:
+        await execute(host(answer))
+
+    assert failed.value.problem is not None
+    assert failed.value.problem.status == 503
+    assert calls > 1
+
+
+async def test_a_forward_without_a_key_passes_503_through_at_once() -> None:
+    calls = 0
+
+    def answer(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return respond(
+            503, msgspec.json.encode(STARTING), content_type="application/problem+json"
+        )
+
+    async with host(answer).forward(
+        Forward("POST", f"/notebooks/{NOTEBOOK}/runtime/execute", body=b"{}")
+    ) as reply:
+        assert reply.status == 503
+    assert calls == 1
+
+
+@pytest.mark.usefixtures("quick_retries")
+async def test_a_forwarded_keyed_mutation_reaches_the_client_after_retries() -> None:
+    keys: list[str | None] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        keys.append(request.headers.get("idempotency-key"))
+        if len(keys) == 1:
+            return respond(
+                503,
+                msgspec.json.encode(STARTING),
+                content_type="application/problem+json",
+                retry_after="0",
+            )
+        return respond(200, b"{}", content_type="application/json")
+
+    async with host(answer).forward(
+        Forward(
+            "PUT",
+            f"/notebooks/{NOTEBOOK}/runtime",
+            headers=(("Idempotency-Key", "page-key"),),
+            body=b"{}",
+        )
+    ) as reply:
+        assert reply.status == 200
+    assert keys == ["page-key", "page-key"]
 
 
 async def test_a_call_sends_its_key_body_and_bearer_token() -> None:
@@ -222,7 +460,12 @@ async def test_a_refused_connection_leaves_the_outcome_unknown() -> None:
         await execute(host(refuse))
 
 
-async def test_a_host_that_stops_answering_times_out() -> None:
+async def test_a_host_that_stops_answering_times_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(marimo, "READ_DEADLINE", 0.3)
+    monkeypatch.setattr(marimo, "RETRY_DELAY", 0.05)
+
     def stall(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("silent", request=request)
 
