@@ -15,7 +15,9 @@
  * The dock keeps to its own shadow root. It takes its colors, font, and sizes
  * from the variables of marimo's theme and tells the shell marimo's color
  * scheme. `PANEL_RULE` in marimo's document reserves room for the rail and the
- * open panel. The browser remembers the panel's width and whether it is open.
+ * open panel. In a window too narrow for both, the panel covers marimo's page,
+ * which keeps its width, and the rail stays to close it. The browser remembers
+ * the panel's width and whether it is open.
  *
  * @module
  */
@@ -52,8 +54,8 @@ export const KEY_HEADER = "Marimo-Studio-Dock";
 const RAIL_WIDTH = "42px";
 const DEFAULT_WIDTH = 520;
 const MINIMUM_WIDTH = 360;
-/** The width the panel leaves marimo's page at least. */
-const EDITOR_WIDTH = 360;
+/** The width the panel leaves marimo's page at least: its cells and floating controls. */
+const EDITOR_WIDTH = 640;
 const WIDTH_STEP = 24;
 /** Seconds one exchange waits for Studio to open before it answers. */
 const WAIT = 20;
@@ -70,6 +72,12 @@ export const PANEL_RULE =
   "position:relative;height:100vh;margin-right:var(--marimo-studio-dock-width) !important}}" +
   "@media print{marimo-studio-dock{display:none}}" +
   "html.marimo-fullscreen marimo-studio-dock{display:none}";
+
+/**
+ * Whether the open panel covers marimo's page, because the page and the
+ * narrowest panel do not fit in `room` pixels beside the rail.
+ */
+export const covers = (room: number): boolean => room < MINIMUM_WIDTH + EDITOR_WIDTH;
 
 /** The panel's width for `requested` in a page `room` pixels wide beside the rail. */
 export const panelWidth = (requested: number, room: number): number =>
@@ -169,6 +177,7 @@ const STYLE = `
   --muted:var(--muted-foreground,light-dark(#64748b,#abb1ae));
   --strong:var(--slate-11,light-dark(#60646c,#b0b4ba));
   --line:var(--slate-7,light-dark(#cdced6,#43484e))}
+:host([data-covering]){width:100vw}
 *{box-sizing:border-box}
 [hidden]{display:none !important}
 button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:center}
@@ -304,12 +313,18 @@ export const startDock = (script: HTMLScriptElement): (() => void) => {
 
   const render = () => {
     const width = panelWidth(settings.width, room());
+    const covering = settings.open && covers(room());
+    host.toggleAttribute("data-covering", covering);
     host.style.setProperty("color-scheme", theme);
     toggle.dataset.state = studio.state;
     toggle.setAttribute("aria-expanded", String(settings.open));
     tooltip.textContent = TOOLTIPS[studio.state];
     header.hidden = shell !== null;
     panel.hidden = !settings.open;
+    if (covering && host.shadowRoot?.activeElement === resize) {
+      toggle.focus();
+    }
+    resize.hidden = covering;
     resize.setAttribute("aria-valuenow", String(width));
     resize.setAttribute("aria-valuemin", String(MINIMUM_WIDTH));
     resize.setAttribute("aria-valuemax", String(panelWidth(room(), room())));
@@ -317,7 +332,7 @@ export const startDock = (script: HTMLScriptElement): (() => void) => {
     root.dataset.marimoStudioDock = "";
     root.style.setProperty(
       "--marimo-studio-dock-width",
-      settings.open ? `calc(${width}px + ${RAIL_WIDTH})` : RAIL_WIDTH,
+      settings.open && !covering ? `calc(${width}px + ${RAIL_WIDTH})` : RAIL_WIDTH,
     );
     if (studio.state === "ready") {
       message.hidden = true;

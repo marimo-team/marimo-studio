@@ -166,7 +166,9 @@ variables:
   fit. It leaves with marimo's sidebar in print and full screen.
 
 A view needs more room than marimo's panels, so the panel first opens at 40%
-of the window, clamped to 360–520 pixels. `localStorage` keeps the panel's
+of the window, clamped to 360–520 pixels, and always leaves marimo's page 640.
+In a window too narrow for both, the open panel covers marimo's page, which
+keeps its width under it, and the rail stays to close the panel. `localStorage` keeps the panel's
 width and open state under `marimo-studio:dock`. Closing the panel keeps a
 loaded shell mounted.
 
