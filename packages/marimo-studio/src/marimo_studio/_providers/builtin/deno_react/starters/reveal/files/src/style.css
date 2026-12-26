@@ -55,15 +55,6 @@ body {
   font-size: 1.8em;
 }
 
-.deck-kicker {
-  margin: 0 0 1.2rem;
-  color: #4f6957;
-  font-size: 0.48em;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
 marimo-cell {
   /* Scale notebook Markdown with the slide. */
   --marimo-cell-font-size: 1em;
