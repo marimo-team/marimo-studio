@@ -113,7 +113,6 @@ from marimo_studio._upstream.port import (
     Launch,
     PrivateCopy,
     SelectionError,
-    Target,
     UpstreamHost,
 )
 from marimo_studio._upstream.process_per_reader import RuntimePool
@@ -1276,11 +1275,6 @@ def require_saved(notebook: Path) -> None:
     hosts = anyio.run(unsaved_hosts, notebook)
     if hosts:
         raise NotebookUnsavedError(notebook, hosts)
-
-
-async def running_notebooks() -> tuple[Target, ...]:
-    """The notebooks `--attach` can name."""
-    return (await Locator().listing()).targets
 
 
 async def notebook_results(

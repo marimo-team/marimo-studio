@@ -38,23 +38,6 @@ def resolve_workspace(target: str | Path | None) -> Path:
     return resolved
 
 
-def resolve_notebook(target: str | Path | None) -> Path:
-    """The one notebook of a command about its cells: the target itself, or
-    the default notebook of the workspace it names."""
-    path = resolve_workspace(target)
-    if path.suffix != ".toml":
-        return path
-    definition = load_studio_definition(path)
-    if definition.notebook is not None:
-        return definition.notebook
-    files = ", ".join(str(notebook) for notebook in definition.notebooks)
-    raise ConfigurationError(
-        f"{path} has no default notebook. Pass --target one of its notebooks: {files}."
-        if files
-        else f"{path} names no notebook file."
-    )
-
-
 def resolve_tools_notebook(target: str | Path) -> Path | None:
     """The notebook whose pixi metadata supplies the tools a new view uses, or
     None for a workspace whose new views read several.

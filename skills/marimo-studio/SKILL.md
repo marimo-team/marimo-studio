@@ -70,9 +70,8 @@ asyncio.run(main())
 Python snippets below show the body of such a `main()`. See
 [setup](references/setup.md) for environment selection and dependency checks.
 
-`marimo-studio notebook inspect` and `workspace.inspect_notebook()` read
-saved source. Add `--runtime` (or `runtime=True`) to include each cell's
-latest execution and bound variables from a marimo host.
+`marimo pair list` prints the running notebooks, and `marimo pair execute` reads
+and changes their cells. See `marimo pair --help`.
 
 ## Select or create a view
 
@@ -110,8 +109,7 @@ To rename a view or replace its starter, read
 For a standalone notebook outside a Python project, creating the first view
 adds a [PEP 723](https://peps.python.org/pep-0723/) inline script header with
 `marimo-studio`. Declare notebook packages with
-`uv add --script notebook.py <package>` and check missing declarations with
-`marimo-studio doctor --dependencies --target notebook.py`.
+`uv add --script notebook.py <package>`.
 
 ## Inspect and edit view source
 
@@ -137,22 +135,7 @@ Theme native marimo output through CSS variables on its host
 `--marimo-cell-font-size`). See the
 [styling guide](https://marimo-team.github.io/marimo-studio/guide/styling).
 
-Inspect notebook cells before editing producers or adding hosts:
-
-```sh
-target=notebook.py  # Notebook to inspect
-cell=summary        # Name of a saved cell
-
-uvx marimo-studio notebook inspect --target "$target"
-uvx marimo-studio notebook inspect \
-  --target "$target" \
-  --cell "$cell" \
-  --include-code \
-  --context upstream  # Include the cells this one depends on
-```
-
-Read [notebook analysis](references/notebook-analysis.md) before changing
-analytical cells. Keep data loading, transformations, controls, and shared
+Keep data loading, transformations, controls, and shared
 results in notebook cells.
 
 Use guarded writes for existing editable documents:
@@ -372,14 +355,14 @@ the Python API.
 
 ### How commands reach a marimo host
 
-`validate --level runtime`, `notebook inspect --runtime`, `open`, and
+`validate --level runtime`, `open`, and
 `view export` connect to a marimo host:
 
-- If a running marimo host already serves the notebook, `validate`,
-  `notebook inspect`, and `open` attach to it and read its current results
+- If a running marimo host already serves the notebook, `validate`
+  and `open` attach to it and read its current results
   (ask the user to save unsaved edits first, or cells report
   `cell-runtime-incomplete`). When its cells have not run in a live
-  runtime, `validate` and `notebook inspect` run a private copy of the notebook
+  runtime, `validate` runs a private copy of the notebook
   folder. When it has no results at all, `open` warns with
   `notebook-without-results`. Ask the user to run the notebook in marimo.
   Preview fills in as the cells run.
@@ -404,7 +387,7 @@ uvx marimo-studio validate "$view" \
 ```
 
 `--runtime-timeout` bounds runtime validation and inspection (60 seconds by
-default). `validate`, `notebook inspect`, and `view export` stop any host
+default). `validate` and `view export` stop any host
 they started before returning.
 
 ## Open views and use Lens

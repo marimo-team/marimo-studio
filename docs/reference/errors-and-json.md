@@ -152,7 +152,6 @@ with that status and emits `notebook-environment-error`.
 | `prepared-states-invalid`         | 3    | `states.yaml` is invalid or uses view-owned keys                                                                                               |
 | `protocol-error`                  | 6    | Record from marimo or a provider violates its contract                                                                                         |
 | `dependency-error`                | 7    | Notebook environment could not be prepared                                                                                                     |
-| `invalid-inspection-request`      | 2    | `notebook inspect` received an invalid `--limit`, `--cell`, or `--context`                                                                     |
 | `usage-error`                     | 2    | Invalid CLI arguments or options                                                                                                               |
 | `interrupted`                     | 130  | Command interrupted by signal                                                                                                                  |
 
@@ -191,11 +190,6 @@ notebook's host.
 | `value-too-large`, `not-json-serializable`                                                                             | Value exceeds 1,000,000 bytes or has no JSON representation                                                                                                                                                                     |
 | `output-too-large`, `output-format-error`                                                                              | Output exceeds 5,000,000 bytes or failed rendering                                                                                                                                                                              |
 | `runtime-check-failed`                                                                                                 | Runtime validation check itself failed                                                                                                                                                                                          |
-
-`doctor --dependencies` emits `missing-distribution`, `version-mismatch`,
-`unverified-source`, `unknown-extra`, `invalid-dependency`, `missing-import`,
-`undeclared-import`, `metadata-drift`, `provider-unavailable`, and
-`undeclared-provider`.
 
 ## Build diagnostics {#build-diagnostics}
 

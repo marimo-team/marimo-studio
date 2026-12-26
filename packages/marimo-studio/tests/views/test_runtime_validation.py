@@ -38,11 +38,11 @@ PAGE_VALUE = ("application/vnd.apache.arrow.stream", "application/json")
 
 
 def completed(output: str | None = "text/html") -> CellRun:
-    return CellRun("completed", "succeeded", (), output, ())
+    return CellRun("completed", "succeeded", (), output)
 
 
 def failed(message: str) -> CellRun:
-    return CellRun("completed", "failed", (message,), None, ())
+    return CellRun("completed", "failed", (message,), None)
 
 
 class Runner:
@@ -289,8 +289,8 @@ if __name__ == "__main__":
     cells = {cell.name: cell for cell in inspect_notebook(notebook).cells}
     runner = Runner(
         cells={
-            cells["disabled_cell"].ref: CellRun(None, None, (), None, ()),
-            cells["dependent_cell"].ref: CellRun(None, None, (), None, ()),
+            cells["disabled_cell"].ref: CellRun(None, None, (), None),
+            cells["dependent_cell"].ref: CellRun(None, None, (), None),
         }
     )
 
@@ -547,7 +547,7 @@ class Notebooks:
             else inspect_notebook(path)
         )
         cells = {
-            cell.ref: CellRun("completed", "succeeded", (), "text/html", ())
+            cell.ref: CellRun("completed", "succeeded", (), "text/html")
             for cell in spec.cells
         }
         answers = {item: ValueAnswer("application/json") for item in values}

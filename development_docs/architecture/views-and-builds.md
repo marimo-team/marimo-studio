@@ -55,10 +55,8 @@ These rules follow from the data:
 - A page reaches the default notebook at the view's root, and another below
   `sources/NAME/`.
 
-Two operations need a default notebook. Studio's own host API relays one marimo
-host, so `open` serves it for the default notebook alone. A command about one
-notebook's cells, such as `notebook inspect`, asks for a file when there is no
-default.
+Studio's own host API relays one marimo host, so `open` serves it for the default
+notebook alone.
 
 ## Files on disk
 
@@ -240,7 +238,7 @@ sites for builds and view inspection. `_views/projections/studio.py`
 resolves those sites against the saved notebook. Validation can also use the
 sites recorded in a published artifact to check the targets the page serves.
 
-`validate --level runtime` and `notebook inspect --runtime` use
+`validate --level runtime` uses
 `HostNotebookRunner` (`_notebook/host_runner.py`), built by
 `create_notebook_runner`. The runner reads the results of a running host that
 serves the notebook when its cells ran in a live runtime, since values are
@@ -254,7 +252,7 @@ runtime checks.
 
 The CLI (`_cli/`) and the Python API (`marimo_studio.authoring`,
 `open_workspace`) expose the same operations: `status`, `doctor`,
-`starters`, `validate`, `notebook inspect`, and the `view` group (`create`,
+`starters`, `validate`, and the `view` group (`create`,
 `default`, `rename`, `remove`, `inspect`, `read`, `write`, `hold`, `release`,
 `build`, `export`). Every command takes `--json`.
 

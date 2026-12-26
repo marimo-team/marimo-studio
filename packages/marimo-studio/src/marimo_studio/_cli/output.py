@@ -15,9 +15,7 @@ from marimo_studio._cli.environment import (
 from marimo_studio._cli.print import echo, green, light_blue, red, yellow
 from marimo_studio._delivery.export import ExportResult
 from marimo_studio._host.notebooks import NotebookRef
-from marimo_studio._notebook.records import CellRun, InspectionResult
 from marimo_studio._protocol.workspace import NotebookSource, SourceItem
-from marimo_studio._upstream.port import Target
 from marimo_studio._views.overview import StudioOverview
 from marimo_studio._views.records import (
     ViewCatalog,
@@ -95,16 +93,6 @@ def render_served(
         echo(f"{green('Serving')} the Studio API at {api}")
         echo(f"  {light_blue('record')} {record}")
     echo("Press Ctrl+C to stop.", err=True)
-
-
-def render_running_notebooks(targets: Sequence[Target]) -> None:
-    """Write running notebooks as `--attach` names them."""
-    if not targets:
-        echo("No running notebooks found. Start a local marimo host and try again.")
-        return
-    for target in targets:
-        location = f" {target.path}" if target.path is not None else ""
-        echo(f"{light_blue(target.name)} {target.ref}{location}")
 
 
 def render_notebook_results(
@@ -305,38 +293,6 @@ def emit_view_catalog(
     echo(f"{green(verb)} {subject} in {catalog.path}")
     echo(f"  {light_blue('default')} {catalog.default_view}")
     echo(f"  {light_blue('views')} {', '.join(catalog.views)}")
-
-
-def render_inspection(result: InspectionResult) -> None:
-    """Write selected notebook cells in human text."""
-    notebook = result.notebook
-    echo(f"{notebook.path} · {len(notebook.cells)} cells")
-    for position, cell in enumerate(result.cells):
-        if position:
-            echo()
-        name = cell.name or f"cell {cell.index}"
-        kind = "output" if cell.may_display_output else "compute"
-        echo(f"{cell.index:>3}  {kind:<7} line {cell.source.start_line:<4} {name}")
-        echo(f"     {cell.ref}")
-        if cell.definitions:
-            echo(f"     defines: {', '.join(cell.definitions)}")
-        if result.runtime is not None:
-            _render_cell_run(result.runtime.cells.get(cell.ref))
-
-
-def _render_cell_run(run: CellRun | None) -> None:
-    if run is None:
-        absent = yellow("the running notebook holds no cell with this source")
-        echo(f"     runtime: {absent}")
-        return
-    state = run.outcome or run.status or "not run"
-    shown = f" · {run.output}" if run.output else ""
-    echo(f"     runtime: {state}{shown}")
-    for error in run.errors:
-        echo(f"     {red('error')}: {error}")
-    for variable in run.variables:
-        preview = "" if variable.preview is None else f" = {variable.preview}"
-        echo(f"     {variable.name}: {variable.type or 'unknown type'}{preview}")
 
 
 def _render_check(record: object) -> None:

@@ -186,21 +186,6 @@ class RuntimeTimeoutError(MarimoStudioError):
     )
 
 
-class CapabilityInputError(MarimoStudioError):
-    """A capability request contains an invalid field or value."""
-
-    exit_code = 2
-    status_code = 400
-
-    def __init__(self, code: str, field: str, message: str) -> None:
-        super().__init__(message)
-        self.code = code
-        self.field = field
-
-    def diagnostic_details(self) -> dict[str, object]:
-        return {"field": self.field}
-
-
 class DependencyError(ConfigurationError):
     """The notebook environment could not be prepared."""
 
@@ -593,7 +578,6 @@ class NoHostRecordError(MarimoStudioError):
 
 __all__ = [
     "BrowserConfigurationTooLargeError",
-    "CapabilityInputError",
     "ConfigurationError",
     "DependencyError",
     "ExportError",

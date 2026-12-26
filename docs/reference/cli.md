@@ -21,9 +21,7 @@ marimo-studio [--version] [-h] COMMAND [ARGS]...
 | [`status`](#status)                     | Describe Studio configuration and views                            |
 | [`starters`](#starters)                 | List installed starters                                            |
 | [`validate`](#validate)                 | Validate every view or one view                                    |
-| [`doctor`](#doctor)                     | Check view providers or a notebook's dependencies                  |
-| [`notebook inspect`](#notebook-inspect) | List a notebook's cells                                            |
-| [`notebook list`](#notebook-list)       | List the running notebooks `--attach` can name                     |
+| [`doctor`](#doctor)                     | Check view providers                  |
 | [`notebook results`](#notebook-results) | List what the notebooks show now                                   |
 | [`view create`](#view-create)           | Create a view                                                      |
 | [`view build`](#view-build)             | Build a view                                                       |
@@ -46,7 +44,7 @@ that list `--target`, use that option to select the Studio configuration.
 | --------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--target PATH` | Auto-discovered | Selects a notebook, its folder, a `pyproject.toml`, or a `studio.toml`. Without it, Studio searches the current directory and parents as [Configuration](configuration.md#where-studio-finds-configuration) describes |
 | `--json`        | Off             | Writes the result to stdout as one JSON document and diagnostics to stderr as JSON Lines. [Errors and JSON](errors-and-json.md) defines both                                                                          |
-| `--marimo TEXT` | `marimo`        | Shell-style command string that starts marimo, such as `"uv run --no-project --with marimo>=0.26.0 marimo"`. Accepted by `open`, `serve`, `validate`, `notebook inspect`, and `view export`                           |
+| `--marimo TEXT` | `marimo`        | Shell-style command string that starts marimo, such as `"uv run --no-project --with marimo>=0.26.0 marimo"`. Accepted by `open`, `serve`, `validate`, and `view export`                           |
 | `-h`, `--help`  |                 | Prints command help and exits with status 0                                                                                                                                                                           |
 
 When Studio starts a marimo host with `--marimo`, it appends
@@ -406,84 +404,17 @@ PASS runtime-assets: The Studio shell, page runtime, and output renderer are ava
 
 ```console
 marimo-studio doctor [PROVIDER] [--target PATH] [--json]
-marimo-studio doctor --dependencies [--target PATH] [--json]
 ```
 
-Checks installed view providers and tool availability, or compares declared and
-installed Python dependencies when `--dependencies` is passed.
-
-| Argument / Option | Type / Default | Behavior                                                                                    |
-| ----------------- | -------------- | ------------------------------------------------------------------------------------------- |
-| `PROVIDER`        | Optional key   | Check one provider key, such as `marimo-studio/react`. Cannot combine with `--dependencies` |
-| `--dependencies`  | Flag           | Compare notebook, project, provider, and runtime dependencies                               |
-| `--target PATH`   | Optional path  | Include pixi tools for provider checks, or select the target for `--dependencies`           |
-| `--json`          | Flag           | Writes the provider or dependency report as JSON                                            |
-
-Exits with status 1 when `--dependencies` reports any issue, or when a named
+Checks installed view providers and the tools they need. `--target` includes the
+tools a notebook's pixi metadata declares. Exits with status 1 when a named
 `PROVIDER` fails to load or is unavailable.
-
-**Example:**
 
 ```sh
 marimo-studio doctor marimo-studio/react  # Check the React provider
-marimo-studio doctor --dependencies \
-  --target analysis.py  # Compare installed and required packages
 ```
 
-**Errors:** `usage-error` (exit 2) when combining `PROVIDER` and
-`--dependencies`, `provider-not-found`, `configuration-error`.
-
-## `notebook inspect` {#notebook-inspect}
-
-```console
-marimo-studio notebook inspect [OPTIONS] [-- MARIMO_ARGS]...
-```
-
-Lists saved cells of the target notebook with index, kind, line number, cell
-name, opaque `CellRef`, and defined variables. The kind is `output` when the
-cell [may display output](provider-api.md#notebook-records), and `compute`
-otherwise. With `--json`, each cell carries the same answer as
-`may_display_output`.
-
-| Option                         | Type / Default            | Behavior                                                           |
-| ------------------------------ | ------------------------- | ------------------------------------------------------------------ |
-| `--target PATH`                | Auto-discovered           | Notebook, folder, `pyproject.toml`, or `studio.toml`               |
-| `--cell TEXT`                  | Repeatable                | Select a cell by reference, name, or zero-based index              |
-| `--context selected\|upstream` | `selected`                | Return selected cells only, or include every cell they depend on   |
-| `--include-code`               | Flag                      | Include complete cell source                                       |
-| `--may-display-output`         | Flag                      | Return only cells that may display output                          |
-| `--limit INTEGER`              | `>= 1`                    | Return at most this many cells                                     |
-| `--runtime`                    | Flag                      | Add latest execution status and bound variables from a marimo host |
-| `--runtime-timeout FLOAT`      | `60.0` (`0 < x <= 300.0`) | Seconds the runtime inspection may take                            |
-| `--attach NOTEBOOK_ID`         | Repeatable                | Read the results of this running notebook. Needs `--runtime`       |
-| `--marimo TEXT`                | `marimo`                  | Command that starts marimo when `--runtime` needs a host           |
-| `--json`                       | Flag                      | Writes the `InspectionResult` document to stdout                   |
-
-Add `--runtime` to see which cells ran and which variables the kernel
-currently holds, including types and short previews when available. Studio finds
-results as [`validate --level runtime`](#validate) does.
-
-**Example:**
-
-```sh
-# --target              Notebook to inspect
-# --may-display-output  Cells that may display output
-
-marimo-studio notebook inspect \
-  --target analysis.py \
-  --may-display-output
-```
-
-**Errors:** `invalid-inspection-request` (exit 2), `configuration-error`,
-`notebook-source-error`, `runtime-timeout`, `no-host-record`.
-
-## `notebook list` {#notebook-list}
-
-```console
-marimo-studio notebook list [--json]
-```
-
-Lists each notebook the running marimo hosts serve, as `--attach` takes it.
+**Errors:** `provider-not-found`, `configuration-error`.
 
 ## `notebook results` {#notebook-results}
 

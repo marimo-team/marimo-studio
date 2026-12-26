@@ -13,7 +13,6 @@ import anyio
 import pytest
 from click.testing import CliRunner
 
-from marimo_studio._cli.commands import notebook as notebook_command
 from marimo_studio._cli.commands import open as open_command
 from marimo_studio._cli.commands import serve as serve_command
 from marimo_studio._cli.commands import view_delivery
@@ -25,7 +24,6 @@ from marimo_studio._delivery.recording import ExportWarning
 from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._upstream.port import (
     Launch,
-    Target,
 )
 
 
@@ -248,38 +246,6 @@ def test_export_without_a_view_publishes_every_one(
     }
     events = [json.loads(line) for line in result.stderr.splitlines()]
     assert events[-1]["details"] == {"view": "compare", "notebook": "lab"}
-
-
-@pytest.mark.parametrize("json_output", [False, True], ids=["text", "json"])
-def test_the_running_notebooks_are_listed_as_attach_names_them(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, json_output: bool
-) -> None:
-    path = tmp_path / "theory.py"
-
-    async def running_notebooks() -> tuple[Target, ...]:
-        return (
-            Target("host-1", NotebookRef("notebook-1"), "Theory", path),
-            Target("host-2", NotebookRef("notebook-2"), "Scratch", None),
-        )
-
-    monkeypatch.setattr(notebook_command, "running_notebooks", running_notebooks)
-
-    result = CliRunner().invoke(
-        cli, ["notebook", "list", *(["--json"] if json_output else [])]
-    )
-
-    assert result.exit_code == 0, result.output
-    if not json_output:
-        assert f"Theory notebook-1 {path}" in result.output
-        assert "Scratch notebook-2" in result.output
-        return
-    assert json.loads(result.stdout) == {
-        "schema": 1,
-        "notebooks": [
-            {"attach": "notebook-1", "name": "Theory", "path": str(path)},
-            {"attach": "notebook-2", "name": "Scratch", "path": None},
-        ],
-    }
 
 
 @pytest.mark.parametrize("as_file", [False, True], ids=["directory", "file"])

@@ -28,7 +28,6 @@ from marimo_studio._notebook.records import (
     CellRun,
     ListedCell,
     NotebookRun,
-    RuntimeVariable,
     ValueAnswer,
     ValueFailure,
     ValueRequest,
@@ -151,16 +150,10 @@ def _cells(snapshot: Snapshot) -> dict[CellRef, CellRun]:
         message.output.execution_id: message.output.media
         for message in snapshot.messages("output", protocol.OutputMessage)
     }
-    bound: dict[protocol.ExecutionId, list[RuntimeVariable]] = {}
-    for message in snapshot.messages("variable", protocol.VariableMessage):
-        variable = message.variable
-        bound.setdefault(variable.execution_id, []).append(
-            RuntimeVariable(variable.name, variable.type, variable.preview)
-        )
     sourced = [cell for cell in _ordered(snapshot) if cell.code is not None]
     refs = cell_refs(cell.code or "" for cell in sourced)
     return {
-        ref: _cell_run(executions.get(cell.id), outputs, bound)
+        ref: _cell_run(executions.get(cell.id), outputs)
         for ref, cell in zip(refs, sourced, strict=True)
     }
 
@@ -168,10 +161,9 @@ def _cells(snapshot: Snapshot) -> dict[CellRef, CellRun]:
 def _cell_run(
     execution: protocol.Execution | None,
     outputs: dict[protocol.ExecutionId, protocol.Media | None],
-    bound: dict[protocol.ExecutionId, list[RuntimeVariable]],
 ) -> CellRun:
     if execution is None:
-        return CellRun(None, None, (), None, ())
+        return CellRun(None, None, (), None)
     state = execution.state
     outcome: str | None = None
     errors: tuple[str, ...] = ()
@@ -188,7 +180,6 @@ def _cell_run(
         outcome=outcome,
         errors=errors,
         output=media.mimetype if media is not None and media.data else None,
-        variables=tuple(bound.get(execution.id, ())),
     )
 
 

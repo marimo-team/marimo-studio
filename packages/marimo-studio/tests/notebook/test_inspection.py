@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 from textwrap import indent
 from types import SimpleNamespace
@@ -15,12 +14,7 @@ from marimo_studio._notebook.cell_refs import (
     _cell_fingerprint,
     _layout_fingerprint,
 )
-from marimo_studio._notebook.inspection import (
-    inspect_notebook_result,
-    select_cells,
-)
 from marimo_studio.errors import (
-    CapabilityInputError,
     ConfigurationError,
     NotebookSourceError,
 )
@@ -357,70 +351,6 @@ def test_notebook_revision_tracks_provider_visible_source_locations(
 
     assert updated.revision != original.revision
     assert updated.cells[0].source.start_line == original.cells[0].source.start_line + 1
-
-
-def test_inspection_selects_cells_that_may_display_output_before_applying_the_limit(
-    notebook_path: Path,
-) -> None:
-    spec = inspect_notebook(notebook_path)
-
-    selected = select_cells(spec, may_display_output=True, limit=1)
-
-    assert selected == (spec.cells[1],)
-
-
-def test_inspection_selects_exact_cells_by_ref_name_and_index(
-    notebook_path: Path,
-) -> None:
-    spec = inspect_notebook(notebook_path)
-    producer, output = spec.cells
-
-    selected = select_cells(
-        spec,
-        selectors=(producer.ref, str(output.ref), output.index),
-    )
-
-    assert selected == (producer, output)
-    with pytest.raises(CapabilityInputError) as raised:
-        select_cells(spec, selectors=("missing-cell",))
-    assert raised.value.code == "invalid-inspection-request"
-    assert raised.value.field == "selectors"
-
-
-def test_inspection_includes_complete_upstream_context(
-    notebook_path: Path,
-) -> None:
-    spec = inspect_notebook(notebook_path)
-
-    selected = select_cells(
-        spec,
-        selectors=(1,),
-        may_display_output=True,
-        context="upstream",
-        limit=1,
-    )
-
-    assert selected == spec.cells
-
-
-def test_selected_inspection_attaches_code_only_to_result_cells(
-    notebook_path: Path,
-) -> None:
-    result = inspect_notebook_result(
-        notebook_path,
-        include_code=True,
-        selectors=(1,),
-    )
-
-    assert len(result.cells) == 1
-    assert result.cells[0].index == 1
-    expected = inspect_notebook(notebook_path, include_code=True).cells[1]
-    assert result.cells[0].code == expected.code
-    assert result.cells[0].code is not None
-    assert hashlib.sha256(result.cells[0].code.encode()).hexdigest() == (
-        result.cells[0].code_sha256
-    )
-    assert all(cell.code is None for cell in result.notebook.cells)
 
 
 def test_cell_fingerprint_survives_marimo_string_formatting() -> None:

@@ -117,9 +117,7 @@ controls, console output, and errors.
 
 `name` matches the cell's Python function name (`region_control` for
 `def region_control(mo):`). Name a cell in marimo's **Name** field or by
-renaming the function in the file. Run
-`uvx marimo-studio notebook inspect --target analysis.py` to list every cell and
-its name. You can display the same cell in several places. Each copy updates
+renaming the function in the file. **Results** in Studio lists every named cell. You can display the same cell in several places. Each copy updates
 when the cell runs.
 
 ## Render a single variable {#place-one-output}

@@ -7,8 +7,7 @@ observe, then gives the cause and the next step.
 ## Launch and environment
 
 **`no-host-record`: the marimo command did not publish a host record.**
-`open`, `view export`, `validate --level runtime`, and
-`notebook inspect --runtime` start `marimo edit` with the `--marimo` command
+`open`, `view export`, and `validate --level runtime` start `marimo edit` with the `--marimo` command
 when no running marimo has the results they need. That marimo must serve the
 host protocol at `/api/marimo/v1`. Pass
 `--marimo` a command that runs such a marimo in the notebook's environment,

@@ -71,8 +71,7 @@ in `view.toml` and save. `marimoStudio.diagnostics()` lists the same problems
 in the browser's console.
 
 **A host stays `missing`.** For `<marimo-cell>`, check that the cell has run,
-and check its function name with
-`uvx marimo-studio notebook inspect --target analysis.py`. For
+and check its name in **Results**. For
 `<marimo-output value>` or `mo-value`, check that the variable exists in
 the kernel and the selector points to a field it contains.
 [Validate the page](view-pages.md#validate-the-page) against a live run.

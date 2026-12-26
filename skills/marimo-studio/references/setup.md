@@ -31,34 +31,12 @@ with requirements derived from the notebook's saved views and Python metadata.
 ## Check missing capabilities
 
 Inspect installed starter availability with
-`marimo-studio starters --target notebook.py`. Use dependency diagnostics
-before validation or export:
+`marimo-studio starters --target notebook.py`.
 
-```sh
-project=.           # Use the current project’s environment
-target=notebook.py  # Notebook to inspect
-
-uv run --project "$project" \
-  marimo-studio doctor \
-  --target "$target" \
-  --json \
-  --dependencies  # Compare installed and required packages
-```
-
-Read its interpreter path, declaration drift, provider requirements, and import
-availability. This inspects dependencies without executing notebook cells.
 Preserve project-managed execution with `uv run --project <root>`, or with
 `pixi run` in a pixi workspace. Let PEP 723 dependencies own execution for a
 standalone notebook. `marimo-studio status` reports the exact
 `launch_requirements` the saved views need.
-
-`metadata-drift` compares notebook declarations with the owning project's direct
-`project.dependencies`. It can occur when imports are available through a
-workspace or dependency group. The command exits with status 1 for any reported
-issue. Inspect `issues`, `declarations`, and `imports` separately, confirm which
-environment owns execution, and repair missing requirements in that environment.
-An intentional declaration difference alone does not establish a missing import
-or require changing unrelated project metadata.
 
 Framework starters need the Deno supplied by `marimo-studio[deno]` in the
 notebook's environment. Run dependency commands from the view root with

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
@@ -12,14 +11,7 @@ from typing import TypeAlias, TypeVar
 from marimo_studio._delivery.export import ExportResult
 from marimo_studio._delivery.progress import StaticExportProgress
 from marimo_studio._host.notebooks import NotebookRef
-from marimo_studio._notebook.inspection import inspect_notebook_result
 from marimo_studio._notebook.ports import RUNTIME_TIMEOUT
-from marimo_studio._notebook.records import (
-    CellSelector,
-    InspectionContext,
-    InspectionResult,
-)
-from marimo_studio._notebook.runtime_inspection import inspect_runtime
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._upstream.port import Launch
 from marimo_studio._views.build import build_view
@@ -81,10 +73,7 @@ from marimo_studio.errors import (
 from marimo_studio.view_providers import BuildProfile
 
 __all__ = [
-    "CellSelector",
     "ExportResult",
-    "InspectionContext",
-    "InspectionResult",
     "ProviderReport",
     "PublicationHold",
     "Starter",
@@ -195,58 +184,6 @@ class Workspace:
     async def status(self) -> StudioOverview:
         """Return the configuration and view state of this workspace."""
         return await run_provider_operation(partial(overview, self.path))
-
-    async def inspect_notebook(
-        self,
-        *,
-        runtime: bool = False,
-        include_code: bool = False,
-        selectors: tuple[CellSelector, ...] = (),
-        may_display_output: bool = False,
-        context: InspectionContext = "selected",
-        limit: int | None = None,
-        runtime_timeout: float = RUNTIME_TIMEOUT,
-        attach: Attach = None,
-        marimo: Sequence[str] = ("marimo",),
-        arguments: Sequence[str] = (),
-    ) -> InspectionResult:
-        """Return selected saved cells, and with `runtime` each one's latest
-        execution on a marimo host. A running host that serves the notebook
-        answers with the results it has. Without results there, the cells run
-        on a private copy of the notebook's folder. `attach` selects the running
-        notebook by its ID. `marimo` starts a host when one is
-        needed, with `arguments` added to its `marimo edit`. Raises
-        `ConfigurationError` for a workspace without a default notebook."""
-        notebook = self.notebook
-        if notebook is None:
-            raise ConfigurationError(
-                f"{self.path} has no default notebook. Open one of its notebooks to "
-                "inspect it."
-            )
-        if runtime:
-            from marimo_studio._composition import create_notebook_runner
-
-            return await inspect_runtime(
-                notebook,
-                include_code=include_code,
-                selectors=selectors,
-                may_display_output=may_display_output,
-                context=context,
-                limit=limit,
-                runtime_timeout=runtime_timeout,
-                run_notebook=create_notebook_runner(
-                    Launch(marimo, arguments), self.path, attach=_references(attach)
-                ),
-            )
-        return await asyncio.to_thread(
-            inspect_notebook_result,
-            notebook,
-            include_code=include_code,
-            selectors=selectors,
-            may_display_output=may_display_output,
-            context=context,
-            limit=limit,
-        )
 
     async def starters(self) -> tuple[Starter, ...]:
         """Return installed view starters and their availability."""
@@ -367,8 +304,7 @@ class Workspace:
         arguments: Sequence[str] = (),
     ) -> ValidationReport:
         """Validate the saved notebooks, view projects, and projections, and at
-        the runtime level the projections against each notebook's results, as
-        `inspect_notebook` reads them with `runtime`."""
+        the runtime level the projections against each notebook's results."""
         runner = None
         if level == "runtime":
             from marimo_studio._composition import create_notebook_runner
@@ -562,8 +498,7 @@ class View:
         arguments: Sequence[str] = (),
     ) -> ValidationReport:
         """Validate this view's project and projections against its notebooks,
-        and at the runtime level against their results, as
-        `Workspace.inspect_notebook` reads them with `runtime`."""
+        and at the runtime level against their results."""
         runner = None
         if level == "runtime":
             from marimo_studio._composition import create_notebook_runner

@@ -1,4 +1,4 @@
-"""`validate --level runtime` and `notebook inspect --runtime` on marimo hosts."""
+"""`validate --level runtime` on marimo hosts."""
 
 from __future__ import annotations
 
@@ -189,32 +189,6 @@ def test_a_failing_cell_and_an_unbound_variable_fail_the_run(host: Host) -> None
     assert host.released()
 
 
-def test_runtime_inspection_reports_each_cell_s_execution(host: Host) -> None:
-    code, result, _ = host.run("notebook", "inspect", "--runtime")
-
-    assert code == 0
-    runs = {cell["name"]: cell["runtime"] for cell in result["cells"]}
-    summary = runs["summary"]
-    assert (summary["status"], summary["outcome"], summary["output"]) == (
-        "completed",
-        "succeeded",
-        "application/json",
-    )
-    (metrics,) = summary["variables"]
-    assert (set(metrics), metrics["name"], metrics["type"]) == (
-        {"name", "type", "preview"},
-        "metrics",
-        "dict",
-    )
-    assert runs["broken"]["outcome"] == "failed"
-    assert runs["broken"]["errors"][0].startswith("ValueError: invalid literal")
-    assert (runs["sometimes"]["outcome"], runs["sometimes"]["variables"]) == (
-        "succeeded",
-        [],
-    )
-    assert host.released()
-
-
 @pytest.mark.anyio
 async def test_validation_reads_the_results_of_a_notebook_open_in_marimo(
     host: Host,
@@ -284,15 +258,15 @@ async def test_runtime_checks_of_one_notebook_run_beside_each_other(
 ) -> None:
     codes: list[int] = []
 
-    async def inspect() -> None:
+    async def validate() -> None:
         code, _, _ = await anyio.to_thread.run_sync(
-            host.run, "notebook", "inspect", "--runtime"
+            host.run, "validate", "good", "--level", "runtime"
         )
         codes.append(code)
 
     async with anyio.create_task_group() as checks:
         for _ in range(3):
-            checks.start_soon(inspect)
+            checks.start_soon(validate)
             await anyio.sleep(0.5)
 
     assert codes == [0, 0, 0]

@@ -83,7 +83,6 @@ Add [`--json`](../reference/errors-and-json.md) for structured results and diagn
 | Inspect views and workspace state  | `marimo-studio status --target analysis.py`                         |
 | List available starters            | `marimo-studio starters --target analysis.py`                       |
 | Create a view                      | `marimo-studio view create report --target analysis.py --starter …` |
-| List notebook cells and names      | `marimo-studio notebook inspect --target analysis.py`               |
 | Read and write view source         | `marimo-studio view read` and `view write`, or direct file edits    |
 | Build and read diagnostics         | `marimo-studio view build report` and `view inspect report`         |
 | List results of a running notebook | `marimo-studio notebook results --target analysis.py`               |

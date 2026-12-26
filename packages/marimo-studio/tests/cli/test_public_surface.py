@@ -20,7 +20,6 @@ from marimo_studio._cli.main import cli
 PARITY = (
     (studio_authoring, "doctor", ("doctor",)),
     (studio_authoring.Workspace, "status", ("status",)),
-    (studio_authoring.Workspace, "inspect_notebook", ("notebook", "inspect")),
     (studio_authoring.Workspace, "starters", ("starters",)),
     (studio_authoring.Workspace, "create_view", ("view", "create")),
     (studio_authoring.Workspace, "validate", ("validate",)),
@@ -41,7 +40,7 @@ PARITY = (
 SERVING = frozenset({("demo",), ("open",), ("serve",)})
 # Lists what `--attach` can name and what notebooks show now, for a person to
 # choose from.
-LISTING = {("notebook", "list"), ("notebook", "results")}
+LISTING = {("notebook", "results")}
 
 
 def _leaf_paths(
@@ -83,7 +82,6 @@ def test_authoring_has_resolvable_annotations() -> None:
 
 def test_expected_errors_are_public() -> None:
     assert set(studio_errors.__all__) == {
-        "CapabilityInputError",
         "ConfigurationError",
         "DependencyError",
         "ExportError",

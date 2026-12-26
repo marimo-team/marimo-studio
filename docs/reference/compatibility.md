@@ -14,7 +14,7 @@ Studio connects to marimo through its
 [host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host)
 at `/api/marimo/v1`. You can install Studio and marimo in separate
 environments. Use `--marimo` with `open`, `serve`, `validate`,
-`notebook inspect`, or `view export` to choose the environment for the kernel.
+or `view export` to choose the environment for the kernel.
 
 For example, use [uv](https://docs.astral.sh/uv/) to run marimo with Polars
 if your notebook imports it.

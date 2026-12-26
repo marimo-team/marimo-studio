@@ -13,7 +13,7 @@ while you work.
 ### Notebook {#notebook}
 
 The Python file where you write cells. In the host protocol, a notebook includes the [document](#document) and the results the host retains across [kernel](#kernel) restarts.
-Use [`notebook inspect`](cli.md#notebook-inspect) to list the cells in the saved file.
+Use [`notebook results`](cli.md#notebook-results) to list the named cells of a running notebook.
 
 ### Document {#document}
 

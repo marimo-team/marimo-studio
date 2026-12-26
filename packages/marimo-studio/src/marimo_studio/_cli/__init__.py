@@ -1,6 +1,6 @@
 """Marimo Studio's installed command-line workflows.
 
-The command line covers notebook inspection, cell binding, provider and starter
+The command line covers provider and starter
 discovery, view creation and removal, source inspection, builds, validation,
 showing a view in a connected browser, and static export. Each command uses the
 same Studio services as the Python, agent, and browser entry points.

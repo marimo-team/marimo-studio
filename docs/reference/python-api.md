@@ -64,8 +64,7 @@ print([cell.name for cell in notebook.cells if cell.may_display_output])
 ## `marimo_studio.authoring`
 
 Public exports include `open_workspace`, `doctor`, `Workspace`, `View`, the
-result records below, and input type aliases `CellSelector` (`CellRef | str |
-int`), `InspectionContext` (`"selected" | "upstream"`), and `ValidationLevel`
+result records below, and the input type alias `ValidationLevel`
 (`"static" | "runtime"`). Import `BuildProfile` from
 `marimo_studio.view_providers`.
 
@@ -94,7 +93,6 @@ Reopen the workspace handle and retry.
 | `await starters()`                                                                                                                                                                                          | `tuple[Starter, ...]` | Installed starters with availability                                                                  |
 | `await create_view(name, *, starter=None, title=None, settings=None, make_default=False)`                                                                                                                   | `View`                | Creates a view from `starter` (ID string or `Starter`) and returns its handle                         |
 | `view(name)`                                                                                                                                                                                                | `View`                | Returns a handle for one view by non-empty `name`. Raises `ValueError` for an empty string            |
-| `await inspect_notebook(*, runtime=False, include_code=False, selectors=(), may_display_output=False, context="selected", limit=None, runtime_timeout=60.0, attach=None, marimo=("marimo",), arguments=())` | `InspectionResult`    | Lists saved cells. Set `runtime=True` for execution status and metadata about variables in the kernel |
 | `await validate(*, level="static", view=None, runtime_timeout=60.0, attach=None, marimo=("marimo",), arguments=())`                                                                                         | `ValidationReport`    | Validates every view, or only `view`                                                                  |
 | `await export(output, *, force=False, attach=None, marimo=("marimo",), arguments=(), progress=None)`                                                                                                        | `ExportResult`        | Exports every view into one folder                                                                    |
 
@@ -152,7 +150,6 @@ Every result record implements `to_dict()` for JSON serialization.
 | `ViewCatalog`      | `path`, `notebook`, `default_view`, `views`, `catalog_generation`                                                                                                                                                                 |
 | `ValidationReport` | `path`, `notebook`, `view`, `level`, `ok`, `issues`, `evidence`                                                                                                                                                                   |
 | `PublicationHold`  | `token`, `owner`, `generation`, `expires_at`, `released`                                                                                                                                                                          |
-| `InspectionResult` | `notebook`, `cells`, `runtime`                                                                                                                                                                                                    |
 | `ExportResult`     | `notebook`, `view`, `revision`, `output`, `files`, `size`, `warnings`, and property `entrypoint`                                                                                                                                  |
 | `ProviderReport`   | `providers`                                                                                                                                                                                                                       |
 

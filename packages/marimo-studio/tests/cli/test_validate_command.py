@@ -84,7 +84,7 @@ class Runner:
         timeout: float = 60.0,
     ) -> NotebookRun:
         cells = {
-            cell.ref: CellRun("completed", "succeeded", (), "text/html", ())
+            cell.ref: CellRun("completed", "succeeded", (), "text/html")
             for cell in inspect_notebook(path).cells
         }
         return NotebookRun(

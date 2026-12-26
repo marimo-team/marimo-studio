@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal, TypeAlias
 
 from marimo_export import ReadSpec, Rules
-
-from marimo_studio.errors import CapabilityInputError
 
 
 @dataclass(frozen=True, order=True)
@@ -60,8 +58,6 @@ class CellRef:
         )
 
 
-CellSelector = CellRef | str | int
-InspectionContext = Literal["selected", "upstream"]
 CellKind = Literal["cell", "setup", "function", "class", "unparsable"]
 
 
@@ -143,107 +139,6 @@ class NotebookSpec:
         }
 
 
-def resolve_cell(
-    notebook: NotebookSpec,
-    selector: CellSelector,
-    *,
-    error_code: str = "invalid-inspection-request",
-    field: str = "selectors",
-) -> CellSpec:
-    """Resolve one cell ref, name, or zero-based index."""
-    selected: CellSpec | None
-    if isinstance(selector, CellRef):
-        selected = notebook.by_ref().get(selector)
-    elif type(selector) is int:
-        selected = {cell.index: cell for cell in notebook.cells}.get(selector)
-    elif isinstance(selector, str):
-        if selector.startswith(CellRef.PREFIX):
-            try:
-                selected = notebook.by_ref().get(CellRef.parse(selector))
-            except ValueError:
-                selected = None
-        else:
-            selected = notebook.named_cells().get(selector)
-    else:
-        selected = None
-    if selected is None:
-        raise CapabilityInputError(
-            error_code,
-            field,
-            f"Unknown cell selector: {selector!r}",
-        )
-    return selected
-
-
-def select_cells(
-    notebook: NotebookSpec,
-    *,
-    selectors: Sequence[CellSelector] = (),
-    may_display_output: bool = False,
-    context: InspectionContext = "selected",
-    limit: int | None = None,
-) -> tuple[CellSpec, ...]:
-    """Select notebook cells for an inspection result."""
-    if limit is not None and (
-        not isinstance(limit, int) or isinstance(limit, bool) or limit < 1
-    ):
-        raise CapabilityInputError(
-            "invalid-inspection-request",
-            "limit",
-            "limit must be an integer greater than or equal to 1",
-        )
-    if isinstance(selectors, (str, bytes)):
-        raise CapabilityInputError(
-            "invalid-inspection-request",
-            "selectors",
-            "selectors must be a sequence of cell refs, names, or indices",
-        )
-    if context not in {"selected", "upstream"}:
-        raise CapabilityInputError(
-            "invalid-inspection-request",
-            "context",
-            "context must be selected or upstream",
-        )
-    selected_refs: set[CellRef] | None = None
-    if selectors:
-        selected_refs = {resolve_cell(notebook, selector).ref for selector in selectors}
-    cells = tuple(
-        cell
-        for cell in notebook.cells
-        if (selected_refs is None or cell.ref in selected_refs)
-        and (not may_display_output or cell.may_display_output)
-    )
-    cells = cells if limit is None else cells[:limit]
-    if context == "selected":
-        return cells
-    by_ref = notebook.by_ref()
-    included = {cell.ref for cell in cells}
-    pending = list(included)
-    while pending:
-        current = by_ref[pending.pop()]
-        for upstream in current.upstream:
-            if upstream not in included:
-                included.add(upstream)
-                pending.append(upstream)
-    return tuple(cell for cell in notebook.cells if cell.ref in included)
-
-
-@dataclass(frozen=True)
-class RuntimeVariable:
-    """One name a cell's latest execution bound, as the host reports it.
-
-    ``type`` and ``preview`` are the runtime's label for the value's type and
-    a short rendering of the value. A host may leave either None.
-    """
-
-    name: str
-    type: str | None
-    preview: str | None
-
-    def to_dict(self) -> dict[str, object]:
-        return {"name": self.name, "type": self.type, "preview": self.preview}
-
-
 @dataclass(frozen=True)
 class CellRun:
     """One cell's latest execution on a marimo host.
@@ -260,16 +155,6 @@ class CellRun:
     outcome: str | None
     errors: tuple[str, ...]
     output: str | None
-    variables: tuple[RuntimeVariable, ...]
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "status": self.status,
-            "outcome": self.outcome,
-            "output": self.output,
-            "errors": list(self.errors),
-            "variables": [variable.to_dict() for variable in self.variables],
-        }
 
 
 @dataclass(frozen=True)
@@ -321,29 +206,3 @@ class NotebookRun:
     cells: Mapping[CellRef, CellRun]
     values: Mapping[ValueRequest, ValueAnswer | ValueFailure]
     listed: tuple[ListedCell, ...] = ()
-
-
-@dataclass(frozen=True)
-class InspectionResult:
-    """Selected notebook cells with the notebook they belong to.
-
-    With ``runtime``, each cell record gains ``runtime``: its latest execution
-    on a marimo host, or None when the host holds no cell with its saved
-    source.
-    """
-
-    notebook: NotebookSpec
-    cells: tuple[CellSpec, ...]
-    runtime: NotebookRun | None = None
-
-    def to_dict(self) -> dict[str, object]:
-        payload = self.notebook.to_dict()
-        payload["cells"] = [self._cell(cell) for cell in self.cells]
-        return payload
-
-    def _cell(self, cell: CellSpec) -> dict[str, Any]:
-        value = cell.to_dict()
-        if self.runtime is not None:
-            run = self.runtime.cells.get(cell.ref)
-            value["runtime"] = None if run is None else run.to_dict()
-        return value
