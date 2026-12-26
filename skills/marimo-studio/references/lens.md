@@ -11,21 +11,17 @@ below without Lens setup.
 ## Enable the dock
 
 Lens runs in the notebook's environment. Start Studio with `marimo-lens` in
-the command that starts marimo:
+its environment:
 
 ```sh
-notebook=notebook.py  # Notebook to open
-lens=marimo-lens      # Add Lens to the kernel environment
-
-uvx marimo-studio open "$notebook" \
-  --marimo "uv run --no-project --with marimo>=0.26.0 --with $lens marimo"
+uvx --with "marimo>=0.26.0" --with marimo-lens marimo-studio open notebook.py
 ```
 
 marimo mounts a Lens once a cell that imports marimo runs. Under `open`, every
 view whose `view.toml` grants `controls` shows that Lens's dock at the bottom
 of the page, outside `#app-shell`, so selections from Preview and from the
 notebook reach the same Lens. Add no Lens cell and no projection for it.
-`serve` and `view export` show no dock.
+`serve` and `export` show no dock.
 
 ## Connect results to their producers
 
@@ -74,5 +70,5 @@ regions selectable too.
 Use the packaged Lens skill for the feedback lifecycle. Use a selection's
 `cells` as notebook provenance and `target["sources"]` for exact value
 selectors. For a DOM target, use `documentPath`, `domSelector`, and the Studio
-view to find the owning source document, then build, show, and validate that
-view before resolving the selection.
+view to find the owning source document, then change it, check it, and look at the
+page before resolving the selection.

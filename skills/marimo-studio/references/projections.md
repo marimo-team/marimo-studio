@@ -1,9 +1,72 @@
-# Projections and custom rendering
+# Results in page code
 
-Read when consuming dataframe values, adding custom renderers, or choosing
-dynamic projection targets. Use the selected project's adapters and types.
+## Read results from a script
 
-## Consume live values
+```js
+import { connect } from "marimo-studio";
+
+const notebook = await connect();
+const { value } = await notebook.value("metrics.total");
+const stop = notebook.follow("orders", ({ status, value, freshness, error }) => {});
+notebook.subscribe((snapshot) => console.log(snapshot.cells));
+await notebook.run(["summary"]);
+await notebook.set({ threshold: 5 });
+```
+
+A script reads what the page declares: the target of an element, or a name below
+`[values.NAME]` in `view.toml`. `notebook.cell(name)` returns a cell's `status`,
+`output`, `freshness`, and `error`. List a cell that no element shows in
+`cells = ["summary"]` in `view.toml`. A failed call rejects with a `StudioError`
+that has a stable `code`.
+
+`set()` moves a marimo control from a control the page draws, by the variable that
+holds it. The page needs `controls`, and must show the control's cell or list it in
+`cells`.
+
+Keep what only the page needs, such as an open tab, in the URL fragment. Read
+what Python needs with `mo.query_params()`.
+
+## Declare a value {#declare-a-value}
+
+Declare a value in `view.toml` when the page needs a part of a variable or another
+shape of it:
+
+```toml
+rules = ["rules.py"]
+
+[values.order-counts]
+variable = "orders"
+pointer = "/rows"
+transform = "transforms.py:count_by_region"
+accept = ["application/json"]
+```
+
+Use the name like any other, as in `mo-value="order-counts"`. `pointer` is a
+[JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) into the variable.
+`transform` is a function in a file of the view, or one Python expression that
+gives a function. `accept` limits the media types, with `"*/*"` for marimo's own
+display. Each file in `rules` defines `register(rules)` and adds converters.
+
+## Show results of another notebook
+
+Name it in the first notebook's script header, or in a `studio.toml` for a folder
+of notebooks, and grant it in `view.toml`:
+
+```python
+# [tool.marimo-studio.sources.rates]
+# notebook = "rates.py"
+```
+
+```toml
+[sources.rates]
+capabilities = ["values"]
+```
+
+Write its name in front of a result: `mo-value="rates:usd"`,
+`<marimo-cell name="rates:chart">`, `notebook.value("rates:usd")`. Names without
+a prefix keep meaning the first notebook.
+
+## Work with values and tables
 
 `mo-value` accepts a declared value name from `view.toml` (such as
 `order-counts`) or a selector (such as `metrics.total`). It exposes the
@@ -69,7 +132,7 @@ select one at runtime as described in [Select targets](#select-targets).
 `<marimo-cell name="...">` takes the name of a notebook cell's function.
 Literal `name`, `value`, and `mo-value` selectors need no wildcard.
 Add `data-marimo-allow="*"` when runtime code intentionally selects a target
-that the provider cannot enumerate from source. `view export` refuses a view
+that the provider cannot enumerate from source. `export` refuses a view
 with a wildcard host, because an export records only the values the page
 declares.
 
