@@ -4,7 +4,6 @@
 | --- | --- |
 | `/` | The Studio shell |
 | `/open` | Session establishment from a launch key |
-| `/editor/{key}` | Redirect to the active notebook editor for this launch |
 | `/assets/...` | Studio's packaged browser assets |
 | `/api/...` | The workspace API |
 
@@ -34,7 +33,6 @@ from marimo_studio._protocol import protocol
 from marimo_studio._workspace_api.port import Workspace
 
 SHELL_PATH = "/"
-EDITOR_PATH = "/editor/"
 OPEN_PATH = "/open"
 ASSETS_PATH = "/assets"
 
@@ -70,7 +68,6 @@ class Studio:
         self.sessions = Sessions()
         self._assets = assets
         self._intake = Intake()
-        self._sources = sources
         self._api = WorkspaceApi(workspace, ping=ping, launch=launch, sources=sources)
 
     def launch_link(self, name: str = LOOPBACK) -> str:
@@ -88,12 +85,11 @@ class Studio:
     async def _answer(self, scope: Scope, receive: Receive, send: Send) -> None:
         raw = bytes(scope.get("raw_path") or scope["path"].encode()).decode("latin-1")
         api = raw == API_PATH or raw.startswith(f"{API_PATH}/")
-        editor = raw.startswith(EDITOR_PATH)
         opening = raw == OPEN_PATH
         reading = scope["method"] in _READS
         refused = self.origin.refusal(
             scope,
-            navigation=not (api or editor or (opening and not reading)),
+            navigation=not (api or (opening and not reading)),
             framed=self._framed_by is not None and opening and reading,
         )
         if refused is not None:
@@ -128,22 +124,6 @@ class Studio:
         if api:
             await self._api(scope, receive, send, raw.removeprefix(API_PATH) or "/")
             return
-        if editor and scope["method"] == "GET":
-            url = self._sources.editors().get(raw)
-            if url is not None:
-                await send(
-                    {
-                        "type": "http.response.start",
-                        "status": 302,
-                        "headers": [
-                            (b"location", url.encode("ascii")),
-                            (b"cache-control", b"no-store"),
-                            (b"referrer-policy", b"no-referrer"),
-                        ],
-                    }
-                )
-                await send({"type": "http.response.body", "body": b""})
-                return
         if raw.startswith(f"{ASSETS_PATH}/"):
             if scope["method"] not in _READS:
                 await _read_only(send, "Assets")

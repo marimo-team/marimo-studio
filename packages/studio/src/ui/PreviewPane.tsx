@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { useAtomValue } from "@effect/atom-react";
 import * as Entry from "@marimo-studio/protocol/Entry";
 import { Option, Schema } from "effect";
@@ -124,12 +126,14 @@ const Frames = ({
   view,
   build,
   preview,
+  absence,
   onOpen,
   onShow,
 }: {
   view: State.View;
   build: State.BuildStatus;
   preview: Preview.Interface;
+  absence: ReactNode;
   onOpen: (path: string) => void;
   onShow: (view: string) => void;
 }) => {
@@ -180,7 +184,9 @@ const Frames = ({
           tabIndex={frame !== model.shown ? -1 : undefined}
         />
       ))}
-      {status === null ? null : (
+      {status === null ? (
+        absence
+      ) : (
         <StatusPanel
           status={status}
           rendered={model.shown !== null}
@@ -199,11 +205,14 @@ const Frames = ({
 export const PreviewPane = ({
   records,
   view,
+  absence,
   onOpen,
   onShow,
 }: {
   records: State.State;
   view: State.View;
+  /** What the pane shows over a page whose notebook waits to run in marimo. */
+  absence: ReactNode;
   onOpen: (path: string) => void;
   /** A preview frame shows the page of view `view`. */
   onShow: (view: string) => void;
@@ -214,7 +223,14 @@ export const PreviewPane = ({
   return (
     <div className="studio-pane-content studio-preview-content">
       {AsyncResult.isSuccess(preview) ? (
-        <Frames view={view} build={build} preview={preview.value} onOpen={onOpen} onShow={onShow} />
+        <Frames
+          view={view}
+          build={build}
+          preview={preview.value}
+          absence={absence}
+          onOpen={onOpen}
+          onShow={onShow}
+        />
       ) : null}
     </div>
   );

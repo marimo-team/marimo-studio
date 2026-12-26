@@ -1,5 +1,7 @@
 import type * as Api from "@marimo-studio/protocol/Workspace";
 
+import * as Entry from "@marimo-studio/protocol/Entry";
+import * as Problems from "@marimo-team/host-protocol/Problems";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 
@@ -13,32 +15,37 @@ afterEach(async () => {
   await shell?.dispose();
 });
 
+const live = { results: "live", editor: "closed" } as const;
+
 const open = async (body: typeof Api.SourceList.Type) => {
   shell = await mount();
   fireEvent.click(await screen.findByRole("button", { name: "Results" }));
   await shell.run(shell.server.answer({ kind: "accept", body }, "source.list"));
 };
 
-test("opens the selected source's editor in a separate tab", async () => {
+test("opens a notebook in marimo through its host", async () => {
   const notebook = {
     path: null,
     running: null,
     status: "connected",
+    ...live,
     views: [],
     items: [],
   } as const;
   await open({
     sources: [
-      { ...notebook, name: "lab", editor: "/editor/lab-key" },
-      { ...notebook, name: "survey", editor: "/editor/survey-key" },
-      { ...notebook, name: "remote", editor: null },
+      { ...notebook, name: "lab" },
+      { ...notebook, name: "survey", editor: "open" },
+      { ...notebook, name: "remote", editor: "unavailable" },
     ],
     available: [],
   });
-  const link = await screen.findByRole("link", { name: "Open survey in marimo" });
-  expect(link).toHaveAttribute("href", "/editor/survey-key");
-  expect(link).toHaveAttribute("target", "_blank");
-  expect(screen.queryByRole("link", { name: "Open remote in marimo" })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Open lab in marimo" }));
+  const asked = await shell.run(shell.server.answer({ kind: "accept" }, "source.open"));
+  expect(asked.payload).toEqual({ name: "lab" });
+  // A second tab of a notebook that is open would only watch the first.
+  expect(screen.queryByRole("button", { name: "Open survey in marimo" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Open remote in marimo" })).toBeNull();
 });
 
 test("the picker distinguishes matching filenames by folder", async () => {
@@ -88,8 +95,8 @@ const inventory = {
       name: "lab",
       path: null,
       running: null,
-      editor: null,
       status: "connected",
+      ...live,
       views: [],
       items: [
         { kind: "variable", name: "expected_heads", preview: "7", status: "ready" },
@@ -189,4 +196,108 @@ test("a denied clipboard write leaves selectable HTML by the item", async () => 
   expect(await screen.findByRole("alert")).toHaveTextContent(
     '<marimo-cell name="probability_chart"></marimo-cell>',
   );
+});
+
+const lab = {
+  ...inventory.sources[0],
+  results: "none",
+  items: [{ kind: "cell", name: "probability_chart", preview: "", status: "unrun" }],
+} as const;
+const list = (source: Partial<typeof Api.NotebookSource.Type>) => ({
+  sources: [{ ...lab, ...source }],
+  available: [],
+});
+
+const ran = "This notebook has not run.";
+const stopped = "This notebook has stopped.";
+
+test.each([
+  [{}, ran, true],
+  [{ editor: "open" }, `${ran} Run it in the marimo tab you have open.`, false],
+  [{ editor: "unavailable" }, `${ran} Run it in marimo.`, false],
+  [{ results: "saved" }, stopped, true],
+  [{ results: "running" }, "Running…", false],
+  [{ status: "offline" }, "This notebook is not open in marimo.", false],
+] as const)("a notebook with %o leads to marimo", async (source, text, opens) => {
+  await open(list(source));
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  expect(screen.queryAllByRole("button", { name: "Open in marimo" })).toHaveLength(opens ? 1 : 0);
+});
+
+test("a host that refuses to open the notebook says why", async () => {
+  await open(list({}));
+  fireEvent.click(await screen.findByRole("button", { name: "Open in marimo" }));
+  const problem = Problems.ConflictProblem.make({ detail: "This notebook is not running." });
+  await shell.run(shell.server.answer({ kind: "reject", problem }, "source.open"));
+  expect(await screen.findByText("This notebook is not running.")).toHaveAttribute("role", "alert");
+  expect(screen.getByRole("button", { name: "Open in marimo" })).toBeEnabled();
+});
+
+const preview = async () => {
+  shell = await mount();
+  await shell.run(
+    shell.server.answer(
+      { kind: "accept", body: { view: "report", url: "http://127.0.0.1:9/#key=k" } },
+      "view.launch",
+    ),
+  );
+  // The page reports that it opened.
+  const frame = await screen.findByTitle<HTMLIFrameElement>("report view");
+  fireEvent(
+    window,
+    new MessageEvent("message", {
+      source: frame.contentWindow,
+      origin: new URL(frame.src).origin,
+      data: { type: Entry.VIEW_SHOWN, view: "report" },
+    }),
+  );
+};
+
+const answer = (source: Partial<typeof Api.NotebookSource.Type>) =>
+  shell.run(
+    shell.server.answer(
+      {
+        kind: "accept",
+        body: list({ name: null, path: "/work/analysis.py", views: ["report"], ...source }),
+      },
+      "source.list",
+    ),
+  );
+
+test("the preview leads to marimo until the notebook runs there", async () => {
+  await preview();
+  await answer({});
+  expect(await screen.findByText(ran)).toBeInTheDocument();
+
+  // The open panel offers the same action in its place.
+  fireEvent.click(screen.getByRole("button", { name: "Results" }));
+  await answer({});
+  expect(await screen.findAllByRole("button", { name: "Open in marimo" })).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Close results" }));
+  await answer({});
+
+  fireEvent.click(await screen.findByRole("button", { name: "Open in marimo" }));
+  await shell.run(shell.server.answer({ kind: "accept" }, "source.open"));
+  fireEvent.focus(window);
+  await answer({ results: "live", editor: "open" });
+  await vi.waitFor(() => expect(screen.queryByText(ran)).toBeNull());
+  expect(screen.queryByRole("button", { name: "Open in marimo" })).toBeNull();
+});
+
+test("the preview names each notebook that waits once a view reads several", async () => {
+  await preview();
+  const read = { ...lab, views: ["report"] };
+  const body = {
+    sources: [
+      { ...read, name: "theory" },
+      { ...read, editor: "open" as const },
+    ],
+    available: [],
+  };
+  await shell.run(shell.server.answer({ kind: "accept", body }, "source.list"));
+  expect(await screen.findByText("theory has not run.")).toBeInTheDocument();
+  expect(
+    screen.getByText("lab has not run. Run it in the marimo tab you have open."),
+  ).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "Open in marimo" })).toHaveLength(1);
 });

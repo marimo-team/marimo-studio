@@ -23,7 +23,7 @@ from marimo_studio._host.values import Values
 
 from ..upstream.support import Credentials, FakeHost
 
-UNREAD = Sources(AsyncMock(), AsyncMock(), dict)
+UNREAD = Sources(AsyncMock(), AsyncMock(), AsyncMock())
 """Notebooks for a shell whose test reads none."""
 
 

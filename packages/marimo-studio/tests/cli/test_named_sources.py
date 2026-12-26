@@ -82,7 +82,7 @@ def test_open_serves_the_views_of_a_studio_toml(
             "http://127.0.0.1:1000",
             "http://127.0.0.1:1000/launch",
             (ViewLink("lesson", "http://127.0.0.1:1002", "http://127.0.0.1:1002/"),),
-            lacking={"theory": "runtime"},
+            lacking={"theory": "runtime", "survey": "results"},
             editors={"theory": "http://127.0.0.1:1003/"},
         )
 
@@ -125,10 +125,15 @@ def test_open_serves_the_views_of_a_studio_toml(
             }
         ],
     }
-    warning = json.loads(result.stderr)
-    assert warning["code"] == "notebook-without-runtime"
-    assert warning["details"] == {"source": "theory"}
-    assert warning["message"].startswith("theory: ")
+    theory, survey = (json.loads(line) for line in result.stderr.splitlines())
+    assert theory["code"] == "notebook-without-runtime"
+    assert theory["details"] == {"source": "theory"}
+    assert theory["message"].startswith("theory: This notebook has stopped")
+    assert theory["message"].endswith("Run it in marimo.")
+    assert survey["details"] == {"source": "survey"}
+    assert survey["message"] == (
+        "survey: This notebook has no results yet. Run it in marimo."
+    )
 
 
 @pytest.mark.parametrize(

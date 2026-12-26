@@ -41,6 +41,25 @@ holds, or through one it finds and closes. **Add notebook** writes the
 configuration through `_views/add_notebook.py`, then reads the notebook the
 author picked for as long as Studio serves.
 
+## Notebooks without results
+
+Studio runs a notebook once on a host it started. The author runs any other in
+marimo. `source.list` tells the shell what each notebook has in `results`, and
+in `editor` whether marimo's editor has it `open`, is `closed`, or is
+`unavailable` from its host. An editor tab is an attachment on the notebook
+stream with the identity of its session. Studio's own streams attach with the
+kind `studio`, so another Studio on the host is not taken for an editor.
+
+`source.open` asks the notebook's host for `notebook.open`, which opens the
+editor in the author's browser. The host's answer holds an address with its
+access token, so `open_notebook` in `_upstream/port.py` returns nothing.
+
+`src/ui/Absence.tsx` says what a notebook lacks, in **Results** while it is open
+and otherwise over Preview. It offers **Open in marimo** for a `closed` editor.
+A second tab on an open notebook would only watch the first, so the line points
+to that tab. Preview reads the notebooks every two seconds until each has live
+results, and every ten seconds from then on.
+
 ## Lifecycle
 
 `open` prints a Studio link whose launch key the `/open` page redeems for a

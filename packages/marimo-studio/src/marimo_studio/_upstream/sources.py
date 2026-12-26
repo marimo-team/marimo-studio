@@ -10,13 +10,16 @@ from typing import Literal
 import anyio
 import msgspec
 
-from marimo_studio._host.errors import HostError
+from marimo_studio._host import operations
+from marimo_studio._host.errors import Conflict, HostError
+from marimo_studio._host.keys import new_shared_key
 from marimo_studio._protocol import protocol, workspace
 from marimo_studio._upstream.discovery import Listing, locator, select
 from marimo_studio._upstream.inventory import inventory
 from marimo_studio._upstream.port import (
     NotebookRef,
     SelectionError,
+    Snapshot,
     Target,
     UpstreamHost,
 )
@@ -29,14 +32,14 @@ class Input:
     """A notebook of the workspace, by its `name` there. `reference` finds it
     among the running hosts, `path` is its file, and `views` read it. `active`
     is the connection Studio holds to it, which it reads whatever discovery
-    finds, and `editor` the path that opens marimo's editor on it."""
+    finds. `running` tells that Studio is running it on a host it started."""
 
     name: str | None
     reference: Path | NotebookRef | None
     path: Path | None = None
     views: tuple[str, ...] = ()
     active: Connection | None = None
-    editor: str | None = None
+    running: bool = False
 
 
 def _running(target: Target) -> workspace.RunningNotebook:
@@ -55,6 +58,60 @@ def _find(source: Input, listed: Listing) -> Target | None:
     )
 
 
+Results = Literal["none", "running", "live", "saved"]
+
+
+def _results(snapshot: Snapshot) -> Results:
+    if snapshot.has_live_results:
+        return "live"
+    if snapshot.busy:
+        return "running"
+    return "saved" if snapshot.has_results else "none"
+
+
+Editor = Literal["open", "closed", "unavailable"]
+
+
+def _editor(snapshot: Snapshot, notebook_id: protocol.NotebookId) -> Editor:
+    """Where marimo's editor is for the notebook. A host shows a notebook that
+    has a file."""
+    if snapshot.in_editor:
+        return "open"
+    shows = any(
+        message.notebook.id == notebook_id
+        and message.notebook.path is not None
+        and operations.NOTEBOOK_OPEN in message.notebook.operations
+        for message in snapshot.messages("notebook", protocol.NotebookMessage)
+    )
+    return "closed" if shows else "unavailable"
+
+
+async def open_source(
+    source: Input, environment: Mapping[str, str] | None = None
+) -> None:
+    """Ask the host of `source` to show its notebook in marimo's editor.
+
+    Raises `Conflict` when no host, or more than one, serves the notebook, and
+    what the host refuses.
+    """
+    if source.active is not None:
+        host, notebook_id = source.active
+        await host.open_notebook(notebook_id, new_shared_key())
+        return
+    if source.reference is None:
+        raise Conflict("This notebook is not running.")
+    try:
+        async with locator(environment).locate(
+            source.reference, file=source.path
+        ) as found:
+            if found is None:
+                raise Conflict("This notebook is not running.")
+            host, notebook_id = found
+            await host.open_notebook(notebook_id, new_shared_key())
+    except SelectionError as error:
+        raise Conflict(str(error)) from error
+
+
 async def inspect_sources(
     inputs: Sequence[Input],
     environment: Mapping[str, str] | None = None,
@@ -62,7 +119,7 @@ async def inspect_sources(
     """The results each input has, and the other running notebooks. It reads
     snapshots and runs nothing."""
     async with locator(environment).probe() as (listed, hosts):
-        results: dict[str | None, workspace.NotebookSource] = {}
+        records: dict[str | None, workspace.NotebookSource] = {}
         used: set[Target] = set()
 
         async def read(source: Input) -> None:
@@ -71,6 +128,8 @@ async def inspect_sources(
                 "offline"
             )
             items: tuple[workspace.SourceItem, ...] = ()
+            results: Results = "running" if source.running else "none"
+            editor: Editor = "unavailable"
             try:
                 selected = await anyio.to_thread.run_sync(_find, source, listed)
             except SelectionError as error:
@@ -87,26 +146,31 @@ async def inspect_sources(
             if connection is not None:
                 try:
                     with anyio.fail_after(5):
-                        rows = await inventory(*connection)
+                        snapshot = await connection[0].notebook(connection[1])
+                    rows = inventory(snapshot, connection[1])
                     items = msgspec.convert(rows, type=tuple[workspace.SourceItem, ...])
+                    if not source.running:
+                        results = _results(snapshot)
+                    editor = _editor(snapshot, connection[1])
                     status = "connected"
                 except (HostError, TimeoutError, msgspec.DecodeError, OSError):
                     status = "unavailable"
-            results[source.name] = workspace.NotebookSource(
+            records[source.name] = workspace.NotebookSource(
                 name=source.name,
                 path=str(source.path) if source.path else None,
                 views=source.views,
                 items=items,
-                editor=source.editor,
+                editor=editor,
                 running=_running(selected) if selected else None,
                 status=status,
+                results=results,
             )
 
         async with anyio.create_task_group() as tasks:
             for source in inputs:
                 tasks.start_soon(read, source)
         return workspace.SourceList(
-            sources=tuple(results[source.name] for source in inputs),
+            sources=tuple(records[source.name] for source in inputs),
             available=tuple(
                 _running(target)
                 for target in listed.targets

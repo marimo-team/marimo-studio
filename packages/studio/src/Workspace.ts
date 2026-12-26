@@ -67,6 +67,11 @@ export interface Interface {
     readonly etag: State.Workspace["etag"];
     readonly request: typeof Api.AddSourceRequest.Type;
   }) => Effect.Effect<void, CommandError>;
+  /** Ask the host of the notebook of `name`, or of the default one for null, to open marimo's editor. */
+  readonly openSource: (input: {
+    readonly etag: State.Workspace["etag"];
+    readonly name: string | null;
+  }) => Effect.Effect<void, CommandError>;
   readonly providers: Effect.Effect<typeof Api.ProviderList.Type, CommandError>;
   readonly starters: Effect.Effect<typeof Api.StarterList.Type, CommandError>;
   /** Create a view against the workspace `etag` the author saw. */
@@ -138,6 +143,18 @@ export const make: Effect.Effect<
           headers: { idempotencyKey, ifMatch: etag },
           payload: request,
         }),
+      ),
+    // Each click opens the editor of its own.
+    openSource: ({ etag, name }) =>
+      random.uuidV4().pipe(
+        Effect.flatMap((idempotencyKey) =>
+          commands.owned(
+            client.Workspace.openSource({
+              headers: { idempotencyKey, ifMatch: etag },
+              payload: { name },
+            }),
+          ),
+        ),
       ),
     providers: commands.owned(client.Workspace.listProviders()),
     starters: commands.owned(client.Workspace.listStarters()),

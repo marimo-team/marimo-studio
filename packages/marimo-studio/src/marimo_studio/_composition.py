@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import math
 import os
-import secrets
 import shutil
 import socket
 import sys
@@ -72,7 +71,7 @@ from marimo_studio._gateway.protocol.relay import PING_INTERVAL
 from marimo_studio._gateway.record import HostRecordFile
 from marimo_studio._gateway.serving import Notebooks, ServingGateway
 from marimo_studio._gateway.startup import Failed, OpenRun
-from marimo_studio._gateway.studio import EDITOR_PATH, Studio
+from marimo_studio._gateway.studio import Studio
 from marimo_studio._gateway.workspace import Sources
 from marimo_studio._host import operations
 from marimo_studio._host.capability import Receive, Scope, Send
@@ -108,7 +107,7 @@ from marimo_studio._upstream.port import (
     UpstreamHost,
 )
 from marimo_studio._upstream.process_per_reader import RuntimePool
-from marimo_studio._upstream.sources import Input, inspect_sources
+from marimo_studio._upstream.sources import Input, inspect_sources, open_source
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._views.plan import load_plan, plan_path
 from marimo_studio._workspace.config import (
@@ -126,6 +125,7 @@ from marimo_studio._workspace.view_owners import (
 )
 from marimo_studio._workspace_api.authoring import Authoring
 from marimo_studio._workspace_api.development import Development
+from marimo_studio._workspace_api.errors import StaleWorkspace
 from marimo_studio._workspace_api.port import Views
 from marimo_studio._workspace_api.watcher import Watcher
 from marimo_studio.errors import ConfigurationError, ExportError, ProtocolError
@@ -299,7 +299,7 @@ async def compose_host(
             served.shell.origin.url,
             served.shell.launch_link(),
             served.views,
-            notebooks.runs,
+            notebooks.ran,
             await notebooks.lacking(),
             {
                 name: attachment.editor
@@ -380,7 +380,8 @@ class _Attached:
     `attach` names a running notebook for a source, and `launch` starts a
     host for a file none serves, or is None where Studio starts nothing.
     `here` is a notebook and the attachment to it that the caller holds.
-    `opened` and `runs` fill as notebooks open.
+    `opened` fills as notebooks open, and `ran` with the runs Studio starts as
+    it opens them.
     """
 
     def __init__(
@@ -396,9 +397,8 @@ class _Attached:
         self._report = report
         self._here = here
         self._files: dict[str | None, Path | None] = {}
-        self._editors: dict[str | None, tuple[str, str]] = {}
         self.opened: dict[str | None, Attachment] = {}
-        self.runs: dict[str | None, OpenRun] = {}
+        self.ran: dict[str | None, OpenRun] = {}
 
     @asynccontextmanager
     async def open(
@@ -435,12 +435,7 @@ class _Attached:
                 tasks = await stack.enter_async_context(anyio.create_task_group())
                 stack.callback(tasks.cancel_scope.cancel)
                 tasks.start_soon(_open, opened, self._report)
-                self.runs[name] = opened
-            if attachment.started and attachment.editor is not None:
-                self._editors[name] = (
-                    f"{EDITOR_PATH}{secrets.token_urlsafe()}",
-                    attachment.editor,
-                )
+                self.ran[name] = opened
             self.opened[name] = attachment
             yield attachment
 
@@ -453,11 +448,6 @@ class _Attached:
         """Read running notebook `reference` for a source added meanwhile."""
         self._attach[source] = reference
 
-    def editors(self) -> dict[str, str]:
-        """The link behind each path that opens marimo's editor on a host
-        Studio started. The path carries no credential of the host."""
-        return dict(self._editors.values())
-
     def inputs(
         self, studio: StudioDefinition, views: Mapping[str, CatalogProject]
     ) -> list[Input]:
@@ -466,14 +456,15 @@ class _Attached:
         for item in _inputs(studio, views, self._attach):
             held = self.opened.get(item.name)
             if held is not None and held.notebook is not None and held.alive():
-                path, _ = self._editors.get(item.name, (None, None))
                 item = replace(
                     item,
                     reference=held.reference or item.reference,
                     active=(held.host, held.notebook),
-                    editor=path,
                 )
-            inputs.append(item)
+            ran = self.ran.get(item.name)
+            inputs.append(
+                replace(item, running=ran is not None and ran.outcome is None)
+            )
         return inputs
 
     def at_once(
@@ -511,7 +502,7 @@ class _Attached:
         """What pages miss from each notebook that is open and not run here."""
         found: dict[str | None, Lacking] = {}
         for name, attachment in self.opened.items():
-            if name in self.runs or attachment.started:
+            if name in self.ran or attachment.started:
                 continue
             if (missing := await _lacking(attachment)) is not None:
                 found[name] = missing
@@ -689,6 +680,16 @@ async def _serve_workspace(
             await authoring.add_notebook(request.name, chosen.path, etag)
             attached.name(request.name, reference)
 
+    async def show(request: workspace.OpenSourceRequest, etag: str) -> None:
+        current = authoring.read_workspace()
+        if current.etag != etag:
+            raise StaleWorkspace("The workspace changed.", current)
+        for source in attached.inputs(development.studio or definition, {}):
+            if source.name == request.name:
+                await open_source(source, attached.environment)
+                return
+        raise Conflict(f"The workspace has no notebook named {request.name}.")
+
     listeners = await stack.enter_async_context(
         ViewListeners(gateway, authoring, serve)
     )
@@ -703,7 +704,7 @@ async def _serve_workspace(
         assets=Assets(browser_assets_path()),
         launch=listeners.launch,
         ping=PING_INTERVAL,
-        sources=Sources(inspect, add, attached.editors),
+        sources=Sources(inspect, add, show),
         framed_by=framed_by,
     )
     await _served(stack, serve, shell, studio_socket)

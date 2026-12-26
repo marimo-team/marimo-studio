@@ -141,12 +141,11 @@ def _json(status: int, record: object) -> _Answer:
 
 @dataclass(frozen=True)
 class Sources:
-    """What the shell shows and asks of the workspace's notebooks. `editors`
-    gives the link behind each path that opens marimo's editor."""
+    """What the shell shows and asks of the workspace's notebooks."""
 
     inspect: Callable[[], Awaitable[workspace.SourceList]]
     add: Callable[[workspace.AddSourceRequest, str], Awaitable[None]]
-    editors: Callable[[], Mapping[str, str]]
+    open: Callable[[workspace.OpenSourceRequest, str], Awaitable[None]]
 
 
 class WorkspaceApi:
@@ -318,6 +317,14 @@ class WorkspaceApi:
                     return _Answer(204, b"")
 
                 return add
+            case "source.open":
+                requested = _decode(body, workspace.OpenSourceRequest)
+
+                async def show() -> _Answer:
+                    await self._sources.open(requested, etag)
+                    return _Answer(204, b"")
+
+                return show
             case "view.create":
                 request = _decode(body, workspace.CreateViewRequest)
 

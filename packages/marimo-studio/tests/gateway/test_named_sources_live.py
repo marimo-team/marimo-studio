@@ -302,9 +302,9 @@ async def test_the_shell_adds_a_notebook_that_runs_outside_the_folder(
         listed = (await shell.get("/api/sources")).json()
         (offered,) = listed["available"]
         assert offered["path"] == str(elsewhere)
-        # Studio started `lab`, so its editor opens through the shell alone.
-        editor = {item["name"]: item for item in listed["sources"]}["lab"]["editor"]
-        assert (await shell.get(editor)).status_code == 302
+        assert {item["name"]: item["editor"] for item in listed["sources"]} == {
+            "lab": "closed"
+        }
 
         workspace = (await shell.get("/api/workspace")).json()
         body = {"name": "forecast", "attach": offered["attach"]}
@@ -323,7 +323,7 @@ async def test_the_shell_adds_a_notebook_that_runs_outside_the_folder(
         assert "[sources.forecast]" in config.read_text()
         assert str(elsewhere) not in config.read_text()
         found = (await notebooks_of(shell))["forecast"]
-        assert (found["status"], found["editor"]) == ("connected", None)
+        assert (found["status"], found["editor"]) == ("connected", "closed")
 
         manifest = course / "views/results/view.toml"
         manifest.write_text(

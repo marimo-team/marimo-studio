@@ -1,9 +1,12 @@
+import type { ReactNode } from "react";
+
 import { useAtom, useAtomSet } from "@effect/atom-react";
 import { ListIcon, PlusIcon } from "lucide-react";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import * as Layout from "../Layout.ts";
 import * as State from "../State.ts";
+import { PreviewAbsence } from "./Absence.tsx";
 import { buildLabel } from "./BuildDetails.tsx";
 import { useShell } from "./context.ts";
 import { LayoutControls } from "./LayoutControls.tsx";
@@ -50,10 +53,12 @@ const useLayout = (workspace: State.Workspace, view: State.View | null) => {
 const ViewPreview = ({
   records,
   view,
+  absence,
   onSource,
 }: {
   records: State.State;
   view: State.View;
+  absence: ReactNode;
   onSource: () => void;
 }) => {
   const shell = useShell();
@@ -71,6 +76,7 @@ const ViewPreview = ({
     <PreviewPane
       records={records}
       view={view}
+      absence={absence}
       onOpen={(path) => {
         chooseTab(path);
         onSource();
@@ -228,7 +234,15 @@ export const Studio = ({
               ),
             preview:
               view === null ? null : (
-                <ViewPreview records={records} view={view} onSource={revealSource} />
+                <ViewPreview
+                  records={records}
+                  view={view}
+                  // The open panel offers the same action.
+                  absence={
+                    inspecting ? null : <PreviewAbsence workspace={workspace} view={view.name} />
+                  }
+                  onSource={revealSource}
+                />
               ),
           }}
         />

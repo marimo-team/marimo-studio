@@ -17,6 +17,12 @@ workspace's default notebook.
 `Idempotency-Key`. Studio writes a `[sources.NAME]` table to the workspace's
 configuration. Each view still grants itself the notebook in its `view.toml`.
 
+`POST /api/sources/open` takes the `name` of a notebook, or `null` for the
+default one, and asks its host to show it in marimo's editor. It answers `204`
+once the host accepted, and `409` for a notebook that no host serves. `editor`
+in `GET /api/sources` tells whether the editor is already open and whether the
+host offers to open it.
+
 ## Edit a view
 
 Read a file with `document.read`. To save your changes, call `document.write`

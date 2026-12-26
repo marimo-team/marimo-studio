@@ -228,6 +228,27 @@ class NotFoundProblem(
     title: str = "Not found"
 
 
+Name: TypeAlias = Annotated[
+    str,
+    Meta(
+        description="The notebook to open, by its name in the workspace. Null for the default.",
+        min_length=1,
+    ),
+]
+
+
+class OpenSourceRequest(Struct, frozen=True, forbid_unknown_fields=True):
+    name: (
+        Annotated[
+            Name,
+            Meta(
+                description="The notebook to open, by its name in the workspace. Null for the default."
+            ),
+        ]
+        | None
+    )
+
+
 if TYPE_CHECKING:
     ProviderKey = NewType("ProviderKey", str)
 else:
@@ -757,15 +778,12 @@ class DocumentMessage(Struct, frozen=True):
 
 
 class NotebookSource(Struct, frozen=True):
-    editor: (
-        Annotated[
-            str,
-            Meta(
-                description="A path of the Studio origin that opens marimo's editor. Null for a notebook on a host Studio did not start."
-            ),
-        ]
-        | None
-    )
+    editor: Annotated[
+        Literal["open", "closed", "unavailable"],
+        Meta(
+            description="Where marimo's editor is for the notebook: `open` in a tab, `closed` when `source.open` opens it, or `unavailable` when its host does not offer that."
+        ),
+    ]
     items: tuple[SourceItem, ...]
     name: (
         Annotated[
@@ -777,6 +795,12 @@ class NotebookSource(Struct, frozen=True):
         | None
     )
     path: str | None
+    results: Annotated[
+        Literal["none", "running", "live", "saved"],
+        Meta(
+            description="What the notebook has to show. `live` results come from its runtime, whose values pages can read. `saved` results come from an earlier runtime. `running` is a run of a notebook without live results, or one Studio started."
+        ),
+    ]
     running: RunningNotebook | None
     status: Literal["connected", "offline", "ambiguous", "unavailable"]
     views: tuple[str, ...]

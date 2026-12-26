@@ -3,24 +3,8 @@ from __future__ import annotations
 from collections import defaultdict
 from html.parser import HTMLParser
 
-import msgspec
-
 from marimo_studio._protocol import protocol
-from marimo_studio._upstream.port import UpstreamHost
-
-
-class _CellAnalysis(msgspec.Struct):
-    defs: tuple[str, ...]
-
-
-class _Analysis(msgspec.Struct):
-    notebook_id: protocol.NotebookId
-    document_etag: protocol.Etag
-    cells: dict[protocol.CellId, _CellAnalysis]
-
-
-class _AnalysisMessage(msgspec.Struct):
-    analysis: _Analysis
+from marimo_studio._upstream.port import Snapshot
 
 
 def _preview(value: str | None) -> str:
@@ -67,21 +51,17 @@ def _recency(execution: protocol.Execution) -> tuple[bool, float]:
     )
 
 
-async def inventory(
-    host: UpstreamHost, notebook_id: protocol.NotebookId
+_CODE = frozenset({"module", "function", "type"})
+"""The types marimo names for values that are code."""
+
+
+def inventory(
+    snapshot: Snapshot, notebook_id: protocol.NotebookId
 ) -> list[dict[str, str]]:
-    snapshot = await host.notebook(notebook_id)
+    """The variables and named cells of notebook `notebook_id` in `snapshot`
+    that a page can show, which leaves out modules, functions, and classes."""
     cells = {m.cell.id: m.cell for m in snapshot.messages("cell", protocol.CellMessage)}
-    documents = snapshot.messages("document", protocol.DocumentMessage)
-    analyses = snapshot.messages("analysis", _AnalysisMessage)
-    definitions: dict[protocol.CellId, _CellAnalysis] = {}
-    if (
-        documents
-        and analyses
-        and analyses[-1].analysis.notebook_id == notebook_id
-        and analyses[-1].analysis.document_etag == documents[-1].document.etag
-    ):
-        definitions = analyses[-1].analysis.cells
+    definitions = snapshot.analysis
     every_execution = {
         m.execution.id: m.execution
         for m in snapshot.messages("execution", protocol.ExecutionMessage)
@@ -157,12 +137,15 @@ async def inventory(
             "preview": _preview(var.preview),
         }
         for name, var in variables.items()
+        if var.type not in _CODE
     }
     for cell in cells.values():
         execution = executions.get(cell.id)
         status = statuses[execution.id] if execution else "unrun"
         if cell.id in definitions:
             for name in definitions[cell.id].defs:
+                if name in variables:
+                    continue
                 names.setdefault(
                     name,
                     {

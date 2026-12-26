@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import AsyncMock
 
 import msgspec
 import pytest
 
+from marimo_studio._host.keys import new_key
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.inventory import inventory
-from marimo_studio._upstream.port import Frame, Snapshot, UpstreamHost
+from marimo_studio._upstream.port import Frame, Snapshot
 
 from .support import FakeHost
 
@@ -32,16 +32,13 @@ async def test_unrun_definitions_follow_the_document(
         document_etag="previous" if current == "stale" else document.etag,
         cells={document.order[0]: {"defs": ["heads"]}, document.order[1]: {"defs": []}},
     )
-    host = AsyncMock(spec=UpstreamHost)
-    host.notebook.return_value = Snapshot((*snapshot.frames, analysis), snapshot.cursor)
-    rows = await inventory(host, notebook)
+    rows = inventory(Snapshot((*snapshot.frames, analysis), snapshot.cursor), notebook)
     assert [row for row in rows if row["kind"] == "cell"] == [
         {"kind": "cell", "name": "chart", "status": "unrun", "preview": ""}
     ]
     assert [row["name"] for row in rows if row["kind"] == "variable"] == (
         ["heads"] if current == "matching" else []
     )
-    host.notebook.assert_awaited_once_with(notebook)
 
 
 @pytest.mark.anyio
@@ -100,9 +97,7 @@ async def test_chart_tracks_its_input_revision(
             media={"mimetype": "text/html", "data": "<b>5</b>"},
         )
     )
-    host = AsyncMock(spec=UpstreamHost)
-    host.notebook.return_value = Snapshot(tuple(frames), snapshot.cursor)
-    rows = await inventory(host, notebook)
+    rows = inventory(Snapshot(tuple(frames), snapshot.cursor), notebook)
     assert {"kind": "cell", "name": "chart", "status": status, "preview": "5"} in rows
     assert {
         "kind": "variable",
@@ -128,7 +123,7 @@ async def test_variable_preview_is_bounded_printable_text(tmp_path: Path) -> Non
                 type="str",
             ),
         )
-        (row,) = await inventory(host, notebook)
+        (row,) = inventory(await host.notebook(notebook), notebook)
     assert row["preview"].startswith("heads x")
     assert row["preview"].isprintable()
     assert len(row["preview"]) <= 160
@@ -207,10 +202,7 @@ async def test_a_name_previews_the_binding_of_the_cell_that_defines_it(
         _variable("scratch", "heads", "99"),
         _variable("other", "heads", "42"),
     ]
-    host = AsyncMock(spec=UpstreamHost)
-    host.notebook.return_value = Snapshot(tuple(frames), snapshot.cursor)
-
-    rows = await inventory(host, notebook)
+    rows = inventory(Snapshot(tuple(frames), snapshot.cursor), notebook)
 
     assert {
         "kind": "variable",
@@ -246,10 +238,7 @@ async def test_a_cell_queued_after_its_completed_execution_is_running(
             media={"mimetype": "text/plain", "data": "old"},
         ),
     ]
-    host = AsyncMock(spec=UpstreamHost)
-    host.notebook.return_value = Snapshot(tuple(frames), snapshot.cursor)
-
-    rows = await inventory(host, notebook)
+    rows = inventory(Snapshot(tuple(frames), snapshot.cursor), notebook)
 
     assert rows == [
         {"kind": "cell", "name": "chart", "status": "running", "preview": ""}
@@ -281,11 +270,78 @@ async def test_a_cell_shows_its_latest_completed_execution(tmp_path: Path) -> No
             for execution in ("new", "old")
         ),
     ]
-    host = AsyncMock(spec=UpstreamHost)
-    host.notebook.return_value = Snapshot(tuple(frames), snapshot.cursor)
-
-    rows = await inventory(host, notebook)
+    rows = inventory(Snapshot(tuple(frames), snapshot.cursor), notebook)
 
     assert rows == [
         {"kind": "cell", "name": "chart", "status": "ready", "preview": "new"}
     ]
+
+
+@pytest.mark.anyio
+async def test_code_a_page_cannot_show_is_left_out(tmp_path: Path) -> None:
+    async with FakeHost(tmp_path) as fake:
+        notebook = fake.add_notebook("lab.py", ("_",))
+        snapshot = await fake.notebook(notebook)
+    document = snapshot.messages("document", protocol.DocumentMessage)[0].document
+    kinds = {"total": "int", "mo": "module", "solve": "function", "Model": "type"}
+    frames = [
+        _frame(
+            "analysis",
+            notebook_id=notebook,
+            document_etag=document.etag,
+            cells={document.order[0]: {"defs": list(kinds)}},
+        ),
+        *(
+            _frame(
+                "variable",
+                id=name,
+                name=name,
+                execution_id="run",
+                preview="1",
+                revision={"execution_id": "run", "update": 0},
+                type=kind,
+            )
+            for name, kind in kinds.items()
+        ),
+    ]
+    rows = inventory(Snapshot((*snapshot.frames, *frames), snapshot.cursor), notebook)
+    assert [row["name"] for row in rows] == ["total"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("ran", "has_results"),
+    [((), False), (("title",), False), (("imports",), True), (("load",), True)],
+)
+async def test_markdown_marimo_renders_on_opening_is_no_run(
+    tmp_path: Path, ran: tuple[str, ...], has_results: bool
+) -> None:
+    async with FakeHost(tmp_path) as fake:
+        notebook = fake.add_notebook("lab.py", ("imports", "title", "load"))
+        await fake.start_runtime(notebook, protocol.StartRuntimeRequest(), new_key())
+        for name in ran:
+            fake.script_cell(notebook, name)
+            await fake.run(
+                notebook,
+                protocol.RunRequest(
+                    cells=(protocol.RequestedCell(id=protocol.CellId(f"cell-{name}")),)
+                ),
+                new_key(),
+            )
+        snapshot = await fake.notebook(notebook)
+    document = snapshot.messages("document", protocol.DocumentMessage)[0].document
+    analysis = _frame(
+        "analysis",
+        notebook_id=notebook,
+        document_etag=document.etag,
+        cells={
+            "cell-imports": {"defs": ["mo"], "parents": []},
+            "cell-title": {"defs": [], "parents": ["cell-imports"]},
+            "cell-load": {"defs": ["frame"], "parents": []},
+        },
+    )
+
+    opened = Snapshot((*snapshot.frames, analysis), snapshot.cursor)
+
+    assert opened.has_results is has_results
+    assert opened.has_live_results is has_results

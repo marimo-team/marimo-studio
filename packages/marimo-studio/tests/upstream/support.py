@@ -27,10 +27,15 @@ from collections.abc import (
     AsyncIterator,
     Callable,
     Collection,
+    Generator,
     Mapping,
     Sequence,
 )
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import (
+    AbstractAsyncContextManager,
+    asynccontextmanager,
+    contextmanager,
+)
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -210,6 +215,7 @@ class FakeHost:
             root=str(root),
             status="indexed",
         )
+        self.shown: list[protocol.NotebookId] = []
         self.forwarded: list[Forward] = []
 
     async def __aenter__(self) -> FakeHost:
@@ -460,6 +466,7 @@ class FakeHost:
             else (),
             run_id=protocol.RunId(query["run_id"][0]) if "run_id" in query else None,
             identity=headers.get("marimo-attachment-identity"),
+            kind=headers.get("marimo-attachment-kind", "client"),
         ) as frames:
             yield Reply(
                 200,
@@ -491,8 +498,24 @@ class FakeHost:
         run_id: protocol.RunId | None = None,
     ) -> AbstractAsyncContextManager[AsyncIterator[Frame]]:
         return self._events(
-            notebook_id, cursor=cursor, kinds=kinds, run_id=run_id, identity=IDENTITY
+            notebook_id,
+            cursor=cursor,
+            kinds=kinds,
+            run_id=run_id,
+            identity=IDENTITY,
+            kind="studio",
         )
+
+    @contextmanager
+    def attached(
+        self, notebook_id: protocol.NotebookId, identity: str, *, kind: str = "client"
+    ) -> Generator[None]:
+        """Attach another client to the notebook. marimo's editor attaches as
+        `client`."""
+        notebook = self._notebook(notebook_id)
+        attachment = self._attach(notebook, identity, kind)
+        yield
+        self._detach(notebook, attachment)
 
     @asynccontextmanager
     async def _events(
@@ -503,12 +526,15 @@ class FakeHost:
         kinds: Collection[str],
         run_id: protocol.RunId | None,
         identity: str | None,
+        kind: str,
     ) -> AsyncGenerator[AsyncIterator[Frame]]:
         self._check()
         if notebook_id is None and run_id is not None:
             raise ValueError("run_id narrows a notebook stream")
         notebook = None if notebook_id is None else self._notebook(notebook_id)
-        attachment = None if notebook is None else self._attach(notebook, identity)
+        attachment = (
+            None if notebook is None else self._attach(notebook, identity, kind)
+        )
         wanted = frozenset(kinds)
         send, receive = anyio.create_memory_object_stream[Frame | None](math.inf)
         subscriber = _Subscriber(notebook_id, wanted, run_id, send)
@@ -549,6 +575,13 @@ class FakeHost:
             key,
             lambda notebook: self._start(notebook, key),
         )
+
+    async def open_notebook(
+        self, notebook_id: protocol.NotebookId, key: RequestKey
+    ) -> None:
+        self._check()
+        self._notebook(notebook_id)
+        self.shown.append(notebook_id)
 
     async def run(
         self,
@@ -683,12 +716,14 @@ class FakeHost:
         self._keys[key] = (fingerprint, result)
         return result
 
-    def _attach(self, notebook: _Notebook, identity: str | None) -> protocol.Attachment:
+    def _attach(
+        self, notebook: _Notebook, identity: str | None, kind: str
+    ) -> protocol.Attachment:
         attachment = protocol.Attachment(
             created_at=_now(),
             id=protocol.AttachmentId(f"att-{secrets.token_hex(4)}"),
             identity=identity,
-            kind="client",
+            kind=kind,
             name=None,
             notebook_id=notebook.record.id,
         )

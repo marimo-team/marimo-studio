@@ -236,6 +236,23 @@ async def parse_frames(chunks: AsyncIterable[bytes]) -> AsyncIterator[Frame]:
             yield frame
 
 
+class CellAnalysis(msgspec.Struct):
+    """The names a cell defines, and the cells whose names it uses."""
+
+    defs: tuple[str, ...]
+    parents: tuple[protocol.CellId, ...] = ()
+
+
+class _Analysis(msgspec.Struct):
+    notebook_id: protocol.NotebookId
+    document_etag: protocol.Etag
+    cells: dict[protocol.CellId, CellAnalysis]
+
+
+class _AnalysisMessage(msgspec.Struct):
+    analysis: _Analysis
+
+
 @dataclass(frozen=True)
 class Snapshot:
     """A stream read up to `ready`: the opening frames and the ready cursor."""
@@ -251,9 +268,9 @@ class Snapshot:
 
     @property
     def has_results(self) -> bool:
-        """Whether the notebook holds the results of a cell. They outlive the
+        """Whether the notebook holds the results of a run. They outlive the
         runtime that produced them."""
-        return any(execution.cell_id is not None for execution in self._executions())
+        return bool(self._ran())
 
     @property
     def has_live_results(self) -> bool:
@@ -264,16 +281,65 @@ class Snapshot:
             for message in self.messages("runtime", protocol.RuntimeMessage)
             if not isinstance(message.runtime.state, protocol.RuntimeEnded)
         }
+        return any(execution.runtime_id in live for execution in self._ran())
+
+    @property
+    def busy(self) -> bool:
+        """Whether a run is queued or running, or a runtime is starting."""
         return any(
-            execution.cell_id is not None and execution.runtime_id in live
-            for execution in self._executions()
+            isinstance(message.runtime.state, protocol.RuntimeStarting)
+            for message in self.messages("runtime", protocol.RuntimeMessage)
+        ) or any(
+            not isinstance(message.run.state, protocol.RunCompleted)
+            for message in self.messages("run", protocol.RunMessage)
         )
 
-    def _executions(self) -> tuple[protocol.Execution, ...]:
-        return tuple(
-            message.execution
-            for message in self.messages("execution", protocol.ExecutionMessage)
+    @property
+    def in_editor(self) -> bool:
+        """Whether marimo's editor has the notebook open. Its tabs attach as
+        `client` with the identity of their session, and the protocol names
+        `browser` and `editor` for such clients."""
+        return any(
+            message.attachment.identity is not None
+            and message.attachment.kind in {"client", "browser", "editor"}
+            for message in self.messages("attachment", protocol.AttachmentMessage)
         )
+
+    @property
+    def analysis(self) -> Mapping[protocol.CellId, CellAnalysis]:
+        """What the host says of the current document's cells, or nothing."""
+        documents = self.messages("document", protocol.DocumentMessage)
+        analyses = self.messages("analysis", _AnalysisMessage)
+        if not documents or not analyses:
+            return {}
+        document, latest = documents[-1].document, analyses[-1].analysis
+        current = (latest.notebook_id, latest.document_etag) == (
+            document.notebook_id,
+            document.etag,
+        )
+        return latest.cells if current else {}
+
+    def _ran(self) -> list[protocol.Execution]:
+        """The executions of cells the notebook ran. As its editor opens,
+        marimo renders the cells that hold markdown alone, before it runs the
+        cell that defines `mo`. So an execution counts once each parent of its
+        cell has one in the same runtime."""
+        executions = [
+            (message.execution.cell_id, message.execution)
+            for message in self.messages("execution", protocol.ExecutionMessage)
+            if message.execution.cell_id is not None
+        ]
+        analysis = self.analysis
+        ran = {(execution.runtime_id, cell) for cell, execution in executions}
+        return [
+            execution
+            for cell, execution in executions
+            if cell not in analysis
+            or all(
+                (execution.runtime_id, parent) in ran
+                for parent in analysis[cell].parents
+            )
+        ]
 
 
 @dataclass(frozen=True)
@@ -351,6 +417,14 @@ class UpstreamHost(Protocol):
         key: RequestKey,
     ) -> RuntimeStart:
         """`runtime.start`: the existing runtime, or a new one starting."""
+        ...
+
+    async def open_notebook(
+        self, notebook_id: protocol.NotebookId, key: RequestKey
+    ) -> None:
+        """`notebook.open`: ask the host to show the notebook in its own
+        interface. The address it answers with can carry its access token, so
+        no caller receives it."""
         ...
 
     async def run(

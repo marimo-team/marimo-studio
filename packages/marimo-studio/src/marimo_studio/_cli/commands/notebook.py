@@ -194,6 +194,7 @@ def results(
                     "name": source.name,
                     "path": source.path,
                     "status": source.status,
+                    "shows": source.results,
                     "attach": None if source.running is None else source.running.attach,
                     "views": source.views,
                     "results": [

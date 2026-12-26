@@ -9,7 +9,6 @@ import {
   CheckIcon,
   ChevronRightIcon,
   CopyIcon,
-  ExternalLinkIcon,
   NotebookIcon,
   PlusIcon,
   SearchIcon,
@@ -20,13 +19,13 @@ import { useEffect, useState } from "react";
 import type * as State from "../State.ts";
 
 import { describeCause } from "../errors.ts";
+import { Absence, absence, filename, label, OpenIcon } from "./Absence.tsx";
 import { useShell } from "./context.ts";
 
 type Source = typeof Api.NotebookSource.Type;
 type Item = typeof Api.SourceItem.Type;
 type Running = typeof Api.RunningNotebook.Type;
 
-const filename = (path: string) => path.split(/[\\/]/).at(-1) ?? path;
 const targetName = (target: Running) => filename(target.path ?? target.name);
 
 const targetDetail = (target: Running, targets: ReadonlyArray<Running>) => {
@@ -48,9 +47,6 @@ const targetDetail = (target: Running, targets: ReadonlyArray<Running>) => {
   return target.attach;
 };
 
-const label = (source: Source) =>
-  source.name ?? filename(source.path ?? source.running?.path ?? "Notebook");
-
 const status = {
   ready: "Ready",
   stale: "Stale",
@@ -58,12 +54,6 @@ const status = {
   unrun: "Not run",
   error: "Error",
   unknown: "Status unknown",
-};
-
-const unavailable = {
-  offline: "Start this notebook to see its results.",
-  unavailable: "The host could not provide a snapshot.",
-  ambiguous: "Several hosts serve this file. Reopen with --attach to choose one.",
 };
 
 /**
@@ -197,9 +187,11 @@ const AddNotebook = ({
 const keyOf = (source: Source, item: Item) => JSON.stringify([source.name, item.kind, item.name]);
 
 const Browse = ({
+  workspace,
   sources,
   view,
 }: {
+  workspace: State.Workspace;
   sources: ReadonlyArray<Source>;
   view: string | undefined;
 }) => {
@@ -263,13 +255,13 @@ const Browse = ({
           const path = source.running?.path ?? source.path;
           const file = source.name !== null && path !== null ? filename(path) : null;
           const grant = `[sources.${source.name}]\ncapabilities = ["values"]`;
+          const text = absence(source);
+          const hasResults = source.results === "live" || source.results === "saved";
           const grantResult = feedback?.text === grant ? feedback : undefined;
           const results = (
             <>
-              {source.status !== "connected" ? <p>{unavailable[source.status]}</p> : null}
-              {source.status === "connected" && items.length === 0 ? (
-                <p>No named cells or variables yet.</p>
-              ) : null}
+              {text === null ? null : <Absence workspace={workspace} source={source} text={text} />}
+              {text === null && items.length === 0 ? <p>No named cells or variables yet.</p> : null}
               {(["variable", "cell"] as const).map((kind) => {
                 const entries = items.filter((item) => item.kind === kind);
                 return entries.length === 0 ? null : (
@@ -294,7 +286,8 @@ const Browse = ({
                             }}
                           >
                             <code>{item.name}</code>
-                            {item.status === "ready" ? null : (
+                            {item.status === "ready" ||
+                            (item.status === "unrun" && !hasResults) ? null : (
                               <small data-status={item.status}>{status[item.status]}</small>
                             )}
                             {result?.copied ? (
@@ -333,18 +326,7 @@ const Browse = ({
                 {file !== null && file.replace(/\.[^.]+$/, "").toLowerCase() !== title ? (
                   <small>{file}</small>
                 ) : null}
-                {source.editor === null ? null : (
-                  <a
-                    className="studio-control studio-icon-button"
-                    href={source.editor}
-                    aria-label={`Open ${title} in marimo`}
-                    title="Open in marimo"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <ExternalLinkIcon aria-hidden />
-                  </a>
-                )}
+                <OpenIcon workspace={workspace} source={source} />
               </summary>
               {source.name === null || view === undefined || source.views.includes(view) ? null : (
                 <div className="studio-source-grant">
@@ -374,7 +356,7 @@ const Browse = ({
             <pre>
               {active.item.preview ||
                 (active.item.status === "unrun"
-                  ? "Run the cell to see its result."
+                  ? "This cell has not run."
                   : "No text preview available.")}
             </pre>
           </>
@@ -400,6 +382,8 @@ export const Sources = ({
   const refresh = useAtomRefresh(shell.sources);
   const [adding, showAdd] = useState(false);
   const list = AsyncResult.getOrElse(response, () => null);
+  // One notebook has no heading of its own.
+  const alone = list?.sources.length === 1 ? list.sources[0] : undefined;
   return (
     <aside
       className="studio-sources"
@@ -427,6 +411,7 @@ export const Sources = ({
           </button>
         ) : null}
         <strong>{adding ? "Add notebook" : "Results"}</strong>
+        {alone && !adding ? <OpenIcon workspace={workspace} source={alone} /> : null}
         {adding || view === undefined ? null : (
           <button
             type="button"
@@ -462,7 +447,7 @@ export const Sources = ({
           }}
         />
       ) : null}
-      {list && !adding ? <Browse sources={list.sources} view={view} /> : null}
+      {list && !adding ? <Browse workspace={workspace} sources={list.sources} view={view} /> : null}
       {!list && response.waiting ? <p>Reading notebooks…</p> : null}
     </aside>
   );

@@ -24,12 +24,12 @@ serving the notebook:
 - **Attach to a running marimo.** If `marimo edit analysis.py` already runs as
   your user on the same machine, Studio attaches through its file in
   `~/.local/state/marimo/hosts-v1/` (or `$XDG_STATE_HOME/marimo/hosts-v1/`).
-  Views show the results the notebook has. Run its cells in marimo. When several
-  running hosts serve the notebook, `open` lists the
-  `--attach HOST_ID/NOTEBOOK_ID` to pass for each. In this mode Studio holds
-  only marimo's API token, so controls on view pages show their values without
-  accepting changes, `@file/` URLs do not resolve, and the shell omits the
-  Notebook pane.
+  Views show the results the notebook has. When it has none, click **Open in
+  marimo** in Preview and run its cells there. When several running hosts serve
+  the notebook, `open` lists the `--attach HOST_ID/NOTEBOOK_ID` to pass for
+  each. In this mode Studio holds only marimo's API token, so controls on view
+  pages show their values without accepting changes, `@file/` URLs do not
+  resolve, and the shell omits the Notebook pane.
 - **Start a marimo host.** Otherwise Studio starts
   `<--marimo command> edit analysis.py --headless` with any arguments after
   `--` in the notebook's directory, runs every cell once, and stops that

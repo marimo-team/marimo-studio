@@ -1,3 +1,4 @@
+import type * as Api from "@marimo-studio/protocol/Workspace";
 import type { Effect, Layer } from "effect";
 import type { AtomRegistry } from "effect/reactivity";
 
@@ -87,20 +88,28 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
     ) => (input: Input) => Effect.Effect<Output, Workspace.CommandError>,
   ) => runtime.fn((input: Input) => Workspace.Service.use((workspace) => select(workspace)(input)));
 
-  const ticks = Atom.make(Stream.fromSchedule(Schedule.spaced("4 seconds")));
-  const sources = runtime.atom(Workspace.Service.use((service) => service.sources)).pipe(
-    Atom.transform((get, source) => {
-      const refresh = () => {
-        if (!document.hidden && !get.once(source).waiting) {
-          get.refresh(source);
-        }
-      };
-      get.subscribe(ticks, refresh);
-      get.subscribe(Atom.windowFocusSignal, refresh);
-      return get(source);
-    }),
-    Atom.setIdleTTL(0),
-  );
+  const ticks = Atom.make(Stream.fromSchedule(Schedule.spaced("2 seconds")));
+  /** The notebooks, read again on focus, and every 2 seconds times what `every` gives for them. */
+  const inspected = (every: (list: typeof Api.SourceList.Type) => number) =>
+    runtime.atom(Workspace.Service.use((service) => service.sources)).pipe(
+      Atom.transform((get, source) => {
+        const refresh = () => {
+          if (!document.hidden && !get.once(source).waiting) {
+            get.refresh(source);
+          }
+        };
+        get.subscribe(ticks, (tick) => {
+          const list = AsyncResult.getOrElse(get.once(source), () => null);
+          const count = AsyncResult.getOrElse(tick, () => 0);
+          if (list === null || count % every(list) === 0) {
+            refresh();
+          }
+        });
+        get.subscribe(Atom.windowFocusSignal, refresh);
+        return get(source);
+      }),
+      Atom.setIdleTTL(0),
+    );
 
   return {
     state,
@@ -108,8 +117,14 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
     chosen,
     layout,
     creating,
-    sources,
+    /** What **Results** lists while it is open. */
+    sources: inspected(() => 2),
+    /** What Preview follows: closely until each notebook has live results, then for one that stops. */
+    waiting: inspected(({ sources }) =>
+      sources.every(({ results }) => results === "live") ? 5 : 1,
+    ),
     addSource: command((workspace) => workspace.addSource),
+    openSource: command((workspace) => workspace.openSource),
     starters: runtime
       .atom(Workspace.Service.use((service) => service.starters))
       .pipe(Atom.setIdleTTL("30 seconds")),

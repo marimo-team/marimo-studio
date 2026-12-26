@@ -316,11 +316,15 @@ export const NotebookSource = Schema.Struct({
   }),
   path: Schema.NullOr(Schema.String),
   running: Schema.NullOr(RunningNotebook),
-  editor: Schema.NullOr(Schema.String).annotateKey({
+  editor: Schema.Literals(["open", "closed", "unavailable"]).annotateKey({
     description:
-      "A path of the Studio origin that opens marimo's editor. Null for a notebook on a host Studio did not start.",
+      "Where marimo's editor is for the notebook: `open` in a tab, `closed` when `source.open` opens it, or `unavailable` when its host does not offer that.",
   }),
   status: Schema.Literals(["connected", "offline", "ambiguous", "unavailable"]),
+  results: Schema.Literals(["none", "running", "live", "saved"]).annotateKey({
+    description:
+      "What the notebook has to show. `live` results come from its runtime, whose values pages can read. `saved` results come from an earlier runtime. `running` is a run of a notebook without live results, or one Studio started.",
+  }),
   items: Schema.Array(SourceItem),
   views: Schema.Array(Schema.String),
 }).annotate({ identifier: "NotebookSource" });
@@ -336,6 +340,12 @@ export const AddSourceRequest = Schema.Struct({
   name: Text,
   attach: Text,
 }).annotate({ identifier: "AddSourceRequest" });
+
+export const OpenSourceRequest = Schema.Struct({
+  name: Schema.NullOr(Text).annotateKey({
+    description: "The notebook to open, by its name in the workspace. Null for the default.",
+  }),
+}).annotate({ identifier: "OpenSourceRequest" });
 
 export const ViewList = Schema.Struct({ views: Schema.Array(View) }).annotate({
   identifier: "ViewList",
@@ -604,6 +614,19 @@ export const AddSource = HttpApiEndpoint.post("addSource", "/sources", {
   .annotate(OpenApi.Identifier, "source.add")
   .annotate(OpenApi.Summary, "Name a running notebook in the workspace's configuration");
 
+export const OpenSource = HttpApiEndpoint.post("openSource", "/sources/open", {
+  headers: preconditioned("The workspace etag the author saw."),
+  payload: OpenSourceRequest,
+  success: [HttpApiSchema.NoContent],
+  error: [...Mutation, WorkspaceChangedProblem],
+})
+  .annotate(OpenApi.Identifier, "source.open")
+  .annotate(OpenApi.Summary, "Show a notebook in marimo's editor")
+  .annotate(
+    OpenApi.Description,
+    "Asks the notebook's host for `notebook.open`, which opens the editor in the\nauthor's browser. A notebook that no host serves is a `conflict`.\n",
+  );
+
 export const ListViews = HttpApiEndpoint.get("listViews", "/views", {
   success: [ViewList.pipe(HttpApiSchema.status(200))],
   error: Common,
@@ -762,6 +785,7 @@ const makeGroup = <E extends Schema.Constraint>(events: E) =>
     ReadStarterPreview,
     ListSources,
     AddSource,
+    OpenSource,
     ListViews,
     CreateView,
     ReadView,

@@ -323,8 +323,8 @@ test("the editor inspects both notebooks and adds a running one without granting
     timeout: 45_000,
   });
   await expect(page.getByRole("tab", { name: "index.html" })).toBeVisible();
-  await expect(sheet.getByRole("link", { name: "Open lab in marimo" })).toBeVisible();
-  await expect(sheet.getByRole("link", { name: "Open theory in marimo" })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Open lab in marimo" })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Open theory in marimo" })).toBeVisible();
   await sheet.getByRole("searchbox").fill("expected_heads");
   const detail = sheet.getByRole("region", { name: "Result preview" });
   await sheet.getByRole("button", { name: /theory variable expected_heads, Ready/ }).hover();

@@ -1,54 +1,57 @@
-"""Studio links marimo's editor by a path of its own, which never shows the
-editor's credential."""
+"""Studio leads to marimo's editor through the notebook's own host."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import AsyncMock
 
 import pytest
 
-from marimo_studio._gateway.files import Assets
-from marimo_studio._gateway.studio import Studio
-from marimo_studio._gateway.workspace import Sources
-from marimo_studio._workspace_api.port import Workspace
+from marimo_studio._host.errors import Conflict
+from marimo_studio._upstream.sources import Input, inspect_sources, open_source
 
-from ..asgi_client import client_for
-from .asgi_support import redeem
+from ..upstream.support import STABLE_OPERATIONS, FakeHost
 
 pytestmark = pytest.mark.anyio
 
-EDITOR = "http://127.0.0.1:2718/base/?access_token=editor-secret"
+
+async def test_the_editor_of_a_notebook_is_where_its_host_says(tmp_path: Path) -> None:
+    async def editor(host: FakeHost, source: Input) -> str:
+        listed = await inspect_sources([source], {"XDG_STATE_HOME": str(tmp_path)})
+        return listed.sources[0].editor
+
+    async with FakeHost(tmp_path) as host:
+        notebook = host.add_notebook("lab.py", ("load",))
+        source = Input("lab", None, active=(host, notebook))
+        assert await editor(host, source) == "closed"
+
+        # Studio's own streams, another Studio's, and an agent are no editor.
+        async with host.events(notebook):
+            with (
+                host.attached(notebook, "another-studio", kind="studio"),
+                host.attached(notebook, "assistant", kind="agent"),
+            ):
+                assert await editor(host, source) == "closed"
+            with host.attached(notebook, "s_1a2b3c"):
+                assert await editor(host, source) == "open"
+        assert await editor(host, source) == "closed"
+
+    async with FakeHost(
+        tmp_path, operations=STABLE_OPERATIONS - {"notebook.open"}
+    ) as host:
+        notebook = host.add_notebook("lab.py", ("load",))
+        source = Input("lab", None, active=(host, notebook))
+        assert await editor(host, source) == "unavailable"
 
 
-async def test_an_editor_path_redirects_the_session_that_may_open_it(
-    tmp_path: Path,
-) -> None:
-    editors = {"/editor/key": EDITOR}
-    studio = Studio(
-        AsyncMock(spec=Workspace),
-        port=49242,
-        assets=Assets(tmp_path),
-        launch=AsyncMock(),
-        ping=15,
-        sources=Sources(AsyncMock(), AsyncMock(), lambda: editors),
-    )
-    try:
-        async with client_for(studio, port=49242) as (http, _):
-            assert (await http.get("/editor/key")).status_code == 401
-            assert (await redeem(http, studio.launch_link())).status_code == 204
-            blocked = await http.get(
-                "/editor/key", headers={"Sec-Fetch-Site": "same-site"}
-            )
-            assert blocked.status_code == 403
-            opened = await http.get(
-                "/editor/key", headers={"Sec-Fetch-Site": "same-origin"}
-            )
-            assert opened.status_code == 302
-            assert opened.headers["location"] == EDITOR
-            assert opened.headers["cache-control"] == "no-store"
-            assert opened.headers["referrer-policy"] == "no-referrer"
-            editors.clear()
-            assert (await http.get("/editor/key")).status_code == 404
-    finally:
-        await studio.aclose()
+async def test_opening_a_notebook_asks_its_own_host(tmp_path: Path) -> None:
+    async with FakeHost(tmp_path) as host:
+        notebook = host.add_notebook("lab.py", ("load",))
+        await open_source(Input("lab", None, active=(host, notebook)))
+        assert host.shown == [notebook]
+
+
+async def test_a_notebook_no_host_serves_cannot_open(tmp_path: Path) -> None:
+    environment = {"XDG_STATE_HOME": str(tmp_path)}
+    for reference in (None, tmp_path / "lab.py"):
+        with pytest.raises(Conflict, match="not running"):
+            await open_source(Input("lab", reference), environment)

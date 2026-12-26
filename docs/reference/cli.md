@@ -430,7 +430,8 @@ a preview. The command runs nothing.
 With `--json`, each entry of `notebooks[].results` has the `reference` a page
 writes, its `kind` (`cell` or `variable`), its `status`, and a `preview`.
 `notebooks[].status` is `connected`, `offline`, `ambiguous` when several hosts
-serve the file, or `unavailable`.
+serve the file, or `unavailable`. `notebooks[].shows` tells whether its results
+are `live`, `saved` from an earlier runtime, still `running`, or `none`.
 
 ## `view create` {#view-create}
 
