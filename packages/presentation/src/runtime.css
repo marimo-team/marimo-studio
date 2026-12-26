@@ -2,6 +2,11 @@
   display: block;
 }
 
+/* `until-found` content stays in the layout, so that a search can show it. */
+:is(marimo-cell, marimo-output, [mo-value])[hidden]:not([hidden="until-found" i]) {
+  display: none !important;
+}
+
 :where(marimo-cell [data-marimo-cell-console] pre),
 :where(marimo-cell [data-marimo-cell-output] > pre) {
   margin: 0;
