@@ -13,6 +13,7 @@ from marimo_export import ReadSpec, Rules, Transform
 from marimo_export.recording import MediaValue
 
 from marimo_studio._capabilities.values.port import ReadInfo
+from marimo_studio._host.errors import Unauthorized
 from marimo_studio._host.values import Declared, Values
 from marimo_studio._protocol import protocol, workspace
 from marimo_studio._renders.capture import Captured, Reads, Unsettled, capture, combine
@@ -72,6 +73,19 @@ async def results(host: FakeHost, notebook: Notebook) -> AsyncIterator[Results]:
         tasks.start_soon(results.follow, host, notebook.id)
         yield results
         tasks.cancel_scope.cancel()
+
+
+async def test_a_refused_token_ends_the_reading_of_a_notebook(
+    host: FakeHost, notebook: Notebook, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading the token again takes another connection, so no retry helps."""
+
+    def refuse(*_arguments: object, **_options: object) -> None:
+        raise Unauthorized("The host refused Studio's token")
+
+    monkeypatch.setattr(host, "events", refuse)
+    with anyio.fail_after(DEADLINE), pytest.raises(Unauthorized):
+        await Results().follow(host, notebook.id)
 
 
 async def caught_up(results: Results, variable: protocol.Variable) -> None:

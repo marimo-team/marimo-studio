@@ -34,6 +34,7 @@ from marimo_export.host import hosts_directory
 from marimo_studio._artifacts.retention import ArtifactLease
 from marimo_studio._attach import (
     Attachment,
+    HostUnauthorizedError,
     attach_host,
     attach_running,
     check_launch,
@@ -79,7 +80,7 @@ from marimo_studio._gateway.studio import Studio
 from marimo_studio._gateway.workspace import Sources
 from marimo_studio._host import operations
 from marimo_studio._host.capability import Receive, Scope, Send
-from marimo_studio._host.errors import Conflict
+from marimo_studio._host.errors import Conflict, Unauthorized
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._host.operations import API_BASE
@@ -524,7 +525,7 @@ class _Attached:
         inputs: list[Input] = []
         for item in _inputs(studio, views, self._attach):
             held = self.opened.get(item.name)
-            if held is not None and held.notebook is not None and held.alive():
+            if held is not None and held.notebook is not None and held.connected:
                 item = replace(
                     item,
                     reference=held.reference or item.reference,
@@ -634,7 +635,7 @@ async def _notebooks(
             lambda key: open_source(key or None),
             limit=sys.maxsize,
             idle=idle,
-            alive=lambda attachment: attachment.alive(),
+            alive=lambda attachment: attachment.connected,
         ) as pool,
         AsyncExitStack() as stack,
     ):
@@ -649,6 +650,9 @@ async def _notebooks(
                 async with pool.claim(source or "") as attachment:
                     check(source)
                     yield attachment
+            except HostUnauthorizedError as error:
+                # A page reconnects through this one, and gives up on a conflict.
+                raise Unauthorized(str(error)) from error
             except ConfigurationError as error:
                 raise Conflict(str(error)) from error
 

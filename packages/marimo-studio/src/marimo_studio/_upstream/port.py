@@ -27,11 +27,19 @@ ReaderId = NewType("ReaderId", str)
 class SelectionError(Exception):
     """No running host serves the notebook a `NotebookRef` names, or several
     serve the file a path names. `choices` holds the notebooks to choose
-    from in that case."""
+    from in that case. `unauthorized` tells that the host refused Studio's
+    token."""
 
-    def __init__(self, message: str, choices: Sequence[NotebookRef] = ()) -> None:
+    def __init__(
+        self,
+        message: str,
+        choices: Sequence[NotebookRef] = (),
+        *,
+        unauthorized: bool = False,
+    ) -> None:
         super().__init__(message)
         self.choices = tuple(choices)
+        self.unauthorized = unauthorized
 
 
 @dataclass(frozen=True)

@@ -36,7 +36,7 @@ import msgspec
 import psutil
 from marimo_export.host import HostRecord, discover_hosts, hosts_directory
 
-from marimo_studio._host.errors import HostError
+from marimo_studio._host.errors import HostError, Unauthorized
 from marimo_studio._host.notebooks import HostAddress, NotebookRef
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.configured import connect, editor_page, refusal
@@ -107,10 +107,12 @@ def _running(process: psutil.Process) -> bool:
 @dataclass(frozen=True)
 class Listing:
     """The notebooks each host serves, by the host's ID, with the hosts of this
-    machine first, or the reason a host did not answer with them. It carries no
+    machine first, or the reason a host did not answer with them.
+    `unauthorized` holds the hosts that refused Studio's token. It carries no
     token."""
 
     hosts: Mapping[str, tuple[Target, ...] | str]
+    unauthorized: Collection[str] = frozenset()
 
     @property
     def targets(self) -> tuple[Target, ...]:
@@ -167,7 +169,9 @@ def select(
                 f"The notebook {str(reference)!r} is {path}, not {file}."
             )
         return matches[0]
-    raise SelectionError(_unserved(listed, reference))
+    raise SelectionError(
+        _unserved(listed, reference), unauthorized=reference.host in listed.unauthorized
+    )
 
 
 def _unserved(listed: Listing, reference: NotebookRef) -> str:
@@ -330,6 +334,7 @@ class Locator:
         listed |= {
             name: refusal(name, address, None) for name, address in addresses.items()
         }
+        unauthorized: set[str] = set()
         search = anyio.CancelScope()
 
         def located(reference: Path | NotebookRef) -> bool:
@@ -371,6 +376,8 @@ class Locator:
                     await read(name, host, None)
                 except (HostError, msgspec.DecodeError) as error:
                     listed[name] = refusal(name, address, error)
+                    if isinstance(error, Unauthorized):
+                        unauthorized.add(name)
                 except ValueError as error:
                     listed[name] = str(error)
 
@@ -381,7 +388,7 @@ class Locator:
                         probes.start_soon(discovered, record)
                     for name, address in addresses.items():
                         probes.start_soon(configured, name, address)
-            yield Listing(listed), hosts
+            yield Listing(listed, unauthorized), hosts
         finally:
             await _close([host for host, _record in hosts.values()])
 

@@ -18,7 +18,7 @@ from marimo_studio._delivery.published import PublishedViews
 from marimo_studio._gateway.origin import Public
 from marimo_studio._gateway.protocol.api import Upstream
 from marimo_studio._gateway.serving import Notebooks, ServingGateway
-from marimo_studio._host.errors import Conflict
+from marimo_studio._host.errors import Conflict, HostError, Unauthorized
 from marimo_studio._providers.builtin.typst import provider
 from marimo_studio._renders import run, service
 from marimo_studio._renders.capture import Captured, RenderSource
@@ -61,7 +61,7 @@ class Served:
     gateway: ServingGateway
     notebook: Notebook
     opened: list[str | None] = field(default_factory=list)
-    refused: str | None = None
+    refused: HostError | None = None
 
 
 @asynccontextmanager
@@ -96,7 +96,7 @@ async def serving(
         async def source(alias: str | None) -> AsyncGenerator[RenderSource]:
             served.opened.append(alias)
             if served.refused is not None:
-                raise Conflict(served.refused)
+                raise served.refused
             yield RenderSource(host, notebook.reader, notebook.id)
 
         reads: dict[str, dict[str | None, RecordedReads]] = {}
@@ -262,11 +262,12 @@ async def test_a_render_follows_a_recorded_state_and_a_private_notebook(
     assert unknown.status_code == 404
 
 
+@pytest.mark.parametrize("refusal", [Conflict, Unauthorized])
 async def test_a_source_that_cannot_open_fails_the_render_with_the_reason(
-    tmp_path: Path,
+    tmp_path: Path, refusal: type[HostError]
 ) -> None:
     async with serving(tmp_path) as served, browser(served.gateway) as http:
-        served.refused = "Source 'lab' is unavailable."
+        served.refused = refusal("Source 'lab' is unavailable.")
         assert (await http.get("/paper/", headers=OPEN)).status_code == 200
 
         render = await settled_render(http)

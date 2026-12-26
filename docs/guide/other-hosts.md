@@ -110,5 +110,7 @@ run Studio:
 They do not apply to `localhost` and other addresses that stay on your machine.
 
 When a server refuses the token or does not answer, `open` stops with the reason,
-and **Results** shows the same one. Studio reads the token
-again on the next connection, so an updated token needs no other change.
+and **Results** and **Add notebook** show the same one. While Studio is open, it
+reads the token file again after the server refused the old token, so an updated
+file needs no other change. A variable that `token_env` names stays as it was
+when Studio started, so open Studio again after you change it.

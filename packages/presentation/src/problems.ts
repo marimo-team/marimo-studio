@@ -45,7 +45,7 @@ const hints = new Map([
   ["forbidden", "Check the notebook’s operations and the source’s grant in `view.toml`."],
   [
     "host-unauthorized",
-    "Update the host’s token in the site’s configuration, then open the site again.",
+    "Update the host’s token. Studio reads a token file again on the next connection.",
   ],
 ]);
 

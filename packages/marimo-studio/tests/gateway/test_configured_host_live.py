@@ -52,7 +52,11 @@ _DROPPED = {b"host", b"authorization", b"content-length", b"connection"}
 
 
 class Proxy:
-    """Serve the host API at `upstream` below `BASE`, for bearer `TOKEN`."""
+    """Serve the host API at `upstream` below `BASE`, for bearer `accepts`.
+    `refused` counts the requests with another token."""
+
+    accepts = TOKEN
+    refused = 0
 
     def __init__(self, upstream: str, token: str) -> None:
         self._upstream = upstream.rstrip("/")
@@ -70,7 +74,8 @@ class Proxy:
         if not scope["path"].startswith(BASE + "/"):
             await self._answer(send, 404)
             return
-        if headers.get(b"authorization") != f"Bearer {TOKEN}".encode():
+        if headers.get(b"authorization") != f"Bearer {self.accepts}".encode():
+            self.refused += 1
             await self._answer(send, 401)
             return
         body = b""
@@ -145,6 +150,7 @@ class Remote:
     url: str
     notebook_id: protocol.NotebookId
     host: UpstreamHost
+    proxy: Proxy
 
     async def run(self) -> None:
         """Run the notebook as its author does."""
@@ -161,9 +167,10 @@ async def remote(tmp_path: Path) -> AsyncGenerator[Remote]:
     async with start_upstream(notebook, Launch(MARIMO, environment=env)) as (host, ids):
         (record,) = discover_hosts(directory=hosts_directory(env))
         sock = loopback_socket()
-        async with serving(Proxy(record.url, record.token), sock):
+        proxy = Proxy(record.url, record.token)
+        async with serving(proxy, sock):
             port = sock.getsockname()[1]
-            yield Remote(f"http://127.0.0.1:{port}{BASE}", ids[0], host)
+            yield Remote(f"http://127.0.0.1:{port}{BASE}", ids[0], host, proxy)
 
 
 @pytest.fixture
@@ -270,6 +277,42 @@ async def test_a_page_follows_a_notebook_its_author_runs_on_a_named_host(
         assert before.messages("runtime", protocol.RuntimeMessage) == ()
 
         await remote.run()
+        assert b"7" in await read(http, "sources/rates/")
+
+
+async def test_a_page_reads_a_named_host_again_once_its_token_file_changes(
+    notebook: Path, remote: Remote, tmp_path: Path
+) -> None:
+    await remote.run()
+    token = tmp_path / "token"
+    token.write_text(TOKEN, encoding="utf-8")
+
+    def keep(config) -> None:
+        config["hosts"] = {"hub": {"url": remote.url, "token_file": str(token)}}
+
+    update_notebook_config(notebook, keep)
+    api = "/report/sources/rates/api/marimo/v1"
+    async with (
+        _composition.compose_host(
+            notebook, launch(tmp_path), serve=serving
+        ) as assembly,
+        page_of(assembly) as http,
+    ):
+        assert b"7" in await read(http, "sources/rates/")
+
+        remote.proxy.accepts = "rotated"
+        # The page asks as it reconnects, and each answer lets it ask again.
+        answers = [await http.get(f"{api}/events") for _ in range(4)]
+        refused = remote.proxy.refused
+        await anyio.sleep(1)
+        assert remote.proxy.refused == refused <= 2 * len(answers)
+        assert {answer.status_code for answer in answers} == {502}
+        assert {answer.json()["type"] for answer in answers} == {
+            "urn:marimo-studio:problem:host-unauthorized"
+        }
+        assert assembly.alive()
+
+        token.write_text("rotated", encoding="utf-8")
         assert b"7" in await read(http, "sources/rates/")
 
 

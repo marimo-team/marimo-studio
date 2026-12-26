@@ -99,6 +99,12 @@ of the host's notebooks, so `open`, `notebook results`, and the shell give the
 same reason. `Attachment.limits` says in one text what pages cannot
 do on a host that gives Studio no editor access, whichever way it was found.
 
+A connection keeps the token it was made with. Once a named host answers one of
+its requests with `401`, `Attachment.connected` is false, the runtime pool drops
+the attachment, and the next request attaches again with the token read anew.
+A request makes one attempt. While the host refuses, `claim` raises
+`Unauthorized`, which a page answers with its own reconnects.
+
 ### Managed hosts
 
 `start_upstream` wraps the client from marimo-export's
