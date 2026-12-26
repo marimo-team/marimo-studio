@@ -221,8 +221,17 @@ jobs:
       - name: Install Chromium
         run: pnpm --filter @marimo-studio/e2e install-browser
 
+      # The provider specs compile Quarto and LaTeX views.
+      - name: Set up pixi
+        uses: ./.github/actions/setup-pixi
+        with:
+          tex-cache: ci-browser
+
+      - name: Fetch the TeX packages
+        run: node scripts/tex-packages.ts
+
       - name: Run the browser suite
-        run: pnpm e2e
+        run: pixi run pnpm e2e
 
       - name: Upload browser results
         if: failure()

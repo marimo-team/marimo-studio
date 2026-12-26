@@ -126,8 +126,9 @@ covers the browser suite in `ci.yml`.
 
 `.github/actions/setup` installs Node.js and pnpm from `package.json`, the
 workspace's packages, and uv. Jobs that only run repository commands install the
-scripts package alone. Jobs run the root scripts contributors run, such as `pnpm lint`, `pnpm e2e`, and
-`pnpm package`.
+scripts package alone. The browser suite runs under pixi for the Quarto and
+LaTeX views. Jobs run the root scripts
+contributors run, such as `pnpm lint`, `pnpm e2e`, and `pnpm package`.
 
 The browser suite keeps `playwright-results` for seven days when it fails.
 

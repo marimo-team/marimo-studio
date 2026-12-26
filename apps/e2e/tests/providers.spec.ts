@@ -16,6 +16,9 @@ const STARTED = { timeout: 60_000 };
 
 const skipUnavailable = (starters: Starters, provider: Provider) => {
   const reason = starters.unavailable(provider);
+  if (process.env.CI && reason !== undefined) {
+    throw new Error(`CI runs every provider, but ${provider} is unavailable: ${reason}`);
+  }
   test.skip(reason !== undefined, reason);
 };
 

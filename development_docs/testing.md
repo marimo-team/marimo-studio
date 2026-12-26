@@ -90,6 +90,7 @@ servers listen on port 0.
 | `in-browser.spec.ts`                            | Pyodide outputs, values, controls, and `run()`                                                                                                           |
 | `serve-keep.spec.ts`, `serve-strip.spec.ts`     | `serve` behind a proxy with and without a path prefix                                                                                                    |
 | `proxied-keep.spec.ts`, `proxied-strip.spec.ts` | Studio in `marimo edit` behind a proxy that drops cookies and rewrites `Origin` and `Host`, below a kept and a stripped prefix, framed by another origin |
+| `course.spec.ts`, `two-notebooks.spec.ts`       | Views over several notebooks, their sources, controls, and renders                                                                                       |
 | `providers.spec.ts`                             | Each built-in provider's default starter on every transport                                                                                              |
 
 `providers.spec.ts` creates one view per built-in provider on
@@ -97,7 +98,8 @@ servers listen on port 0.
 recorded export, and a browser-host export. Its tests carry the `@providers`
 tag. A provider whose starter is unavailable in the environment, such as
 LaTeX without Tectonic, is skipped with the reason `marimo-studio view starters`
-gives. Run the matrix alone with every provider tool from pixi:
+gives. CI installs every provider tool and fails instead. Run the matrix alone
+with every provider tool from pixi:
 
 ```sh
 pixi run pnpm \
