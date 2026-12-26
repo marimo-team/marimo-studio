@@ -90,6 +90,33 @@ test("marimo's theme follows the page's color scheme", async ({ studio }) => {
   await page.close();
 });
 
+test("a dark page's controls have marimo's colors until the page sets an accent", async ({
+  studio,
+}) => {
+  const page = await studio.open("native");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await ready(page);
+  await page.evaluate(() => {
+    document.documentElement.style.colorScheme = "dark";
+  });
+  const thumb = page.locator(host("level")).getByRole("slider");
+  /** The thumb's border in 8-bit channels, which `color-mix` reports from 0 to 1. */
+  const border = async () => {
+    const color = await thumb.evaluate((element) => getComputedStyle(element).borderTopColor);
+    const channels = (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+    return color.startsWith("color(")
+      ? channels.map((channel) => Math.round(channel * 255))
+      : channels;
+  };
+  // `--primary` of marimo's dark theme.
+  await expect.poll(border).toEqual([40, 135, 159]);
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty("--marimo-cell-accent", "rgb(200, 100, 50)");
+  });
+  await expect.poll(border).toEqual([200, 100, 50]);
+  await page.close();
+});
+
 test("a read-only slider keeps its displayed value after keyboard and pointer input", async ({
   studio,
 }) => {

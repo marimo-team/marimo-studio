@@ -146,20 +146,23 @@ const FRAME = `
   --muted-foreground: var(--marimo-cell-muted-foreground, color-mix(in srgb, var(--marimo-cell-foreground, currentColor) 66%, transparent));
   --border: var(--marimo-cell-border-color, color-mix(in srgb, var(--marimo-cell-foreground, currentColor) 18%, transparent));
   --input: var(--marimo-cell-border-color, var(--border));
-  /* Controls pair --primary with --primary-foreground text on one element,
-     so currentColor would hide the fill. */
-  --primary: var(--marimo-cell-accent, var(--marimo-cell-foreground, CanvasText));
-  --primary-foreground: var(--marimo-cell-accent-foreground, Canvas);
+  /* A page without an accent gets marimo's own, from the layer below. Each
+     --page-* color is valid only with an accent, whose share in it is 0%. */
+  --page-canvas: color-mix(in srgb, Canvas, var(--marimo-cell-accent) 0%);
+  --page-muted: color-mix(in srgb, var(--muted), var(--marimo-cell-accent) 0%);
+  --page-card: color-mix(in srgb, var(--card), var(--marimo-cell-accent) 0%);
+  --primary: var(--marimo-cell-accent, revert-layer);
+  --primary-foreground: var(--marimo-cell-accent-foreground, var(--page-canvas, revert-layer));
   --secondary: var(--marimo-cell-muted, var(--muted));
   --secondary-foreground: var(--marimo-cell-foreground, currentColor);
-  --accent: var(--marimo-cell-muted, var(--muted));
-  --accent-foreground: var(--marimo-cell-accent, currentColor);
+  --accent: var(--marimo-cell-muted, var(--page-muted, revert-layer));
+  --accent-foreground: var(--marimo-cell-accent, revert-layer);
   --ring: var(--primary);
   --link: var(--marimo-cell-accent, inherit);
   --radius: var(--marimo-cell-radius, 3px);
 }
 .marimo [role="slider"] {
-  --accent: var(--marimo-cell-muted, var(--card));
+  --accent: var(--marimo-cell-muted, var(--page-card, inherit));
 }
 :host > .marimo {
   width: 100%;
