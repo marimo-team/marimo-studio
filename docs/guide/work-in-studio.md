@@ -21,8 +21,8 @@ uvx --with "marimo>=0.26.0" marimo-studio open analysis.py
 [uv](https://docs.astral.sh/uv/getting-started/installation/) supplies
 `uvx`, which runs Studio and marimo together. If your notebook imports
 other packages, include them with `--with`, for example `--with polars`
-before `marimo-studio`. If its `# /// script` header lists them, pass
-`--sandbox` instead.
+before `marimo-studio`. If its `# /// script` header lists them, answer yes when
+Studio asks to run in a sandbox, or pass `--sandbox`.
 
 Studio opens in your browser. The link in the terminal opens it in one more
 browser, once. If the editor says **Reconnected**, it has joined the kernel Studio

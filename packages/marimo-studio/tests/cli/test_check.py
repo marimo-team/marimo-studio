@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 
 import pytest
@@ -54,10 +54,16 @@ def test_check_emits_structured_diagnostics(
 
 class Runner:
     """A `LiveNotebookRunner` that reads every value as JSON, or fails the
-    reads `failures` names, and records how it was to start marimo."""
+    reads `failures` names, and records how it was to start marimo. A marimo has
+    the notebook of each source in `running` open."""
 
-    def __init__(self, failures: Mapping[str, ValueFailure] | None = None) -> None:
+    def __init__(
+        self,
+        failures: Mapping[str, ValueFailure] | None = None,
+        running: Collection[str | None] = (),
+    ) -> None:
         self.failures = dict(failures or {})
+        self.running = running
         self.launches: list[Launch] = []
         self.references: list[Mapping[str | None, NotebookRef]] = []
 
@@ -67,9 +73,12 @@ class Runner:
         _workspace: Path,
         *,
         attach: Mapping[str | None, NotebookRef],
+        as_it_runs: Callable[[str | None], None],
     ) -> Runner:
         self.launches.append(launch)
         self.references.append(attach)
+        for source in self.running:
+            as_it_runs(source)
         return self
 
     async def __call__(
@@ -166,6 +175,34 @@ def test_runtime_check_passes_the_arguments_after_dashes_to_the_notebook(
     assert result.exit_code == 0, result.output
     (launch,) = runner.launches
     assert launch == Launch(("marimo",), ("--sandbox",), ("--region", "north"))
+
+
+def test_runtime_check_says_which_options_an_open_notebook_ignores(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project_doubled(notebook_path)
+    options = ("--runtime", "--sandbox", "--", "--region", "north")
+
+    ignored = _check(notebook_path, Runner(running=[None]), monkeypatch, *options)
+    used = _check(notebook_path, Runner(), monkeypatch, *options)
+    none = _check(notebook_path, Runner(running=[None]), monkeypatch, "--runtime")
+
+    assert ignored.exit_code == 0, ignored.output
+    assert ignored.stderr.startswith(
+        "Studio ignored --sandbox and the arguments after --, because this notebook "
+        "is already open in marimo."
+    )
+    assert (used.stderr, none.stderr) == ("", "")
+
+
+@pytest.mark.parametrize("options", [("--sandbox",), ("--", "--region", "north")])
+def test_options_of_a_run_need_a_runtime_check(
+    notebook_path: Path, options: tuple[str, ...]
+) -> None:
+    result = CliRunner().invoke(cli, ["check", str(notebook_path), *options])
+
+    assert result.exit_code == 2
+    assert "needs --runtime." in result.output
 
 
 def test_failed_runtime_check_exits_1_with_a_runtime_issue(

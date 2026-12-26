@@ -29,8 +29,8 @@ Results carry `"schema": 1`, except the startup summaries printed by `demo`,
 ## Failures
 
 A failing command writes nothing to stdout, emits one diagnostic object to
-stderr, and exits with the error's status code. `check` and `results` print their
-result also when they exit with status 1:
+stderr, and exits with the error's status code. `check` and `results`
+print their result also when they exit with status 1:
 
 ```json
 {
@@ -92,15 +92,15 @@ value.
 
 ## Exit statuses
 
-| Status | Meaning                                                                                   |
-| ------ | ----------------------------------------------------------------------------------------- |
-| 0      | Command succeeded                                                                         |
+| Status | Meaning                                                                                                                                |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 0      | Command succeeded                                                                                                                      |
 | 1      | `check` found an error, or a warning with `--strict`. `results` found no notebook running |
-| 2      | Invalid arguments or options, or a notebook that does not exist (`usage-error`)           |
-| 3      | Any other Studio error                                                                    |
-| 6      | `protocol-error`                                                                          |
-| 7      | `dependency-error`                                                                        |
-| 130    | Interrupted (`interrupted`)                                                               |
+| 2      | Invalid arguments or options, or a notebook that does not exist (`usage-error`)                                                        |
+| 3      | Any other Studio error                                                                                                                 |
+| 6      | `protocol-error`                                                                                                                       |
+| 7      | `dependency-error`                                                                                                                     |
+| 130    | Interrupted (`interrupted`)                                                                                                            |
 
 When Studio reruns a command inside a notebook's uv environment and that
 subprocess exits non-zero without emitting a Studio diagnostic, Studio exits
@@ -110,12 +110,12 @@ with that status and emits `notebook-environment-error`.
 
 | Code                              | Exit | Condition                                                                                                                                      |
 | --------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `configuration-error`             | 3    | Invalid configuration, `view.toml`, or file budget, or several running marimo hosts serve the notebook                                         |
+| `configuration-error`             | 3    | Invalid configuration, `view.toml`, or file budget, or several running marimo servers have the notebook open                                   |
 | `notebook-source-error`           | 3    | Notebook is not readable marimo source (`details.source` gives the line)                                                                       |
 | `view-project-error`              | 3    | View project or build breaks the view contract. Carries the first diagnostic, with its code in `details.diagnostic`                            |
 | `view-not-found`                  | 3    | View does not exist (`details.available_views` lists existing views)                                                                           |
 | `notebook-unsaved`                | 3    | marimo's editor holds unsaved changes to a notebook whose script header the change would rewrite (`details.hosts`). Save in marimo, then retry |
-| `view-project-missing`            | 3    | A view the notebook names has no project folder (`details.path`). Run `view create VIEW` or choose another default                             |
+| `view-project-missing`            | 3    | A view the notebook names has no project folder (`details.path`). Create the view again or choose another default                              |
 | `view-exists`                     | 3    | A view or directory already uses that name                                                                                                     |
 | `invalid-view-name`               | 3    | View name breaks [naming rules](limits.md#names-and-files)                                                                                     |
 | `last-view`                       | 3    | Removing the view would leave zero views                                                                                                       |
@@ -136,8 +136,8 @@ with that status and emits `notebook-environment-error`.
 | `invalid-source-content`          | 3    | Content breaks the document's validation rules                                                                                                 |
 | `source-too-large`                | 3    | Document exceeds 64 MiB                                                                                                                        |
 | `runtime-timeout`                 | 3    | Notebook run and reads exceeded `--runtime-timeout`                                                                                            |
-| `host-startup-error`              | 3    | Managed marimo host failed to launch or serve its catalog (`details.cause`, optional `host_code`, `host_status`)                               |
-| `host-stopped`                    | 3    | The marimo host `open` serves stopped (`details.notebook`, `started` says whether `open` started it)                                           |
+| `host-startup-error`              | 3    | marimo did not start or list its notebooks (`details.cause`, optional `host_code`, `host_status`)                                              |
+| `host-stopped`                    | 3    | The marimo that `open` serves the notebook from stopped (`details.notebook`, `started` says whether `open` started it)                         |
 | `no-host-record`                  | 3    | `--marimo` published no host record within 60 seconds (`details.command`, `cause`)                                                             |
 | `browser-requirement-conflict`    | 3    | The notebook pins a package version that a reader's browser cannot install (`details.conflicts`)                                               |
 | `export-error`                    | 3    | Export failed (`details.code` refines the cause in [Export codes](#export-codes))                                                              |
@@ -153,37 +153,41 @@ Informational diagnostics: `studio-version` names the Studio version the
 notebook asks for, which runs the command, `heartbeat` reports ongoing work, and
 `process-output` relays child process output.
 
-`open` warns with `notebook-without-results` when it attached to a running
-notebook whose cells have not run, and with `notebook-without-runtime` when they
-have not run in a live runtime, so pages show saved cell outputs alone. Run the
-notebook in marimo. `notebook-limited` says what pages cannot do because of a
-notebook's host.
+`open` warns with:
+
+- `notebook-without-results` when it attached to a running notebook whose cells
+  have not run. Run the notebook in marimo.
+- `notebook-without-runtime` when they have not run in a live runtime, so pages
+  show saved cell outputs alone. Run the notebook in marimo.
+- `notebook-limited` about what pages cannot do because of a notebook's marimo.
+- `options-ignored` about options that do nothing because marimo already has the
+  notebook open. `check --runtime` warns of these too.
 
 ## Check codes
 
 `check` emits each issue on stderr with `status` set to `"fail"` or
 `"warn"`:
 
-| Code                                                                                                                   | Condition                                                                                                                                                                                                                       |
-| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `runtime-assets`                                                                                                       | Studio browser assets are missing from the installation                                                                                                                                                                         |
-| `listed-view-missing`                                                                                                  | Warning: `views` in the configuration lists a view that has no folder yet                                                                                                                                                       |
-| `validation-page-unavailable`                                                                                          | View page could not be built for validation                                                                                                                                                                                     |
-| `validation-source-changed`, `validation-source-unavailable`                                                           | Source changed or disappeared during validation                                                                                                                                                                                 |
-| `projection-cell-not-found`, `projection-cell-ambiguous`                                                               | `<marimo-cell>` name matches zero cells or multiple cells                                                                                                                                                                       |
-| `projection-output-variable-not-found`, `projection-output-variable-ambiguous`                                         | Zero or multiple cells define an output element's variable                                                                                                                                                                      |
-| `projection-value-variable-not-found`, `projection-value-variable-ambiguous`                                           | Zero or multiple cells define a value element's variable                                                                                                                                                                        |
-| `projection-target-empty`, `projection-target-invalid`, `projection-target-too-large`, `projection-unpaired-surrogate` | Selector breaks the [selector grammar](projections.md#selectors)                                                                                                                                                                |
-| `projection-site-invalid`                                                                                              | Element targets are empty, duplicated, or exceed limits                                                                                                                                                                         |
-| `cell-disabled`                                                                                                        | The cell your view references or one of its dependencies is disabled                                                                                                                                                            |
-| `cell-runtime-incomplete`                                                                                              | The cell your view references did not finish running                                                                                                                                                                            |
-| `cell-execution-error`                                                                                                 | The cell you referenced or the cell that defines the variable raised an exception. A failed defining cell is reported once, as `runtime-producer:CELL` with its line in the notebook and the targets it leaves without a result |
-| `projected-cell-empty`                                                                                                 | The cell ran but displayed no output                                                                                                                                                                                            |
-| `missing-variable`                                                                                                     | The kernel has no current value for the variable                                                                                                                                                                                |
-| `value-path-unavailable`                                                                                               | The selector points to a missing field or item                                                                                                                                                                                  |
-| `value-too-large`, `not-json-serializable`                                                                             | Value exceeds 1,000,000 bytes or has no JSON representation                                                                                                                                                                     |
-| `output-too-large`, `output-format-error`                                                                              | Output exceeds 5,000,000 bytes or failed rendering                                                                                                                                                                              |
-| `runtime-check-failed`                                                                                                 | The check of the running notebook failed                                                                                                                                                                                        |
+| Code                                                                                                                   | Condition                                                                                                                                                                                       |
+| ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `runtime-assets`                                                                                                       | Studio browser assets are missing from the installation                                                                                                                                         |
+| `listed-view-missing`                                                                                                  | Warning: `views` in the configuration lists a view that has no folder yet                                                                                                                       |
+| `validation-page-unavailable`                                                                                          | View page could not be built for validation                                                                                                                                                     |
+| `validation-source-changed`, `validation-source-unavailable`                                                           | Source changed or disappeared during validation                                                                                                                                                 |
+| `projection-cell-not-found`, `projection-cell-ambiguous`                                                               | `<marimo-cell>` name matches zero cells or multiple cells                                                                                                                                       |
+| `projection-output-variable-not-found`, `projection-output-variable-ambiguous`                                         | Zero or multiple cells define an output element's variable                                                                                                                                      |
+| `projection-value-variable-not-found`, `projection-value-variable-ambiguous`                                           | Zero or multiple cells define a value element's variable                                                                                                                                        |
+| `projection-target-empty`, `projection-target-invalid`, `projection-target-too-large`, `projection-unpaired-surrogate` | Selector breaks the [selector grammar](projections.md#selectors)                                                                                                                                |
+| `projection-site-invalid`                                                                                              | Element targets are empty, duplicated, or exceed limits                                                                                                                                         |
+| `cell-disabled`                                                                                                        | The cell your view references or one of its dependencies is disabled                                                                                                                            |
+| `cell-runtime-incomplete`                                                                                              | The cell your view references did not finish running                                                                                                                                            |
+| `cell-execution-error`                                                                                                 | A cell the page shows, or one it needs, raised an exception. Each cell that failed first is reported once, as `runtime-cell:CELL`, with its line in the notebook and what the page needs it for |
+| `projected-cell-empty`                                                                                                 | The cell ran but displayed no output                                                                                                                                                            |
+| `missing-variable`                                                                                                     | The kernel has no current value for the variable                                                                                                                                                |
+| `value-path-unavailable`                                                                                               | The selector points to a missing field or item                                                                                                                                                  |
+| `value-too-large`, `not-json-serializable`                                                                             | Value exceeds 1,000,000 bytes or has no JSON representation                                                                                                                                     |
+| `output-too-large`, `output-format-error`                                                                              | Output exceeds 5,000,000 bytes or failed rendering                                                                                                                                              |
+| `runtime-check-failed`                                                                                                 | The check of the running notebook failed                                                                                                                                                        |
 
 ## Build diagnostics {#build-diagnostics}
 

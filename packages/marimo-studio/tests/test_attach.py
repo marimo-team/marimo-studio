@@ -12,9 +12,13 @@ from typing import Any
 import pytest
 from marimo_export.host import HostRecord
 
-from marimo_studio import _attach
+from marimo_studio import _attach, _composition
 from marimo_studio._attach import attach
-from marimo_studio._composition import compose_host, create_notebook_runner
+from marimo_studio._composition import (
+    compose_host,
+    create_notebook_runner,
+    starts_notebook,
+)
 from marimo_studio._gateway.startup import Ran
 from marimo_studio._host.keys import RequestKey
 from marimo_studio._host.notebooks import NotebookRef
@@ -127,6 +131,7 @@ def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Machine:
             super().__init__(*arguments, connect=machine.connect, **options)
 
     monkeypatch.setattr(_attach, "Locator", Connecting)
+    monkeypatch.setattr(_composition, "Locator", Connecting)
     return machine
 
 
@@ -303,16 +308,47 @@ async def test_opening_runs_the_cells_on_a_host_studio_started(
     assert host.runs == 1
 
 
+async def test_a_command_starts_marimo_for_a_notebook_none_has_open(
+    machine: Machine,
+) -> None:
+    async def starts(**options: Any) -> bool:
+        return await starts_notebook(
+            machine.notebook, machine.launch, options.pop("attach", {}), **options
+        )
+
+    assert await starts()
+    host = machine.runs("a")
+    assert not await starts()
+    assert await starts(private=True)
+    named = {None: NotebookRef(host.notebook_id)}
+    assert not await starts(attach=named, private=True)
+    # Two marimos have it open, which `attach` refuses.
+    machine.runs("b")
+    assert not await starts()
+
+
+async def test_an_export_starts_no_marimo_for_a_notebook_its_pages_run(
+    machine: Machine,
+) -> None:
+    config = '# /// script\n# [tool.marimo-studio]\n# host = "browser"\n# ///\n'
+    machine.notebook.write_text(config + SMALL, encoding="utf-8")
+
+    assert not await starts_notebook(machine.notebook, machine.launch, {}, private=True)
+    assert await starts_notebook(machine.notebook, machine.launch, {})
+
+
 async def test_a_runtime_check_reads_the_results_a_running_notebook_has(
     machine: Machine,
 ) -> None:
     host = machine.runs("a")
     await host.ran()
+    read: list[str | None] = []
 
-    run = await create_notebook_runner(machine.launch, machine.notebook)(
-        machine.notebook
-    )
+    run = await create_notebook_runner(
+        machine.launch, machine.notebook, as_it_runs=read.append
+    )(machine.notebook)
 
+    assert read == [None]
     assert [cell.outcome for cell in run.cells.values()] == ["succeeded"]
     assert host.runs == 0
     assert machine.started == []
@@ -340,8 +376,12 @@ async def test_a_runtime_check_runs_a_private_copy_beside_a_notebook_without_a_l
 async def test_a_runtime_check_runs_a_notebook_no_host_serves(
     machine: Machine,
 ) -> None:
-    await create_notebook_runner(machine.launch, machine.notebook)(machine.notebook)
+    read: list[str | None] = []
+    await create_notebook_runner(
+        machine.launch, machine.notebook, as_it_runs=read.append
+    )(machine.notebook)
 
+    assert read == []
     ((host, private),) = machine.started
     # In place, where the notebook's relative paths and its project are.
     assert (host.runs, private) == (1, None)

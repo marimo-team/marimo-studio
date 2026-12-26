@@ -37,6 +37,19 @@ def echo_error(message: str) -> None:
     echo(red(message), err=True)
 
 
+def warn(code: str, message: str, source: str | None) -> None:
+    """Warn on stderr about the notebook of `source`, or the default one."""
+    if source is not None:
+        message = f"{source}: {message}"
+    if not diagnostics().emit(
+        code=code,
+        message=message,
+        severity="warning",
+        details=None if source is None else {"source": source},
+    ):
+        echo(message, err=True)
+
+
 def echo_json(value: Any) -> None:
     """Write a deterministic JSON result to stdout."""
     diagnostics().write_result(json.dumps(value, indent=2, sort_keys=True))

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterable, AsyncIterator, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import NewType, Protocol, TypeVar
 
@@ -55,6 +55,14 @@ class Launch:
     arguments: Sequence[str] = ()
     environment: Mapping[str, str] | None = None
     hosts: Mapping[str, HostAddress] = field(default_factory=dict)
+
+    @property
+    def sandboxed(self) -> bool:
+        return "--sandbox" in self.options
+
+    def in_sandbox(self) -> Launch:
+        """The same launch with the notebook in a sandbox."""
+        return replace(self, options=("--sandbox", *self.options))
 
 
 @dataclass(frozen=True)

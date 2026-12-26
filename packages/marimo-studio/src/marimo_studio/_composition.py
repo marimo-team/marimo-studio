@@ -914,6 +914,7 @@ def create_notebook_runner(
     workspace: Path,
     *,
     attach: Mapping[str | None, NotebookRef] | None = None,
+    as_it_runs: Callable[[str | None], None] = lambda _source: None,
 ) -> LiveNotebookRunner:
     """The runner that reads a notebook's results on a marimo host.
 
@@ -925,7 +926,8 @@ def create_notebook_runner(
     private copy of the folder beside a running host, whose files are its own,
     and otherwise in place, where the notebook's relative paths and project
     are. No client discovers a host started here, so checks of one notebook
-    never meet.
+    never meet. `as_it_runs` hears of each source read from a running host,
+    where `launch` starts nothing.
     """
 
     @asynccontextmanager
@@ -948,6 +950,7 @@ def create_notebook_runner(
             if running is not None:
                 assert running.notebook is not None
                 if await _lacking(running) is None:
+                    as_it_runs(source)
                     yield Opened(running.host, running.notebook, running.reader)
                     return
                 if reference is not None:
@@ -1257,6 +1260,32 @@ def require_saved(notebook: Path) -> None:
     hosts = anyio.run(unsaved_hosts, notebook)
     if hosts:
         raise NotebookUnsavedError(notebook, hosts)
+
+
+async def starts_notebook(
+    target: Path,
+    launch: Launch,
+    attach: Mapping[str | None, NotebookRef],
+    *,
+    private: bool = False,
+) -> bool:
+    """Whether a command starts marimo for the default notebook of the
+    workspace `target` names. A `private` run starts one beside a marimo that
+    has the notebook open, and none for a notebook that runs in the page."""
+    definition = await anyio.to_thread.run_sync(discover_studio_definition, target)
+    if definition is None:
+        definition = lone_notebook(target)
+    source = definition.sources.get(None)
+    reference = attach.get(None) or (None if source is None else source.reference)
+    if not isinstance(reference, Path):
+        return False
+    if private:
+        return not definition.runs_in_browser(None)
+    try:
+        async with Locator.of(launch).locate(reference) as found:
+            return found is None
+    except SelectionError:
+        return False
 
 
 async def notebook_results(

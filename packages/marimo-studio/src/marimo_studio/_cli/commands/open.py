@@ -10,18 +10,19 @@ import click
 
 from marimo_studio._attach import HostStoppedError
 from marimo_studio._cli.browser import show
-from marimo_studio._cli.diagnostics import diagnostics, json_option
+from marimo_studio._cli.diagnostics import json_option
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.options import (
     MarimoCommand,
     attach_option,
     headless_option,
-    launch_of,
+    ignored,
     marimo_option,
     names,
     sandbox_option,
 )
-from marimo_studio._cli.output import echo_json, render_url
+from marimo_studio._cli.output import echo_json, render_url, warn
+from marimo_studio._cli.sandbox import with_sandbox
 from marimo_studio._cli.signals import until_signal
 from marimo_studio._cli.targets import resolve_workspace
 from marimo_studio._composition import Assembly, Lacking, compose_host
@@ -48,7 +49,7 @@ HOST_POLL = 0.25
 def open_(
     notebook: Path | None,
     headless: bool,
-    sandbox: bool,
+    sandbox: bool | None,
     watch: bool,
     attach: dict[str | None, NotebookRef],
     command: tuple[str, ...],
@@ -63,10 +64,12 @@ def open_(
     Example:
         marimo-studio open notebook.py
     """
+    path = resolve_workspace(notebook)
+    launch = Launch(command, ("--watch",) if watch else (), args)
     anyio.run(
         _serve,
-        resolve_workspace(notebook),
-        launch_of(command, sandbox, args, *(("--watch",) if watch else ())),
+        path,
+        with_sandbox(launch, sandbox, path, attach),
         json_output,
         headless,
         attach,
@@ -128,18 +131,6 @@ _LACKING: dict[Lacking, tuple[str, str]] = {
 """What `open` warns of a running notebook, by what its pages lack."""
 
 
-def _warn(code: str, message: str, source: str | None) -> None:
-    if source is not None:
-        message = f"{source}: {message}"
-    if not diagnostics().emit(
-        code=code,
-        message=message,
-        severity="warning",
-        details=None if source is None else {"source": source},
-    ):
-        click.echo(message, err=True)
-
-
 async def _serve(
     target: Path,
     launch: Launch,
@@ -161,11 +152,15 @@ async def _serve(
             render_url(f"Open {_title(target)} in Studio", link)
             if not headless:
                 show(assembly.launch())
+        for source in assembly.attached:
+            # An editor's link is that of a marimo Studio started.
+            if source not in assembly.editors and (unused := ignored(source, launch)):
+                warn(*unused)
         for source, lacking in assembly.lacking.items():
             code, message = _LACKING[lacking]
-            _warn(code, f"{message} Run it in marimo.", source)
+            warn(code, f"{message} Run it in marimo.", source)
         for source, limits in assembly.limits.items():
-            _warn("notebook-limited", limits, source)
+            warn("notebook-limited", limits, source)
         interrupted = False
         while assembly.alive() and not interrupted:
             with anyio.move_on_after(HOST_POLL) as waiting:

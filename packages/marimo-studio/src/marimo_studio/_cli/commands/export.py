@@ -14,16 +14,17 @@ from marimo_studio._cli.environment import provider_bootstrap_required
 from marimo_studio._cli.options import (
     MarimoCommand,
     attach_option,
-    launch_of,
     marimo_option,
     names,
     sandbox_option,
 )
 from marimo_studio._cli.output import echo_json, render_export
+from marimo_studio._cli.sandbox import with_sandbox
 from marimo_studio._cli.targets import resolve_environment_target, resolve_workspace
 from marimo_studio._composition import export_views
 from marimo_studio._delivery.recording import RECORD_TIMEOUT
 from marimo_studio._host.notebooks import NotebookRef
+from marimo_studio._upstream.port import Launch
 
 
 @click.command("export", cls=MarimoCommand)
@@ -58,7 +59,7 @@ def export(
     output: Path,
     force: bool,
     record_timeout: float,
-    sandbox: bool,
+    sandbox: bool | None,
     attach: dict[str | None, NotebookRef],
     command: tuple[str, ...],
     json_output: bool,
@@ -76,12 +77,15 @@ def export(
     environment = resolve_environment_target(notebook, path)
     if provider_bootstrap_required(environment):
         raise click.exceptions.Exit(run_in_environment(environment, sys.argv[1:]))
+    launch = with_sandbox(
+        Launch(command, arguments=args), sandbox, path, attach, private=True
+    )
     with activity(diagnostics(), phase="export", view=view) as progress:
         result = asyncio.run(
             export_views(
                 path,
                 output,
-                launch_of(command, sandbox, args),
+                launch,
                 view=view,
                 force=force,
                 attach=attach,

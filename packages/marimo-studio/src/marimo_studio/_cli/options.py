@@ -115,17 +115,26 @@ attach_option = click.option(
 
 
 sandbox_option = click.option(
-    "--sandbox",
-    is_flag=True,
-    help="Run the notebook in an isolated environment.",
+    "--sandbox/--no-sandbox",
+    default=None,
+    help="Run the notebook in an isolated environment, or never ask to.",
 )
 
 
-def launch_of(
-    command: tuple[str, ...], sandbox: bool, args: tuple[str, ...], *extra: str
-) -> Launch:
-    """How a command starts marimo, from its options."""
-    return Launch(command, (*(("--sandbox",) if sandbox else ()), *extra), args)
+def ignored(source: str | None, launch: Launch) -> tuple[str, str, str | None] | None:
+    """The code and message of a warning that options `launch` holds did nothing
+    for the notebook of `source`, which a marimo already runs, and the source."""
+    given = [*launch.options, *(["the arguments after --"] if launch.arguments else [])]
+    if not given:
+        return None
+    *some, last = given
+    listed = f"{', '.join(some)} and {last}" if some else last
+    return (
+        "options-ignored",
+        f"Studio ignored {listed}, because this notebook is already open in marimo. "
+        "Stop it there first, then run this command again.",
+        source,
+    )
 
 
 headless_option = click.option(

@@ -141,7 +141,7 @@ def test_view_remove_preserves_source_when_confirmation_is_declined(
 ) -> None:
     _with_report(notebook_path)
     monkeypatch.setattr(
-        "marimo_studio._cli.commands.view_catalog._stdin_is_interactive",
+        "marimo_studio._cli.commands.view_catalog.interactive",
         lambda: True,
     )
 
@@ -166,7 +166,7 @@ def test_view_remove_asks_about_views_that_exist(
 ) -> None:
     _with_report(notebook_path)
     monkeypatch.setattr(
-        "marimo_studio._cli.commands.view_catalog._stdin_is_interactive",
+        "marimo_studio._cli.commands.view_catalog.interactive",
         lambda: True,
     )
     notebook = "no-such.py" if missing == "notebook" else str(notebook_path)
@@ -186,7 +186,7 @@ def test_view_remove_requires_yes_for_machine_output(
 ) -> None:
     _with_report(notebook_path)
     monkeypatch.setattr(
-        "marimo_studio._cli.commands.view_catalog._stdin_is_interactive",
+        "marimo_studio._cli.commands.view_catalog.interactive",
         lambda: True,
     )
 

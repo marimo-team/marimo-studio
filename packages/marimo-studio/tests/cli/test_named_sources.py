@@ -172,6 +172,44 @@ def test_open_shows_the_browser_a_link_of_its_own(
     assert shown == ([] if options else ["http://127.0.0.1:1000/#key=b"])
 
 
+@pytest.mark.parametrize("started", [False, True], ids=["open", "started"])
+def test_open_says_which_options_an_open_notebook_ignores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, started: bool
+) -> None:
+    course_at(tmp_path)
+    monkeypatch.chdir(tmp_path / "course")
+
+    @asynccontextmanager
+    async def compose_host(
+        _path: Path, _launch: Launch, **_options: object
+    ) -> AsyncGenerator[Assembly]:
+        yield Assembly(
+            cast("Any", None),
+            None,
+            {None: NotebookRef("notebook-1")},
+            "http://127.0.0.1:1000",
+            lambda: "http://127.0.0.1:1000/#key=a",
+            editors={None: "http://127.0.0.1:1001"} if started else {},
+        )
+
+    monkeypatch.setattr(open_command, "until_signal", interrupted)
+    monkeypatch.setattr(open_command, "compose_host", compose_host)
+
+    result = CliRunner().invoke(
+        cli, ["open", "--sandbox", "--watch", "--json", "--", "--region", "north"]
+    )
+
+    assert result.exit_code == 0, result.output
+    warnings = [json.loads(line) for line in result.stderr.splitlines()]
+    assert [warning["code"] for warning in warnings] == (
+        [] if started else ["options-ignored"]
+    )
+    if not started:
+        assert warnings[0]["message"].startswith(
+            "Studio ignored --sandbox, --watch and the arguments after --, because "
+        )
+
+
 @pytest.mark.parametrize(
     ("values", "message"),
     [

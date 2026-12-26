@@ -25,6 +25,7 @@ from marimo_studio._cli.output import (
     render_view_setup,
     render_views,
 )
+from marimo_studio._cli.sandbox import interactive
 from marimo_studio._cli.targets import (
     resolve_environment_target,
     resolve_tools_notebook,
@@ -49,14 +50,6 @@ from marimo_studio._views.records import Starter, ViewCatalog, ViewChoices
 from marimo_studio._views.remove import delete_view
 from marimo_studio._views.rename import rename_view
 from marimo_studio._workspace.config import load_studio, load_studio_definition
-
-
-def _stdin_is_interactive() -> bool:
-    # Embedded interpreters may run without stdin, and a closed stdin raises.
-    try:
-        return sys.stdin.isatty()
-    except (AttributeError, ValueError):
-        return False
 
 
 def _starter_provider_id(starter: str | None) -> str | None:
@@ -228,7 +221,7 @@ def remove(
     """Remove a view and its files."""
     path = resolve_workspace(notebook)
     load_studio(path).view(view)
-    if not yes and (json_output or not _stdin_is_interactive()):
+    if not yes and (json_output or not interactive()):
         raise click.UsageError(
             "Pass --yes for machine output or non-interactive input."
         )

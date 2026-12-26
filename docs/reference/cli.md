@@ -49,17 +49,23 @@ Leave the notebook out in a folder whose
 
 ## Shared options
 
-| Option                 | Default  | Behavior                                                                                                                                                                                                                                                  |
-| ---------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--json`               | Off      | Prints one JSON document to stdout and diagnostics to stderr as JSON Lines. [Errors and JSON](errors-and-json.md) defines both                                                                                                                            |
-| `--marimo TEXT`        | `marimo` | Command that runs marimo, such as `"uv run marimo"`. Studio runs it in the notebook's folder, so give absolute paths inside it. On `open`, `check`, `export`, and `serve`                                                                                 |
-| `--sandbox`            | Off      | Runs the notebook in an isolated environment, as `marimo edit --sandbox` does. On `open`, `check`, `export`, and `serve`                                                                                                                                  |
-| `--attach NOTEBOOK_ID` |          | Uses the running notebook with this ID in `marimo pair list`. Write `--attach NAME=NOTEBOOK_ID` for a notebook [the configuration names](configuration.md#other-notebooks), and `HOST/NOTEBOOK_ID` for one on a [server it names](configuration.md#hosts) |
-| `-- ARGS`              |          | Passes the remaining arguments to the notebook, where [`mo.cli_args()`](https://docs.marimo.io/api/cli_args/) reads them                                                                                                                                  |
-| `-h`, `--help`         |          | Prints the command's help                                                                                                                                                                                                                                 |
+| Option                   | Default  | Behavior                                                                                                                                                                                                                                                  |
+| ------------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--json`                 | Off      | Prints one JSON document to stdout and diagnostics to stderr as JSON Lines. [Errors and JSON](errors-and-json.md) defines both                                                                                                                            |
+| `--marimo TEXT`          | `marimo` | Command that runs marimo, such as `"uv run marimo"`. Studio runs it in the notebook's folder, so give absolute paths inside it. On `open`, `check`, `export`, and `serve`                                                                                 |
+| `--sandbox/--no-sandbox` | Asks     | Runs the notebook in an isolated environment with the packages its script header lists, as `marimo edit --sandbox` does. Without either, a command that starts marimo asks when marimo would. On `open`, `check`, `export`, and `serve`                   |
+| `--attach NOTEBOOK_ID`   |          | Uses the running notebook with this ID in `marimo pair list`. Write `--attach NAME=NOTEBOOK_ID` for a notebook [the configuration names](configuration.md#other-notebooks), and `HOST/NOTEBOOK_ID` for one on a [server it names](configuration.md#hosts) |
+| `-- ARGS`                |          | Passes the remaining arguments to the notebook, where [`mo.cli_args()`](https://docs.marimo.io/api/cli_args/) reads them                                                                                                                                  |
+| `-h`, `--help`           |          | Prints the command's help                                                                                                                                                                                                                                 |
 
 `--attach` is refused when that notebook runs from another file of this machine.
 A path this machine does not have, such as one inside a container, is accepted.
+
+Studio asks about a sandbox when the script header lists packages and a person is
+at the terminal. It does not ask with `--json`, inside a sandbox, or about a
+notebook that marimo already has open. `--sandbox`, `--watch`, and `-- ARGS` do
+nothing for such a notebook, and `open` and `check --runtime` say so
+(`options-ignored`).
 
 `check`, `export`, and the `view` commands that read a view run again through
 uv when its views or script metadata declare requirements missing from the

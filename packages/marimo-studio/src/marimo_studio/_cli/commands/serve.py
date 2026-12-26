@@ -15,12 +15,12 @@ from marimo_studio._cli.options import (
     MarimoCommand,
     attach_option,
     headless_option,
-    launch_of,
     marimo_option,
     names,
     sandbox_option,
 )
 from marimo_studio._cli.output import echo_json, render_url
+from marimo_studio._cli.sandbox import with_sandbox
 from marimo_studio._cli.signals import until_signal
 from marimo_studio._cli.targets import resolve_workspace
 from marimo_studio._composition import compose_readers, public_origin
@@ -151,7 +151,7 @@ def serve(
     session_ttl: int,
     max_readers: int,
     max_copy_size: int,
-    sandbox: bool,
+    sandbox: bool | None,
     attach: dict[str | None, NotebookRef],
     command: tuple[str, ...],
     json_output: bool,
@@ -165,10 +165,11 @@ def serve(
     Example:
         marimo-studio serve notebook.py --port 8080
     """
+    path = resolve_workspace(notebook)
     given = token_password is not None or token_password_file is not None
     anyio.run(
         _serve,
-        resolve_workspace(notebook),
+        path,
         _Settings(
             host=host,
             port=port or 0,
@@ -180,7 +181,9 @@ def serve(
             idle=session_ttl,
             copy_limit=max_copy_size * 1_000_000,
             attach=attach,
-            launch=launch_of(command, sandbox, args),
+            launch=with_sandbox(
+                Launch(command, arguments=args), sandbox, path, attach, private=True
+            ),
             headless=headless,
             json_output=json_output,
         ),

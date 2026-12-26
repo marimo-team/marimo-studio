@@ -18,19 +18,21 @@ from marimo_studio._cli.environment import provider_bootstrap_required
 from marimo_studio._cli.options import (
     MarimoCommand,
     attach_option,
-    launch_of,
+    ignored,
     marimo_option,
     names,
     runtime_timeout_option,
     sandbox_option,
 )
-from marimo_studio._cli.output import echo_json, render_check
+from marimo_studio._cli.output import echo_json, render_check, warn
+from marimo_studio._cli.sandbox import with_sandbox
 from marimo_studio._cli.targets import (
     resolve_environment_target,
     resolve_workspace,
 )
 from marimo_studio._composition import create_notebook_runner
 from marimo_studio._host.notebooks import NotebookRef
+from marimo_studio._upstream.port import Launch
 from marimo_studio._views.validation.workspace import validate_workspace
 
 
@@ -55,7 +57,7 @@ def check(
     runtime: bool,
     runtime_timeout: float,
     strict: bool,
-    sandbox: bool,
+    sandbox: bool | None,
     attach: dict[str | None, NotebookRef],
     command: tuple[str, ...],
     json_output: bool,
@@ -70,12 +72,18 @@ def check(
     Example:
         marimo-studio check notebook.py --runtime
     """
-    if attach and not runtime:
-        raise click.UsageError("--attach needs --runtime.")
+    given = {"--attach": attach, "--sandbox": sandbox, "Arguments after --": args}
+    for option, value in given.items():
+        if value and not runtime:
+            raise click.UsageError(f"{option} needs --runtime.")
     path = resolve_workspace(notebook)
     environment = resolve_environment_target(notebook, path)
     if provider_bootstrap_required(environment):
         raise click.exceptions.Exit(run_in_environment(environment, sys.argv[1:]))
+    launch = Launch(command, arguments=args)
+    if runtime:
+        launch = with_sandbox(launch, sandbox, path, attach)
+    running: dict[str | None, None] = {}
     with activity(diagnostics(), phase="check", view=view):
         report = asyncio.run(
             validate_workspace(
@@ -84,13 +92,19 @@ def check(
                 runtime_timeout=runtime_timeout,
                 run_notebook=(
                     create_notebook_runner(
-                        launch_of(command, sandbox, args), path, attach=attach
+                        launch,
+                        path,
+                        attach=attach,
+                        as_it_runs=lambda source: running.update({source: None}),
                     )
                     if runtime
                     else None
                 ),
             )
         )
+    for source in running:
+        if unused := ignored(source, launch):
+            warn(*unused)
     stream = diagnostics()
     for issue in report.issues:
         stream.emit(

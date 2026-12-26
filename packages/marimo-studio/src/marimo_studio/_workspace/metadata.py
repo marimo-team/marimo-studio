@@ -125,6 +125,12 @@ def read_notebook_metadata(path: Path) -> TOMLDocument | None:
     return _document(_read_source(path), path)
 
 
+def lists_dependencies(path: Path) -> bool:
+    """Whether the notebook's script header lists packages, which marimo
+    installs in a sandbox."""
+    return bool((read_notebook_metadata(path) or {}).get("dependencies"))
+
+
 def _notebook_config(
     document: Mapping[str, Any] | None,
     path: Path,
