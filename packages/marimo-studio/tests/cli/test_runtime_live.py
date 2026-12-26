@@ -130,6 +130,7 @@ class Host:
         return (
             processes_of(self.state) == []
             and records_in(self.state) == []
+            and not any(self.temporary.glob("marimo-studio-state-*"))
             and not any(self.temporary.rglob("access-token"))
         )
 
@@ -274,4 +275,25 @@ async def test_validation_leaves_a_running_notebook_without_results_alone(
     assert (code, report["ok"]) == (0, True)
     assert snapshot.messages("runtime", protocol.RuntimeMessage) == ()
     assert snapshot.messages("run", protocol.RunMessage) == ()
+    assert host.released()
+
+
+@pytest.mark.anyio
+async def test_runtime_checks_of_one_notebook_run_beside_each_other(
+    host: Host,
+) -> None:
+    codes: list[int] = []
+
+    async def inspect() -> None:
+        code, _, _ = await anyio.to_thread.run_sync(
+            host.run, "notebook", "inspect", "--runtime"
+        )
+        codes.append(code)
+
+    async with anyio.create_task_group() as checks:
+        for _ in range(3):
+            checks.start_soon(inspect)
+            await anyio.sleep(0.5)
+
+    assert codes == [0, 0, 0]
     assert host.released()

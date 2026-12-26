@@ -3,17 +3,14 @@ under its name, and the cells its cell hosts show."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
-import anyio
-import httpx
 import pytest
 from marimo_export import ReadSpec, Transform
 
 from marimo_studio._artifacts.retention import ArtifactLease
 from marimo_studio._delivery.recording import (
-    _held_renders,
     cells_of,
     reads_of,
 )
@@ -142,70 +139,3 @@ def test_a_page_without_cell_hosts_records_no_outputs(tmp_path: Path) -> None:
     )
     with publish(tmp_path, "values", ("values",), document) as lease:
         assert cells_of(lease.artifact.sites) == ()
-
-
-@pytest.mark.anyio
-async def test_render_stream_ending_before_ready_fails_the_export() -> None:
-    transport = httpx.MockTransport(
-        lambda _: httpx.Response(200, content=b"event: render\ndata: {}\n\n")
-    )
-    async with httpx.AsyncClient(
-        transport=transport, base_url="http://localhost"
-    ) as http:
-        with (
-            anyio.fail_after(1),
-            pytest.raises(ExportError, match="stream ended before it was ready"),
-        ):
-            async with _held_renders(http, "/report", True):
-                pytest.fail("Recording started before the view was ready")
-
-
-@pytest.mark.anyio
-async def test_render_stream_ending_during_recording_fails_the_export() -> None:
-    recording = anyio.Event()
-
-    class Stream(httpx.AsyncByteStream):
-        async def __aiter__(self) -> AsyncIterator[bytes]:
-            yield b"event: ready\ndata: {}\n\n"
-            await recording.wait()
-
-    transport = httpx.MockTransport(lambda _: httpx.Response(200, stream=Stream()))
-    async with httpx.AsyncClient(
-        transport=transport, base_url="http://localhost"
-    ) as http:
-        with (
-            anyio.fail_after(1),
-            pytest.raises(ExportError, match="stream ended during recording"),
-        ):
-            async with _held_renders(http, "/report", True):
-                recording.set()
-                await anyio.sleep_forever()
-
-
-@pytest.mark.anyio
-async def test_cancelling_a_recording_closes_its_render_stream() -> None:
-    closed = anyio.Event()
-    stopped = anyio.Event()
-
-    class Stream(httpx.AsyncByteStream):
-        async def __aiter__(self) -> AsyncIterator[bytes]:
-            try:
-                yield b"event: ready\ndata: {}\n\n"
-                await anyio.sleep_forever()
-            finally:
-                stopped.set()
-
-        async def aclose(self) -> None:
-            closed.set()
-
-    transport = httpx.MockTransport(lambda _: httpx.Response(200, stream=Stream()))
-    async with httpx.AsyncClient(
-        transport=transport, base_url="http://localhost"
-    ) as http:
-        with anyio.fail_after(1), anyio.CancelScope() as cancel:
-            async with _held_renders(http, "/report", True):
-                cancel.cancel()
-                await anyio.lowlevel.checkpoint()
-
-    assert stopped.is_set()
-    assert closed.is_set()

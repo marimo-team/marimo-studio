@@ -81,16 +81,20 @@ class Machine:
         )
         self.running: dict[str, Host] = {}
         self.started: list[tuple[Host, PrivateCopy | None]] = []
+        self.launches: list[Launch] = []
 
     def runs(self, name: str) -> Host:
         """Start a host outside Studio, whose record has the ID `name`."""
+        self.record(name)
+        self.running[name] = Host(self.notebook)
+        return self.running[name]
+
+    def record(self, name: str) -> None:
         write(
             self.notebook.parent / "state" / "marimo" / "hosts-v1",
             f"{name}.json",
             record_data(),
         )
-        self.running[name] = Host(self.notebook)
-        return self.running[name]
 
     def connect(self, record: HostRecord) -> UpstreamHost:
         return self.running[record.id]
@@ -99,7 +103,7 @@ class Machine:
     async def start(
         self,
         notebook: Path,
-        _launch: Launch,
+        launch: Launch,
         *,
         private: PrivateCopy | None,
         **_options: object,
@@ -107,6 +111,7 @@ class Machine:
         host = Host(self.notebook)
         async with host:
             self.started.append((host, private))
+            self.launches.append(launch)
             yield host, (host.notebook_id,)
 
 
@@ -177,6 +182,44 @@ async def test_a_file_several_hosts_run_names_the_choices(machine: Machine) -> N
     assert machine.started == []
 
 
+async def test_an_id_that_names_another_file_of_this_machine_is_refused(
+    machine: Machine, tmp_path: Path
+) -> None:
+    host, linked = machine.runs("a"), machine.runs("b")
+    other = tmp_path / "copy" / machine.notebook.name
+    other.parent.mkdir()
+    other.write_text(SMALL, encoding="utf-8")
+    link = tmp_path / "link.py"
+    link.symlink_to(machine.notebook)
+
+    with pytest.raises(ConfigurationError) as refused:
+        async with attach(
+            NotebookRef("a", host.notebook_id), machine.launch, file=other
+        ):
+            pass
+    async with attach(
+        NotebookRef("b", linked.notebook_id), machine.launch, file=link
+    ) as attachment:
+        assert attachment.host is linked
+
+    assert str(machine.notebook) in str(refused.value)
+    assert str(other) in str(refused.value)
+
+
+async def test_an_id_whose_path_this_machine_does_not_have_is_trusted(
+    machine: Machine, tmp_path: Path
+) -> None:
+    # A container lists the notebook at a path of its own.
+    machine.running["a"] = Host(Path("/srv/container") / machine.notebook.name)
+    host = machine.running["a"]
+    machine.record("a")
+
+    async with attach(
+        NotebookRef("a", host.notebook_id), machine.launch, file=machine.notebook
+    ) as attachment:
+        assert attachment.host is host
+
+
 async def test_an_id_no_host_serves_never_starts_a_host(machine: Machine) -> None:
     with pytest.raises(ConfigurationError, match="No running marimo host"):
         async with attach(NotebookRef("a", "nb-1"), machine.launch):
@@ -194,7 +237,7 @@ async def test_opening_a_running_notebook_runs_nothing_uninvited(
         machine.notebook, machine.launch, serve=serving
     ) as assembly:
         assert assembly.opened is None
-        assert assembly.without_results
+        assert assembly.lacking == "results"
         snapshot = await host.notebook(host.notebook_id)
 
     assert snapshot.messages("runtime", protocol.RuntimeMessage) == ()
@@ -210,12 +253,12 @@ async def test_opening_a_running_notebook_shows_the_results_it_has(
     async with compose_host(
         machine.notebook, machine.launch, serve=serving
     ) as assembly:
-        assert (assembly.opened, assembly.without_results) == (None, False)
+        assert (assembly.opened, assembly.lacking) == (None, None)
 
     assert host.runs == 0
 
 
-async def test_opening_shows_the_results_an_ended_runtime_left(
+async def test_opening_says_that_an_ended_runtime_left_saved_outputs_alone(
     machine: Machine,
 ) -> None:
     host = machine.runs("a")
@@ -225,7 +268,7 @@ async def test_opening_shows_the_results_an_ended_runtime_left(
     async with compose_host(
         machine.notebook, machine.launch, serve=serving
     ) as assembly:
-        assert (assembly.opened, assembly.without_results) == (None, False)
+        assert (assembly.opened, assembly.lacking) == (None, "runtime")
 
     assert host.runs == 0
 
@@ -241,7 +284,7 @@ async def test_opening_reads_the_running_notebook_an_id_names(
         serve=serving,
         reference=NotebookRef("b", host.notebook_id),
     ) as assembly:
-        assert (assembly.opened, assembly.without_results) == (None, True)
+        assert (assembly.opened, assembly.lacking) == (None, "results")
 
     assert (host.runs, other.runs) == (0, 0)
 
@@ -295,4 +338,40 @@ async def test_a_runtime_check_runs_a_notebook_no_host_serves(
     await create_notebook_runner(machine.launch)(machine.notebook)
 
     ((host, private),) = machine.started
+    # In place, where the notebook's relative paths and its project are.
     assert (host.runs, private) == (1, None)
+    (launch,) = machine.launches
+    assert launch.environment is not None
+    assert launch.environment["XDG_STATE_HOME"] != str(
+        machine.notebook.parent / "state"
+    )
+    assert not Path(launch.environment["XDG_STATE_HOME"]).exists()
+
+
+async def test_a_runtime_check_reads_the_notebook_an_id_names(
+    machine: Machine,
+) -> None:
+    other, host = machine.runs("a"), machine.runs("b")
+    await host.ran()
+    named = create_notebook_runner(
+        machine.launch, reference=NotebookRef("b", host.notebook_id)
+    )
+
+    run = await named(machine.notebook)
+
+    assert [cell.outcome for cell in run.cells.values()] == ["succeeded"]
+    assert (host.runs, other.runs, machine.started) == (0, 0, [])
+
+
+async def test_a_runtime_check_never_runs_beside_the_notebook_an_id_names(
+    machine: Machine,
+) -> None:
+    host = machine.runs("a")
+    named = create_notebook_runner(
+        machine.launch, reference=NotebookRef("a", host.notebook_id)
+    )
+
+    with pytest.raises(ConfigurationError, match="leave out --attach"):
+        await named(machine.notebook)
+
+    assert (host.runs, machine.started) == (0, [])

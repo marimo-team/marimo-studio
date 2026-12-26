@@ -87,7 +87,18 @@ def demo(json_output: bool) -> None:
     )
 
 
-_WITHOUT_RESULTS = "This notebook has no results yet. Run it in marimo."
+_LACKING = {
+    "results": (
+        "notebook-without-results",
+        "This notebook has no results yet. Run it in marimo.",
+    ),
+    "runtime": (
+        "notebook-without-runtime",
+        "This notebook has stopped, so pages show its saved cell outputs, and "
+        "values, renders, and controls cannot work. Run it in marimo.",
+    ),
+}
+"""What `open` warns of a running notebook, by what its views lack."""
 
 
 async def _serve(
@@ -102,6 +113,7 @@ async def _serve(
         compose_host(notebook, launch, serve=serving, reference=reference) as assembly,
     ):
         await anyio.to_thread.run_sync(assembly.record.write)
+        attach = assembly.reference
         if output == "demo":
             click.echo(f"Open Studio at {assembly.studio}")
             click.echo("Press Ctrl+C to stop. Your edits stay in studio-demo/.")
@@ -113,6 +125,7 @@ async def _serve(
                     "origins": {"studio": assembly.studio_origin},
                     "studio": assembly.studio,
                     "notebook": assembly.notebook,
+                    "attach": None if attach is None else str(attach),
                     "controls": assembly.controls,
                     "views": [
                         {"view": link.view, "origin": link.origin, "url": link.url}
@@ -133,11 +146,10 @@ async def _serve(
                 assembly.studio,
                 [(link.view, link.url) for link in assembly.views],
                 notebook=assembly.notebook,
+                attach=attach,
             )
-        if assembly.without_results and not diagnostics().emit(
-            code="notebook-without-results",
-            message=_WITHOUT_RESULTS,
-            severity="warning",
-        ):
-            click.echo(_WITHOUT_RESULTS, err=True)
+        if assembly.lacking is not None:
+            code, message = _LACKING[assembly.lacking]
+            if not diagnostics().emit(code=code, message=message, severity="warning"):
+                click.echo(message, err=True)
         await interrupt.wait()

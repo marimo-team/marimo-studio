@@ -23,7 +23,6 @@ import httpx
 import msgspec
 import pytest
 
-from marimo_studio._delivery.asgi_client import client_for
 from marimo_studio._gateway.app import Gateway, LoopbackView, ViewSite
 from marimo_studio._gateway.files import Assets
 from marimo_studio._gateway.listeners import App, ViewListeners
@@ -37,6 +36,7 @@ from marimo_studio._workspace_api.authoring import Authoring
 from marimo_studio._workspace_api.development import Development
 
 from ..app_helpers import created_one_view
+from ..asgi_client import client_for
 from ..upstream.support import FakeHost
 from .asgi_support import redeem
 

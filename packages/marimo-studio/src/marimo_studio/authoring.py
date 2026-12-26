@@ -20,7 +20,7 @@ from marimo_studio._notebook.records import (
 )
 from marimo_studio._notebook.runtime_inspection import inspect_runtime
 from marimo_studio._processes.cancellation import run_provider_operation
-from marimo_studio._upstream.port import Launch
+from marimo_studio._upstream.port import Launch, NotebookRef
 from marimo_studio._views.build import build_view
 from marimo_studio._views.catalog import starters
 from marimo_studio._views.create import create_view
@@ -184,14 +184,17 @@ class Workspace:
         context: InspectionContext = "selected",
         limit: int | None = None,
         runtime_timeout: float = RUNTIME_TIMEOUT,
+        attach: str | None = None,
         marimo: Sequence[str] = ("marimo",),
         arguments: Sequence[str] = (),
     ) -> InspectionResult:
         """Return selected saved cells, and with `runtime` each one's latest
         execution on a marimo host. A running host that serves the notebook
         answers with the results it has. Without results there, the cells run
-        on a private copy of the notebook's folder. `marimo` starts a host
-        when one is needed, with `arguments` added to its `marimo edit`."""
+        on a private copy of the notebook's folder. `attach`, as
+        `"HOST_ID/NOTEBOOK_ID"`, selects the running notebook. `marimo` starts
+        a host when one is needed, with `arguments` added to its `marimo
+        edit`."""
         if runtime:
             from marimo_studio._composition import create_notebook_runner
 
@@ -203,7 +206,9 @@ class Workspace:
                 context=context,
                 limit=limit,
                 runtime_timeout=runtime_timeout,
-                run_notebook=create_notebook_runner(Launch(marimo, arguments)),
+                run_notebook=create_notebook_runner(
+                    Launch(marimo, arguments), reference=_reference(attach)
+                ),
             )
         return await asyncio.to_thread(
             inspect_notebook_result,
@@ -281,6 +286,7 @@ class Workspace:
         level: ValidationLevel = "static",
         view: str | None = None,
         runtime_timeout: float = RUNTIME_TIMEOUT,
+        attach: str | None = None,
         marimo: Sequence[str] = ("marimo",),
         arguments: Sequence[str] = (),
     ) -> ValidationReport:
@@ -291,7 +297,9 @@ class Workspace:
         if level == "runtime":
             from marimo_studio._composition import create_notebook_runner
 
-            runner = create_notebook_runner(Launch(marimo, arguments))
+            runner = create_notebook_runner(
+                Launch(marimo, arguments), reference=_reference(attach)
+            )
         return await validate_notebook(
             self.notebook,
             level=level,
@@ -299,6 +307,10 @@ class Workspace:
             runtime_timeout=runtime_timeout,
             run_notebook=runner,
         )
+
+
+def _reference(attach: str | None) -> NotebookRef | None:
+    return None if attach is None else NotebookRef.parse(attach)
 
 
 def open_workspace(notebook: str | Path) -> Workspace:
@@ -404,6 +416,7 @@ class View:
         output: Path,
         *,
         force: bool = False,
+        attach: str | None = None,
         marimo: Sequence[str] = ("marimo",),
         arguments: Sequence[str] = (),
         progress: Callable[[StaticExportProgress], None] | None = None,
@@ -411,7 +424,9 @@ class View:
         """Export this view as a folder of static files in `output`.
 
         `marimo` is the command that runs marimo in the notebook's
-        environment, and `arguments` are added to its `marimo edit`. See
+        environment, and `arguments` are added to its `marimo edit`. `attach`,
+        as `"HOST_ID/NOTEBOOK_ID"`, records the state that running notebook
+        has instead, and runs none of its cells. See
         `marimo-studio view export`.
         """
         from marimo_studio._composition import export_view
@@ -422,6 +437,7 @@ class View:
             output,
             Launch(marimo, arguments),
             force=force,
+            reference=_reference(attach),
             progress=progress,
         )
 
@@ -464,6 +480,7 @@ class View:
         *,
         level: ValidationLevel = "static",
         runtime_timeout: float = RUNTIME_TIMEOUT,
+        attach: str | None = None,
         marimo: Sequence[str] = ("marimo",),
         arguments: Sequence[str] = (),
     ) -> ValidationReport:
@@ -474,7 +491,9 @@ class View:
         if level == "runtime":
             from marimo_studio._composition import create_notebook_runner
 
-            runner = create_notebook_runner(Launch(marimo, arguments))
+            runner = create_notebook_runner(
+                Launch(marimo, arguments), reference=_reference(attach)
+            )
         return await validate_notebook(
             self.workspace.notebook,
             level=level,

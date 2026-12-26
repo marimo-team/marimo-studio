@@ -12,7 +12,6 @@ import httpx
 import msgspec
 import pytest
 
-from marimo_studio._delivery.asgi_client import client_for
 from marimo_studio._gateway.app import Gateway
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._host.capability import Caller, Capability, Receive, Scope, Send
@@ -23,6 +22,7 @@ from marimo_studio._host.operations import ROUTE_BY_OPERATION, Operation
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Forward, Frame, FrameReader, Reply
 
+from ..asgi_client import client_for
 from ..upstream.support import STABLE_OPERATIONS, FakeHost
 
 pytestmark = pytest.mark.anyio

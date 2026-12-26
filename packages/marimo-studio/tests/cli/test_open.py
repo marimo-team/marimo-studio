@@ -19,19 +19,24 @@ from unittest.mock import AsyncMock, MagicMock
 from urllib.parse import parse_qs, urlsplit
 
 import anyio
+import click
 import httpx
 import msgspec
 import pytest
 from anyio.abc import Process
+from click import unstyle
 from click.testing import CliRunner
 from marimo_export.host import HostError
 
+from marimo_studio._attach import attach_running
 from marimo_studio._cli.main import cli, main
+from marimo_studio._cli.output import render_served
+from marimo_studio._gateway.startup import OpenRun, Ran
 from marimo_studio._protocol import protocol, workspace
 from marimo_studio._upstream import connection
 from marimo_studio._upstream.discovery import read_records
 from marimo_studio._upstream.marimo import MarimoHost
-from marimo_studio._upstream.port import Frame, FrameReader, Launch
+from marimo_studio._upstream.port import Frame, FrameReader, Launch, NotebookRef
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
 from ..live_support import (
@@ -478,16 +483,18 @@ def test_attach_takes_a_host_and_a_notebook(tmp_path: Path, value: str) -> None:
 @pytest.mark.anyio
 @pytest.mark.marimo_host
 @pytest.mark.xdist_group("marimo-host")
-async def test_open_runs_nothing_in_a_notebook_marimo_already_serves(
+async def test_open_leads_to_marimo_for_a_notebook_whose_runtime_ended(
     tmp_path: Path,
 ) -> None:
     notebook = notebook_in(tmp_path)
-    state = tmp_path / "state"
-    env = environment(state)
+    env = environment(tmp_path / "state")
     async with connection.start_upstream(notebook, Launch(MARIMO, environment=env)) as (
         host,
         (notebook_id,),
     ):
+        assert isinstance(host, MarimoHost)
+        assert isinstance(await OpenRun(host, notebook_id).run(), Ran)
+        await host.client.stop(notebook_id)
         with anyio.fail_after(DEADLINE):
             async with await anyio.open_process(
                 [*STUDIO, "open", str(notebook), "--json"],
@@ -498,16 +505,91 @@ async def test_open_runs_nothing_in_a_notebook_marimo_already_serves(
                     await result_of(process)
                     assert process.stderr is not None
                     warning = json.loads(await process.stderr.receive())
+                finally:
+                    process.send_signal(signal.SIGINT)
+                    await process.wait()
+
+    assert warning["code"] == "notebook-without-runtime"
+    assert "saved cell outputs" in warning["message"]
+    assert warning["message"].endswith("Run it in marimo.")
+
+
+@posix
+@pytest.mark.anyio
+@pytest.mark.marimo_host
+@pytest.mark.xdist_group("marimo-host")
+async def test_open_runs_nothing_in_a_notebook_marimo_already_serves(
+    tmp_path: Path,
+) -> None:
+    notebook = notebook_in(tmp_path)
+    state = tmp_path / "state"
+    env = environment(state)
+    async with connection.start_upstream(notebook, Launch(MARIMO, environment=env)) as (
+        host,
+        (notebook_id,),
+    ):
+        ((record, _),) = read_records(state / "marimo" / "hosts-v1")
+        with anyio.fail_after(DEADLINE):
+            async with await anyio.open_process(
+                [*STUDIO, "open", str(notebook), "--json"],
+                env=env,
+                stderr=subprocess.PIPE,
+            ) as process:
+                try:
+                    served = await result_of(process)
+                    assert process.stderr is not None
+                    warning = json.loads(await process.stderr.receive())
                     snapshot = await host.notebook(notebook_id)
                 finally:
                     process.send_signal(signal.SIGINT)
                     await process.wait()
 
+    assert served["attach"] == f"{record.stem}/{notebook_id}"
     assert warning["code"] == "notebook-without-results"
     assert warning["message"] == "This notebook has no results yet. Run it in marimo."
     assert not snapshot.has_results
     assert snapshot.messages("runtime", protocol.RuntimeMessage) == ()
     assert processes_of(state) == []
+
+
+def test_open_prints_what_attach_takes(capsys: pytest.CaptureFixture[str]) -> None:
+    with click.Context(cli):
+        render_served(
+            "http://127.0.0.1:4100/api/marimo/v1",
+            Path("record.json"),
+            "http://127.0.0.1:4101/open",
+            [],
+            attach=NotebookRef("host-1", "nb-1"),
+        )
+
+    assert "  attach host-1/nb-1\n" in unstyle(capsys.readouterr().out)
+
+
+@posix
+@pytest.mark.anyio
+@pytest.mark.marimo_host
+@pytest.mark.xdist_group("marimo-host")
+async def test_the_ids_open_prints_name_the_notebook_of_the_marimo_it_starts(
+    tmp_path: Path,
+) -> None:
+    notebook = notebook_in(tmp_path)
+    env = environment(tmp_path / "state")
+    command = [*STUDIO, "open", str(notebook), "--marimo", shlex.join(MARIMO)]
+
+    with anyio.fail_after(DEADLINE):
+        async with await anyio.open_process([*command, "--json"], env=env) as process:
+            try:
+                attach = NotebookRef.parse((await result_of(process))["attach"])
+                launch = Launch((), environment=env)
+                async with attach_running(attach, launch, file=notebook) as attachment:
+                    assert attachment is not None
+                    assert attachment.reference == attach
+                    served = await attachment.host.resolve(notebook)
+            finally:
+                process.send_signal(signal.SIGINT)
+                await process.wait()
+
+    assert served == attach.notebook_id
 
 
 def example_with_a_view(root: Path) -> Path:

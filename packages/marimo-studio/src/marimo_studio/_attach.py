@@ -23,6 +23,7 @@ from marimo_export.host import (
     CopyLimitError,
     HostClient,
     HostError,
+    HostRecord,
     hosts_directory,
     measure_copy,
 )
@@ -43,8 +44,12 @@ from marimo_studio._host.capability import Capability
 from marimo_studio._protocol import protocol
 from marimo_studio._renders.service import Renders
 from marimo_studio._upstream.connection import start_upstream
-from marimo_studio._upstream.discovery import DiscoveryLocator, process_liveness
-from marimo_studio._upstream.marimo import MarimoHost
+from marimo_studio._upstream.discovery import (
+    DiscoveryLocator,
+    process_liveness,
+    record_at,
+)
+from marimo_studio._upstream.marimo import MarimoHost, file_of
 from marimo_studio._upstream.port import (
     Credentials,
     Launch,
@@ -72,21 +77,27 @@ class Attachment(Upstream):
     `notebook` is the host's ID of the notebook, or None for a folder.
     `started` tells a host Studio started from one it found running, whose
     cells Studio runs only when the user asks. `alive` reports whether the
-    host's process runs. `reader` reads the notebook's values, or is None on
-    a host that offers no way to.
+    host's process runs. `reference` names the notebook for `--attach`, or is
+    None for a folder and a host without a discovery record. `reader` reads the
+    notebook's values, or is None on a host that offers no way to.
     """
 
     notebook: protocol.NotebookId | None = None
     started: bool
     alive: Callable[[], bool]
+    reference: NotebookRef | None
     reader: ValueReader | None
+
+    @property
+    def client(self) -> HostClient | None:
+        """The host client behind the connection to a marimo host."""
+        return _client(self.host)
 
     @property
     def editor(self) -> str | None:
         """The link that opens marimo's editor on the host, or None without
         the editor's credential."""
-        client = _client(self.host)
-        return None if client is None else client.editor_url
+        return None if self.client is None else self.client.editor_url
 
 
 @asynccontextmanager
@@ -94,70 +105,104 @@ async def attach(
     reference: Path | NotebookRef,
     launch: Launch,
     *,
+    file: Path | None = None,
     private: PrivateCopy | None = None,
     views: Views | None = None,
     lens: bool = False,
-    value_bytes: int | None = None,
 ) -> AsyncGenerator[Attachment]:
     """Attach to `reference`: a notebook file, a folder, or a notebook a
     running host serves.
 
     A file attaches to the running host that serves it, and `launch` starts
     a host in place when none does. A folder always gets a host of its own.
-    A `NotebookRef` never starts one. `private` starts a host on a private
-    copy of the file's folder, whichever hosts run. `views`, `lens`, and
-    `value_bytes` are `attach_host`'s. Leaving the context closes the
+    A `NotebookRef` never starts one, and `file` is the notebook file the
+    caller takes it for. `private` starts a host on a private
+    copy of the file's folder, whichever hosts run. `views` and `lens`
+    are `attach_host`'s. Leaving the context closes the
     connection and stops the host it started.
 
     Raises `ConfigurationError` when several hosts serve the file, when no
-    host serves the notebook a `NotebookRef` names, and for a private copy
-    of one, `FolderTooLargeError` for a copy above its limit,
+    host serves the notebook a `NotebookRef` names or its host lists it at
+    another file of this machine, and for a private copy of one,
+    `FolderTooLargeError` for a copy above its limit,
     `NoHostRecordError` when the started host publishes no record, and
     `HostStartupError` when it does not become ready.
     """
-    environment = os.environ if launch.environment is None else launch.environment
-    records = hosts_directory(environment)
     async with AsyncExitStack() as stack:
-        found = None
         if isinstance(reference, NotebookRef) and private is not None:
             raise ConfigurationError("A private copy needs the notebook's file.")
         if private is None and (
             isinstance(reference, NotebookRef) or reference.is_file()
         ):
-            try:
-                found = await stack.enter_async_context(
-                    DiscoveryLocator(records).locate(reference)
-                )
-            except SelectionError as error:
-                raise _unselected(error) from None
-        if found is not None:
-            host, notebook = found
-        else:
-            assert isinstance(reference, Path)
-            host, ids = await _start(stack, reference, launch, private)
-            notebook = None
-            if reference.is_file():
-                if len(ids) != 1:
-                    raise ConfigurationError(
-                        f"The marimo host does not serve {reference}"
-                    )
-                notebook = ids[0]
-        alive = (
-            await anyio.to_thread.run_sync(
-                process_liveness, host.client.api_url, records
+            running = await stack.enter_async_context(
+                attach_running(reference, launch, file=file, views=views, lens=lens)
             )
-            if isinstance(host, MarimoHost)
-            else lambda: True
-        )
+            if running is not None:
+                yield running
+                return
+        assert isinstance(reference, Path)
+        host, ids = await _start(stack, reference, launch, private)
+        notebook = None
+        if reference.is_file():
+            if len(ids) != 1:
+                raise ConfigurationError(f"The marimo host does not serve {reference}")
+            notebook = ids[0]
         yield await stack.enter_async_context(
             attach_host(
                 host,
                 notebook,
-                started=found is None,
-                alive=alive,
+                started=True,
+                record=await _record(host, _records(launch)),
                 views=views,
                 lens=lens,
-                value_bytes=value_bytes,
+            )
+        )
+
+
+@asynccontextmanager
+async def attach_running(
+    reference: Path | NotebookRef,
+    launch: Launch,
+    *,
+    file: Path | None = None,
+    views: Views | None = None,
+    lens: bool = False,
+) -> AsyncGenerator[Attachment | None]:
+    """Attach to the running host that serves `reference`, or yield None when
+    none serves the file at a path. `launch` says which hosts are discovered,
+    and `file` is the notebook file the caller takes a `NotebookRef` for.
+
+    Raises `ConfigurationError` as `attach` does for a running host.
+    """
+    records = _records(launch)
+    async with AsyncExitStack() as stack:
+        try:
+            found = await stack.enter_async_context(
+                DiscoveryLocator(records).locate(reference)
+            )
+        except SelectionError as error:
+            raise _unselected(error) from None
+        if found is None:
+            yield None
+            return
+        host, notebook = found
+        if file is not None and isinstance(reference, NotebookRef):
+            listed = file_of(await host.catalog(), notebook)
+            if listed is not None and await anyio.to_thread.run_sync(
+                _is_another, listed, file
+            ):
+                raise ConfigurationError(
+                    f"The notebook {notebook!r} of host {reference.host_id!r} is "
+                    f"{listed}, not {file}. Pass --attach the notebook that runs "
+                    f"{file.name}, or leave it out."
+                )
+        yield await stack.enter_async_context(
+            attach_host(
+                host,
+                notebook,
+                record=await _record(host, records),
+                views=views,
+                lens=lens,
             )
         )
 
@@ -168,22 +213,20 @@ async def attach_host(
     notebook: protocol.NotebookId | None,
     *,
     started: bool = False,
-    alive: Callable[[], bool] = lambda: True,
+    record: HostRecord | None = None,
     views: Views | None = None,
     lens: bool = False,
-    value_bytes: int | None = None,
 ) -> AsyncGenerator[Attachment]:
     """Attach to `notebook` on `host`, a connection the caller owns.
 
-    With `views`, the attachment renders their renders from the notebook's
+    `record` is the host's discovery record, when it has one. With `views`,
+    the attachment renders their renders from the notebook's
     results. `lens` adds the notebook's Lens dock, which authoring pages
     show, beside the widgets that drive it, when the host runs scratch code.
-    `value_bytes` bounds one value a client reads, and what the held values
-    use together.
     """
     async with AsyncExitStack() as stack:
         offered = frozenset(await host.operations())
-        held = HeldMedia() if value_bytes is None else HeldMedia(budget=value_bytes)
+        held = HeldMedia()
         stack.callback(held.clear)
         client = _client(host)
         editor = host.credentials is Credentials.EDITOR
@@ -194,9 +237,8 @@ async def attach_host(
             and {operations.VALUE_READ, operations.RUNTIME_EXECUTE} & offered
         ):
             reader = ClientValueReader(client)
-            served = ClientValueReader(client, max_bytes=value_bytes)
             capabilities.append(
-                Capability({**value_routes(served, held), **handles(held, host)})
+                Capability({**value_routes(reader, held), **handles(held, host)})
             )
         if editor:
             capabilities.append(Capability({}, output_files(host)))
@@ -218,7 +260,10 @@ async def attach_host(
             notebook=notebook,
             renders=renders,
             started=started,
-            alive=alive,
+            alive=(lambda: True) if record is None else process_liveness(record),
+            reference=None
+            if record is None or notebook is None
+            else NotebookRef(record.id, notebook),
             reader=reader,
         )
 
@@ -298,6 +343,26 @@ async def _start(
         raise ConfigurationError(str(error)) from error
 
 
+def _is_another(listed: Path, file: Path) -> bool:
+    """Whether `listed`, a path on the host's machine, is here a file other
+    than `file`. A path this machine does not have, such as one inside a
+    container, says nothing."""
+    try:
+        return not listed.samefile(file)
+    except OSError:
+        return False
+
+
+def _records(launch: Launch) -> Path:
+    return hosts_directory(launch.environment)
+
+
+async def _record(host: UpstreamHost, records: Path) -> HostRecord | None:
+    if not isinstance(host, MarimoHost):
+        return None
+    return await anyio.to_thread.run_sync(record_at, host.client.api_url, records)
+
+
 def _client(host: UpstreamHost) -> HostClient | None:
     """The host client behind a connection to a marimo host."""
     return host.client if isinstance(host, MarimoHost) else None
@@ -307,9 +372,7 @@ def _unselected(error: SelectionError) -> ConfigurationError:
     if not error.choices:
         return ConfigurationError(str(error))
     choices = " or ".join(f"--attach {choice}" for choice in error.choices)
-    return ConfigurationError(
-        f"{error} Stop all but one, or pass `marimo-studio open` one of {choices}."
-    )
+    return ConfigurationError(f"{error} Stop all but one, or pass {choices}.")
 
 
 def _missing_program(program: str) -> ConfigurationError:

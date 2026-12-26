@@ -55,7 +55,9 @@ serves the author's notebook in place. A folder always gets a host of its own.
 `Launch` in `_upstream/port.py` holds how Studio starts marimo: the CLI's
 `--marimo` option split as a shell string, the arguments after `--` for
 `marimo edit`, and the environment. A `NotebookRef` names a notebook a running
-host serves by host ID and notebook ID, and never starts a host.
+host serves by host ID and notebook ID, and never starts a host. `attach`
+refuses one its host lists at a file that exists on this machine and is not the
+caller's, and trusts the ID when the path is unknown here.
 
 ### Discovery records
 

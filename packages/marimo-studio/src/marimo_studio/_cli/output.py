@@ -15,6 +15,7 @@ from marimo_studio._cli.environment import (
 from marimo_studio._cli.print import echo, green, light_blue, red, yellow
 from marimo_studio._delivery.export import ExportResult
 from marimo_studio._notebook.records import CellRun, InspectionResult
+from marimo_studio._upstream.port import NotebookRef
 from marimo_studio._views.overview import StudioOverview
 from marimo_studio._views.records import (
     ViewCatalog,
@@ -70,16 +71,19 @@ def render_served(
     views: Sequence[tuple[str, str]],
     *,
     notebook: str | None = None,
+    attach: NotebookRef | None = None,
 ) -> None:
     """Write the link that opens the Studio shell, the link that opens each
-    view alone, the marimo editor of a host Studio started, and where the
-    Studio API answers."""
+    view alone, the marimo editor of a host Studio started, what
+    `--attach` takes for the notebook, and where the Studio API answers."""
     if studio is not None:
         echo(f"{green('Open')} Studio at {studio}")
     for name, url in views:
         echo(f"  {light_blue('view')} {name} {url}")
     if notebook is not None:
         echo(f"  {light_blue('notebook')} {notebook}")
+    if attach is not None:
+        echo(f"  {light_blue('attach')} {attach}")
     echo(f"{green('Serving')} the Studio API at {api}")
     echo(f"  {light_blue('record')} {record}")
     echo("Press Ctrl+C to stop.", err=True)

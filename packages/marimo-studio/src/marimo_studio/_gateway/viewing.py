@@ -129,9 +129,7 @@ class ViewOrigin:
     """Serve the views `views` publishes, with Studio's browser `assets`.
 
     `operations`, when given, are the only operations each view's grant
-    keeps, as an export records the view or a reader's runtime serves it.
-    Each view's grant also reads the variables `controls` names whole, the
-    controls an export sets.
+    keeps, as a reader's runtime serves it.
     `browser`, when given, runs the notebook in each view's page. `ping` is
     the silence in seconds after which a relayed stream receives a ping.
     """
@@ -143,14 +141,12 @@ class ViewOrigin:
         *,
         ping: float,
         operations: frozenset[str] | None = None,
-        controls: frozenset[str] = frozenset(),
         browser: InBrowser | None = None,
     ) -> None:
         self.views = views
         self.assets = assets
         self._ping = ping
         self._operations = operations
-        self._controls = controls
         self._browser = browser
 
     def is_published_page(self, target: Target) -> bool:
@@ -314,7 +310,7 @@ class ViewOrigin:
         await pages.send_page(send, 404, pages.NOT_FOUND, ancestors=ancestors)
 
     def _grant(self, served: Published) -> Grant:
-        grant = grant_for(served.artifact).reading(self._controls)
+        grant = grant_for(served.artifact)
         return grant if self._operations is None else grant.within(self._operations)
 
     @asynccontextmanager

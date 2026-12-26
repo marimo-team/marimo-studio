@@ -81,10 +81,7 @@ class ViewSite:
     the loopback ports of the pages that may frame the views' pages: the
     Studio shell's, and marimo's editor's when the shell runs in it. A
     browser checks every frame around a page against its policy, so each
-    one is named. `exported`, when given, keeps only those operations of each
-    view's grant, as an export records the view, and `controls` names the
-    variables whose controls an export sets, which each view's grant then
-    reads whole. `renders`, when given,
+    one is named. `renders`, when given,
     renders each view's renders while its pages follow its stream.
     `browser`, when given, runs the notebook in each view's page.
     """
@@ -93,8 +90,6 @@ class ViewSite:
     views: Views
     assets: Path
     framing: tuple[int, ...] = ()
-    exported: frozenset[str] | None = None
-    controls: frozenset[str] = frozenset()
     renders: Renders | None = None
     browser: InBrowser | None = None
 
@@ -155,8 +150,6 @@ class Gateway:
                 site.views,
                 Assets(site.assets),
                 ping=ping,
-                operations=site.exported,
-                controls=site.controls,
                 browser=site.browser,
             )
 

@@ -480,19 +480,17 @@ class MarimoHost:
 
 def notebook_at(snapshot: Snapshot, path: Path) -> protocol.NotebookId | None:
     """The id of the catalog's notebook whose file is `path`."""
-    roots = {
-        message.project.id: message.project.root
-        for message in snapshot.messages("project", protocol.ProjectMessage)
-    }
     target = _same_file_key(path)
-    for message in snapshot.messages("notebook", protocol.NotebookMessage):
-        notebook = message.notebook
-        root = roots.get(notebook.project_id)
-        if root is None or notebook.path is None:
-            continue
-        if _same_file_key(Path(root) / notebook.path) == target:
-            return notebook.id
-    return None
+    return next(
+        (id for id, file in _files(snapshot).items() if _same_file_key(file) == target),
+        None,
+    )
+
+
+def file_of(snapshot: Snapshot, notebook_id: str) -> Path | None:
+    """The file the catalog lists `notebook_id` at, on the host's machine, or
+    None when it lists none."""
+    return _files(snapshot).get(protocol.NotebookId(notebook_id))
 
 
 def notebook_for(snapshot: Snapshot, file: str | None) -> Path | None:
@@ -500,20 +498,29 @@ def notebook_for(snapshot: Snapshot, file: str | None) -> Path | None:
     page's `file` query value: the notebook at that path, absolute or below
     a project's root, or the catalog's only notebook when the page names
     none. None when the catalog has no such notebook."""
-    roots: dict[str, Path] = {}
-    for message in snapshot.messages("project", protocol.ProjectMessage):
-        if message.project.root is not None:
-            roots[message.project.id] = Path(message.project.root)
-    paths: list[Path] = []
-    for message in snapshot.messages("notebook", protocol.NotebookMessage):
-        notebook = message.notebook
-        root = roots.get(notebook.project_id)
-        if root is not None and notebook.path is not None:
-            paths.append(root / notebook.path)
+    paths = list(_files(snapshot).values())
     if file is None:
         return paths[0] if len(paths) == 1 else None
-    wanted = {_same_file_key(root / file) for root in roots.values()}
+    wanted = {_same_file_key(root / file) for root in _roots(snapshot).values()}
     return next((path for path in paths if _same_file_key(path) in wanted), None)
+
+
+def _roots(snapshot: Snapshot) -> dict[str, Path]:
+    return {
+        message.project.id: Path(message.project.root)
+        for message in snapshot.messages("project", protocol.ProjectMessage)
+        if message.project.root is not None
+    }
+
+
+def _files(snapshot: Snapshot) -> dict[protocol.NotebookId, Path]:
+    """The file of each notebook the catalog gives one."""
+    roots = _roots(snapshot)
+    return {
+        message.notebook.id: roots[message.notebook.project_id] / message.notebook.path
+        for message in snapshot.messages("notebook", protocol.NotebookMessage)
+        if message.notebook.project_id in roots and message.notebook.path is not None
+    }
 
 
 def _same_file_key(path: Path) -> str:

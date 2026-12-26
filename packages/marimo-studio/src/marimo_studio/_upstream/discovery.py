@@ -53,17 +53,22 @@ def record_of(pid: int, directory: Path | None = None) -> HostRecord | None:
     return None
 
 
-def process_liveness(url: str, directory: Path) -> Callable[[], bool]:
-    """Return a live check for the process that published the host at `url`."""
+def record_at(url: str, directory: Path) -> HostRecord | None:
+    """The trusted record of the host at `url`, or None without one."""
     for record in discover_hosts(directory=directory):
-        if record.url.rstrip("/") != url:
-            continue
-        try:
-            process = psutil.Process(record.pid)
-            if abs(process.create_time() - record.started_at.timestamp()) < 1:
-                return lambda: _running(process)
-        except psutil.NoSuchProcess:
-            break
+        if record.url.rstrip("/") == url:
+            return record
+    return None
+
+
+def process_liveness(record: HostRecord) -> Callable[[], bool]:
+    """Return a live check for the process that published `record`."""
+    try:
+        process = psutil.Process(record.pid)
+        if abs(process.create_time() - record.started_at.timestamp()) < 1:
+            return lambda: _running(process)
+    except psutil.NoSuchProcess:
+        pass
     return lambda: False
 
 

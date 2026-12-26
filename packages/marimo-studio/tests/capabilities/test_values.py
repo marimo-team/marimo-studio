@@ -15,7 +15,6 @@ from marimo_studio._capabilities.media.held import HeldMedia
 from marimo_studio._capabilities.values.client import ClientValueReader
 from marimo_studio._capabilities.values.port import ValueReader
 from marimo_studio._capabilities.values.routes import routes
-from marimo_studio._delivery.asgi_client import client_for
 from marimo_studio._gateway.app import Gateway
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._host.adapter import StudioAdapter
@@ -31,6 +30,7 @@ from marimo_studio._host.grant import Grant
 from marimo_studio._host.values import Declared, Values
 from marimo_studio._upstream.marimo import MarimoHost
 
+from ..asgi_client import client_for
 from ..capabilities.values_support import (
     KIT_CELLS,
     FakeValueReader,
@@ -155,7 +155,7 @@ async def test_a_studio_host_s_not_acceptable_answer_keeps_the_types_it_has(
         capabilities=[values],
         grant=Grant(
             serves(values.operations),
-            Values({"totals": Declared(totals, fixed_accept=True)}),
+            Values({"metrics.total": Declared(totals, fixed_accept=True)}),
         ),
         token=TOKEN,
         port=PORT,
@@ -166,11 +166,7 @@ async def test_a_studio_host_s_not_acceptable_answer_keeps_the_types_it_has(
             f"http://127.0.0.1:{PORT}/api/marimo/v1",
             TOKEN,
             transport=transport,
-            adapters=(
-                StudioAdapter(
-                    Values({"totals": Declared(replace(totals, accept=("text/csv",)))})
-                ),
-            ),
+            adapters=(StudioAdapter(),),
         ) as client,
     ):
         with pytest.raises(Rejected) as raised:

@@ -202,10 +202,9 @@ Every mode serves the same built page and selects a
 | --------------------------- | ----------- | -------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `marimo-studio open` / dock | `server`    | One marimo host on your machine                          | Live controls, live rebuilds on save, Lens dock                            |
 | `marimo-studio serve`       | `server`    | One private marimo host per reader on your server        | Live controls per reader, `edit` stripped, isolated folder copy            |
-| `marimo-studio view export` | `snapshot`  | Export time only (recorded through the same gateway)     | Controls switch between [recorded states](guide/recorded-states.md)        |
+| `marimo-studio view export` | `snapshot`  | Export time only (recorded under the same grant)         | Controls switch between [recorded states](guide/recorded-states.md)        |
 | `host = "browser"`          | `browser`   | Each reader's browser in [Pyodide](https://pyodide.org/) | Live controls and runs in a browser worker, notebook source sent to client |
 
-An export records through the same gateway and grant that a live page uses,
-so declared values, outputs, and error codes match between authoring and static
-delivery. [Studio API](reference/studio-api.md) documents every route and
-problem type.
+An export records under the grant a live page has, so declared values, outputs,
+and error codes match between authoring and static delivery.
+[Studio API](reference/studio-api.md) documents every route and problem type.

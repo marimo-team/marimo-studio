@@ -36,6 +36,17 @@ class ValueProblem(msgspec.Struct, frozen=True, omit_defaults=True):
 
 
 Problem: TypeAlias = protocol.Problem | protocol.UnknownProblem | ValueProblem
+_VALUE_FAILURES = frozenset(
+    {"not-acceptable", "nondeterministic", "too-large", "read-failed"}
+)
+
+
+def value_failure(code: str) -> str | None:
+    """The problem type Studio gives a value read that failed with
+    marimo-export's error `code`, or None for a failure marimo names."""
+    return f"urn:marimo-studio:problem:{code}" if code in _VALUE_FAILURES else None
+
+
 PROBLEM_JSON = "application/problem+json"
 
 

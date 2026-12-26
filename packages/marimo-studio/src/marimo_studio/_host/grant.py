@@ -52,10 +52,6 @@ notebook's Lens dock, which only `open` serves."""
 VIEW_OPERATIONS = VIEW_STREAMS.union(*GRANTED_BY.values(), DOCK)
 """Every operation a view's grant can hold."""
 
-READS = VIEW_STREAMS | {operations.VALUE_READ, operations.WIDGET_READ}
-"""The operations that change nothing: the streams, value reads, and widget
-state reads."""
-
 
 def parse_view_capabilities(value: object) -> tuple[ViewCapability, ...]:
     """Read a `capabilities` list, keeping its order.
@@ -101,16 +97,6 @@ class Grant:
     def within(self, operations: frozenset[str]) -> Grant:
         """This grant with only the operations `operations` lists."""
         return Grant(self.operations & operations, self.values)
-
-    def reading(self, names: Iterable[str]) -> Grant:
-        """This grant, also reading every selector of each variable `names`
-        lists, as an input driver reads a control."""
-        roots = frozenset(names)
-        if not roots:
-            return self
-        return Grant(
-            self.operations | {operations.VALUE_READ}, self.values.reading(roots)
-        )
 
     def allows(self, operation: str) -> bool:
         return operation in self.operations

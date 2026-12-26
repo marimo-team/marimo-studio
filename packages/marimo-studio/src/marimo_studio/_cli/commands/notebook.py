@@ -11,6 +11,7 @@ from marimo_studio._cli.diagnostics import json_option
 from marimo_studio._cli.help import ColoredGroup
 from marimo_studio._cli.options import (
     MarimoCommand,
+    attach_option,
     marimo_option,
     runtime_timeout_option,
     target_option,
@@ -21,7 +22,7 @@ from marimo_studio._composition import create_notebook_runner
 from marimo_studio._notebook.inspection import inspect_notebook_result
 from marimo_studio._notebook.records import CellSelector, InspectionContext
 from marimo_studio._notebook.runtime_inspection import inspect_runtime
-from marimo_studio._upstream.port import Launch
+from marimo_studio._upstream.port import Launch, NotebookRef
 from marimo_studio.errors import ConfigurationError
 
 
@@ -58,6 +59,7 @@ def notebook() -> None:
     help="Include selected cells or their complete upstream context.",
 )
 @runtime_timeout_option
+@attach_option
 @marimo_option
 @json_option
 def inspect(
@@ -69,6 +71,7 @@ def inspect(
     cell_selectors: tuple[str, ...],
     context: InspectionContext,
     runtime_timeout: float,
+    attach: NotebookRef | None,
     command: tuple[str, ...],
     json_output: bool,
     marimo_arguments: tuple[str, ...],
@@ -79,9 +82,12 @@ def inspect(
     variables it bound. Studio reads the results of a running marimo host that
     serves the notebook as they are. When its cells have not run in a live
     runtime, Studio runs them on a private copy of its folder. When no host
-    serves it, Studio runs them in place. Studio starts marimo with the
-    --marimo command, `marimo edit`, and the arguments after `--`.
+    serves it, Studio runs them in place on a host of its own. When several
+    running hosts serve it, --attach selects one. Studio starts marimo with
+    the --marimo command, `marimo edit`, and the arguments after `--`.
     """
+    if attach is not None and not runtime:
+        raise click.UsageError("--attach needs --runtime.")
     notebook_path = resolve_notebook(target)
     if not notebook_path.is_file():
         raise ConfigurationError(f"Notebook does not exist: {notebook_path}")
@@ -99,7 +105,10 @@ def inspect(
                 context=context,
                 limit=limit,
                 runtime_timeout=runtime_timeout,
-                run_notebook=create_notebook_runner(Launch(command, marimo_arguments)),
+                run_notebook=create_notebook_runner(
+                    Launch(command, marimo_arguments),
+                    reference=attach,
+                ),
             )
         )
     else:

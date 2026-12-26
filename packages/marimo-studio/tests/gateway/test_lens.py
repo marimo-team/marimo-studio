@@ -27,7 +27,6 @@ from marimo_studio._capabilities.lens.client import PROGRAM, ClientLens
 from marimo_studio._capabilities.lens.port import LensReader
 from marimo_studio._capabilities.lens.routes import routes as lens_routes
 from marimo_studio._capabilities.widgets.routes import routes as widget_routes
-from marimo_studio._delivery.asgi_client import client_for
 from marimo_studio._gateway.app import Gateway, ViewSite
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._host.capability import Capability
@@ -35,9 +34,8 @@ from marimo_studio._host.grant import Grant
 from marimo_studio._host.keys import new_key
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Credentials, Launch
-from marimo_studio._views.build import build_view_project_sync
-from marimo_studio._workspace.config import load_studio
 
+from ..asgi_client import client_for
 from ..capabilities.test_lens import cannot_import_marimo_lens, raised
 from ..capabilities.widgets_support import FakeWidgetChannel
 from ..cli.test_serve import notebook_with_controls
@@ -406,37 +404,6 @@ async def test_serve_neither_offers_nor_grants_the_lens_dock(
         operations, read = await lens_of(
             http, {"Origin": origin, "Sec-Fetch-Site": "same-origin"}
         )
-
-    assert "studio.widget.send" in operations
-    assert LENS not in operations
-    assert isinstance(problem_of(read), protocol.UnsupportedOperationProblem)
-
-
-async def test_an_export_neither_offers_nor_grants_the_lens_dock(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    notebook = notebook_with_controls(tmp_path)
-    studio = load_studio(notebook)
-    lease = build_view_project_sync(studio.view("controls"), profile="production")
-    try:
-        async with (
-            studio_starts_fakes(monkeypatch),
-            _composition._open_snapshot(
-                notebook,
-                studio,
-                "controls",
-                lease,
-                frozenset({"threshold"}),
-                1_000_000,
-                launch=Launch((sys.executable,)),
-            ) as snapshot,
-        ):
-            origin = str(snapshot.http.base_url).rstrip("/")
-            operations, read = await lens_of(
-                snapshot.http, {"Origin": origin, "Sec-Fetch-Site": "same-origin"}
-            )
-    finally:
-        lease.close()
 
     assert "studio.widget.send" in operations
     assert LENS not in operations

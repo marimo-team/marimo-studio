@@ -17,17 +17,21 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
-from typing import TypeAlias
-from urllib.parse import parse_qs, quote, urlsplit
+from typing import Literal, TypeAlias
+from urllib.parse import quote
 
 import anyio
-import httpx
-from marimo_export.host import HostClient, hosts_directory
+from marimo_export.host import hosts_directory
 
 from marimo_studio._artifacts.retention import ArtifactLease
-from marimo_studio._attach import Attachment, attach, attach_host, check_launch
+from marimo_studio._attach import (
+    Attachment,
+    attach,
+    attach_host,
+    attach_running,
+    check_launch,
+)
 from marimo_studio._delivery import workflow
-from marimo_studio._delivery.asgi_client import PageRequests, client_for
 from marimo_studio._delivery.export import ExportResult
 from marimo_studio._delivery.pages.assets import (
     browser_assets_path,
@@ -35,8 +39,8 @@ from marimo_studio._delivery.pages.assets import (
 )
 from marimo_studio._delivery.pages.browser import BrowserWheel
 from marimo_studio._delivery.progress import StaticExportProgress
-from marimo_studio._delivery.published import PublishedViews
-from marimo_studio._delivery.recording import RECORD_TIMEOUT, Snapshot
+from marimo_studio._delivery.published import PublishedViews, grant_for
+from marimo_studio._delivery.recording import FRESH, RECORD_TIMEOUT, Source
 from marimo_studio._gateway.app import Gateway, InBrowser, ViewSite
 from marimo_studio._gateway.auth import new_token
 from marimo_studio._gateway.files import Assets
@@ -49,10 +53,8 @@ from marimo_studio._gateway.serving import ServingGateway
 from marimo_studio._gateway.startup import Failed, OpenRun
 from marimo_studio._gateway.studio import Studio
 from marimo_studio._host import operations
-from marimo_studio._host.adapter import StudioAdapter
 from marimo_studio._host.capability import Receive, Scope, Send
-from marimo_studio._host.grant import READS, Grant
-from marimo_studio._host.keys import new_shared_key
+from marimo_studio._host.grant import Grant
 from marimo_studio._host.operations import API_BASE
 from marimo_studio._host.values import Values
 from marimo_studio._notebook.host_runner import HostNotebookRunner, Opened
@@ -110,8 +112,11 @@ class Assembly:
     serves the Studio shell, `studio` is the link that opens it, and `views`
     holds a link for each view on the view's own origin as the gateway
     started. `opened` is Studio's run of the notebook's cells, or None when
-    Studio runs none. `without_results` reports that the views read the
-    results of a notebook that has none and that Studio does not run.
+    Studio runs none. `lacking` says what the views miss when they read a
+    notebook Studio does not run: `results` when it has none, and `runtime`
+    when no cell ran in a live runtime, so pages show saved cell outputs while
+    values, renders, and controls cannot work.
+    `reference` names the notebook for `--attach`, and is None for a folder.
     `notebook` opens the marimo editor of a host Studio started, which shares
     the views' session, and is None for a host Studio attached to.
     `controls` reports whether the Studio API reads and sends widget state.
@@ -124,7 +129,8 @@ class Assembly:
     studio: str | None = None
     views: tuple[ViewLink, ...] = ()
     opened: OpenRun | None = None
-    without_results: bool = False
+    lacking: Literal["results", "runtime"] | None = None
+    reference: NotebookRef | None = None
     notebook: str | None = None
     controls: bool = False
 
@@ -193,6 +199,7 @@ async def compose_host(
             attach(
                 reference or notebook,
                 launch,
+                file=notebook,
                 views=None if views is None else views.rendered,
                 lens=True,
             )
@@ -208,7 +215,7 @@ async def compose_host(
             framed_by=None,
         )
         opened = None
-        without_results = False
+        lacking: Literal["results", "runtime"] | None = None
         if views is not None and attachment.notebook is not None:
             if attachment.started and views.browser is None:
                 opened = OpenRun(attachment.host, attachment.notebook)
@@ -217,7 +224,10 @@ async def compose_host(
                 tasks.start_soon(_open, opened, report or _to_stderr)
             elif views.browser is None:
                 snapshot = await attachment.host.notebook(attachment.notebook)
-                without_results = not snapshot.has_results
+                if not snapshot.has_results:
+                    lacking = "results"
+                elif not snapshot.has_live_results:
+                    lacking = "runtime"
         shell = served.shell
         yield Assembly(
             served.gateway,
@@ -227,7 +237,8 @@ async def compose_host(
             None if shell is None else shell.launch_link(),
             served.views,
             opened,
-            without_results,
+            lacking,
+            attachment.reference,
             attachment.editor,
             controls={operations.WIDGET_READ, operations.WIDGET_SEND}
             <= attachment.extended,
@@ -412,61 +423,53 @@ def _in_browser(notebook: Path) -> InBrowser | None:
 
 
 @asynccontextmanager
-async def _open_snapshot(
-    notebook: Path,
+async def _open_source(
     studio: StudioWorkspace,
     view: str,
     lease: ArtifactLease,
-    controls: frozenset[str],
-    member_bytes: int,
     *,
     launch: Launch,
-) -> AsyncGenerator[Snapshot]:
-    """Serve a view in process against a private notebook run for recording."""
-    async with AsyncExitStack() as stack:
-        view_socket = stack.enter_context(
-            await anyio.to_thread.run_sync(loopback_socket)
-        )
-        port = view_socket.getsockname()[1]
-        published = PublishedViews(studio, {view: lease})
-        attachment = await stack.enter_async_context(
-            attach(
-                notebook,
-                launch,
-                private=PrivateCopy(),
-                views=published,
-                value_bytes=member_bytes,
-            )
-        )
-        assert attachment.notebook is not None
-        site = ViewSite(
+    reference: NotebookRef | None,
+) -> AsyncGenerator[Source]:
+    """Open what an export of `view` records: the running notebook `reference`
+    names, as it is, or without one a private copy whose cells run first."""
+    notebook = studio.notebook
+    async with attach(
+        reference or notebook,
+        launch,
+        file=notebook,
+        private=PrivateCopy() if reference is None else None,
+        views=PublishedViews(studio, {view: lease}),
+    ) as attachment:
+        assert attachment.notebook is not None and attachment.client is not None
+        template = lease.artifact.template
+        if attachment.started:
+            outcome = await OpenRun(attachment.host, attachment.notebook).run()
+            if isinstance(outcome, Failed):
+                raise ExportError(_not_run(outcome))
+        else:
+            snapshot = await attachment.host.notebook(attachment.notebook)
+            if not snapshot.has_results:
+                raise ExportError("The running notebook has no results", hint=FRESH)
+            if (
+                template is not None
+                and template.renders
+                and not snapshot.has_live_results
+            ):
+                raise ExportError(
+                    f"The running notebook has no live runtime to render {view} from",
+                    hint=FRESH,
+                )
+        grant = grant_for(lease.artifact)
+        yield Source(
+            attachment.host,
+            attachment.client,
             attachment.notebook,
-            published,
-            browser_assets_path(),
-            exported=READS | {operations.WIDGET_SEND} if controls else READS,
-            controls=controls,
-            renders=attachment.renders,
+            grant,
+            attachment.surface(f"view:{view}", grant).decide,
+            attachment.renders,
+            attached=not attachment.started,
         )
-        gateway = _gateway(attachment, new_token(), port, site)
-        stack.push_async_callback(gateway.aclose)
-        outcome = await OpenRun(attachment.host, attachment.notebook).run()
-        if isinstance(outcome, Failed):
-            raise ExportError(_not_run(outcome))
-        origin = gateway.view(view, port)
-        async with client_for(origin, port=port) as (http, transport):
-            await _open_session(http, origin.launch_link())
-            session = "; ".join(
-                f"{cookie.name}={cookie.value}" for cookie in http.cookies.jar
-            )
-            surface = HostClient(
-                f"{origin.origin.url}/{quote(view, safe='')}{API_BASE}",
-                session,
-                key_factory=new_shared_key,
-                transport=PageRequests(transport, origin.origin.url, session),
-                adapters=(StudioAdapter(),),
-            )
-            async with surface:
-                yield Snapshot(surface, http, attachment.renders)
 
 
 async def export_view(
@@ -476,74 +479,95 @@ async def export_view(
     launch: Launch,
     *,
     force: bool,
+    reference: NotebookRef | None = None,
     progress: Callable[[StaticExportProgress], None] | None = None,
     record_timeout: float = RECORD_TIMEOUT,
 ) -> ExportResult:
-    """Build and export a static view of `notebook`."""
+    """Build and export a static view of `notebook`, from a private run of it
+    or from the running notebook `reference` names."""
     return await workflow.export_view(
         notebook,
         view,
         output,
         force=force,
-        open_snapshot=partial(_open_snapshot, launch=launch),
+        open_source=partial(_open_source, launch=launch, reference=reference),
+        attached=reference is not None,
         progress=progress,
         record_timeout=record_timeout,
     )
 
 
-def create_notebook_runner(launch: Launch) -> LiveNotebookRunner:
+def create_notebook_runner(
+    launch: Launch, *, reference: NotebookRef | None = None
+) -> LiveNotebookRunner:
     """The runner that reads a notebook's results on a marimo host.
 
     A running host's notebook whose cells ran in its live runtime is read as
-    it is, and Studio runs nothing there. Otherwise its cells run on a private
-    copy of its folder, since values are read from a live runtime. When no
-    host serves the notebook, `launch` starts one in place and its cells run
-    once.
+    it is, and Studio runs nothing there. `reference`, when given, names that
+    notebook, and one without such results is refused. Without `reference`,
+    the cells run once on a host `launch` starts: on a private copy of the
+    folder beside a running host, whose files are its own, and otherwise in
+    place, where the notebook's relative paths and project are. No client
+    discovers a host started here, so checks of one notebook never meet.
     """
 
     @asynccontextmanager
     async def connect(notebook: Path) -> AsyncGenerator[Opened]:
         async with AsyncExitStack() as stack:
-            attachment = await stack.enter_async_context(attach(notebook, launch))
-            assert attachment.notebook is not None
-            if not attachment.started:
-                snapshot = await attachment.host.notebook(attachment.notebook)
-                if not snapshot.has_live_results:
-                    attachment = await stack.enter_async_context(
-                        attach(notebook, launch, private=PrivateCopy())
+            running = await stack.enter_async_context(
+                attach_running(reference or notebook, launch, file=notebook)
+            )
+            if running is not None:
+                assert running.notebook is not None
+                snapshot = await running.host.notebook(running.notebook)
+                if snapshot.has_live_results:
+                    yield Opened(running.host, running.notebook, running.reader)
+                    return
+                if reference is not None:
+                    raise ConfigurationError(
+                        "No cell has run in the running notebook's live runtime. "
+                        "Run its cells in marimo, or leave out --attach to run "
+                        "them on a private copy."
                     )
-                    assert attachment.notebook is not None
+            hidden = await stack.enter_async_context(_undiscovered(launch))
+            # marimo ignores XDG_STATE_HOME on Windows, where a copy's path
+            # keeps other clients from finding the host by the notebook's file.
+            private = running is not None or os.name != "posix"
+            started = await stack.enter_async_context(
+                attach(notebook, hidden, private=PrivateCopy() if private else None)
+            )
+            assert started.notebook is not None
             yield Opened(
-                attachment.host,
-                attachment.notebook,
-                attachment.reader,
-                run=partial(_run, OpenRun(attachment.host, attachment.notebook))
-                if attachment.started
-                else None,
+                started.host,
+                started.notebook,
+                started.reader,
+                run=partial(_run, OpenRun(started.host, started.notebook)),
             )
 
     return HostNotebookRunner(connect)
+
+
+@asynccontextmanager
+async def _undiscovered(launch: Launch) -> AsyncGenerator[Launch]:
+    """`launch` for hosts whose records go to a private state directory, so
+    that clients that discover hosts never reach them."""
+    environment = os.environ if launch.environment is None else launch.environment
+    state, cancelled = await settle_ownership(
+        asyncio.to_thread(tempfile.mkdtemp, prefix="marimo-studio-state-")
+    )
+    try:
+        propagate_cancellation(cancelled)
+        yield replace(
+            launch, environment={**environment, "XDG_STATE_HOME": os.fsdecode(state)}
+        )
+    finally:
+        await _finish_cleanup(partial(shutil.rmtree, state, ignore_errors=True))
 
 
 async def _run(opened: OpenRun) -> None:
     outcome = await opened.run()
     if isinstance(outcome, Failed):
         raise ProtocolError(_not_run(outcome))
-
-
-async def _open_session(http: httpx.AsyncClient, link: str) -> None:
-    """Redeem a launch link as its launch page does, so `http` holds the
-    view session."""
-    parts = urlsplit(link)
-    key = parse_qs(parts.fragment)["key"][0]
-    origin = f"{parts.scheme}://{parts.netloc}"
-    response = await http.post(
-        f"{parts.path}?{parts.query}",
-        json={"key": key},
-        headers={"Origin": origin, "Sec-Fetch-Site": "same-origin"},
-    )
-    if response.status_code != 204:
-        raise ExportError(f"Studio could not open the view: {response.status_code}")
 
 
 def _gateway(
@@ -626,7 +650,6 @@ async def compose_readers(
     browser assets are older than its sources, and the build's error when a
     view fails to build.
     """
-    environment = os.environ if launch.environment is None else launch.environment
     private = PrivateCopy(copy_limit, share_cache=False)
     wildcard = host in {"0.0.0.0", "::", ""}
     if origin is None and wildcard:
@@ -657,7 +680,7 @@ async def compose_readers(
                 ),
                 discard=lambda built: built.close(),
             )
-            stack.push_async_callback(_finish_reader_cleanup, lease.close)
+            stack.push_async_callback(_finish_cleanup, lease.close)
             leases[name] = lease
         views = PublishedViews(studio, leases)
         listener, cancelled = await settle_ownership(
@@ -669,27 +692,13 @@ async def compose_readers(
         authority = f"[{host}]" if ":" in host else host
         listening = None if wildcard else f"{authority}:{bound}"
         public = Public.of(origin or f"http://{listening}", listening)
-        # Reader hosts publish their records in a private state directory,
-        # so local clients that discover hosts never reach a reader's copy.
-        state, cancelled = await settle_ownership(
-            asyncio.to_thread(tempfile.mkdtemp, prefix="marimo-studio-reader-state-")
-        )
-        stack.push_async_callback(
-            _finish_reader_cleanup, partial(shutil.rmtree, state, ignore_errors=True)
-        )
-        propagate_cancellation(cancelled)
+        hidden = await stack.enter_async_context(_undiscovered(launch))
         readers = await stack.enter_async_context(
             ProcessPerReader(
                 partial(
                     _reader_upstream,
                     notebook,
-                    replace(
-                        launch,
-                        environment={
-                            **environment,
-                            "XDG_STATE_HOME": os.fsdecode(state),
-                        },
-                    ),
+                    hidden,
                     private,
                     views=views,
                     report=report or _to_stderr,
@@ -742,7 +751,7 @@ async def _reader_upstream(
         tasks.cancel_scope.cancel()
 
 
-async def _finish_reader_cleanup(cleanup: Callable[[], None]) -> None:
+async def _finish_cleanup(cleanup: Callable[[], None]) -> None:
     _, cancelled = await settle_ownership(asyncio.to_thread(cleanup))
     propagate_cancellation(cancelled)
 

@@ -14,7 +14,8 @@ from marimo_studio._host.grant import Grant
 from marimo_studio._protocol import browser
 from marimo_studio._upstream.port import Launch
 from marimo_studio._workspace.project_manifest import encode_view_manifest
-from marimo_studio.errors import BrowserConfigurationTooLargeError
+from marimo_studio.authoring import open_workspace
+from marimo_studio.errors import BrowserConfigurationTooLargeError, ExportError
 
 from ..helpers import empty_notebook_source
 
@@ -159,3 +160,16 @@ def test_a_configuration_above_its_limit_is_refused(notebook: Path) -> None:
         )
 
     assert raised.value.code == "browser-configuration-too-large"
+
+
+@pytest.mark.anyio
+async def test_a_browser_export_refuses_a_running_notebook(
+    notebook: Path, tmp_path: Path
+) -> None:
+    view = open_workspace(notebook).view("report")
+
+    with pytest.raises(ExportError, match='sets host = "browser"') as raised:
+        await view.export(tmp_path / "site", attach="host/notebook")
+
+    assert "Export without --attach" in raised.value.public_hint
+    assert not (tmp_path / "site").exists()

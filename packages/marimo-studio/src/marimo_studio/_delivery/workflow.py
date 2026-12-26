@@ -36,8 +36,9 @@ from marimo_studio._delivery.progress import (
 )
 from marimo_studio._delivery.published import grant_for
 from marimo_studio._delivery.recording import (
+    FRESH,
     RECORD_TIMEOUT,
-    Snapshot,
+    Source,
     cells_of,
     reads_of,
     record_view,
@@ -49,10 +50,10 @@ from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio.errors import ExportError
 
-OpenSnapshot: TypeAlias = Callable[
-    [Path, StudioWorkspace, str, ArtifactLease, frozenset[str], int],
-    AbstractAsyncContextManager[Snapshot],
+OpenSource: TypeAlias = Callable[
+    [StudioWorkspace, str, ArtifactLease], AbstractAsyncContextManager[Source]
 ]
+"""Open the notebook a view's recording reads, from the view's publication."""
 
 
 async def export_view(
@@ -61,7 +62,8 @@ async def export_view(
     output: Path,
     *,
     force: bool,
-    open_snapshot: OpenSnapshot,
+    open_source: OpenSource,
+    attached: bool = False,
     progress: Callable[[StaticExportProgress], None] | None = None,
     record_timeout: float = RECORD_TIMEOUT,
 ) -> ExportResult:
@@ -70,14 +72,14 @@ async def export_view(
     Builds the view's production publication when it has none that is
     current. A notebook whose host is `browser` runs in the page: the folder
     holds its source and the view's grant, and nothing runs at export.
-    A snapshot export runs the notebook in a private host and records the
-    view's reads through the gateway. The export records the initial state
-    and each state in the view's `states.yaml`, each within `record_timeout`
-    seconds.
-    The `snapshot` host serves requests from that recording. Raises `ExportError` for a
-    destination `destination` refuses, a view whose hosts read values the
-    export cannot list, a run that fails, a recording that fails or takes
-    longer, `StatesError` for states the notebook refuses,
+    A snapshot export records the notebook `open_source` opens: its state and
+    each state in the view's `states.yaml`, each within `record_timeout`
+    seconds. The `snapshot` host serves requests from that recording. An
+    `attached` notebook was already running, and is recorded in the state it
+    has. Raises `ExportError` for a destination `destination` refuses, a view
+    whose hosts read values the export cannot list, a run that fails, a
+    recording that fails or takes longer, and an attached notebook whose view
+    runs in the browser or whose plan sets controls,
     `BrowserConfigurationTooLargeError` for a `browser` configuration above
     its limit, and `ProtocolError` when a source checkout's browser assets
     are older than its sources.
@@ -86,6 +88,13 @@ async def export_view(
     await anyio.to_thread.run_sync(validate_browser_sources)
     studio = await anyio.to_thread.run_sync(load_studio, notebook)
     host: StaticHost = "browser" if studio.default_host == "browser" else "snapshot"
+
+    if attached and host == "browser":
+        raise ExportError(
+            f'{notebook.name} sets host = "browser", so its page runs the saved '
+            "notebook and shows no running one's results",
+            hint="Export without --attach.",
+        )
 
     def step(kind: StaticExportStepKind, message: str | None = None) -> None:
         report(
@@ -144,20 +153,24 @@ async def export_view(
         plan = (
             await anyio.to_thread.run_sync(load_plan, project.root) or RecordingPlan()
         )
-        controls = frozenset(
-            name
-            for state in (() if plan.states is None else plan.states.states.values())
-            for name in state
+        if attached and plan.states is not None and any(plan.states.states.values()):
+            raise ExportError(
+                f"{view} records states that set controls, which would move the "
+                "controls of the running notebook",
+                hint=FRESH,
+            )
+        step(
+            "record_started",
+            "Reading the running notebook"
+            if attached
+            else "Running the notebook's cells",
         )
-        step("record_started", "Running the notebook's cells")
         staging = recording_directory(target.path)
         await anyio.to_thread.run_sync(
             partial(staging.parent.mkdir, parents=True, exist_ok=True)
         )
         try:
-            async with open_snapshot(
-                notebook, studio, view, lease, controls, plan.limits.member_bytes
-            ) as snapshot:
+            async with open_source(studio, view, lease) as source:
                 # Each recorded state moves the deadline, so the limit
                 # bounds one state, however many states the plan declares.
                 deadline = anyio.CancelScope()
@@ -179,8 +192,7 @@ async def export_view(
                 deadline.deadline = anyio.current_time() + record_timeout
                 with deadline:
                     recorded = await record_view(
-                        snapshot.host,
-                        snapshot.http,
+                        source,
                         view,
                         staging,
                         reads=reads,
@@ -189,7 +201,6 @@ async def export_view(
                         renders=()
                         if artifact.template is None
                         else artifact.template.renders,
-                        rendering=snapshot.renders,
                         progress=recorded_state,
                     )
                 if recorded is None:

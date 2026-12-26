@@ -49,9 +49,9 @@ stopped after `--idle-timeout` seconds with no page open. `serve` removes
 ## Exporting recorded states (`view export` with `host = "server"`)
 
 `marimo-studio view export` starts a private marimo host on a folder copy, runs
-the notebook, and records what the page reads through the same gateway and
-grant a live page uses. The output folder holds `recording.json`, per-state
-JSON documents, and content-addressed media under `media/<sha256>`, written by
+the notebook, and records what the page reads under the grant a live page has.
+The output folder holds `recording.json`, per-state JSON documents, and
+content-addressed media under `media/<sha256>`, written by
 [marimo-export](https://marimo-team.github.io/marimo-export/).
 
 Opened over HTTPS or `localhost`, the `snapshot` result host verifies every

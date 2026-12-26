@@ -4,8 +4,7 @@ httpx's `ASGITransport` returns a response only once the application has
 finished, so it cannot carry an event stream. `StreamingASGI` runs each
 request in a task group its owner holds, returns as soon as the application
 starts its response, and tells the application the client disconnected when
-the response is closed. `PageRequests` lets a marimo-export `HostClient`
-reach a view's origin over it with the view's session.
+the response is closed.
 """
 
 from __future__ import annotations
@@ -129,29 +128,3 @@ async def client_for(
         tasks.cancel_scope.cancel()
     if failure is not None:
         raise failure
-
-
-class PageRequests(httpx.AsyncBaseTransport):
-    """Send a host client's requests through `transport` as a page of
-    `origin` that holds the view session `cookie` sends them: with the
-    session cookie in place of the client's bearer token, from the origin's
-    own pages.
-
-    The transport stays open after the client closes, for its owner."""
-
-    def __init__(
-        self, transport: httpx.AsyncBaseTransport, origin: str, cookie: str
-    ) -> None:
-        self._transport = transport
-        self._origin = origin
-        self._cookie = cookie
-
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        request.headers.pop("authorization", None)
-        request.headers["cookie"] = self._cookie
-        request.headers["origin"] = self._origin
-        request.headers["sec-fetch-site"] = "same-origin"
-        return await self._transport.handle_async_request(request)
-
-    async def aclose(self) -> None:
-        return None

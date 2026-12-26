@@ -17,7 +17,6 @@ import pytest
 
 from marimo_studio._artifacts.retention import ArtifactLease
 from marimo_studio._capabilities.widgets.routes import routes
-from marimo_studio._delivery.asgi_client import client_for
 from marimo_studio._gateway.app import Gateway, ViewSite
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._host.capability import Capability
@@ -28,6 +27,7 @@ from marimo_studio._upstream.port import Credentials, Frame, FrameReader
 from marimo_studio._views.build import publish_view
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
+from ..asgi_client import client_for
 from ..capabilities.widgets_support import FakeWidgetChannel, model_body
 from ..helpers import load_standalone_project
 from ..upstream.support import STABLE_OPERATIONS, FakeHost, until_ready

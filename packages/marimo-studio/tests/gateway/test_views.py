@@ -27,7 +27,6 @@ import pytest
 from marimo_studio._artifacts.paths import artifact_root
 from marimo_studio._artifacts.repository import read_build_state
 from marimo_studio._artifacts.retention import ArtifactLease
-from marimo_studio._delivery.asgi_client import client_for
 from marimo_studio._delivery.pages.browser import BrowserWheel
 from marimo_studio._delivery.published import grant_for
 from marimo_studio._gateway.app import Gateway, InBrowser, LoopbackView, ViewSite
@@ -41,6 +40,7 @@ from marimo_studio._views.build import publish_view
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 from marimo_studio._workspace_api.port import Unpublished
 
+from ..asgi_client import client_for
 from ..helpers import load_standalone_project
 from ..upstream.support import STABLE_OPERATIONS, FakeHost
 from ..workspace_api.fakes import StaticViews

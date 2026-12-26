@@ -20,7 +20,6 @@ import msgspec
 import pytest
 
 from marimo_studio._artifacts.retention import ArtifactLease
-from marimo_studio._delivery.asgi_client import client_for
 from marimo_studio._gateway.app import Gateway, LoopbackView, ViewSite
 from marimo_studio._gateway.files import Assets
 from marimo_studio._gateway.protocol.grants import serves
@@ -28,6 +27,7 @@ from marimo_studio._gateway.studio import Studio
 from marimo_studio._host.grant import Grant
 from marimo_studio._protocol import protocol
 
+from ..asgi_client import client_for
 from ..upstream.support import FakeHost
 from ..workspace_api.fakes import StaticViews, StaticWorkspace
 from .asgi_support import redeem

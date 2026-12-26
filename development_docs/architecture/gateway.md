@@ -41,7 +41,7 @@ host surface with no views at all.
 A notebook file gets every origin. A directory target gets only the host
 surface. `serve` and export use other applications over the same pieces:
 `ServingGateway` in `serving.py`, which serves every view on one public
-origin, and one `LoopbackView` with no listener, described in
+origin, and `Surface.decide` for the frames an export records, described in
 [Reader serving](serving.md) and [Export](export.md).
 
 `origin.py` checks every browser request: a loopback client, a `Host` header
@@ -205,7 +205,8 @@ conformance suite and `@marimo-team/client` find the gateway through it.
 until it is ready, and runs every cell once with shared request keys, so every
 view sees the run. `compose_host` runs it on a host Studio started. On a host
 that was already running, the views show the results the notebook has, and
-`Assembly.without_results` tells the CLI to warn when it has none.
+`Assembly.lacking` tells the CLI to warn when it has none, or none in a live
+runtime.
 
 Inside marimo's editor, the author starts the runtime and runs the cells, and
 `compose_attached` runs nothing. A page's hosts stay `missing` until their

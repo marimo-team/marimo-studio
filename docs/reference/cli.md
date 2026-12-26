@@ -76,13 +76,19 @@ Studio attaches to a running [marimo host](glossary.md#marimo-host) serving
 On a host it started, Studio runs every cell once. On a host that was already
 running, views show the results the notebook has, and you run it in marimo.
 When that notebook has no results, `open` prints a warning
-(`notebook-without-results` on stderr with `--json`).
+(`notebook-without-results` on stderr with `--json`). When its runtime has ended,
+pages show its saved cell outputs while values, renders, and controls cannot
+work, and `open` warns with `notebook-without-runtime`.
 
 When several running hosts serve `NOTEBOOK`, `open` exits with
 `configuration-error` and lists an `--attach HOST_ID/NOTEBOOK_ID` for each.
 `HOST_ID` is the name of the host's discovery record without `.json`, and
 `NOTEBOOK_ID` is the ID that host gives the notebook. Studio's own host API is
 passed over unless `--attach` names it.
+
+`--attach` is refused when the host lists that notebook at another file of this
+machine. A path this machine does not have, such as one inside a container, is
+accepted.
 
 Studio opens loopback ports chosen by the operating system:
 
@@ -112,6 +118,7 @@ marimo-studio open analysis.py --marimo "uv run --no-project --with marimo==0.26
 Open Studio at http://127.0.0.1:54197/open#key=...
   view dashboard http://127.0.0.1:54198/_studio/open?view=dashboard#key=...
   notebook http://127.0.0.1:54195/?access_token=...
+  attach 3f0d7a52-61c8-4b0e-9d6e-2c1f5a7b9e44 nb-tzrx0a93kr9ctcpb
 Serving the Studio API at http://127.0.0.1:54196/api/marimo/v1
   record /home/you/.local/state/marimo/hosts-v1/9c6f6591-2568-4f7c-bd84-edb06d05aee6.json
 Press Ctrl+C to stop.
@@ -123,11 +130,15 @@ session with every view and matching the shell's Notebook pane. It is omitted
 from human output and `null` in JSON when Studio attached to an existing marimo
 host.
 
+The `attach` line holds what `--attach` takes for this notebook, for example in
+[`view export`](#view-export). It is `null` in JSON for a directory.
+
 With `--json`:
 
 ```json
 {
   "api": "http://127.0.0.1:54196/api/marimo/v1",
+  "attach": "3f0d7a52-61c8-4b0e-9d6e-2c1f5a7b9e44/nb-tzrx0a93kr9ctcpb",
   "notebook": "http://127.0.0.1:54195/?access_token=...",
   "origins": { "studio": "http://127.0.0.1:54197" },
   "record": "/home/you/.local/state/marimo/hosts-v1/9c6f6591-2568-4f7c-bd84-edb06d05aee6.json",
@@ -274,21 +285,24 @@ marimo-studio validate [OPTIONS] [VIEW] [-- MARIMO_ARGS]...
 
 Validates every configured view of the target notebook, or only `VIEW`.
 
-| Argument / Option         | Type / Default            | Behavior                                                            |
-| ------------------------- | ------------------------- | ------------------------------------------------------------------- |
-| `VIEW`                    | Optional view name        | Restrict validation to one view                                     |
-| `--target PATH`           | Auto-discovered           | Notebook, project directory, or `pyproject.toml`                    |
-| `--level static\|runtime` | `static`                  | Check saved source, or also check every host against a notebook run |
-| `--runtime-timeout FLOAT` | `60.0` (`0 < x <= 300.0`) | Seconds the notebook run and its value reads may take               |
-| `--marimo TEXT`           | `marimo`                  | Command that starts marimo for `--level runtime`                    |
-| `--json`                  | Flag                      | Writes the validation report to stdout and issues to stderr         |
+| Argument / Option              | Type / Default            | Behavior                                                            |
+| ------------------------------ | ------------------------- | ------------------------------------------------------------------- |
+| `VIEW`                         | Optional view name        | Restrict validation to one view                                     |
+| `--target PATH`                | Auto-discovered           | Notebook, project directory, or `pyproject.toml`                    |
+| `--level static\|runtime`      | `static`                  | Check saved source, or also check every host against a notebook run |
+| `--runtime-timeout FLOAT`      | `60.0` (`0 < x <= 300.0`) | Seconds the notebook run and its value reads may take               |
+| `--attach HOST_ID/NOTEBOOK_ID` | Optional                  | Check the results of this running notebook. Needs `--level runtime` |
+| `--marimo TEXT`                | `marimo`                  | Command that starts marimo for `--level runtime`                    |
+| `--json`                       | Flag                      | Writes the validation report to stdout and issues to stderr         |
 
 The `static` level parses the notebook and checks every host target against
 saved cells. The `runtime` level checks the results of a running marimo host
 serving the notebook as they are. When its cells have not run in a live runtime,
 Studio runs them on a private copy of the notebook's folder. When no host serves
 the notebook, Studio starts one in place with `--marimo` and runs every cell
-once. `validate` exits with status 0 when all checks pass, and status 1 when any
+once. Other commands never attach to that host, so checks can run beside each
+other. When several running hosts serve the notebook, pass one with `--attach`. A
+notebook that `--attach` names must have run in its live runtime. `validate` exits with status 0 when all checks pass, and status 1 when any
 check fails.
 
 **Example:**
@@ -360,6 +374,7 @@ otherwise. With `--json`, each cell carries the same answer as
 | `--limit INTEGER`              | `>= 1`                    | Return at most this many cells                                     |
 | `--runtime`                    | Flag                      | Add latest execution status and bound variables from a marimo host |
 | `--runtime-timeout FLOAT`      | `60.0` (`0 < x <= 300.0`) | Seconds the runtime inspection may take                            |
+| `--attach HOST_ID/NOTEBOOK_ID` | Optional                  | Read the results of this running notebook. Needs `--runtime`       |
 | `--marimo TEXT`                | `marimo`                  | Command that starts marimo when `--runtime` needs a host           |
 | `--json`                       | Flag                      | Writes the `InspectionResult` document to stdout                   |
 
@@ -660,21 +675,25 @@ Builds `VIEW` for `production` and writes a folder of static files to
 `DIRECTORY`. [Export a view](../guide/export.md) covers `snapshot` and
 `browser` exports.
 
-| Argument / Option          | Type / Default  | Behavior                                                                |
-| -------------------------- | --------------- | ----------------------------------------------------------------------- |
-| `VIEW`                     | Required        | View to export                                                          |
-| `-o`, `--output DIRECTORY` | Required        | Destination directory. Must be empty unless `--force` is set            |
-| `--force`                  | Flag            | Replace an existing non-empty output directory once the export succeeds |
-| `--record-timeout SECONDS` | `30.0` (`> 0`)  | Fail when recording one state exceeds this duration                     |
-| `--marimo TEXT`            | `marimo`        | Command that starts marimo for recording                                |
-| `--target PATH`            | Auto-discovered | Notebook, project directory, or `pyproject.toml`                        |
-| `--json`                   | Flag            | Writes the export summary to stdout and progress events to stderr       |
+| Argument / Option              | Type / Default  | Behavior                                                                |
+| ------------------------------ | --------------- | ----------------------------------------------------------------------- |
+| `VIEW`                         | Required        | View to export                                                          |
+| `-o`, `--output DIRECTORY`     | Required        | Destination directory. Must be empty unless `--force` is set            |
+| `--force`                      | Flag            | Replace an existing non-empty output directory once the export succeeds |
+| `--record-timeout SECONDS`     | `30.0` (`> 0`)  | Fail when recording one state exceeds this duration                     |
+| `--attach HOST_ID/NOTEBOOK_ID` | Optional        | Record the state this running notebook has, and run none of its cells   |
+| `--marimo TEXT`                | `marimo`        | Command that starts marimo for recording                                |
+| `--target PATH`                | Auto-discovered | Notebook, project directory, or `pyproject.toml`                        |
+| `--json`                       | Flag            | Writes the export summary to stdout and progress events to stderr       |
 
 For a `snapshot` export, Studio starts a private marimo host on a copy of the
 notebook's folder, runs the cells, records the values and cell outputs the
 view's hosts show (plus every state in `states.yaml`), and writes a
-marimo-export recording beside the built page. Open exported folders over HTTPS
-or `localhost` so Web Crypto can verify recorded file digests.
+marimo-export recording beside the built page. With `--attach`, it records a
+running notebook instead, as [Record a running
+notebook](../guide/export.md#record-a-running-notebook) describes. Open
+exported folders over HTTPS or `localhost` so Web Crypto can verify recorded
+file digests.
 
 **Example:**
 

@@ -19,6 +19,7 @@ from marimo_studio._cli.diagnostics import (
 from marimo_studio._cli.environment import provider_bootstrap_required
 from marimo_studio._cli.options import (
     MarimoCommand,
+    attach_option,
     marimo_option,
     runtime_timeout_option,
     target_option,
@@ -30,7 +31,7 @@ from marimo_studio._cli.targets import (
     resolve_notebook,
 )
 from marimo_studio._composition import create_notebook_runner
-from marimo_studio._upstream.port import Launch
+from marimo_studio._upstream.port import Launch, NotebookRef
 from marimo_studio._views.validation.notebook import validate_notebook
 from marimo_studio._views.validation.records import ValidationLevel
 
@@ -46,6 +47,7 @@ from marimo_studio._views.validation.records import ValidationLevel
     help="Check saved source, or also the projections against a notebook run.",
 )
 @runtime_timeout_option
+@attach_option
 @marimo_option
 @json_option
 def validate(
@@ -53,6 +55,7 @@ def validate(
     target: Path | None,
     level: str,
     runtime_timeout: float,
+    attach: NotebookRef | None,
     command: tuple[str, ...],
     json_output: bool,
     marimo_arguments: tuple[str, ...],
@@ -62,15 +65,18 @@ def validate(
     The runtime level checks the results of a running marimo host that serves
     the notebook as they are. When its cells have not run in a live runtime,
     Studio runs them on a private copy of its folder. When no host serves it,
-    Studio runs them in place. Studio starts marimo with the --marimo command,
-    `marimo edit`, and the arguments after `--`. Notebook code runs with the
-    current user's filesystem, environment, and network authority.
+    Studio runs them in place on a host of its own. When several running hosts
+    serve it, --attach selects one. Studio starts marimo with the --marimo
+    command, `marimo edit`, and the arguments after `--`. Notebook code runs
+    with the current user's filesystem, environment, and network authority.
 
     When needed, Studio reruns the command through uv with requirements derived
     from the target's saved views and Python metadata. uv may resolve and install
     packages before provider code loads. Reviewed provider code then runs with
     the current user's filesystem, environment, and network authority.
     """
+    if attach is not None and level != "runtime":
+        raise click.UsageError("--attach needs --level runtime.")
     notebook = resolve_notebook(target)
     environment = resolve_environment_target(target, notebook)
     if provider_bootstrap_required(environment):
@@ -84,7 +90,10 @@ def validate(
                 view=view_name,
                 runtime_timeout=runtime_timeout,
                 run_notebook=(
-                    create_notebook_runner(Launch(command, marimo_arguments))
+                    create_notebook_runner(
+                        Launch(command, marimo_arguments),
+                        reference=attach,
+                    )
                     if level == "runtime"
                     else None
                 ),

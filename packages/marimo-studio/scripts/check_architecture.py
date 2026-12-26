@@ -225,12 +225,7 @@ PORT_DEPENDENCIES = (PROTOCOL, HOST)
 OWNED_LIBRARIES = {
     "starlette": (GATEWAY, MARIMO_SERVER),
     "uvicorn": (SERVING,),
-    "httpx": (
-        COMPOSITION,
-        f"{UPSTREAM}.marimo",
-        f"{DELIVERY}.asgi_client",
-        f"{DELIVERY}.recording",
-    ),
+    "httpx": (f"{UPSTREAM}.marimo", f"{DELIVERY}.view_host"),
     "marimo_export.host": (
         *COMPOSITION_ROOTS,
         f"{HOST}.adapter",
@@ -241,6 +236,7 @@ OWNED_LIBRARIES = {
         f"{CAPABILITIES}.values.client",
         f"{CAPABILITIES}.widgets.client",
         f"{DELIVERY}.recording",
+        f"{DELIVERY}.view_host",
     ),
 }
 READ_PROGRAM = "marimo_export.host.program"

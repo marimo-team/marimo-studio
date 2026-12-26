@@ -59,7 +59,7 @@ initial values. Controls show their recorded values and stay disabled, and
 `view.toml` to record multiple control combinations so readers can switch
 between them ([Record states for an export](recorded-states.md)).
 
-Studio records through the same server path that serves live pages, so each
+Studio records under the grant a live page has, so each
 [declared value](values.md) keeps its name, media type, transform hash, and
 rules, producing the same results and error codes live and exported. The export
 folder is a standard
@@ -80,11 +80,11 @@ Recording constraints:
 - **Declared reads only.** Views containing a `data-marimo-allow="*"` host fail
   export with `export-error`. Only outputs of cells placed by `<marimo-cell>`
   hosts are recorded.
-- **Per-state problems.** An unbound variable emits a `value-missing` warning.
-  A missing pointer, unacceptable media type, or oversized value records as
-  `404`, `406`, or `413` and emits `value-unavailable`. A nondeterministic
-  transform, load error, or raised exception fails the export with
-  `export-error`.
+- **Per-state problems.** An unbound variable emits a `value-missing` warning,
+  for a page host and for a value a PDF reads. A missing pointer, unacceptable
+  media type, or oversized value records as `404`, `406`, or `413` and emits
+  `value-unavailable`. A nondeterministic transform, load error, or raised
+  exception fails the export with `export-error`.
 - **Timeout.** `--record-timeout` bounds each recorded state (30 seconds by
   default).
 - **Cell cache.** The private copy shares the notebook's `__marimo__/cache`.
@@ -95,6 +95,35 @@ Recording constraints:
 
 See [Studio API](../reference/studio-api.md#exported-view-recordings) for the
 recording extension layout.
+
+## Record a running notebook
+
+Pass `--attach` to record the state a notebook has in a marimo that is already
+running:
+
+```console
+marimo-studio view export dashboard --target analysis.py --output dist/dashboard \
+  --attach HOST_ID/NOTEBOOK_ID
+```
+
+`marimo-studio open analysis.py` prints `HOST_ID/NOTEBOOK_ID` on its `attach`
+line. Studio runs none of the notebook's cells and changes none of its controls.
+The view and `states.yaml` come from the files beside `--target`, which must be
+the file that notebook runs from.
+
+The export fails with `export-error` when it cannot record the notebook as it
+is:
+
+- a cell the page shows has not run, or a run is in progress
+- a cell or value the page shows, or a PDF reads, comes from an outdated result
+- the page reads values or renders a PDF, and the notebook's runtime has ended
+- `states.yaml` sets controls, which would move the controls in the author's
+  editor
+- an output refers to a `public/` or `@file/` file, which marimo serves only
+  with its editor's token
+
+Leave out `--attach` to run the notebook fresh. A running marimo also gives
+Studio no widget state, so a control shows the value its cell created it with.
 
 ## The notebook in the browser
 
@@ -160,6 +189,8 @@ async def main() -> None:
 
 asyncio.run(main())
 ```
+
+Pass `attach="HOST_ID/NOTEBOOK_ID"` to record a running notebook.
 
 See [Python API](../reference/python-api.md) for `ExportResult` and progress
 callbacks.

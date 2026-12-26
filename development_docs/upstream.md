@@ -30,12 +30,10 @@ drivers. `MarimoAdapter` binds only on a host whose runtime reports a
 `MarimoHost.from_record` passes the record's name to its client.
 
 `StudioValueReader` sends no code: `studio.value.read` takes a value name.
-It declares no transform languages and the `pointer` feature, and reads a
-read without a transform by the selector its variable and pointer spell. An
-export passes `StudioAdapter` the view's declared values and rules, and the
-reader then asks for each declared read by its name and declares the
-languages of those sources, since the view's origin runs them. `ClientWidgets`
-chooses between the two widget channels by the same grants. The scratch
+It declares no transform languages and the `pointer` feature, and reads by the
+selector its variable and pointer spell. `ClientWidgets` chooses between the
+two widget channels by the same grants. An export resolves the same drivers
+and narrows them to the view's grant in `_delivery/view_host.py`. The scratch
 runs carry request keys from Studio's `new_key`, so the relay drops their
 events. When marimo serves one of these features, a driver over its
 operation replaces the native one and Studio changes nothing below its

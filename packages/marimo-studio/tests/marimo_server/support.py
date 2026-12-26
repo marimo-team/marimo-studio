@@ -35,12 +35,13 @@ from starlette.routing import Route
 
 import marimo_studio._marimo_server.compose as compose_module
 from marimo_studio._composition import Attached
-from marimo_studio._delivery.asgi_client import client_for
 from marimo_studio._gateway.files import Assets
 from marimo_studio._marimo_server.dock import Dock
 from marimo_studio._marimo_server.extension import lifespan, middleware
 from marimo_studio._marimo_server.runtime import EditorStudio
 from marimo_studio._marimo_server.server import Editor
+
+from ..asgi_client import client_for
 
 PORT = 2718
 DOCUMENT = (

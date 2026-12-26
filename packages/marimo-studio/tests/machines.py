@@ -53,13 +53,19 @@ async def _settled() -> None:
 
     `anyio.wait_all_tasks_blocked` sleeps a tenth of a second whenever a
     task can still run, which a state machine pays at every step. This
-    yields instead, and reads the same private asyncio field it does."""
+    yields instead, and reads the same private asyncio field it does.
+
+    A task group hears that a task ended from a callback one pass of the loop
+    later, when every task left may already wait. So the tasks must wait on
+    two passes in a row."""
     current = asyncio.current_task()
-    while True:
-        for task in asyncio.all_tasks():
-            waiter = getattr(task, "_fut_waiter", None)
-            if task is not current and (waiter is None or waiter.done()):
-                await asyncio.sleep(0)
-                break
-        else:
-            return
+    waiting = 0
+    while waiting < 2:
+        await asyncio.sleep(0)
+        waiters = [
+            getattr(task, "_fut_waiter", None)
+            for task in asyncio.all_tasks()
+            if task is not current
+        ]
+        blocked = all(waiter is not None and not waiter.done() for waiter in waiters)
+        waiting = waiting + 1 if blocked else 0

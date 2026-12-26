@@ -148,7 +148,9 @@ Informational diagnostics: `next-command` suggests a follow-up command,
 output.
 
 `open` warns with `notebook-without-results` when it attached to a running
-notebook whose cells have not run. Run the notebook in marimo.
+notebook whose cells have not run, and with `notebook-without-runtime` when they
+have not run in a live runtime, so pages show saved cell outputs alone. Run the
+notebook in marimo.
 
 ## Validation codes
 

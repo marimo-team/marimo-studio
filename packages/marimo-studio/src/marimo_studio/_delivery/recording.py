@@ -1,9 +1,8 @@
-"""Record one view with marimo-export's recorder, through the view's surface.
+"""Record one view with marimo-export's recorder, as a client of its host.
 
-`record_view` hands marimo-export's `record` a `HostClient` on the view's
-own origin, holding the view's session, so every answer the recording keeps
-passed the view's grant, the relay, the value reader, and the media store as
-the page's own requests do. The recording keeps:
+`record_view` points marimo-export's `record` at the attached host through
+`_delivery.view_host`, which applies the view's grant to every frame and to
+the widget state the recording keeps. The recording keeps:
 
 - each value the view declares, `reads_of`, as a named read under the
   value's name, read with the view's rules as the session's rules: the
@@ -12,8 +11,8 @@ the page's own requests do. The recording keeps:
 - the outputs of the cells the page's cell hosts show, `cells_of`, and the
   structure of every cell
 - the widget state, when the view's grant reads it
-- each state of the view's recording plan, by setting its controls through
-  `studio.widget.send` as a page does
+- each state of the view's recording plan, by setting its controls when the
+  view's grant sends to them
 - the record of each render the view declares, once it rendered a state,
   under the extension `RENDERS`
 
@@ -22,16 +21,12 @@ name the page reads. A recorded state omits a value no variable binds in
 it, so a replay answers such a name `not-found` and any other `forbidden`.
 
 The renders extension's `data` holds `{"renders": [Render, ...]}`, the
-records the view's stream served. A bundle file's `url` is the name of its
+records the view's stream serves. A bundle file's `url` is the name of its
 bytes in the extension's `media`, `<bundle id>/<path>`.
 
 A host whose selector changes at runtime, `data-marimo-allow="*"`, can read
 any value, so a view with one cannot be recorded. `reads_of` refuses it
 before anything runs.
-
-The view's origin reads a value by name and runs its transform where the
-value lives. `StudioAdapter` with the view's values names each read the
-recorder makes.
 """
 
 from __future__ import annotations
@@ -40,21 +35,18 @@ import json
 import math
 import time
 from collections.abc import (
-    AsyncGenerator,
     Callable,
     Iterable,
     Mapping,
     Sequence,
 )
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
-from urllib.parse import quote
 
 import anyio
-import httpx
 import msgspec
 from marimo_export import RecordingPlan
 from marimo_export.errors import MarimoExportError
@@ -63,11 +55,12 @@ from marimo_export.recorder import ExtensionContext, record
 from marimo_export.recording import Extension, Recording, RecordingError
 
 from marimo_studio._artifacts.records import view_values
-from marimo_studio._host.adapter import StudioAdapter
+from marimo_studio._delivery.view_host import Decide, ViewHost, view_drivers
+from marimo_studio._host.grant import Grant
 from marimo_studio._host.values import Values
 from marimo_studio._protocol import protocol
 from marimo_studio._renders.service import Renders
-from marimo_studio._upstream.port import FrameReader
+from marimo_studio._upstream.port import UpstreamHost
 from marimo_studio.errors import ExportError
 from marimo_studio.view_providers._artifact_sites import ArtifactSite, page_sites
 
@@ -76,6 +69,22 @@ RENDERS = "org.marimo.studio.renders"
 
 VALUES = "org.marimo.studio.values"
 """The recording extension that names the values a view declares."""
+
+FRESH = "Export without --attach to run the notebook fresh on a private copy."
+"""What to do when a running notebook cannot be recorded as it is."""
+
+_RUNNING = frozenset(
+    {
+        "conflict",
+        "host-error",
+        "no-runtime",
+        "runtime-changed",
+        "unauthorized",
+        "unsupported-operation",
+    }
+)
+"""The recorder's error codes for what a fresh run has and a running notebook
+may not: settled and current results, a runtime, files, and widget state."""
 
 RECORD_TIMEOUT = 30.0
 """Seconds an export may take to record one state, by default."""
@@ -102,12 +111,20 @@ class Recorded:
 
 
 @dataclass(frozen=True)
-class Snapshot:
-    """The authenticated view clients and render service for one recording."""
+class Source:
+    """The notebook a recording reads: `notebook` on `host`, with `client` for
+    what the host's event streams do not carry. `grant` and `decide` are the
+    view's, as the gateway applies them to its page, and `renders` renders
+    the view. `attached` tells a notebook that was already running from one
+    Studio ran for the export."""
 
-    host: HostClient
-    http: httpx.AsyncClient
+    host: UpstreamHost
+    client: HostClient
+    notebook: protocol.NotebookId
+    grant: Grant
+    decide: Decide
     renders: Renders | None
+    attached: bool = False
 
 
 Progress = Callable[[int, str, float], None]
@@ -153,8 +170,7 @@ def cells_of(sites: Iterable[ArtifactSite]) -> tuple[str, ...] | None:
 
 
 async def record_view(
-    host: HostClient,
-    http: httpx.AsyncClient,
+    source: Source,
     view: str,
     destination: Path,
     *,
@@ -162,38 +178,29 @@ async def record_view(
     cells: Sequence[str] | None,
     plan: RecordingPlan | None = None,
     renders: Sequence[PurePosixPath] = (),
-    rendering: Renders | None = None,
     progress: Progress | None = None,
 ) -> Recorded:
     """Record view `view` into the new directory `destination`.
 
-    `host` and `http` reach the view's origin with the view's session.
     `reads` holds the values the view declares, each recorded under its
     name. `cells` names the cells whose outputs the page shows, None for all.
-    `renders` are the sources of the renders the view declares, which
-    `rendering` renders.
+    `renders` are the sources of the renders the view declares.
 
-    Raises `ExportError` when the catalog does not list one notebook, a
-    render has no results or fails, or the recorder refuses the view's
-    notebook, plan, or reads.
+    Raises `ExportError` when a render has no results or fails, or the
+    recorder refuses the view's notebook, plan, or reads. The recorder also
+    refuses a shown cell whose results are outdated and a run in progress,
+    and Studio holds the results a render reads to the same rule. In a
+    running notebook, every cell the view shows or renders must have run.
     """
+    rendering = source.renders
     if renders and rendering is None:
         raise ExportError(
             f"Studio has no notebook results to render {renders[0]} with",
             hint="Export the view from a host that offers value reads.",
             details={"code": "render-results-unavailable"},
         )
-    root = f"/{quote(view, safe='')}"
-    catalog = await host.snapshot(kinds=("notebook",))
-    notebooks = [
-        event.data["notebook"]["id"] for event in catalog if event.kind == "notebook"
-    ]
-    if len(notebooks) != 1:
-        raise ExportError(
-            f"The catalog of {view} lists {len(notebooks)} notebooks instead of one"
-        )
-    (notebook,) = notebooks
-    outputs = "all" if cells is None else await _cell_ids(host, notebook, cells)
+    host = ViewHost(source.host, source.decide)
+    outputs = "all" if cells is None else await _shown(source, host, cells)
     started = time.monotonic()
     failures: dict[str, frozenset[str]] = {}
     read_warnings: dict[ExportWarning, None] = {}
@@ -223,10 +230,9 @@ async def record_view(
         extensions = {}
         if renders:
             assert rendering is not None
-            settled = await rendering.settled(view, _executions(context))
-            extensions[RENDERS] = await _renders(
-                http, root, context, [(source, settled[source]) for source in renders]
-            )
+            rendered = await _renders(source, rendering, view, context, renders)
+            extensions[RENDERS] = rendered
+            read_warnings.update(dict.fromkeys(_unbound(rendered)))
         done += 1
         if progress is not None:
             progress(done, _label(context.inputs), time.monotonic() - started)
@@ -235,16 +241,20 @@ async def record_view(
 
     plan = plan or RecordingPlan()
     specs = {name: entry.read for name, entry in sorted(reads.declared.items())}
-    async with _held_renders(http, root, bool(renders)):
+    async with host, AsyncExitStack() as held:
+        if renders and rendering is not None:
+            await held.enter_async_context(rendering.acquire(view))
         try:
             recording = await record(
                 host,
-                notebook,
+                source.notebook,
                 destination,
                 states=plan.states,
                 reads=specs,
                 rules=reads.rules,
-                adapters=(StudioAdapter(reads),),
+                drivers=await view_drivers(
+                    source.client, source.notebook, source.grant
+                ),
                 outputs=outputs,
                 limits=plan.limits,
                 widgets=plan.widgets,
@@ -257,7 +267,9 @@ async def record_view(
             detail = error.problem.get("detail") if error.problem is not None else None
             raise ExportError(
                 f"Studio could not record {view}: {detail or error}",
-                hint=_hint(error),
+                hint=FRESH
+                if source.attached and error.code in _RUNNING
+                else _hint(error),
                 details={"code": error.code},
             ) from error
         except (MarimoExportError, RecordingError) as error:
@@ -265,17 +277,37 @@ async def record_view(
     return Recorded(recording, (*read_warnings, *_warnings(recording, failures)))
 
 
-async def _cell_ids(
-    host: HostClient, notebook: str, names: Sequence[str]
+async def _shown(
+    source: Source, host: HostClient, names: Sequence[str]
 ) -> tuple[str, ...]:
-    """The ids of the cells named `names`. A name no cell has shows nothing."""
-    ids: dict[str, str] = {}
-    for event in await host.snapshot(notebook, kinds=("cell",)):
+    """The ids of the cells named `names`. A name no cell has shows nothing.
+
+    In a running notebook, a cell that has not run would leave its place on
+    the page empty, so it is refused. A disabled cell never runs.
+    """
+    cells: dict[str, dict[str, Any]] = {}
+    ran: set[str] = set()
+    for event in await host.snapshot(source.notebook, kinds=("cell", "execution")):
         if event.kind == "cell":
             cell = event.data["cell"]
             if isinstance(cell.get("name"), str):
-                ids.setdefault(cell["name"], cell["id"])
-    return tuple(ids[name] for name in names if name in ids)
+                cells.setdefault(cell["name"], cell)
+        elif event.kind == "execution":
+            ran.add(event.data["execution"]["cell_id"])
+    for name in names:
+        cell = cells.get(name)
+        if (
+            source.attached
+            and cell is not None
+            and cell["id"] not in ran
+            and not cell["config"]["disabled"]
+        ):
+            raise ExportError(
+                f"The view shows cell {name!r}, which has not run in the running "
+                "notebook",
+                hint=FRESH,
+            )
+    return tuple(cells[name]["id"] for name in names if name in cells)
 
 
 def _hint(error: HostError) -> str:
@@ -320,7 +352,13 @@ def _rows(context: ExtensionContext, kind: str) -> Iterable[dict[str, object]]:
 
 def _executions(context: ExtensionContext) -> dict[str, str]:
     """The id of the latest execution of each cell in the captured state, by
-    cell id: the one not yet completed when there is one, otherwise the newest."""
+    cell id."""
+    return {cell: str(execution.id) for cell, execution in _latest(context).items()}
+
+
+def _latest(context: ExtensionContext) -> dict[str, protocol.Execution]:
+    """The latest execution of each cell in the captured state: the one not yet
+    completed when there is one, otherwise the newest."""
     latest: dict[str, protocol.Execution] = {}
     for row in _rows(context, "execution"):
         execution = msgspec.convert(row, protocol.Execution)
@@ -329,7 +367,7 @@ def _executions(context: ExtensionContext) -> dict[str, str]:
         held = latest.get(execution.cell_id)
         if held is None or _later(execution, held):
             latest[execution.cell_id] = execution
-    return {cell: str(execution.id) for cell, execution in latest.items()}
+    return latest
 
 
 def _later(execution: protocol.Execution, than: protocol.Execution) -> bool:
@@ -359,42 +397,108 @@ def _failed(context: ExtensionContext) -> frozenset[str]:
     return frozenset(failed)
 
 
+def _check_current(source: Source, context: ExtensionContext, read: set[str]) -> None:
+    """Hold the results of the cells `read`, which a render read, to the rule
+    the recorder has for the cells and values of a page.
+
+    A result is outdated when its cell was edited since, when a variable it
+    was computed from has another revision, or when the cell behind such a
+    variable is outdated itself. Raises the recorder's own `conflict`.
+    """
+    cells = {row["id"]: row for row in _rows(context, "cell")}
+    ran = _latest(context)
+    owners = {str(execution.id): cell for cell, execution in ran.items()}
+    variables = {
+        row["name"]: msgspec.convert(row, protocol.Variable)
+        for row in _rows(context, "variable")
+        if row["execution_id"] in owners
+    }
+    pending, seen = list(read), set(read)
+    while pending:
+        cell = msgspec.convert(cells[pending.pop()], protocol.Cell)
+        execution = ran.get(cell.id)
+        if execution is None:
+            if source.attached and not cell.config.disabled:
+                raise HostError("conflict", f"Cell {_named(cell)} has not run.")
+            continue
+        state = execution.state
+        assert isinstance(state, protocol.ExecutionCompleted)
+        current = execution.code_fingerprint == cell.code_fingerprint
+        for name, revision in state.depends_on.items():
+            variable = variables.get(name)
+            current &= (None if variable is None else variable.revision) == revision
+            if variable is not None:
+                owner = owners[variable.execution_id]
+                if owner not in seen:
+                    seen.add(owner)
+                    pending.append(owner)
+        if not current:
+            raise HostError("conflict", f"Cell {_named(cell)} has outdated results.")
+
+
+def _named(cell: protocol.Cell) -> str:
+    """How an error names a cell: anonymous cells share the name `_`."""
+    return repr(cell.id if cell.name == "_" else cell.name)
+
+
 async def _renders(
-    http: httpx.AsyncClient,
-    root: str,
+    source: Source,
+    rendering: Renders,
+    view: str,
     context: ExtensionContext,
-    settled: Sequence[tuple[PurePosixPath, object]],
+    sources: Sequence[PurePosixPath],
 ) -> Extension:
-    """The renders extension of one state. Raises `ExportError` when a
-    render failed."""
+    """The renders extension of one state, once each render has rendered it.
+    Raises `ExportError` when a render failed."""
+    settled = await rendering.settled(view, _executions(context))
     records: list[object] = []
     media = {}
-    for source, settled_record in settled:
-        render = msgspec.to_builtins(settled_record)
+    for path in sources:
+        render = msgspec.to_builtins(settled[path])
         state = render["state"]
         if state["status"] == "failed":
             first = state["diagnostics"][0]
             raise ExportError(
-                f"{source} could not render for the export: {first['message']}",
+                f"{path} could not render for the export: {first['message']}",
                 hint=first.get("hint")
                 or "Fix the render's source, then export it again.",
                 details={"code": first["code"]},
             )
         bundle = render["bundle"]
+        read = {item["cell_id"] for item in bundle["reads"] if item["cell_id"]}
+        _check_current(source, context, read)
         for item in bundle["files"]:
             name = f"{bundle['id']}/{item['path']}"
             if name not in media:
-                response = await http.get(f"{root}/{item['url']}")
-                if response.status_code != 200 or len(response.content) != item["size"]:
-                    raise ExportError(
-                        f"Studio could not read the rendered file {item['path']} of "
-                        f"{source}: status {response.status_code}"
-                    )
+                data = await anyio.to_thread.run_sync(
+                    _rendered, rendering, view, bundle["id"], item["path"]
+                )
                 mimetype = item["media_type"].partition(";")[0].strip().lower()
-                media[name] = context.media(response.content, mimetype)
+                media[name] = context.media(data, mimetype)
             item["url"] = name
         records.append(render)
     return Extension(data={"renders": records}, media=media)
+
+
+def _unbound(rendered: Extension) -> Iterable[ExportWarning]:
+    """A warning for each value a render reads that no variable binds."""
+    for render in rendered.data["renders"]:
+        for read in render["bundle"]["reads"]:
+            if read["kind"] != "cell" and read["cell_id"] is None:
+                target = read["target"]
+                yield ExportWarning(
+                    "value-missing",
+                    f"No variable binds {target}, so {render['source']} shows its "
+                    "default",
+                )
+
+
+def _rendered(rendering: Renders, view: str, bundle: str, path: str) -> bytes:
+    found = rendering.open_file(view, bundle, PurePosixPath(path))
+    if found is None:
+        raise ExportError(f"Studio no longer holds the rendered file {path}")
+    with found.stream:
+        return found.stream.read()
 
 
 def _warnings(
@@ -455,60 +559,3 @@ def _skipped(
 def _number(value: float) -> int | float:
     rounded = round(value, 9)
     return int(rounded) if rounded == int(rounded) else rounded
-
-
-@asynccontextmanager
-async def _held_renders(
-    http: httpx.AsyncClient, root: str, held: bool
-) -> AsyncGenerator[None]:
-    """Hold the view's stream open for the body when `held`, so the gateway
-    renders the view's renders as it does while a page shows them."""
-    if not held:
-        yield
-        return
-    async with http.stream("GET", f"{root}/_studio/events") as response:
-        if response.status_code != 200:
-            raise ExportError(
-                "Studio could not open the view's stream: "
-                f"status {response.status_code}"
-            )
-        reader = FrameReader()
-        ready = anyio.Event()
-        ended = False
-        stream_error: httpx.HTTPError | UnicodeDecodeError | None = None
-        failure: Exception | None = None
-        async with anyio.create_task_group() as tasks:
-
-            async def follow() -> None:
-                nonlocal ended, stream_error
-                try:
-                    async for chunk in response.aiter_bytes():
-                        for frame in reader.feed(chunk):
-                            if frame.event == "ready":
-                                ready.set()
-                except (httpx.HTTPError, UnicodeDecodeError) as error:
-                    stream_error = error
-                else:
-                    ended = True
-                tasks.cancel_scope.cancel()
-
-            tasks.start_soon(follow)
-            try:
-                await ready.wait()
-                yield
-            except Exception as error:
-                failure = error
-            finally:
-                tasks.cancel_scope.cancel()
-        if failure is not None:
-            raise failure
-        if stream_error is not None:
-            raise ExportError(
-                f"Studio could not read the view's stream: {stream_error}"
-            ) from stream_error
-        if ended:
-            raise ExportError(
-                "The view's stream ended during recording"
-                if ready.is_set()
-                else "The view's stream ended before it was ready"
-            )

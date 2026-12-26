@@ -40,17 +40,17 @@ from marimo_studio._host.errors import (
     Unreachable,
     Unsupported,
     ValueProblem,
+    value_failure,
 )
 from marimo_studio._protocol import protocol
 
 
 class ClientValueReader:
     """A `ValueReader` over `client`, which holds nothing between reads that
-    Studio relies on. `max_bytes` bounds a value's bytes, 64 MiB by default."""
+    Studio relies on. A value holds at most `MEDIA_BYTES`."""
 
-    def __init__(self, client: HostClient, *, max_bytes: int | None = None) -> None:
+    def __init__(self, client: HostClient) -> None:
         self._client = client
-        self._max_bytes = max_bytes
 
     async def read(
         self,
@@ -59,10 +59,9 @@ class ClientValueReader:
         *,
         rules: Sequence[Rules] = (),
     ) -> tuple[ReadInfo, MediaValue]:
-        budget = MEDIA_BYTES if self._max_bytes is None else self._max_bytes
         try:
             return await read(
-                self._client, notebook_id, spec, rules=rules, max_bytes=budget
+                self._client, notebook_id, spec, rules=rules, max_bytes=MEDIA_BYTES
             )
         except ClientError as error:
             raise self._error(error) from error
@@ -90,15 +89,9 @@ class ClientValueReader:
                 return Closed(message)
         if problem is not None:
             answered = _value_problem(problem)
-            if error.code in {
-                "not-acceptable",
-                "nondeterministic",
-                "too-large",
-                "read-failed",
-            }:
-                answered = msgspec.structs.replace(
-                    answered, type=f"urn:marimo-studio:problem:{error.code}"
-                )
+            named = value_failure(error.code)
+            if named is not None:
+                answered = msgspec.structs.replace(answered, type=named)
             if answered.status >= 500:
                 return Unreachable(message, answered)
             return Rejected(answered)

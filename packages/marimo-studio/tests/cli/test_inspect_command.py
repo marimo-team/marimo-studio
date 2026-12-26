@@ -17,7 +17,7 @@ from marimo_studio._notebook.records import (
     RuntimeVariable,
     ValueRequest,
 )
-from marimo_studio._upstream.port import Launch
+from marimo_studio._upstream.port import Launch, NotebookRef
 
 
 class Runner:
@@ -30,10 +30,12 @@ class Runner:
         self.touch = touch
         self.commands: list[tuple[str, ...]] = []
         self.arguments: list[tuple[str, ...]] = []
+        self.references: list[NotebookRef | None] = []
 
-    def create(self, launch: Launch) -> Runner:
+    def create(self, launch: Launch, *, reference: NotebookRef | None = None) -> Runner:
         self.commands.append(tuple(launch.command))
         self.arguments.append(tuple(launch.arguments))
+        self.references.append(reference)
         return self
 
     async def __call__(
@@ -166,3 +168,20 @@ def test_a_notebook_saved_during_the_run_fails_the_inspection(
     assert (raised.value.code, output.out) == (3, "")
     assert event["code"] == "configuration-error"
     assert "Notebook changed during inspection" in event["message"]
+
+
+@pytest.mark.parametrize("flags", [["--runtime"], []], ids=["runtime", "static"])
+def test_attach_names_the_running_notebook_a_runtime_check_reads(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
+) -> None:
+    runner = Runner()
+
+    result = _inspect(
+        notebook_path, runner, monkeypatch, *flags, "--attach", "host-1/nb-1"
+    )
+
+    if flags:
+        assert runner.references == [NotebookRef("host-1", "nb-1")]
+    else:
+        assert result.exit_code == 2
+        assert "--attach needs --runtime" in result.output

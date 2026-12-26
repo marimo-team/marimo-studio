@@ -28,7 +28,6 @@ import pytest
 from starlette.types import Message, Scope
 
 from marimo_studio._artifacts.retention import ArtifactLease
-from marimo_studio._delivery.asgi_client import App, StreamingASGI
 from marimo_studio._gateway.origin import Public
 from marimo_studio._gateway.protocol.api import Upstream
 from marimo_studio._gateway.serving import ServingGateway
@@ -42,6 +41,7 @@ from marimo_studio._views.build import publish_view
 from marimo_studio._views.renders import BundleFile, RenderBundle
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
+from ..asgi_client import App, StreamingASGI
 from ..helpers import load_standalone_project
 from ..upstream.support import FakeLocator, ManualClock
 from ..workspace_api.fakes import StaticViews

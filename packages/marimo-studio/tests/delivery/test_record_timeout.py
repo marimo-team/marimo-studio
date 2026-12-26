@@ -46,8 +46,8 @@ def notebook(tmp_path: Path) -> Path:
 
 
 @asynccontextmanager
-async def snapshot(*_args: object) -> AsyncGenerator[SimpleNamespace]:
-    yield SimpleNamespace(host=None, http=None, renders=None)
+async def source(*_args: object) -> AsyncGenerator[SimpleNamespace]:
+    yield SimpleNamespace()
 
 
 def recorder(durations: Sequence[float]):
@@ -68,7 +68,7 @@ async def export(notebook: Path, output: Path) -> None:
         "report",
         output,
         force=False,
-        open_snapshot=cast(workflow.OpenSnapshot, snapshot),
+        open_source=cast(workflow.OpenSource, source),
         record_timeout=LIMIT,
     )
 

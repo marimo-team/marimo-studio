@@ -5,10 +5,9 @@ marimo's native drivers serve it. `StudioValueReader` reads by name."""
 from __future__ import annotations
 
 from collections.abc import Collection
-from pathlib import Path
 
 import pytest
-from marimo_export import ReadSpec, Rules, StateSpace, Transform
+from marimo_export import ReadSpec, Rules, Transform
 from marimo_export.host import HostCapabilities, HostClient, HostError, HostEvent
 from marimo_export.host.experimental import (
     DeniedDriver,
@@ -16,7 +15,6 @@ from marimo_export.host.experimental import (
     PythonScratchValueReader,
     resolve_drivers,
 )
-from marimo_export.recorder import record
 from marimo_export.values import Size
 
 from marimo_studio._host import operations
@@ -25,7 +23,6 @@ from marimo_studio._host.adapter import (
     StudioValueReader,
     StudioWidgetChannel,
 )
-from marimo_studio._host.values import Declared, Values
 
 pytestmark = pytest.mark.anyio
 
@@ -225,14 +222,6 @@ async def test_value_reader_enforces_utf8_byte_limit_on_inline_text_media(
     assert raised.value.code == "too-large"
 
 
-COUNTS = ReadSpec(
-    "orders", "/rows", Transform("lambda rows: len(rows)"), ("application/json",)
-)
-RULES = Rules("def register(rules):\n    pass\n")
-VIEW = Values({"order-counts": Declared(COUNTS)}, (RULES,))
-"""A view that declares `order-counts` and reads with `RULES`."""
-
-
 async def reads_through(
     monkeypatch: pytest.MonkeyPatch, reader_of, **read: object
 ) -> list[tuple[str, dict[str, str]]]:
@@ -263,27 +252,6 @@ async def reads_through(
     return requested
 
 
-async def test_a_value_reader_asks_for_a_declared_read_by_its_name(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    requested = await reads_through(
-        monkeypatch,
-        lambda client: StudioValueReader(client, VIEW),
-        variable_name="orders",
-        pointer="/rows",
-        transform=COUNTS.transform,
-        accept=("application/json",),
-        rules=(RULES,),
-    )
-
-    assert requested == [
-        (
-            f"notebooks/{NOTEBOOK}/studio/values/order-counts",
-            {"accept": "application/json"},
-        )
-    ]
-
-
 @pytest.mark.parametrize(
     ("accept", "name"),
     [
@@ -312,110 +280,30 @@ async def test_a_value_reader_asks_for_a_plain_read_by_its_host_name(
     ]
 
 
-async def test_a_value_reader_runs_only_the_transforms_its_view_declares(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("read", "rules"),
+    [
+        (ReadSpec("orders", transform=Transform("lambda rows: rows")), ()),
+        (ReadSpec("orders"), (Rules("def register(rules):\n    pass\n"),)),
+        (ReadSpec("chart", size=Size(400, 300)), ()),
+    ],
+    ids=["transform", "rules", "drawing size"],
+)
+async def test_a_value_reader_refuses_reads_its_route_cannot_serve(
+    monkeypatch: pytest.MonkeyPatch, read: ReadSpec, rules: tuple[Rules, ...]
 ) -> None:
+    reader = StudioValueReader(HostClient("http://127.0.0.1:9/api/marimo/v1", "token"))
+
+    with pytest.raises(HostError) as checked:
+        reader.check({"read": read}, rules)
     with pytest.raises(HostError) as raised:
         await reads_through(
             monkeypatch,
             StudioValueReader,
-            variable_name="orders",
-            transform=Transform("lambda rows: rows"),
+            variable_name=read.variable,
+            transform=read.transform,
+            size=read.size,
+            rules=rules,
         )
 
-    assert raised.value.code == "unsupported-operation"
-
-
-async def test_a_recording_refuses_an_undeclared_transform_before_inputs_change(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    requested: list[tuple[str, str]] = []
-
-    async def capabilities(client: HostClient, notebook_id: str) -> HostCapabilities:
-        return HostCapabilities(NATIVE | STUDIO, NATIVE | STUDIO)
-
-    async def snapshot(client: HostClient, *_args: object, **_kwargs: object):
-        return CATALOG
-
-    async def request(_client: HostClient, method: str, path: str, **_: object):
-        requested.append((method, path))
-        raise AssertionError(f"The recorder reached the host: {method} {path}")
-
-    monkeypatch.setattr(HostClient, "capabilities", capabilities)
-    monkeypatch.setattr(HostClient, "snapshot", snapshot)
-    monkeypatch.setattr(HostClient, "request", request)
-    undeclared = ReadSpec(
-        "orders", "/rows", Transform("lambda rows: rows[:1]"), ("application/json",)
-    )
-
-    async with HostClient("http://127.0.0.1:9/api/marimo/v1", "token") as client:
-        with pytest.raises(HostError) as raised:
-            await record(
-                client,
-                NOTEBOOK,
-                tmp_path / "recording",
-                states=StateSpace(
-                    default_state="three", states={"three": {"slider": 3}}
-                ),
-                reads={"order-counts": COUNTS, "first-order": undeclared},
-                rules=(RULES,),
-                adapters=(StudioAdapter(VIEW),),
-                widgets=False,
-            )
-
-    assert raised.value.code == "unsupported-operation"
-    assert "first-order" in str(raised.value)
-    assert requested == []
-
-
-@pytest.mark.parametrize(
-    ("reads", "rules"),
-    [
-        ({"order-counts": COUNTS}, (Rules("def register(rules):\n    return\n"),)),
-        ({"order-counts": COUNTS}, ()),
-        ({"sized": ReadSpec("chart", size=Size(400, 300))}, (RULES,)),
-    ],
-    ids=["other rules", "no rules", "drawing size"],
-)
-def test_a_value_reader_refuses_reads_its_route_cannot_serve(
-    reads: dict[str, ReadSpec], rules: tuple[Rules, ...]
-) -> None:
-    reader = StudioValueReader(
-        HostClient("http://127.0.0.1:9/api/marimo/v1", "token"),
-        Values(VIEW.declared, VIEW.rules, any_selector=True),
-    )
-
-    with pytest.raises(HostError) as raised:
-        reader.check(reads, rules)
-
-    assert raised.value.code == "unsupported-operation"
-
-
-def test_a_value_reader_refuses_a_selector_its_grant_does_not_allow() -> None:
-    reader = StudioValueReader(
-        HostClient("http://127.0.0.1:9/api/marimo/v1", "token"), VIEW
-    )
-
-    with pytest.raises(HostError) as raised:
-        reader.check({"total": ReadSpec("report", "/total")}, (RULES,))
-
-    assert raised.value.code == "forbidden"
-    assert "report.total" in str(raised.value)
-
-
-def test_a_value_reader_serves_its_view_s_declared_reads_and_granted_selectors() -> (
-    None
-):
-    reader = StudioValueReader(
-        HostClient("http://127.0.0.1:9/api/marimo/v1", "token"),
-        Values(VIEW.declared, VIEW.rules, any_selector=True),
-    )
-
-    reader.check(
-        {
-            "order-counts": COUNTS,
-            "total": ReadSpec("report", "/total"),
-            "far": ReadSpec("report", "/999999999999999999"),
-        },
-        (RULES,),
-    )
+    assert checked.value.code == raised.value.code == "unsupported-operation"

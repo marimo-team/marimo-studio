@@ -272,7 +272,7 @@ async def test_cancelled_serve_releases_reader_resources(
 
     def make_state(*args: Any, **kwargs: Any) -> str:
         path = mkdtemp(*args, **kwargs)
-        if kwargs.get("prefix") == "marimo-studio-reader-state-":
+        if kwargs.get("prefix") == "marimo-studio-state-":
             states.append(Path(path))
             pause("state")
         return path
@@ -647,7 +647,7 @@ async def test_a_reader_gets_a_new_host_after_its_process_exits(
                 async with reader(served["url"].rstrip("/")) as ada:
                     assert (await ada.open("controls")).status_code == 200
                     await ada.notebook()
-                    (state,) = scratch.glob("marimo-studio-reader-state-*")
+                    (state,) = scratch.glob("marimo-studio-state-*")
                     records = state / "marimo" / "hosts-v1"
                     ((record_file, record),) = await anyio.to_thread.run_sync(
                         read_records, records

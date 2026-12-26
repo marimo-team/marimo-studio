@@ -145,23 +145,19 @@ class Values:
 
     `declared` maps each declared name to its read. With `any_selector`, a
     name that is a selector and no declared name reads what the selector
-    names, as for a host whose selector the page picks at runtime. `roots`
-    allows the selectors of those variables alone, ahead of a declared value
-    a host's name would alias, so the controls an export sets read their own
-    variables whatever the view declares.
+    names, as for a host whose selector the page picks at runtime.
     """
 
     declared: Mapping[str, Declared] = field(default_factory=dict)
     rules: tuple[Rules, ...] = ()
     any_selector: bool = False
-    roots: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "declared", MappingProxyType(dict(self.declared)))
 
     def __hash__(self) -> int:
         entries = tuple(sorted(self.declared.items(), key=lambda item: item[0]))
-        return hash((entries, self.rules, self.any_selector, self.roots))
+        return hash((entries, self.rules, self.any_selector))
 
     @property
     def variables(self) -> dict[str, str]:
@@ -172,31 +168,23 @@ class Values:
         """The read `name` names for this client, or None when the client may
         not read it.
 
-        A name `declared` holds reads its value. A host's name of a selector
-        of a variable in `roots` reads that selector. A host's name of a
-        declared value, such as `order-counts@display`, reads that value in
-        the host's types, as `in_types` gives them.
+        A name `declared` holds reads its value. A host's name of a declared
+        value, such as `order-counts@display`, reads that value in the host's
+        types, as `in_types` gives them.
         """
         declared = self.declared.get(name)
         if declared is not None:
             return declared
         target, accept = host_target(name)
-        try:
-            read: ReadSpec | None = selector_read(target, accept)
-        except ValueError:
-            read = None
-        if read is not None and read.variable in self.roots:
-            return Declared(read)
         base = self.declared.get(target)
         if base is not None:
             return in_types(base, accept)
-        if read is not None and self.any_selector:
-            return Declared(read)
-        return None
-
-    def reading(self, roots: Iterable[str]) -> Values:
-        """These values, and also every selector of the variables `roots`."""
-        return replace(self, roots=self.roots | frozenset(roots))
+        if not self.any_selector:
+            return None
+        try:
+            return Declared(selector_read(target, accept))
+        except ValueError:
+            return None
 
 
 VALUES_INVALID = "view-values-invalid"

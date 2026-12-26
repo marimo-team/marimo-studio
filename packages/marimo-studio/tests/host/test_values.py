@@ -69,30 +69,6 @@ def test_a_declaration_wins_over_the_selector_of_the_same_text() -> None:
     assert values.resolve("orders") == declared
 
 
-def test_a_read_variable_allows_every_selector_of_that_variable_alone() -> None:
-    values = Values().reading(("threshold",))
-
-    assert values.resolve("threshold@text/html") == Declared(
-        ReadSpec("threshold", accept=("text/html",))
-    )
-    assert values.resolve("threshold.value") == Declared(
-        ReadSpec("threshold", "/value", accept=DATA_ACCEPT)
-    )
-    assert values.resolve("region") is None
-
-
-def test_a_control_an_export_sets_reads_its_variable_beside_a_value_of_its_name() -> (
-    None
-):
-    declared = Declared(ReadSpec("picked", transform=Transform("lambda value: value")))
-    values = Values({"size": declared}).reading(("size",))
-
-    assert values.resolve("size@text/html") == Declared(
-        ReadSpec("size", accept=("text/html",))
-    )
-    assert values.resolve("size") == declared
-
-
 NAMES = st.sampled_from(
     [
         "orders",
@@ -112,28 +88,23 @@ NAMES = st.sampled_from(
 
 @given(
     declared=st.sets(NAMES),
-    roots=st.sets(st.sampled_from(["orders", "report", "x"])),
     any_selector=st.booleans(),
     name=NAMES,
 )
 def test_a_name_reads_exactly_when_the_grant_declares_or_allows_it(
-    declared: set[str], roots: set[str], any_selector: bool, name: str
+    declared: set[str], any_selector: bool, name: str
 ) -> None:
     values = Values(
         {item: Declared(ReadSpec("orders")) for item in declared},
         any_selector=any_selector,
-        roots=frozenset(roots),
     )
     target, _accept = host_target(name)
     try:
-        root: str | None = selector_read(target).variable
+        selector_read(target)
+        selects = True
     except ValueError:
-        root = None
-    allowed = (
-        name in declared
-        or target in declared
-        or (root is not None and (any_selector or root in roots))
-    )
+        selects = False
+    allowed = name in declared or target in declared or (any_selector and selects)
 
     assert (values.resolve(name) is not None) == allowed
 

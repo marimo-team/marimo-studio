@@ -21,7 +21,6 @@ import msgspec
 import pyarrow
 import pytest
 
-from marimo_studio import _composition
 from marimo_studio._composition import Assembly, compose_host
 from marimo_studio._gateway.startup import Ran
 from marimo_studio._host.keys import RequestKey, new_key
@@ -35,8 +34,6 @@ from marimo_studio._upstream.port import (
     Launch,
     UpstreamHost,
 )
-from marimo_studio._views.build import build_view_project_sync
-from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
 from ..capabilities.values_support import kit_notebook
@@ -53,6 +50,7 @@ from ..live_support import (
 )
 from ..upstream import support
 from ..upstream.support import UpstreamHostContract
+from .asgi_support import page_headers, redeem
 
 pytestmark = [
     pytest.mark.anyio,
@@ -285,32 +283,26 @@ async def test_a_view_reads_its_declared_values_by_name_and_nothing_else(
         "</body></html>",
         encoding="utf-8",
     )
-    studio = load_studio(notebook)
-    lease = build_view_project_sync(studio.view("report"), profile="production")
-    try:
-        async with _composition._open_snapshot(
-            notebook,
-            studio,
-            "report",
-            lease,
-            frozenset(),
-            1_000_000,
-            launch=Launch(KERNEL_MARIMO, environment=environment(tmp_path / "state")),
-        ) as snapshot:
-            (catalog,) = [
-                event.data["notebook"]["id"]
-                for event in await snapshot.host.snapshot(kinds=("notebook",))
-                if event.kind == "notebook"
-            ]
-            origin = str(snapshot.http.base_url).rstrip("/")
-            page = {"Origin": origin, "Sec-Fetch-Site": "same-origin"}
-            base = f"/report/api/marimo/v1/notebooks/{catalog}/studio/values"
+    async with served(notebook, tmp_path / "state", KERNEL_MARIMO) as assembly:
+        assert assembly.opened is not None
+        with anyio.fail_after(120):
+            assert isinstance(await assembly.opened.wait(), Ran)
+        async with MarimoHost.from_record(assembly.record.record) as client:
+            notebook_id = await client.resolve(notebook)
+        (link,) = assembly.views
+        base = f"/report/api/marimo/v1/notebooks/{notebook_id}/studio/values"
+        async with httpx.AsyncClient(
+            base_url=link.origin, trust_env=False, timeout=60
+        ) as http:
+            assert (await redeem(http, link.url)).status_code == 204
 
             async def get(
                 name: str, accept: str = "application/json"
             ) -> httpx.Response:
-                return await snapshot.http.get(
-                    f"{base}/{name}", params={"accept": accept}, headers=page
+                return await http.get(
+                    f"{base}/{name}",
+                    params={"accept": accept},
+                    headers=page_headers(link.url),
                 )
 
             counts = await get("order-counts")
@@ -322,8 +314,6 @@ async def test_a_view_reads_its_declared_values_by_name_and_nothing_else(
                 "summary", "application/vnd.apache.arrow.stream,application/json"
             )
             display = await get("summary@display", "*/*")
-    finally:
-        lease.close()
 
     answer = msgspec.json.decode(counts.content, type=protocol.ValueAnswer)
     assert isinstance(answer.value, protocol.ValueMedia)

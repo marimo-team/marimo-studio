@@ -21,16 +21,13 @@ import httpx
 import msgspec
 import pytest
 from marimo_export.host import HostClient
-from marimo_export.recording import MediaInfo, MediaValue, ReadInfo, Revision
 
 from marimo_studio._artifacts.retention import ArtifactLease
 from marimo_studio._capabilities.media import routes as media_routes
 from marimo_studio._capabilities.media.held import HeldMedia
 from marimo_studio._capabilities.media.routes import handles, output_files
-from marimo_studio._capabilities.values import client as value_client
 from marimo_studio._capabilities.values.client import ClientValueReader
 from marimo_studio._capabilities.values.routes import routes as value_routes
-from marimo_studio._delivery.asgi_client import client_for
 from marimo_studio._gateway.app import Gateway, ViewSite
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._host.capability import Capability
@@ -42,6 +39,7 @@ from marimo_studio._upstream.port import Credentials, Frame, FrameReader
 from marimo_studio._views.build import publish_view
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
+from ..asgi_client import client_for
 from ..capabilities.values_support import (
     KIT_CELLS,
     FakeValueReader,
@@ -248,48 +246,6 @@ async def test_gateway_advertises_supported_value_reads(
         (host,) = await until_ready(frames(stream))
 
     assert "studio.value.read" in msgspec.json.decode(host.data)["host"]["operations"]
-
-
-async def test_a_private_gateway_passes_a_raised_read_budget_to_the_host(
-    setup: Setup, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    limit = 65 * 1024 * 1024
-    variable = setup.kit.variables["chart"]
-    budgets = []
-
-    async def read(client, notebook, spec, *, rules=(), max_bytes=0, **options):
-        budgets.append(max_bytes)
-        info = ReadInfo(
-            spec.variable,
-            variable.id,
-            spec.pointer,
-            None,
-            spec.accept,
-            "image/png",
-            Revision(variable.revision.execution_id, variable.revision.update),
-            MediaInfo("image/png", 3),
-        )
-        return info, MediaValue("image/png", 3, b"png")
-
-    monkeypatch.setattr(value_client, "read", read)
-    async with composed_gateway(
-        setup.fake, monkeypatch, token=TOKEN, port=PORT, value_bytes=limit
-    ) as gateway:
-        async with client_for(gateway, port=PORT) as (http, _):
-            answer = value_of(
-                await http.get(
-                    setup.value_path("chart"),
-                    headers=BEARER,
-                    params={"accept": "image/png"},
-                )
-            )
-            assert isinstance(answer.value, protocol.ValueHandle)
-            media = await http.get(
-                setup.media_path(answer.value.media_id), headers=BEARER
-            )
-        assert media.status_code == 200
-        assert media.content == b"png"
-        assert budgets == [limit]
 
 
 async def test_a_gateway_without_values_advertises_no_read(

@@ -90,7 +90,16 @@ const open = async (page: Page, url: string) => {
   });
 };
 
-const watched = (page: Page) => page.evaluate(() => window.watched ?? { states: [], frames: [] });
+/** What `open` watched, once the page has painted what it shows now. */
+const watched = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<Watched>((resolve) => {
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => resolve(window.watched ?? { states: [], frames: [] })),
+        );
+      }),
+  );
 
 const slider = (page: Page) => page.locator(host("choices")).getByRole("slider");
 const dropdown = (page: Page) => page.locator(host("choices")).getByRole("combobox");

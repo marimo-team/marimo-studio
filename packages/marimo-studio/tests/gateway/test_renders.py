@@ -19,7 +19,6 @@ import httpx
 import pytest
 
 from marimo_studio._artifacts.retention import ArtifactLease
-from marimo_studio._delivery.asgi_client import client_for
 from marimo_studio._gateway.app import Gateway, ViewSite
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._host.grant import Grant
@@ -29,6 +28,7 @@ from marimo_studio._upstream.port import FrameReader
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
+from ..asgi_client import client_for
 from ..capabilities.values_support import FakeValueReader
 from ..helpers import load_standalone_project
 from ..provider_test_support import provider_starter_context

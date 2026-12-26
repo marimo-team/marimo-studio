@@ -98,14 +98,6 @@ def test_no_capability_grants_notebook_management_or_runtime_lifecycle() -> None
     assert not every.operations & NEVER_GRANTED
 
 
-def test_reading_control_variables_grants_value_reads_of_their_selectors() -> None:
-    grant = Grant.for_view(()).reading(("threshold",))
-
-    assert grant.allows("studio.value.read")
-    assert grant.values.resolve("threshold.value") is not None
-    assert grant.values.resolve("region") is None
-
-
 @pytest.mark.parametrize("value", ["run", ["fly"], ["run", "run"], [1]], ids=str)
 def test_capability_lists_outside_the_vocabulary_are_rejected(value: object) -> None:
     with pytest.raises(ValueError, match="capabilit"):

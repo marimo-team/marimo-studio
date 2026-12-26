@@ -47,15 +47,12 @@ async def composed_gateway(
     token: str,
     port: int,
     site: ViewSite | None = None,
-    value_bytes: int | None = None,
     lens: bool = False,
 ) -> AsyncGenerator[Gateway]:
     # Keep the fake's protocol responses while binding the production adapters.
     async with HostClient("http://127.0.0.1:9/api/marimo/v1", token) as client:
         monkeypatch.setattr(_attach, "_client", lambda _upstream: client)
-        async with _attach.attach_host(
-            upstream, None, value_bytes=value_bytes, lens=lens
-        ) as attachment:
+        async with _attach.attach_host(upstream, None, lens=lens) as attachment:
             gateway = Gateway(
                 upstream,
                 offered=attachment.offered,

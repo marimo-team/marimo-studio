@@ -157,11 +157,11 @@ refuses views that contain a `data-marimo-allow="*"` host.
 
 ## Live reads and exported recordings
 
-Exports record every declared value through the same server path that serves
-live pages. Each value keeps its declaration name, media type, transform hash,
-and rules in the recording manifest, so live and exported pages produce the
-same results and error codes (`404 not-found`, `406 not-acceptable`,
-`413 too-large`, and `403 forbidden`).
+Exports record every declared value under the grant a live page has. Each value
+keeps its declaration name, media type, transform hash, and rules in the
+recording manifest, so live and exported pages produce the same results and
+error codes (`404 not-found`, `406 not-acceptable`, `413 too-large`, and
+`403 forbidden`).
 
 See [Hosts, states, and events](../reference/projections.md#value-names) for
 selector grammar limits and codecs, and

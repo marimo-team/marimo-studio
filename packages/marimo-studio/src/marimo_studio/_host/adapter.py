@@ -50,15 +50,11 @@ from marimo_export.host.experimental import (
 from marimo_export.values import Size
 
 from marimo_studio._host import operations
-from marimo_studio._host.values import DISPLAY_ACCEPT, Values, host_name
+from marimo_studio._host.values import DISPLAY_ACCEPT, host_name
 from marimo_studio._protocol import protocol
 
 MEDIA_BYTES = 64 * 1024 * 1024
 """The bytes a read may answer with when its caller names no limit."""
-
-ANY_SELECTOR = Values(any_selector=True)
-"""The grant of a client that reads any selector, with no declared values
-and no rules."""
 
 _STUDIO_PROBLEM_PREFIX = "urn:marimo-studio:problem:"
 
@@ -134,93 +130,18 @@ class StudioValueReader:
     """Read values through `studio.value.read`, and the bytes behind its
     handles through the host's media route.
 
-    The route reads a value by name and carries no code. `values` holds the
-    values and rules the host's grant gives the client, by default any
-    selector and no rules.
-    A read equal to a declared value's read asks for that value by name, so
-    the host runs its transform and the view's rules where the value lives.
-    A read without a transform asks for the host name of the selector its
-    variable and pointer spell in its accept list, as `host_name` gives it.
-
-    `check` refuses, before anything changes, every read the route would
-    refuse: a transform that is not one of a declared value with the same
-    variable, pointer, and accept list, rules other than the view's, a
-    drawing size, and a name the client's grant does not resolve to the
-    read.
+    The route reads a value by name and carries no code, so a read asks for
+    the host name of the selector its variable and pointer spell in its
+    accept list, as `host_name` gives it. `check` refuses, before anything
+    changes, a transform, rules, and a drawing size, which the route has no
+    way to name.
     """
 
-    def __init__(self, client: HostClient, values: Values = ANY_SELECTOR) -> None:
+    def __init__(self, client: HostClient) -> None:
         self.client = client
-        self._values = values
 
     def check(self, reads: Mapping[str, ReadSpec], rules: Sequence[Rules]) -> None:
-        languages = {
-            source.language
-            for source in (
-                *(
-                    entry.read.transform
-                    for entry in self._values.declared.values()
-                    if entry.read.transform
-                ),
-                *self._values.rules,
-            )
-        }
-        check_reads(reads, rules, languages=tuple(languages), features=("pointer",))
-        if tuple(rules) != self._values.rules:
-            raise HostError(
-                "unsupported-operation",
-                "studio.value.read applies the rules of the client's view, so a "
-                "session reads with exactly those rules.",
-            )
-        for name, read in reads.items():
-            selected = self._name(
-                read.variable, read.pointer, read.transform, read.accept, name
-            )
-            granted = self._values.resolve(selected)
-            if granted is None or (granted.read.variable, granted.read.pointer) != (
-                read.variable,
-                read.pointer,
-            ):
-                raise HostError(
-                    "forbidden",
-                    f"Read {name!r} asks for {selected}, which the client's view "
-                    "does not grant.",
-                )
-
-    def _check_rules(self, rules: Sequence[Rules]) -> None:
-        if rules and tuple(rules) != self._values.rules:
-            raise HostError(
-                "unsupported-operation",
-                "studio.value.read applies the rules of the client's view.",
-            )
-
-    def _name(
-        self,
-        variable: str | None,
-        pointer: str,
-        transform: Transform | None,
-        accept: Iterable[str],
-        read_name: str | None = None,
-    ) -> str:
-        if variable is None:
-            raise HostError(
-                "unsupported-operation", "studio.value.read needs the variable's name."
-            )
-        read = ReadSpec(variable, pointer, transform, tuple(accept))
-        for name, declared in self._values.declared.items():
-            if declared.read == read:
-                return name
-        if transform is not None:
-            subject = variable if read_name is None else repr(read_name)
-            raise HostError(
-                "unsupported-operation",
-                f"Read {subject} has a transform the client's view does not "
-                "declare for it, and studio.value.read runs the transforms of "
-                "declared values only.",
-            )
-        return host_name(
-            selector_name(variable, pointer), read.accept or DISPLAY_ACCEPT
-        )
+        check_reads(reads, rules, features=("pointer",))
 
     async def read(
         self,
@@ -241,9 +162,19 @@ class StudioValueReader:
                 "unsupported-operation",
                 "The host value route does not accept a drawing size.",
             )
+        if transform is not None or rules:
+            raise HostError(
+                "unsupported-operation",
+                "studio.value.read runs the transforms and rules of its own view.",
+            )
+        if variable_name is None:
+            raise HostError(
+                "unsupported-operation", "studio.value.read needs the variable's name."
+            )
         accepted = tuple(accept)
-        self._check_rules(rules)
-        name = self._name(variable_name, pointer, transform, accepted)
+        name = host_name(
+            selector_name(variable_name, pointer), accepted or DISPLAY_ACCEPT
+        )
         params = {"accept": ",".join(accepted)} if accepted else {}
         try:
             row = await self.client.request(
@@ -399,17 +330,10 @@ class StudioWidgetChannel:
 
 
 class StudioAdapter:
-    """Bind Studio's value and widget operations ahead of marimo's own.
-
-    `values` holds the values and rules the host's grant gives the client,
-    as `StudioValueReader` takes them.
-    """
+    """Bind Studio's value and widget operations ahead of marimo's own."""
 
     name = "marimo-studio"
     priority = 10
-
-    def __init__(self, values: Values = ANY_SELECTOR) -> None:
-        self._values = values
 
     def bind(self, context: AdapterContext) -> HostDrivers:
         client = context.client
@@ -417,7 +341,7 @@ class StudioAdapter:
         permitted = context.capabilities.permitted
         values: StudioValueReader | DeniedDriver | None = None
         if operations.VALUE_READ in permitted:
-            values = StudioValueReader(client, self._values)
+            values = StudioValueReader(client)
         elif operations.VALUE_READ in offered:
             values = DeniedDriver(operations.VALUE_READ)
         inputs: MarimoWidgetDriver | DeniedDriver | None = None

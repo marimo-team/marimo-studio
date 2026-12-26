@@ -26,8 +26,9 @@ serving.
   the editor.
 - `marimo-studio serve` starts one marimo host per reader on a private folder
   copy and serves every view on one public origin.
-- `marimo-studio view export` records a view through the same gateway into
-  static files, or emits a Pyodide browser-host bundle when the notebook sets
+- `marimo-studio view export` records a view from a private notebook run, or
+  from a running notebook with `--attach`, under the view's grant into static
+  files, or emits a Pyodide browser-host bundle when the notebook sets
   `host = "browser"`.
 
 Studio reaches marimo through

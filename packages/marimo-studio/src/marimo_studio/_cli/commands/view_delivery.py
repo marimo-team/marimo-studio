@@ -15,6 +15,7 @@ from marimo_studio._cli.environment import provider_bootstrap_required
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.options import (
     MarimoCommand,
+    attach_option,
     marimo_option,
     target_option,
     view_name_argument,
@@ -24,7 +25,7 @@ from marimo_studio._cli.print import yellow
 from marimo_studio._cli.targets import resolve_environment_target, resolve_notebook
 from marimo_studio._composition import export_view
 from marimo_studio._delivery.recording import RECORD_TIMEOUT
-from marimo_studio._upstream.port import Launch
+from marimo_studio._upstream.port import Launch, NotebookRef
 from marimo_studio._views.build import build_view
 from marimo_studio.view_providers import BuildProfile
 
@@ -95,6 +96,7 @@ def build(
     metavar="SECONDS",
     help="Fail when recording one state takes longer.",
 )
+@attach_option
 @marimo_option
 @json_option
 def export(
@@ -103,6 +105,7 @@ def export(
     output: Path,
     force: bool,
     record_timeout: float,
+    attach: NotebookRef | None,
     command: tuple[str, ...],
     marimo_arguments: tuple[str, ...],
     json_output: bool,
@@ -124,6 +127,11 @@ def export(
     or from localhost: the page checks each recorded file's SHA-256 with Web
     Crypto, which browsers offer only there.
 
+    With --attach, Studio records the state a running notebook has and runs
+    none of its cells. A plan that sets controls is refused, and so is a page
+    that shows outdated results or a file the running marimo does not serve
+    to Studio.
+
     The folder replaces OUTPUT only once it is complete. OUTPUT must be
     empty unless --force is given.
     """
@@ -137,6 +145,7 @@ def export(
                 output,
                 Launch(command, marimo_arguments),
                 force=force,
+                reference=attach,
                 progress=progress,
                 record_timeout=record_timeout,
             )
