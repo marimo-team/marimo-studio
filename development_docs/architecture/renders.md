@@ -62,7 +62,7 @@ bundle by media type: PDF pages through pdf.js, an image, or a video. The
 `Render` schema is in `packages/protocol/src/Render.ts`.
 
 On a page whose notebooks all run in the browser there is no gateway to
-render, and every render host reports `render-results-unavailable`.
+render, and every render element reports `render-results-unavailable`.
 
 ## Recorded notebooks
 
@@ -97,4 +97,4 @@ notebooks. A state no recording holds answers `404`.
 | A render combines a recorded state with a private notebook                        | `gateway/test_named_source_renders.py`, `apps/e2e/tests/course.spec.ts`             |
 | Each combination of recorded states has one entry, within the limit               | `renders/test_recorded.py`                                                          |
 | A reader receives only their own renders                                          | `renders/test_service.py`                                                           |
-| Render hosts in the page                                                          | `packages/presentation/tests/render-host.test.ts`, `apps/e2e/tests/renders.spec.ts` |
+| Render elements in the page                                                       | `packages/presentation/tests/render-host.test.ts`, `apps/e2e/tests/renders.spec.ts` |

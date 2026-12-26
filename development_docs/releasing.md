@@ -7,28 +7,6 @@ workflow, `release.yml`. The tag version must match
 request from this repository publishes a
 [pull request preview](#pull-request-previews) of its head.
 
-## Release unit
-
-A release contains one coordinated compatibility unit:
-
-- `marimo-studio` Python package and CLI, with the gateway that `open`,
-  `serve`, and `export` run
-- `marimo_studio.view_provider` entry points
-- Vanilla, React, Svelte, Notebook Kit, Quarto, Typst, and LaTeX provider
-  implementations
-- Provider analyzers and project starters
-- Provider guides and the Marimo Studio
-  [Agent Plugin](https://github.com/peter-gy/agent-plugins)
-- Optional Deno dependency metadata
-- Generated browser assets: the page runtime, the shell, marimo's output
-  renderer, and the browser host's marimo wheel, all built from the pinned
-  marimo commit
-- Wheel and source distribution metadata needed to rebuild the same wheel
-- Distribution checksums and GitHub build provenance
-
-Provider info, packaged starters, module help, CLI catalogs, browser
-assets, and public docs should describe the same release.
-
 ## Dependency identity
 
 Define release-affecting version policy in its owning manifest or lockfile:
@@ -137,21 +115,6 @@ CI builds an archive-validated `package-candidate` once, and its Linux consumer
 validates every distribution change. Platform acceptance builds its own
 candidate for the macOS and Windows consumers after merge. Each gate requires
 its producer and every selected consumer to pass.
-
-The installed environments verify:
-
-- Package version, and the provider entry points and CLI script
-- Agent Plugin files identical to the checkout, and discovery through
-  `agent_plugins.locate()`
-- Starter discovery and the default vanilla starter
-- Vanilla view creation, publication, and static validation
-- Separately packaged provider creation, build, and type checking
-- Absence of the optional Deno runtime from the base installation
-- React, Reveal.js, Svelte, and Observable Notebook Kit builds with the `deno`
-  extra
-- Saved React and external-provider views bootstrap their exact requirements
-  from a base installation for view creation, status, source inspection,
-  reading and writing, static validation, and production build
 
 The standard Python suite owns the public import allowlist, `py.typed`, the
 provider record field order, and the check that importing Studio starts no

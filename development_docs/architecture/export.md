@@ -191,7 +191,7 @@ states that hold different bytes at one path.
 
 `packages/hosts/src/Snapshot.ts` opens the recording with marimo-export's
 browser reader, which checks each state and media file's size and SHA-256 as
-it reads it. The recorded catalog lists no operations, so the snapshot host
+it reads it. The recorded catalog lists no operations, so `Snapshot`
 lists those it plays back: `studio.value.read` when the default state
 holds reads, `studio.widget.read` when it holds widget state, and
 `studio.widget.send` when an input is a control. It answers a value read
@@ -233,9 +233,9 @@ record of the state it shows, and reads again.
 | A second export restores states from the cache  | `packages/marimo-studio/tests/cli/test_export.py`                    |
 | An export leaves the author's session file      | `packages/marimo-studio/tests/cli/test_export.py`                    |
 | Recorded values match with the cell cache off   | `packages/marimo-studio/tests/cli/test_export.py`                    |
-| The snapshot host follows marimo-export's cases | `packages/hosts/tests/Snapshot.test.ts`                              |
+| `Snapshot` follows marimo-export's cases        | `packages/hosts/tests/Snapshot.test.ts`                              |
 | Reads answer from the state they arrived in     | `packages/hosts/tests/Snapshot.test.ts`                              |
 | A declared unbound value answers not-found      | `packages/hosts/tests/Snapshot.test.ts`                              |
 | Declared values and controls share names        | `packages/marimo-studio/tests/cli/test_export.py`                    |
-| The snapshot host meets the `Notebook` contract | `packages/notebook/tests/Snapshot.test.ts`                           |
+| `Snapshot` meets the `Notebook` contract        | `packages/notebook/tests/Snapshot.test.ts`                           |
 | Exported pages and state swaps in Chromium      | `apps/e2e/tests/export.spec.ts`, `apps/e2e/tests/states.spec.ts`     |

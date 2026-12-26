@@ -20,7 +20,7 @@ read program. `open` serves it at
 `_marimo-studio/browser/`. A notebook the page reads by name has its own
 configuration and worker, at the same paths below `sources/NAME/`.
 
-The page's runtime shows what the view's grant shows on every host
+The page's runtime shows what the view's grant shows on every transport
 ([Page runtime](page-runtime.md#what-a-page-shows)). This host holds the whole
 notebook, and its files carry the notebook's source.
 
@@ -56,13 +56,13 @@ in-browser runtime installs.
 | Widgets     | `Browser.ts`, `records.ts`                       | Sends control and model updates as worker kernel commands, keeps receipts for 300 seconds, and rewrites widget notifications to `studio.widget-message`                                                                                                |
 | Streams     | `channel.ts`, `messages.ts`                      | Carries requests and events between page and worker. `../edge.ts` writes each stream as server-sent events with a heartbeat every 15 seconds                                                                                                           |
 
-Renders need the gateway, so every render host on a browser-host page
+Renders need the gateway, so every render element on a browser-host page
 reports `render-results-unavailable`.
 
 ## Value reads
 
 A read names a value, and `access.ts` resolves the name as the gateway does:
-a name the grant's `values` hold reads that value, a host's name of one, such
+a name the grant's `values` hold reads that value, an element's name of one, such
 as `order-counts@display`, reads it in `sharedTypes` of the host's media
 types, which for a value with `fixed_accept` keeps the host's types the value
 also lists, in the host's order, matched by equality, and with `any_value`

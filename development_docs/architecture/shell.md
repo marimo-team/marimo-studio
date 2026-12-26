@@ -124,7 +124,7 @@ showing Preview in its pane, so no page message takes away the drafts in Code.
 Launch attempts share a 15-second deadline. The new page has another 15
 seconds to announce itself. If either deadline expires, the shell keeps
 the previous preview visible and offers a retry. See the
-[live editing model](../testing.md#live-editing) for the orderings the
+[live editing model](../../tests/model-check/README.md#live-editing) for the orderings the
 tests explore.
 
 A build whose diagnostics include `view-project-missing` shows its view as
