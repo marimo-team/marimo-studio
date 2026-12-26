@@ -402,7 +402,7 @@ def test_external_publication_cannot_recreate_a_deleted_view(
         assert deletion.result(timeout=5) == "deleted"
         publication_result = publication.result(timeout=5)
 
-    assert publication_result.startswith("ConfigurationError:")
+    assert publication_result.startswith("ViewProjectMissingError:")
     assert not project.root.exists()
     assert not artifact_base(project).exists()
     assert project.name not in load_studio(notebook_path).views

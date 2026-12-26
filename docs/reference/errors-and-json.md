@@ -121,6 +121,7 @@ with that status and emits `notebook-environment-error`.
 | `view-project-error`              | 3    | View project or build breaks the view contract (carries the first diagnostic)                                                                  |
 | `view-not-found`                  | 3    | View does not exist (`details.available_views` lists existing views)                                                                           |
 | `notebook-unsaved`                | 3    | marimo's editor holds unsaved changes to a notebook whose script header the change would rewrite (`details.hosts`). Save in marimo, then retry |
+| `view-project-missing`            | 3    | A view the notebook names has no project folder (`details.path`). Run `view create VIEW` or choose another default                             |
 | `view-exists`                     | 3    | A view or directory already uses that name                                                                                                     |
 | `invalid-view-name`               | 3    | View name breaks [naming rules](limits.md#names-and-files)                                                                                     |
 | `last-view`                       | 3    | Removing the view would leave zero views                                                                                                       |
@@ -213,6 +214,7 @@ error diagnostic.
 | `build-input-invalid`, `build-input-missing`                                                    | Declared build input is invalid or missing                                                      |
 | `source-document-invalid`                                                                       | Source document breaks format rules                                                             |
 | `project-changing`                                                                              | Writes kept landing while Studio copied the project. Build again once they stop                 |
+| `view-project-missing`                                                                          | The view's project folder was removed. Studio shows the view as **Removed from disk**           |
 | `project-snapshot-changed`                                                                      | Inputs changed between `view inspect` and the build of that inspection                          |
 | `project-snapshot-failed`                                                                       | Studio could not copy a declared build input                                                    |
 | `publication-held`                                                                              | Active publication hold blocks replacement publication                                          |
