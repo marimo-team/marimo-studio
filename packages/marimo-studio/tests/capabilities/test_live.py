@@ -29,7 +29,7 @@ from marimo_studio._host.keys import new_key
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.connection import start_upstream
 from marimo_studio._upstream.marimo import MarimoHost
-from marimo_studio._upstream.port import Forward
+from marimo_studio._upstream.port import Forward, Launch
 
 from ..capabilities.values_support import (
     Kit,
@@ -94,7 +94,7 @@ async def served(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[Serv
     state = root / "state"
     async with (
         start_upstream(
-            directory, command=KERNEL_MARIMO, environment=environment(state), copy=False
+            directory, Launch(KERNEL_MARIMO, environment=environment(state))
         ) as (host, _ids),
     ):
         assert isinstance(host, MarimoHost)
@@ -248,7 +248,7 @@ async def test_a_read_without_a_runtime_has_no_runtime(
     state = tmp_path / "state"
     async with (
         start_upstream(
-            directory, command=KERNEL_MARIMO, environment=environment(state), copy=False
+            directory, Launch(KERNEL_MARIMO, environment=environment(state))
         ) as (host, _ids),
     ):
         assert isinstance(host, MarimoHost)

@@ -21,6 +21,7 @@ from marimo_studio._composition import create_notebook_runner
 from marimo_studio._notebook.inspection import inspect_notebook_result
 from marimo_studio._notebook.records import CellSelector, InspectionContext
 from marimo_studio._notebook.runtime_inspection import inspect_runtime
+from marimo_studio._upstream.port import Launch
 from marimo_studio.errors import ConfigurationError
 
 
@@ -75,10 +76,11 @@ def inspect(
     """Inspect cells in a saved notebook.
 
     With --runtime, each cell also reports its latest execution and the
-    variables it bound on a marimo host: a running host that serves the
-    notebook, whose live results Studio reads as they are, or one the
-    --marimo command starts with `marimo edit` and the arguments after
-    `--`, which runs every cell once.
+    variables it bound. Studio reads the results of a running marimo host that
+    serves the notebook as they are. When its cells have not run in a live
+    runtime, Studio runs them on a private copy of its folder. When no host
+    serves it, Studio runs them in place. Studio starts marimo with the
+    --marimo command, `marimo edit`, and the arguments after `--`.
     """
     notebook_path = resolve_notebook(target)
     if not notebook_path.is_file():
@@ -97,9 +99,7 @@ def inspect(
                 context=context,
                 limit=limit,
                 runtime_timeout=runtime_timeout,
-                run_notebook=create_notebook_runner(
-                    command, arguments=marimo_arguments
-                ),
+                run_notebook=create_notebook_runner(Launch(command, marimo_arguments)),
             )
         )
     else:

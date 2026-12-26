@@ -8,6 +8,7 @@ import click
 
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._notebook.ports import MAX_RUNTIME_TIMEOUT, RUNTIME_TIMEOUT
+from marimo_studio._upstream.port import NotebookRef
 
 
 class OwnerGenerationType(click.ParamType[str]):
@@ -79,6 +80,25 @@ marimo_option = click.option(
     show_default=True,
     callback=_marimo_command,
     help="The command that runs marimo, as one shell-style string.",
+)
+
+
+def _attached(
+    _context: click.Context, _parameter: click.Parameter, value: str | None
+) -> NotebookRef | None:
+    if value is None:
+        return None
+    try:
+        return NotebookRef.parse(value)
+    except ValueError as error:
+        raise click.BadParameter(str(error)) from None
+
+
+attach_option = click.option(
+    "--attach",
+    callback=_attached,
+    metavar="HOST_ID/NOTEBOOK_ID",
+    help="Read this running notebook.",
 )
 
 

@@ -20,6 +20,7 @@ from marimo_studio._notebook.records import (
 )
 from marimo_studio._notebook.runtime_inspection import inspect_runtime
 from marimo_studio._processes.cancellation import run_provider_operation
+from marimo_studio._upstream.port import Launch
 from marimo_studio._views.build import build_view
 from marimo_studio._views.catalog import starters
 from marimo_studio._views.create import create_view
@@ -187,9 +188,10 @@ class Workspace:
         arguments: Sequence[str] = (),
     ) -> InspectionResult:
         """Return selected saved cells, and with `runtime` each one's latest
-        execution on a marimo host. `marimo` starts that host, with
-        `arguments` added to its `marimo edit`, when no running host serves
-        the notebook."""
+        execution on a marimo host. A running host that serves the notebook
+        answers with the results it has. Without results there, the cells run
+        on a private copy of the notebook's folder. `marimo` starts a host
+        when one is needed, with `arguments` added to its `marimo edit`."""
         if runtime:
             from marimo_studio._composition import create_notebook_runner
 
@@ -201,7 +203,7 @@ class Workspace:
                 context=context,
                 limit=limit,
                 runtime_timeout=runtime_timeout,
-                run_notebook=create_notebook_runner(marimo, arguments=arguments),
+                run_notebook=create_notebook_runner(Launch(marimo, arguments)),
             )
         return await asyncio.to_thread(
             inspect_notebook_result,
@@ -283,14 +285,13 @@ class Workspace:
         arguments: Sequence[str] = (),
     ) -> ValidationReport:
         """Validate the saved notebook, view projects, and projections, and at
-        the runtime level the projections against one run of the notebook on
-        a marimo host. `marimo` starts that host, with `arguments` added to
-        its `marimo edit`, when no running host serves the notebook."""
+        the runtime level the projections against the notebook's results, as
+        `inspect_notebook` reads them with `runtime`."""
         runner = None
         if level == "runtime":
             from marimo_studio._composition import create_notebook_runner
 
-            runner = create_notebook_runner(marimo, arguments=arguments)
+            runner = create_notebook_runner(Launch(marimo, arguments))
         return await validate_notebook(
             self.notebook,
             level=level,
@@ -419,9 +420,8 @@ class View:
             self.workspace.notebook,
             self.name,
             output,
+            Launch(marimo, arguments),
             force=force,
-            command=marimo,
-            arguments=arguments,
             progress=progress,
         )
 
@@ -468,14 +468,13 @@ class View:
         arguments: Sequence[str] = (),
     ) -> ValidationReport:
         """Validate this view's project and projections against the notebook,
-        and at the runtime level against one run of the notebook on a marimo
-        host. `marimo` starts that host, with `arguments` added to its
-        `marimo edit`, when no running host serves the notebook."""
+        and at the runtime level against the notebook's results, as
+        `Workspace.inspect_notebook` reads them with `runtime`."""
         runner = None
         if level == "runtime":
             from marimo_studio._composition import create_notebook_runner
 
-            runner = create_notebook_runner(marimo, arguments=arguments)
+            runner = create_notebook_runner(Launch(marimo, arguments))
         return await validate_notebook(
             self.workspace.notebook,
             level=level,

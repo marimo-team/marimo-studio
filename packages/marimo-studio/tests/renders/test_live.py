@@ -30,7 +30,7 @@ from marimo_studio._composition import compose_host
 from marimo_studio._providers.builtin.latex import provider as latex
 from marimo_studio._providers.builtin.typst import provider as typst
 from marimo_studio._serving import serving
-from marimo_studio._upstream.port import FrameReader
+from marimo_studio._upstream.port import FrameReader, Launch
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
 from ..gateway.asgi_support import page_headers, redeem
@@ -265,8 +265,7 @@ async def opened(
     """Serve `notebook` and follow view `view`'s stream as its page does."""
     async with compose_host(
         notebook,
-        command=KERNEL_MARIMO,
-        environment=environment(root / "state"),
+        Launch(KERNEL_MARIMO, environment=environment(root / "state")),
         serve=serving,
     ) as assembly:
         (link,) = (link for link in assembly.views if link.view == view)

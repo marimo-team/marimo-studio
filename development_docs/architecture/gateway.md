@@ -201,18 +201,15 @@ conformance suite and `@marimo-team/client` find the gateway through it.
 
 ## Opening a notebook
 
-`startup.py` `OpenRun` gives a host without a runtime its results: it starts
-the runtime and runs every cell once with shared request keys, so every view
-sees the run. A notebook with a live runtime is left as it is.
+`startup.py` `OpenRun` starts the notebook's runtime unless one is live, waits
+until it is ready, and runs every cell once with shared request keys, so every
+view sees the run. `compose_host` runs it on a host Studio started. On a host
+that was already running, the views show the results the notebook has, and
+`Assembly.without_results` tells the CLI to warn when it has none.
 
-Inside marimo's editor, the editor's page owns the runtime, and marimo's
-editor resumes a session that another client started with a "Reconnected to
-an existing session" notice, so Studio never starts one. `compose_attached`
-begins the open step when a launch link first establishes the shell's
-session, which the dock does when the author opens Studio's panel.
-`OpenRun` with `in_editor` then waits until the editor's runtime is ready
-and no other client's run is in progress, and runs the cells without an
-execution in that runtime, the cells marimo's editor shows as not run.
+Inside marimo's editor, the author starts the runtime and runs the cells, and
+`compose_attached` runs nothing. A page's hosts stay `missing` until their
+cells run.
 
 ## Tests
 
@@ -224,5 +221,5 @@ execution in that runtime, the cells marimo's editor shows as not run.
 | Relay decisions and kept cursors                | `test_frames.py`, `test_gateway.py`                                  |
 | Problem mapping                                 | `test_problems.py`                                                   |
 | Record privacy                                  | `test_record.py`                                                     |
-| Open run                                        | `test_startup.py`, `../marimo_server/test_open_machine.py`           |
+| Open run                                        | `test_startup.py`, `../test_attach.py`                               |
 | Shutdown releases everything                    | `../cli/test_open.py`                                                |

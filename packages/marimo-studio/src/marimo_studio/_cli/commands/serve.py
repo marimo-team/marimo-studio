@@ -15,6 +15,7 @@ from marimo_studio._cli.output import echo_json, render_readers
 from marimo_studio._cli.signals import until_signal
 from marimo_studio._composition import compose_readers
 from marimo_studio._serving import Server
+from marimo_studio._upstream.port import Launch
 
 MAX_READERS = 4
 IDLE_TIMEOUT = 600.0
@@ -167,8 +168,7 @@ def serve(
             limit=max_readers,
             idle=idle_timeout,
             copy_limit=max_copy_size * 1_000_000,
-            command=command,
-            arguments=marimo_arguments,
+            launch=Launch(command, marimo_arguments),
             json_output=json_output,
         ),
     )
@@ -185,8 +185,7 @@ class _Settings:
     limit: int
     idle: float
     copy_limit: int
-    command: tuple[str, ...]
-    arguments: tuple[str, ...]
+    launch: Launch
     json_output: bool
 
 
@@ -195,8 +194,7 @@ async def _serve(notebook: Path, settings: _Settings) -> None:
         until_signal() as interrupt,
         compose_readers(
             notebook,
-            command=settings.command,
-            arguments=settings.arguments,
+            settings.launch,
             host=settings.host,
             port=settings.port,
             origin=settings.origin,

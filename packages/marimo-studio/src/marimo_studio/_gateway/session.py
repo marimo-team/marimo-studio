@@ -22,7 +22,6 @@ from __future__ import annotations
 import hmac
 import secrets
 
-import anyio
 import msgspec
 
 from marimo_studio._gateway import pages
@@ -43,14 +42,13 @@ class Sessions:
 
     Owner: the origin's app. Keys are drawn by `issue` and each one is
     accepted once by `redeem`. Every redeemed key yields the same session
-    cookie, and `established` is set once the first key is redeemed.
+    cookie.
     """
 
     def __init__(self) -> None:
         self.cookie = f"studio_{secrets.token_hex(8)}"
         self._secret = secrets.token_urlsafe(32)
         self._keys: list[tuple[str, str | None]] = []
-        self.established = anyio.Event()
 
     def issue(self, view: str | None = None) -> str:
         """Draw a launch key that `redeem` accepts once, for `view`."""
@@ -64,7 +62,6 @@ class Sessions:
         for issued in self._keys:
             if hmac.compare_digest(issued[0].encode(), encoded) and issued[1] == view:
                 self._keys.remove(issued)
-                self.established.set()
                 return True
         return False
 

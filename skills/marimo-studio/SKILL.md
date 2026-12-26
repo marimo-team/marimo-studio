@@ -308,7 +308,13 @@ the Python API.
 - If a running marimo host already serves the notebook, `validate`,
   `notebook inspect`, and `open` attach to it and read its current results
   (ask the user to save unsaved edits first, or cells report
-  `cell-runtime-incomplete`).
+  `cell-runtime-incomplete`). When its cells have not run in a live
+  runtime, `validate` and `notebook inspect` run a private copy of the notebook
+  folder. When it has no results at all, `open` warns with
+  `notebook-without-results`. Ask the user to run the notebook in marimo.
+  Preview fills in as the cells run.
+- If several running hosts serve the notebook, `open` lists an
+  `--attach HOST_ID/NOTEBOOK_ID` for each. Pass the one the user works in.
 - Otherwise they start `marimo edit --headless` with `--marimo` (default
   `marimo`) and run every cell once. `view export` always starts a private
   host on a copy of the notebook folder.

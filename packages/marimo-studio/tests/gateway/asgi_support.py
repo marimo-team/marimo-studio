@@ -4,14 +4,14 @@ key redemption."""
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
 from marimo_export.host import HostClient
 
-from marimo_studio import _composition
+from marimo_studio import _attach
 from marimo_studio._gateway.app import Gateway, ViewSite
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._host.grant import Grant
@@ -51,25 +51,21 @@ async def composed_gateway(
     lens: bool = False,
 ) -> AsyncGenerator[Gateway]:
     # Keep the fake's protocol responses while binding the production adapters.
-    async with (
-        HostClient("http://127.0.0.1:9/api/marimo/v1", token) as client,
-        AsyncExitStack() as stack,
-    ):
-        monkeypatch.setattr(_composition, "_client", lambda _upstream: client)
-        offered, capabilities = await _composition._capabilities(
-            stack, upstream, value_bytes=value_bytes, lens=lens
-        )
-        gateway = Gateway(
-            upstream,
-            offered=offered,
-            capabilities=capabilities,
-            grant=Grant(
-                serves(op for item in capabilities for op in item.operations),
-                Values(any_selector=True),
-            ),
-            token=token,
-            port=port,
-            site=site,
-        )
-        stack.push_async_callback(gateway.aclose)
-        yield gateway
+    async with HostClient("http://127.0.0.1:9/api/marimo/v1", token) as client:
+        monkeypatch.setattr(_attach, "_client", lambda _upstream: client)
+        async with _attach.attach_host(
+            upstream, None, value_bytes=value_bytes, lens=lens
+        ) as attachment:
+            gateway = Gateway(
+                upstream,
+                offered=attachment.offered,
+                capabilities=attachment.capabilities,
+                grant=Grant(serves(attachment.extended), Values(any_selector=True)),
+                token=token,
+                port=port,
+                site=site,
+            )
+            try:
+                yield gateway
+            finally:
+                await gateway.aclose()

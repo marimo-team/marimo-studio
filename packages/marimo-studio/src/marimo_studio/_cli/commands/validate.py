@@ -30,6 +30,7 @@ from marimo_studio._cli.targets import (
     resolve_notebook,
 )
 from marimo_studio._composition import create_notebook_runner
+from marimo_studio._upstream.port import Launch
 from marimo_studio._views.validation.notebook import validate_notebook
 from marimo_studio._views.validation.records import ValidationLevel
 
@@ -58,11 +59,12 @@ def validate(
 ) -> None:
     """Validate every configured view or one selected view.
 
-    The runtime level runs the notebook on a marimo host: a running host that
-    serves it, whose results Studio checks as they are when its runtime is
-    live, or one the --marimo command starts with `marimo edit` and the
-    arguments after `--`. Notebook code runs with the current user's
-    filesystem, environment, and network authority.
+    The runtime level checks the results of a running marimo host that serves
+    the notebook as they are. When its cells have not run in a live runtime,
+    Studio runs them on a private copy of its folder. When no host serves it,
+    Studio runs them in place. Studio starts marimo with the --marimo command,
+    `marimo edit`, and the arguments after `--`. Notebook code runs with the
+    current user's filesystem, environment, and network authority.
 
     When needed, Studio reruns the command through uv with requirements derived
     from the target's saved views and Python metadata. uv may resolve and install
@@ -82,7 +84,7 @@ def validate(
                 view=view_name,
                 runtime_timeout=runtime_timeout,
                 run_notebook=(
-                    create_notebook_runner(command, arguments=marimo_arguments)
+                    create_notebook_runner(Launch(command, marimo_arguments))
                     if level == "runtime"
                     else None
                 ),

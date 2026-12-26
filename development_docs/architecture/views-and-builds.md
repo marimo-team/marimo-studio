@@ -160,9 +160,12 @@ sites recorded in a published artifact to check the targets the page serves.
 
 `validate --level runtime` and `notebook inspect --runtime` use
 `HostNotebookRunner` (`_notebook/host_runner.py`), built by
-`create_notebook_runner`. It reuses a live runtime or starts one and runs
-every cell once through the upstream port. `_views/validation/` checks the
-saved notebook and views before running runtime checks.
+`create_notebook_runner`. The runner reads the results of a running host that
+serves the notebook when its cells ran in a live runtime, since values are
+read from one. Otherwise the cells run on a private copy. When no host serves
+the notebook, they run on a host started in place.
+`_views/validation/` checks the saved notebook and views before running
+runtime checks.
 
 The CLI (`_cli/`) and the Python API (`marimo_studio.authoring`,
 `open_workspace`) expose the same operations: `status`, `doctor`,

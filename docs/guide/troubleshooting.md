@@ -38,10 +38,11 @@ after `--`, and add every package the notebook imports to `--marimo` with
 and expires when Studio stops. Open a fresh link from the terminal or click
 **Open preview in new tab** in **Workspace options**.
 
-**A host stays `missing`.** No notebook cell matches `name` or no cell defines
-the requested variable. Run `marimo-studio validate <view> --target analysis.py`
-to list unresolved hosts and `marimo-studio notebook inspect --target analysis.py`
-to inspect cell names.
+**A host stays `missing`.** The cell has not run, no notebook cell matches
+`name`, or no cell defines the requested variable. In a marimo you started, run
+the notebook's cells there. `marimo-studio validate <view> --target analysis.py`
+lists unresolved hosts, and `marimo-studio notebook inspect --target analysis.py`
+shows cell names.
 
 **`projection-target-not-allowed`.** Page code called `notebook.value()` for a
 name or selector that neither `view.toml` nor any host declares. Declare it in

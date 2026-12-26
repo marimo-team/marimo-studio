@@ -12,6 +12,7 @@ from marimo_studio._delivery.pages.assets import browser_assets_path
 from marimo_studio._delivery.pages.browser import MAX_BYTES, BrowserWheel, configuration
 from marimo_studio._host.grant import Grant
 from marimo_studio._protocol import browser
+from marimo_studio._upstream.port import Launch
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 from marimo_studio.errors import BrowserConfigurationTooLargeError
 
@@ -58,7 +59,7 @@ async def test_an_export_holds_the_notebook_source_grant_and_wheel(
 ) -> None:
     # The command fails if it runs: the reader's browser runs the notebook.
     result = await export_view(
-        notebook, "report", tmp_path / "site", force=False, command=("false",)
+        notebook, "report", tmp_path / "site", Launch(("false",)), force=False
     )
 
     folder = result.output
@@ -104,7 +105,7 @@ async def test_a_browser_export_carries_the_sources_of_its_transforms_and_rules(
     (view / "rules.py").write_text(RULES, encoding="utf-8")
 
     result = await export_view(
-        notebook, "report", tmp_path / "site", force=False, command=("false",)
+        notebook, "report", tmp_path / "site", Launch(("false",)), force=False
     )
 
     loaded = msgspec.json.decode(
@@ -131,7 +132,7 @@ async def test_the_entry_document_selects_the_browser_host(
     notebook: Path, tmp_path: Path
 ) -> None:
     result = await export_view(
-        notebook, "report", tmp_path / "site", force=False, command=("false",)
+        notebook, "report", tmp_path / "site", Launch(("false",)), force=False
     )
 
     text = result.entrypoint.read_text(encoding="utf-8")

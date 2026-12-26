@@ -26,12 +26,11 @@ publishes no discovery record of its own.
 ## Reader hosts
 
 `ProcessPerReader` in `_upstream/process_per_reader.py` implements the
-`ReaderNotebooks` port. The composition starts each reader's host with marimo-export's
-`open_host` on a private copy of the notebook's folder. Cells read the
-same files through the same relative paths, and writes to copied files
-stay with that reader. Relative paths through `..` reach the reader's
-private temporary directory. Absolute paths and links can reach outside
-the copy.
+`ReaderNotebooks` port. The composition attaches each reader to a host of
+their own on a private copy of the notebook's folder. Cells read the same
+files through the same relative paths, and writes to copied files stay with
+that reader. Relative paths through `..` reach the reader's private temporary
+directory. Absolute paths and links can reach outside the copy.
 
 The copy starts with fresh marimo session state and cell caches. Studio
 excludes view `.artifacts/` and catalog `.locks/` and `.owners/`.
@@ -39,11 +38,11 @@ The launcher skips generated caches, version-control directories, and
 `node_modules/`, and links Python and Conda environments so the
 `--marimo` command can find them.
 
-Before it opens the listening socket, Studio calls `measure_copy` to check
-how many bytes the temporary filesystem must write. Filesystem clones
-consume none of the budget. `--max-copy-size` defaults to 1000 MB. The
-launcher checks the same limit while preparing each reader's copy, so
-files added after startup count against the budget.
+Before it opens the listening socket, `check_launch` in `_attach.py` checks
+that the `--marimo` command exists and how many bytes the temporary filesystem
+must write. Filesystem clones consume none of the budget. `--max-copy-size`
+defaults to 1000 MB. The launcher checks the same limit while preparing each
+reader's copy, so files added after startup count against the budget.
 
 `start` gives a reader a host when they open a view, and `claim` holds it
 for one API request. When every place is taken, a new reader evicts the host

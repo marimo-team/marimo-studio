@@ -24,6 +24,7 @@ from marimo_studio._cli.print import yellow
 from marimo_studio._cli.targets import resolve_environment_target, resolve_notebook
 from marimo_studio._composition import export_view
 from marimo_studio._delivery.recording import RECORD_TIMEOUT
+from marimo_studio._upstream.port import Launch
 from marimo_studio._views.build import build_view
 from marimo_studio.view_providers import BuildProfile
 
@@ -134,9 +135,8 @@ def export(
                 notebook,
                 view_name,
                 output,
+                Launch(command, marimo_arguments),
                 force=force,
-                command=command,
-                arguments=marimo_arguments,
                 progress=progress,
                 record_timeout=record_timeout,
             )

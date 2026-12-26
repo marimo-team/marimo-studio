@@ -29,7 +29,7 @@ for issue in report.issues:
 `report.ok` is false while any issue has `error` severity. Each issue names
 the view, the projection target, and the source location to repair.
 
-The runtime level also checks each projection against one run of the notebook
+The runtime level also checks each projection against the notebook's results
 on a marimo host, as
 [How commands reach a marimo host](../SKILL.md#how-commands-reach-a-marimo-host)
 describes:

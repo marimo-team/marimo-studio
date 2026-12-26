@@ -13,12 +13,19 @@ import httpx
 import pytest
 from marimo_export.host import HostRecord
 
+from marimo_studio._attach import attach
 from marimo_studio._host.keys import new_key
 from marimo_studio._protocol import protocol
-from marimo_studio._upstream.connection import open_upstream, start_upstream
+from marimo_studio._upstream.connection import start_upstream
 from marimo_studio._upstream.discovery import DiscoveryLocator, read_records
 from marimo_studio._upstream.marimo import MarimoHost
-from marimo_studio._upstream.port import Credentials, Forward, UpstreamHost
+from marimo_studio._upstream.port import (
+    Credentials,
+    Forward,
+    Launch,
+    NotebookRef,
+    UpstreamHost,
+)
 
 from ..live_support import (
     MARIMO,
@@ -56,7 +63,7 @@ class Live:
         tuple[UpstreamHost, tuple[protocol.NotebookId, ...]]
     ]:
         return start_upstream(
-            self.notebook, command=MARIMO, environment=self.environment, copy=False
+            self.notebook, Launch(MARIMO, environment=self.environment)
         )
 
 
@@ -87,9 +94,10 @@ async def kit_host(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[Ki
     directory.mkdir()
     state = root / "state"
     async with (
-        start_upstream(
-            directory, command=MARIMO, environment=environment(state), copy=False
-        ) as (host, _ids),
+        start_upstream(directory, Launch(MARIMO, environment=environment(state))) as (
+            host,
+            _ids,
+        ),
     ):
         yield KitHost(directory, state / "marimo" / "hosts-v1", host)
     assert processes_of(state) == []
@@ -107,9 +115,9 @@ class TestLiveMarimoHost(UpstreamHostContract):
     async def upstream(
         self, kit_host: KitHost, notebook: Path
     ) -> AsyncIterator[UpstreamHost]:
-        async with DiscoveryLocator(kit_host.records).locate(notebook) as host:
-            assert host is not None
-            yield host
+        async with DiscoveryLocator(kit_host.records).locate(notebook) as found:
+            assert found is not None
+            yield found[0]
         notebook_id = await kit_host.host.resolve(notebook)
         stop = Forward(
             "DELETE",
@@ -171,7 +179,7 @@ async def test_directory_host_reads_the_selected_notebooks_public_file(
         reports.append(notebook)
 
     async with start_upstream(
-        root, command=MARIMO, environment=environment(tmp_path / "state"), copy=False
+        root, Launch(MARIMO, environment=environment(tmp_path / "state"))
     ) as (host, _ids):
         for notebook in reports:
             notebook_id = await host.resolve(notebook)
@@ -200,14 +208,11 @@ async def test_discovery_attaches_to_a_running_host(live: Live) -> None:
         DiscoveryLocator(live.records).locate(live.notebook) as attached,
     ):
         assert attached is not None
-        credentials = attached.credentials
-        ids = (
-            await attached.resolve(live.notebook),
-            await started.resolve(live.notebook),
-        )
+        host, notebook_id = attached
+        credentials = host.credentials
+        ids = (notebook_id, await started.resolve(live.notebook))
 
     assert credentials is Credentials.BEARER
-    assert ids[0] is not None
     assert ids[0] == ids[1]
 
 
@@ -238,26 +243,31 @@ async def test_discovery_ignores_a_stale_record(live: Live, tmp_path: Path) -> N
     assert connected == [record.url]
 
 
-async def test_open_upstream_starts_a_host_when_none_serves_the_notebook(
+async def test_attaching_to_a_file_starts_a_host_when_none_serves_it(
     live: Live,
 ) -> None:
-    async with open_upstream(
-        live.notebook, command=MARIMO, environment=live.environment
-    ) as upstream:
-        credentials = upstream.credentials
+    async with attach(
+        live.notebook, Launch(MARIMO, environment=live.environment)
+    ) as attachment:
+        started, credentials = attachment.started, attachment.host.credentials
+        served = await attachment.host.resolve(live.notebook)
+        alive = attachment.alive()
 
+    assert started and alive
     assert credentials is Credentials.EDITOR
+    assert attachment.notebook == served
+    assert not attachment.alive()
 
 
-async def test_open_upstream_attaches_to_a_host_that_serves_the_notebook(
+async def test_attaching_to_a_file_or_an_id_finds_the_host_that_runs(
     live: Live,
 ) -> None:
-    async with (
-        live.managed(),
-        open_upstream(
-            live.notebook, command=MARIMO, environment=live.environment
-        ) as upstream,
-    ):
-        credentials = upstream.credentials
-
-    assert credentials is Credentials.BEARER
+    launch = Launch(("marimo-not-started",), environment=live.environment)
+    async with live.managed() as (_host, (notebook_id,)):
+        ((_path, record),) = read_records(live.records)
+        for reference in (live.notebook, NotebookRef(record.id, notebook_id)):
+            async with attach(reference, launch) as attachment:
+                assert not attachment.started
+                assert attachment.alive()
+                assert attachment.notebook == notebook_id
+                assert attachment.host.credentials is Credentials.BEARER

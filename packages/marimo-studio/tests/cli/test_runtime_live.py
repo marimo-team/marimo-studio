@@ -17,6 +17,7 @@ from marimo_studio._cli.environment import SANDBOX_ENV
 from marimo_studio._host.keys import new_shared_key
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.connection import start_upstream
+from marimo_studio._upstream.port import Launch
 from marimo_studio._views.create import prepare_view
 from marimo_studio._workspace.config import load_studio
 
@@ -220,9 +221,7 @@ async def test_validation_reads_the_results_of_a_notebook_open_in_marimo(
     async with (
         start_upstream(
             host.notebook,
-            command=MARIMO,
-            environment=environment(host.state),
-            copy=False,
+            Launch(MARIMO, environment=environment(host.state)),
         ) as (upstream, _ids),
     ):
         notebook_id = await upstream.resolve(host.notebook)
@@ -255,4 +254,24 @@ async def test_validation_reads_the_results_of_a_notebook_open_in_marimo(
         for message in runs
         if isinstance(message.run.origin, protocol.RunCellsOrigin)
     ] == [opened.id]
+    assert host.released()
+
+
+@pytest.mark.anyio
+async def test_validation_leaves_a_running_notebook_without_results_alone(
+    host: Host,
+) -> None:
+    async with (
+        start_upstream(
+            host.notebook, Launch(MARIMO, environment=environment(host.state))
+        ) as (upstream, (notebook_id,)),
+    ):
+        code, report, _ = await anyio.to_thread.run_sync(
+            host.run, "validate", "good", "--level", "runtime"
+        )
+        snapshot = await upstream.notebook(notebook_id)
+
+    assert (code, report["ok"]) == (0, True)
+    assert snapshot.messages("runtime", protocol.RuntimeMessage) == ()
+    assert snapshot.messages("run", protocol.RunMessage) == ()
     assert host.released()

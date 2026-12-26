@@ -28,7 +28,13 @@ from marimo_studio._host.keys import RequestKey, new_key
 from marimo_studio._protocol import protocol
 from marimo_studio._serving import serving
 from marimo_studio._upstream.marimo import MarimoHost
-from marimo_studio._upstream.port import Forward, Frame, FrameReader, UpstreamHost
+from marimo_studio._upstream.port import (
+    Forward,
+    Frame,
+    FrameReader,
+    Launch,
+    UpstreamHost,
+)
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.project_manifest import encode_view_manifest
@@ -67,9 +73,7 @@ async def served(
     ports, with its record. `arguments` go to `marimo edit`."""
     async with compose_host(
         directory,
-        command=command,
-        arguments=arguments,
-        environment=environment(state),
+        Launch(command, arguments, environment(state)),
         serve=serving,
     ) as assembly:
         assembly.record.write()
@@ -291,8 +295,7 @@ async def test_a_view_reads_its_declared_values_by_name_and_nothing_else(
             lease,
             frozenset(),
             1_000_000,
-            command=KERNEL_MARIMO,
-            environment=environment(tmp_path / "state"),
+            launch=Launch(KERNEL_MARIMO, environment=environment(tmp_path / "state")),
         ) as snapshot:
             (catalog,) = [
                 event.data["notebook"]["id"]

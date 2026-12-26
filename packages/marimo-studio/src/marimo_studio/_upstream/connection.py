@@ -1,20 +1,19 @@
-"""Attach to a discovered host or start one through marimo-export."""
+"""Start a marimo host through marimo-export."""
 
 from __future__ import annotations
 
 import os
-from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
+from collections.abc import AsyncGenerator, Collection
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from marimo_export.host import MarimoLauncher, hosts_directory, open_host
+from marimo_export.host import MarimoLauncher, open_host
 
 from marimo_studio._host.adapter import StudioAdapter
 from marimo_studio._host.keys import new_key
 from marimo_studio._protocol import protocol
-from marimo_studio._upstream.discovery import DiscoveryLocator
 from marimo_studio._upstream.marimo import READ_DEADLINE, MarimoHost
-from marimo_studio._upstream.port import UpstreamHost
+from marimo_studio._upstream.port import Launch, PrivateCopy, UpstreamHost
 
 STARTED_BY_STUDIO = "MARIMO_STUDIO_UPSTREAM"
 """Set in the environment of every marimo host Studio starts. Studio's
@@ -23,56 +22,32 @@ carries a Studio dock of its own."""
 
 
 @asynccontextmanager
-async def open_upstream(
-    notebook: Path,
-    *,
-    command: Sequence[str],
-    arguments: Sequence[str] = (),
-    environment: Mapping[str, str] | None = None,
-) -> AsyncGenerator[UpstreamHost]:
-    """Attach to a host serving `notebook`, or start one in place."""
-    discovery = DiscoveryLocator(hosts_directory(environment))
-    async with discovery.locate(notebook) as attached:
-        if attached is not None:
-            yield attached
-            return
-    async with start_upstream(
-        notebook,
-        command=command,
-        arguments=arguments,
-        environment=environment,
-        copy=False,
-    ) as (host, _ids):
-        yield host
-
-
-@asynccontextmanager
 async def start_upstream(
     notebook: Path,
+    launch: Launch,
     *,
-    command: Sequence[str],
-    arguments: Sequence[str] = (),
-    environment: Mapping[str, str] | None = None,
-    copy: bool,
-    copy_limit: int | None = None,
-    share_cache: bool = True,
+    private: PrivateCopy | None = None,
     exclude: Collection[str] = (),
 ) -> AsyncGenerator[tuple[UpstreamHost, tuple[protocol.NotebookId, ...]]]:
-    """Yield the managed host and the notebook IDs in its ready catalog."""
+    """Yield the managed host and the notebook IDs in its ready catalog.
+
+    The host serves `notebook`, a file or a folder, in place, or on the
+    `private` copy of its folder, which omits the paths `exclude` matches.
+    """
     environment = {
-        **(os.environ if environment is None else environment),
+        **(os.environ if launch.environment is None else launch.environment),
         STARTED_BY_STUDIO: "1",
     }
     async with open_host(
         notebook,
-        launcher=MarimoLauncher(command, arguments=arguments),
+        launcher=MarimoLauncher(launch.command, arguments=launch.arguments),
         adapters=(StudioAdapter(),),
         environment=environment,
         key_factory=new_key,
-        copy=copy,
-        copy_limit=copy_limit,
-        exclude=exclude,
-        share_cache=share_cache,
+        copy=private is not None,
+        copy_limit=None if private is None else private.limit,
+        exclude=exclude if private is not None else (),
+        share_cache=private is None or private.share_cache,
         startup_timeout=60.0,
         timeout=READ_DEADLINE,
         required_operations=(),

@@ -1,10 +1,8 @@
-"""`HostNotebookRunner`: give a notebook results on a marimo host and read them.
+"""`HostNotebookRunner`: read a notebook's results on a marimo host.
 
-The runner leaves a live runtime as it is, as `marimo-studio open` does: an
-author with the notebook open in marimo validates against the results they
-see, and their kernel keeps its state. A notebook without a live runtime
-gets one, and its cells run once. Runs the runner starts carry shared
-request keys, so every client of the host sees them, as an editor's runs.
+The composition decides which host answers and whether the notebook's cells
+run first. An author with the notebook open in marimo validates against the
+results they see, and Studio runs nothing in their kernel.
 
 Cells are matched to the saved notebook by the ref of their source. A cell
 the host holds with source the saved file lacks, such as an unsaved edit,
@@ -13,8 +11,9 @@ has a ref no saved cell has.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import Awaitable, Callable, Collection
 from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass
 from pathlib import Path
 
 import anyio
@@ -22,7 +21,6 @@ import msgspec
 
 from marimo_studio._capabilities.values.port import ValueReader, ValueUnavailable
 from marimo_studio._host.errors import HostError, NotFound, Rejected, Unsupported
-from marimo_studio._host.keys import new_shared_key
 from marimo_studio._notebook.cell_refs import cell_refs
 from marimo_studio._notebook.ports import RUNTIME_TIMEOUT
 from marimo_studio._notebook.records import (
@@ -36,30 +34,34 @@ from marimo_studio._notebook.records import (
 )
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Snapshot, UpstreamHost
-from marimo_studio.errors import (
-    ConfigurationError,
-    ProtocolError,
-    RuntimeTimeoutError,
-)
+from marimo_studio.errors import ProtocolError, RuntimeTimeoutError
 
-Connect = Callable[[Path], AbstractAsyncContextManager[UpstreamHost]]
-"""Open a connection to a host that serves a notebook file. Leaving the
-context releases the connection and whatever was started for it."""
 
-ChooseReader = Callable[[UpstreamHost, frozenset[str]], ValueReader | None]
-"""The reader for the operations a host offers, or None when it offers none
-that reads values."""
+@dataclass(frozen=True)
+class Opened:
+    """A notebook on a marimo host. `reader` reads its values, or is None
+    when the host offers no way to. `run` runs its cells first, and is None
+    for a notebook whose results are read as they are."""
+
+    host: UpstreamHost
+    notebook_id: protocol.NotebookId
+    reader: ValueReader | None
+    run: Callable[[], Awaitable[None]] | None = None
+
+
+Connect = Callable[[Path], AbstractAsyncContextManager[Opened]]
+"""Open the host that answers for a notebook file. Leaving the context
+releases the connection and whatever was started for it."""
 
 
 class HostNotebookRunner:
-    """`LiveNotebookRunner` over `connect` and the reader `reader` chooses.
+    """`LiveNotebookRunner` over the notebooks `connect` opens.
 
     Each call opens its own connection and holds nothing afterwards.
     """
 
-    def __init__(self, connect: Connect, reader: ChooseReader) -> None:
+    def __init__(self, connect: Connect) -> None:
         self._connect = connect
-        self._reader = reader
 
     async def __call__(
         self,
@@ -69,11 +71,9 @@ class HostNotebookRunner:
         timeout: float = RUNTIME_TIMEOUT,
     ) -> NotebookRun:
         try:
-            async with self._connect(path) as upstream:
+            async with self._connect(path) as opened:
                 with anyio.move_on_after(timeout):
-                    return await _Run(upstream, self._reader).run(
-                        path, tuple(dict.fromkeys(values))
-                    )
+                    return await _read_run(opened, tuple(dict.fromkeys(values)))
         except (HostError, msgspec.MsgspecError) as error:
             raise ProtocolError(f"The marimo host failed: {error}") from error
         raise RuntimeTimeoutError(
@@ -81,67 +81,41 @@ class HostNotebookRunner:
         )
 
 
-class _Run:
-    def __init__(self, upstream: UpstreamHost, reader: ChooseReader) -> None:
-        self._upstream = upstream
-        self._reader = reader
+async def _read_run(opened: Opened, requests: tuple[ValueRequest, ...]) -> NotebookRun:
+    if opened.run is not None:
+        await opened.run()
+    snapshot = await _settled(opened.host, opened.notebook_id)
+    variables = {
+        message.variable.name: message.variable
+        for message in snapshot.messages("variable", protocol.VariableMessage)
+    }
+    if requests and opened.reader is None:
+        raise Unsupported("The host offers no operation that reads values")
+    values: dict[ValueRequest, ValueAnswer | ValueFailure] = {}
+    for request in requests:
+        assert opened.reader is not None
+        values[request] = await _read(
+            opened.reader,
+            opened.notebook_id,
+            variables.get(request.read.variable),
+            request,
+        )
+    return NotebookRun(_cells(snapshot), values)
 
-    async def run(self, path: Path, requests: tuple[ValueRequest, ...]) -> NotebookRun:
-        notebook_id = await self._upstream.resolve(path)
-        if notebook_id is None:
-            raise ConfigurationError(f"The marimo host does not serve {path}")
-        snapshot = await self._results(notebook_id)
-        variables = {
-            message.variable.name: message.variable
-            for message in snapshot.messages("variable", protocol.VariableMessage)
-        }
-        values: dict[ValueRequest, ValueAnswer | ValueFailure] = {}
-        if requests:
-            reader = self._reader(
-                self._upstream, frozenset(await self._upstream.operations())
-            )
-            if reader is None:
-                raise Unsupported("The host offers no operation that reads values")
-            for request in requests:
-                values[request] = await _read(
-                    reader, notebook_id, variables.get(request.read.variable), request
-                )
-        return NotebookRun(_cells(snapshot), values)
 
-    async def _results(self, notebook_id: protocol.NotebookId) -> Snapshot:
-        """The notebook's snapshot once it has results and no run is pending."""
-        snapshot = await self._upstream.notebook(notebook_id)
-        runtimes = snapshot.messages("runtime", protocol.RuntimeMessage)
-        if not any(
-            not isinstance(message.runtime.state, protocol.RuntimeEnded)
-            for message in runtimes
-        ):
-            await self._upstream.start_runtime(
-                notebook_id, protocol.StartRuntimeRequest(), new_shared_key()
-            )
-            cells = _ordered(snapshot)
-            if cells:
-                run = await self._upstream.run(
-                    notebook_id,
-                    protocol.RunRequest(
-                        cells=tuple(
-                            protocol.RequestedCell(id=cell.id) for cell in cells
-                        )
-                    ),
-                    new_shared_key(),
-                )
-                await self._upstream.follow_run(notebook_id, run.id)
-            return await self._upstream.notebook(notebook_id)
-        pending = [
-            message.run.id
-            for message in snapshot.messages("run", protocol.RunMessage)
-            if not isinstance(message.run.state, protocol.RunCompleted)
-        ]
-        if not pending:
-            return snapshot
-        for run_id in pending:
-            await self._upstream.follow_run(notebook_id, run_id)
-        return await self._upstream.notebook(notebook_id)
+async def _settled(host: UpstreamHost, notebook_id: protocol.NotebookId) -> Snapshot:
+    """The notebook's snapshot once no run is pending."""
+    snapshot = await host.notebook(notebook_id)
+    pending = [
+        message.run.id
+        for message in snapshot.messages("run", protocol.RunMessage)
+        if not isinstance(message.run.state, protocol.RunCompleted)
+    ]
+    if not pending:
+        return snapshot
+    for run_id in pending:
+        await host.follow_run(notebook_id, run_id)
+    return await host.notebook(notebook_id)
 
 
 def _ordered(snapshot: Snapshot) -> tuple[protocol.Cell, ...]:

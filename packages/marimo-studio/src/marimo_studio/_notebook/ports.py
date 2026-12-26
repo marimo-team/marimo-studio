@@ -29,18 +29,18 @@ def check_runtime_timeout(timeout: float) -> None:
 
 
 class LiveNotebookRunner(Protocol):
-    """Give one saved notebook results on a marimo host, then report them.
+    """Report one saved notebook's results on a marimo host.
 
-    The runner attaches to a host that serves ``path``, or starts one, and
-    releases everything it started before it returns. A notebook whose
-    runtime is live keeps its results. Otherwise the runner starts the
-    runtime and runs every cell once. It reads each of ``values`` from the
-    results, all within ``timeout`` seconds.
+    The results of a running host that serves ``path`` are read as they are.
+    When no cell has run in its live runtime, or no host serves ``path``, the
+    runner starts a host and runs every cell once there. It releases everything
+    it started before it returns. It reads each of ``values`` from the results,
+    all within ``timeout`` seconds.
 
     Raises ``NoHostRecordError`` when a started host publishes no record,
-    ``ConfigurationError`` when the host does not serve ``path``,
+    ``ConfigurationError`` when several running hosts serve ``path``,
     ``RuntimeTimeoutError`` past the deadline, and ``ProtocolError`` when the
-    host fails a call.
+    host fails a call or cannot run the cells.
     """
 
     async def __call__(

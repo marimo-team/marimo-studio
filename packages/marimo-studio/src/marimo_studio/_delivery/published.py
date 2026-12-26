@@ -31,6 +31,7 @@ class PublishedViews:
         self._studio = studio
         self._leases = dict(leases)
         self.feed = Feed()
+        self.notebook = studio.notebook
 
     def served(self, name: str) -> Served | None:
         lease = self._leases.get(name)

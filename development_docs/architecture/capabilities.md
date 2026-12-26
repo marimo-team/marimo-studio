@@ -13,11 +13,11 @@ host grants it and through marimo's native routes otherwise, as
 describes. Studio keeps the gateway layer: grants, view-scoped media handles,
 the experimental routes, and the widget messages on the relayed stream.
 
-`_capabilities()` in `_composition.py` reads the operations the upstream
-host offers, constructs the adapters, and registers the handlers. The
-gateway advertises an experimental operation when its handler is registered and
-the client's grant allows it. Only `open` passes `lens=True`, so `serve` and
-`view export` compose no Lens dock.
+`attach_host` in `_attach.py` reads the operations the upstream host offers,
+constructs the adapters, and registers the handlers. The gateway advertises an
+experimental operation when its handler is registered and the client's grant
+allows it. `open` and the editor dock pass `lens=True`, and `serve` and `view
+export` compose no Lens dock.
 
 | Unit      | Operations                                           | Composed when                                                                        | Omit otherwise            |
 | --------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------- |
@@ -129,7 +129,7 @@ such as the open run.
 
 Define the operations in [the contract](contract.md#add-an-experimental-operation).
 Implement the handlers in `_capabilities/<name>/routes.py` and register them
-in `_composition.py` when the host offers the prerequisites. Put the
+in `attach_host` in `_attach.py` when the host offers the prerequisites. Put the
 interface the handlers call in `port.py` and the host client calls in an
 adapter. Keep fakes and contract tests in `tests/capabilities/`. Each
 capability reaches the upstream host through its port. Share domain types

@@ -58,7 +58,7 @@ routes.
 | Value reads in the browser host                                                                                                                                                                                                                                                                       | `packages/hosts/src/internal/browser/values.ts`, with marimo-export's read program from `@marimo-team/marimo-export` | marimo's in-browser host serving value reads. Delete `values.ts`                                                                                                             |
 | The browser host's worker driving marimo's private in-browser modules `marimo._pyodide.bootstrap` and `marimo._server.host.events`                                                                                                                                                                    | `packages/hosts/src/internal/browser/worker.py`                                                                      | A public in-browser host entry point in marimo. `worker.py` calls it                                                                                                         |
 
-`_composition.py` registers value and media handlers when the
+`_attach.py` registers value and media handlers when the
 upstream host offers `studio.value.read` or `runtime.execute`, and
 widgets when it offers both widget operations or the connection holds
 `EDITOR` credentials. ## Forward a feature marimo ships
@@ -138,13 +138,14 @@ and the `report` fixture from marimo-export's `protocols/recording` folder,
 which the `snapshot` host tests and `view export` tests read. Studio's copy
 names the problem types it owns in the `urn:marimo-studio:problem` namespace.
 
-`_composition.py`, `_host/adapter.py`, the upstream and capability adapters,
-and `_delivery/recording.py` import the host client from `marimo_export.host`.
-`StudioAdapter` builds on the adapter API in `marimo_export.host.experimental`
-and registers under the `marimo_export.experimental.adapters` entry point.
-That module may change in any marimo-export minor release, which is why the
-dependency stops below the next one. The read program's source is available
-as `marimo_export.host.program`.
+`_attach.py`, `_composition.py`, `_host/adapter.py`, the upstream and
+capability adapters, and `_delivery/recording.py` import the host client from
+`marimo_export.host`. `StudioAdapter` builds on the adapter API in
+`marimo_export.host.experimental` and registers under the
+`marimo_export.experimental.adapters` entry point. That module may change in
+any marimo-export minor release, which is why the dependency stops below the
+next one. The read program's source is available as
+`marimo_export.host.program`.
 `packages/marimo-studio/scripts/check_architecture.py` enforces it.
 
 To move to another marimo-export release:

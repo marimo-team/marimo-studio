@@ -23,10 +23,13 @@ serving the notebook:
 
 - **Attach to a running marimo.** If `marimo edit analysis.py` already runs as
   your user on the same machine, Studio attaches through its file in
-  `~/.local/state/marimo/hosts-v1/` (or `$XDG_STATE_HOME/marimo/hosts-v1/`). In
-  this mode Studio holds only marimo's API token, so controls on view pages
-  show their values without accepting changes, `@file/` URLs do not resolve,
-  and the shell omits the Notebook pane.
+  `~/.local/state/marimo/hosts-v1/` (or `$XDG_STATE_HOME/marimo/hosts-v1/`).
+  Views show the results the notebook has. Run its cells in marimo. When several
+  running hosts serve the notebook, `open` lists the
+  `--attach HOST_ID/NOTEBOOK_ID` to pass for each. In this mode Studio holds
+  only marimo's API token, so controls on view pages show their values without
+  accepting changes, `@file/` URLs do not resolve, and the shell omits the
+  Notebook pane.
 - **Start a marimo host.** Otherwise Studio starts
   `<--marimo command> edit analysis.py --headless` with any arguments after
   `--` in the notebook's directory, runs every cell once, and stops that
@@ -65,9 +68,8 @@ remembers panel width and open state, and the panel matches marimo's light or
 dark theme.
 
 Views attach to the editor's live session: changing a control on a view updates
-the notebook, and running a cell in the editor updates Preview. The first time
-you open the panel, Studio runs cells that have not run yet while keeping
-outputs from cells that already ran.
+the notebook, and running a cell in the editor updates Preview. Hosts of cells
+that have not run stay empty until you run those cells in marimo.
 
 Dock constraints:
 

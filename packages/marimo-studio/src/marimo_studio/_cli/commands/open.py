@@ -3,27 +3,31 @@
 from __future__ import annotations
 
 import shutil
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
 import anyio
 import click
 
-from marimo_studio._cli.diagnostics import json_option
+from marimo_studio._cli.diagnostics import diagnostics, json_option
 from marimo_studio._cli.help import ColoredCommand
-from marimo_studio._cli.options import MarimoCommand, marimo_option
+from marimo_studio._cli.options import MarimoCommand, attach_option, marimo_option
 from marimo_studio._cli.output import echo_json, render_served
 from marimo_studio._cli.signals import until_signal
 from marimo_studio._composition import compose_host
 from marimo_studio._serving import serving
+from marimo_studio._upstream.port import Launch, NotebookRef
 
 
 @click.command("open", cls=MarimoCommand)
 @click.argument("notebook", type=click.Path(exists=True, path_type=Path))
+@attach_option
 @marimo_option
 @json_option
 def open_(
     notebook: Path,
+    attach: NotebookRef | None,
     command: tuple[str, ...],
     marimo_arguments: tuple[str, ...],
     json_output: bool,
@@ -31,16 +35,22 @@ def open_(
     """Open Studio and the views of NOTEBOOK.
 
     Studio attaches to a running marimo host serving NOTEBOOK or starts
-    `marimo edit`. Open the printed Studio link to work on the views.
-    Press Ctrl+C to stop Studio.
+    `marimo edit` and runs every cell once. On a running host the views show
+    the results the notebook has as you run it in marimo. When several running
+    hosts serve NOTEBOOK, --attach selects one. Open the printed Studio link to
+    work on the views. Press Ctrl+C to stop Studio.
     """
     target = notebook.resolve()
+    if target.is_dir() and attach is not None:
+        raise click.UsageError("--attach needs a notebook file.")
     anyio.run(
-        _serve,
-        target,
-        command,
-        marimo_arguments,
-        "json" if json_output else "text",
+        partial(
+            _serve,
+            target,
+            Launch(command, marimo_arguments),
+            "json" if json_output else "text",
+            reference=attach,
+        )
     )
 
 
@@ -72,23 +82,24 @@ def demo(json_output: bool) -> None:
     anyio.run(
         _serve,
         notebook,
-        ("uvx", "--from", "marimo>=0.26.0", "marimo"),
-        (),
+        Launch(("uvx", "--from", "marimo>=0.26.0", "marimo")),
         "json" if json_output else "demo",
     )
 
 
+_WITHOUT_RESULTS = "This notebook has no results yet. Run it in marimo."
+
+
 async def _serve(
     notebook: Path,
-    command: tuple[str, ...],
-    arguments: tuple[str, ...],
+    launch: Launch,
     output: Literal["text", "demo", "json"],
+    *,
+    reference: NotebookRef | None = None,
 ) -> None:
     async with (
         until_signal() as interrupt,
-        compose_host(
-            notebook, command=command, arguments=arguments, serve=serving
-        ) as assembly,
+        compose_host(notebook, launch, serve=serving, reference=reference) as assembly,
     ):
         await anyio.to_thread.run_sync(assembly.record.write)
         if output == "demo":
@@ -123,4 +134,10 @@ async def _serve(
                 [(link.view, link.url) for link in assembly.views],
                 notebook=assembly.notebook,
             )
+        if assembly.without_results and not diagnostics().emit(
+            code="notebook-without-results",
+            message=_WITHOUT_RESULTS,
+            severity="warning",
+        ):
+            click.echo(_WITHOUT_RESULTS, err=True)
         await interrupt.wait()

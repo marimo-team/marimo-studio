@@ -29,11 +29,11 @@ import pytest
 from anyio.abc import Process
 from marimo_export.host import CopyLimitError
 
-from marimo_studio import _composition
+from marimo_studio import _attach, _composition
 from marimo_studio._cli.main import main
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.discovery import read_records
-from marimo_studio._upstream.port import Frame, FrameReader
+from marimo_studio._upstream.port import Frame, FrameReader, Launch
 
 from ..live_support import MARIMO, environment, records_in
 
@@ -214,7 +214,7 @@ def test_serve_checks_the_default_copy_budget_before_listening(
     def listen(*_args: object, **_kwargs: object) -> None:
         pytest.fail("serve listened before checking the copy budget")
 
-    monkeypatch.setattr(_composition, "measure_copy", measure)
+    monkeypatch.setattr(_attach, "measure_copy", measure)
     monkeypatch.setattr(socket, "create_server", listen)
     monkeypatch.setattr(
         sys,
@@ -289,7 +289,7 @@ async def test_cancelled_serve_releases_reader_resources(
     async def serve() -> None:
         async with _composition.compose_readers(
             notebook,
-            command=(sys.executable,),
+            Launch((sys.executable,)),
             host="127.0.0.1",
             port=0,
             origin=None,

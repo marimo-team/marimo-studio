@@ -64,15 +64,27 @@ marimo-studio open [OPTIONS] NOTEBOOK [-- MARIMO_ARGS]...
 Serves the Studio shell, each view of `NOTEBOOK`, and the host API on loopback
 ports until interrupted with <kbd>Ctrl</kbd>+<kbd>C</kbd>.
 
-| Argument / Option | Type / Default | Behavior                                                           |
-| ----------------- | -------------- | ------------------------------------------------------------------ |
-| `NOTEBOOK`        | Required path  | Existing notebook file or directory                                |
-| `--marimo TEXT`   | `marimo`       | Command that starts marimo when no running host serves `NOTEBOOK`  |
-| `--json`          | Flag           | Prints origins, launch URLs, API URL, and host record path as JSON |
+| Argument / Option              | Type / Default | Behavior                                                           |
+| ------------------------------ | -------------- | ------------------------------------------------------------------ |
+| `NOTEBOOK`                     | Required path  | Existing notebook file or directory                                |
+| `--attach HOST_ID/NOTEBOOK_ID` | Optional       | Shows the results of this running notebook                         |
+| `--marimo TEXT`                | `marimo`       | Command that starts marimo when no running host serves `NOTEBOOK`  |
+| `--json`                       | Flag           | Prints origins, launch URLs, API URL, and host record path as JSON |
 
 Studio attaches to a running [marimo host](glossary.md#marimo-host) serving
 `NOTEBOOK` through marimo's discovery records, or starts one with `--marimo`.
-It opens loopback ports chosen by the operating system:
+On a host it started, Studio runs every cell once. On a host that was already
+running, views show the results the notebook has, and you run it in marimo.
+When that notebook has no results, `open` prints a warning
+(`notebook-without-results` on stderr with `--json`).
+
+When several running hosts serve `NOTEBOOK`, `open` exits with
+`configuration-error` and lists an `--attach HOST_ID/NOTEBOOK_ID` for each.
+`HOST_ID` is the name of the host's discovery record without `.json`, and
+`NOTEBOOK_ID` is the ID that host gives the notebook. Studio's own host API is
+passed over unless `--attach` names it.
+
+Studio opens loopback ports chosen by the operating system:
 
 - The Studio origin serves the [Studio shell](glossary.md#studio-shell) at `/`.
 - Each view gets its own origin serving `/<view>/` and its narrowed host API.
@@ -86,8 +98,9 @@ build-input edits. When the notebook sets `host = "browser"`, each view's page
 runs the notebook in [Pyodide](https://pyodide.org/) from the saved source when
 the page loads.
 
-When `NOTEBOOK` is a directory, `open` serves only the host API, with `studio`
-set to `null` and no views.
+When `NOTEBOOK` is a directory, `open` starts a marimo host for it and serves
+only the host API, with `studio` set to `null` and no views. `--attach`
+needs a notebook file.
 
 **Example:**
 
@@ -271,9 +284,12 @@ Validates every configured view of the target notebook, or only `VIEW`.
 | `--json`                  | Flag                      | Writes the validation report to stdout and issues to stderr         |
 
 The `static` level parses the notebook and checks every host target against
-saved cells. The `runtime` level attaches to a running marimo host serving the
-notebook or starts one with `--marimo`. Exits with status 0 when all checks
-pass, and status 1 when any check fails.
+saved cells. The `runtime` level checks the results of a running marimo host
+serving the notebook as they are. When its cells have not run in a live runtime,
+Studio runs them on a private copy of the notebook's folder. When no host serves
+the notebook, Studio starts one in place with `--marimo` and runs every cell
+once. `validate` exits with status 0 when all checks pass, and status 1 when any
+check fails.
 
 **Example:**
 
@@ -341,11 +357,11 @@ Lists saved cells of the target notebook with index, kind (`output` or
 | `--limit INTEGER`              | `>= 1`                    | Return at most this many cells                                     |
 | `--runtime`                    | Flag                      | Add latest execution status and bound variables from a marimo host |
 | `--runtime-timeout FLOAT`      | `60.0` (`0 < x <= 300.0`) | Seconds the runtime inspection may take                            |
-| `--marimo TEXT`                | `marimo`                  | Command that starts marimo when `--runtime` finds no running host  |
+| `--marimo TEXT`                | `marimo`                  | Command that starts marimo when `--runtime` needs a host           |
 | `--json`                       | Flag                      | Writes the `InspectionResult` document to stdout                   |
 
-With `--runtime`, Studio reads a running marimo host serving the notebook as it
-is, or starts one with `--marimo` and runs every cell once.
+With `--runtime`, Studio finds results as
+[`validate --level runtime`](#validate) does.
 
 **Example:**
 

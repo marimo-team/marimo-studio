@@ -8,6 +8,7 @@ a `ConfigurationError`, which the workspace API answers as a conflict.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 
 import anyio
 
@@ -25,8 +26,13 @@ class StaticViews:
     """Views that serve `views` by name: a lease of a publication, which the
     test owns and closes, or why a view has none."""
 
-    def __init__(self, views: Mapping[str, ArtifactLease | Unpublished]) -> None:
+    def __init__(
+        self,
+        views: Mapping[str, ArtifactLease | Unpublished],
+        notebook: Path = Path("notebook.py"),
+    ) -> None:
         self._views = dict(views)
+        self.notebook = notebook
         self.feed = Feed()
 
     def served(self, name: str) -> Served | None:

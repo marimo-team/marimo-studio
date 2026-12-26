@@ -12,9 +12,10 @@ from marimo_export import ReadSpec, Rules
 from marimo_export.recording import MediaValue, ReadInfo
 
 from marimo_studio._capabilities.values.port import ValueReader
+from marimo_studio._gateway.startup import OpenRun, Ran
 from marimo_studio._host.errors import Conflict
 from marimo_studio._notebook.cell_refs import cell_refs
-from marimo_studio._notebook.host_runner import HostNotebookRunner
+from marimo_studio._notebook.host_runner import HostNotebookRunner, Opened
 from marimo_studio._notebook.records import (
     CellRun,
     RuntimeVariable,
@@ -23,12 +24,7 @@ from marimo_studio._notebook.records import (
     ValueRequest,
 )
 from marimo_studio._protocol import protocol
-from marimo_studio._upstream.port import UpstreamHost
-from marimo_studio.errors import (
-    ConfigurationError,
-    ProtocolError,
-    RuntimeTimeoutError,
-)
+from marimo_studio.errors import ProtocolError, RuntimeTimeoutError
 
 from ..capabilities.values_support import FakeValueReader
 from ..upstream.support import FakeHost
@@ -44,18 +40,39 @@ CODE = {
 
 
 class Connections:
-    """A `Connect` that serves one host and records each connection's end."""
+    """A `Connect` that serves one host's notebook, with a run of its cells
+    first unless `ran`, and records each connection's end."""
 
-    def __init__(self, host: FakeHost) -> None:
+    def __init__(
+        self,
+        host: FakeHost,
+        notebook_id: protocol.NotebookId,
+        reader: ValueReader,
+        *,
+        ran: bool = False,
+    ) -> None:
         self.host = host
+        self.notebook_id = notebook_id
+        self.reader = reader
+        self.ran = ran
         self.opened = 0
         self.closed = 0
 
     @asynccontextmanager
-    async def __call__(self, _path: Path) -> AsyncGenerator[UpstreamHost]:
+    async def __call__(self, _path: Path) -> AsyncGenerator[Opened]:
         self.opened += 1
+        run = OpenRun(self.host, self.notebook_id)
+
+        async def run_cells() -> None:
+            assert isinstance(await run.run(), Ran)
+
         try:
-            yield self.host
+            yield Opened(
+                self.host,
+                self.notebook_id,
+                self.reader,
+                run=None if self.ran else run_cells,
+            )
         finally:
             self.closed += 1
 
@@ -111,20 +128,16 @@ def serve(
     return notebook_id
 
 
-def runner(connections: Connections, reader: ValueReader) -> HostNotebookRunner:
-    return HostNotebookRunner(connections, lambda _upstream, _offered: reader)
-
-
 def ref(name: str):
     return cell_refs(CODE.values())[tuple(CODE).index(name)]
 
 
-async def test_a_notebook_without_a_runtime_runs_every_cell_once(
+async def test_a_run_the_notebook_needs_comes_before_its_results(
     host: FakeHost, fake: FakeValueReader, notebook: Path
 ) -> None:
     notebook_id = serve(host, fake)
 
-    run = await runner(Connections(host), fake)(notebook)
+    run = await HostNotebookRunner(Connections(host, notebook_id, fake))(notebook)
 
     runs = (await host.notebook(notebook_id)).messages("run", protocol.RunMessage)
     assert [message.run.origin for message in runs] == [
@@ -141,13 +154,15 @@ async def test_a_notebook_without_a_runtime_runs_every_cell_once(
     )
 
 
-async def test_a_live_runtime_keeps_its_results(
+async def test_results_are_read_as_they_are(
     host: FakeHost, fake: FakeValueReader, notebook: Path
 ) -> None:
     notebook_id = serve(host, fake)
-    await runner(Connections(host), fake)(notebook)
+    await HostNotebookRunner(Connections(host, notebook_id, fake))(notebook)
 
-    run = await runner(Connections(host), fake)(notebook)
+    run = await HostNotebookRunner(Connections(host, notebook_id, fake, ran=True))(
+        notebook
+    )
 
     runs = (await host.notebook(notebook_id)).messages("run", protocol.RunMessage)
     assert len(runs) == 1
@@ -157,12 +172,14 @@ async def test_a_live_runtime_keeps_its_results(
 async def test_a_value_reads_in_its_first_accepted_media_type(
     host: FakeHost, fake: FakeValueReader, notebook: Path
 ) -> None:
-    serve(host, fake)
+    notebook_id = serve(host, fake)
     request = ValueRequest(
         ReadSpec("metrics", "/total", accept=("image/png", "application/json"))
     )
 
-    run = await runner(Connections(host), fake)(notebook, values=[request])
+    run = await HostNotebookRunner(Connections(host, notebook_id, fake))(
+        notebook, values=[request]
+    )
 
     assert run.values == {request: ValueAnswer("application/json")}
 
@@ -170,10 +187,12 @@ async def test_a_value_reads_in_its_first_accepted_media_type(
 async def test_a_failed_producer_reports_its_error_and_binds_nothing(
     host: FakeHost, fake: FakeValueReader, notebook: Path
 ) -> None:
-    serve(host, fake, failing=frozenset({"metrics"}))
+    notebook_id = serve(host, fake, failing=frozenset({"metrics"}))
     request = ValueRequest(ReadSpec("metrics", accept=JSON))
 
-    run = await runner(Connections(host), fake)(notebook, values=[request])
+    run = await HostNotebookRunner(Connections(host, notebook_id, fake))(
+        notebook, values=[request]
+    )
 
     failed = run.cells[ref("metrics")]
     assert (failed.outcome, failed.errors) == ("failed", ("ValueError: bad input",))
@@ -185,10 +204,12 @@ async def test_a_failed_producer_reports_its_error_and_binds_nothing(
 async def test_a_variable_the_notebook_does_not_bind_is_missing(
     host: FakeHost, fake: FakeValueReader, notebook: Path
 ) -> None:
-    serve(host, fake)
+    notebook_id = serve(host, fake)
     request = ValueRequest(ReadSpec("revenue", accept=JSON))
 
-    run = await runner(Connections(host), fake)(notebook, values=[request])
+    run = await HostNotebookRunner(Connections(host, notebook_id, fake))(
+        notebook, values=[request]
+    )
 
     failure = run.values[request]
     assert isinstance(failure, ValueFailure) and failure.reason == "missing"
@@ -197,10 +218,12 @@ async def test_a_variable_the_notebook_does_not_bind_is_missing(
 async def test_a_value_without_a_declared_media_type_is_unavailable(
     host: FakeHost, fake: FakeValueReader, notebook: Path
 ) -> None:
-    serve(host, fake)
+    notebook_id = serve(host, fake)
     request = ValueRequest(ReadSpec("point", accept=JSON))
 
-    run = await runner(Connections(host), fake)(notebook, values=[request])
+    run = await HostNotebookRunner(Connections(host, notebook_id, fake))(
+        notebook, values=[request]
+    )
 
     failure = run.values[request]
     assert isinstance(failure, ValueFailure) and failure.reason == "unavailable"
@@ -209,10 +232,12 @@ async def test_a_value_without_a_declared_media_type_is_unavailable(
 async def test_a_pointer_that_selects_nothing_is_not_found(
     host: FakeHost, fake: FakeValueReader, notebook: Path
 ) -> None:
-    serve(host, fake)
+    notebook_id = serve(host, fake)
     request = ValueRequest(ReadSpec("metrics", "/rows", accept=JSON))
 
-    run = await runner(Connections(host), fake)(notebook, values=[request])
+    run = await HostNotebookRunner(Connections(host, notebook_id, fake))(
+        notebook, values=[request]
+    )
 
     failure = run.values[request]
     assert isinstance(failure, ValueFailure) and failure.reason == "not-found"
@@ -221,24 +246,11 @@ async def test_a_pointer_that_selects_nothing_is_not_found(
 async def test_a_completed_run_closes_its_connection(
     host: FakeHost, fake: FakeValueReader, notebook: Path
 ) -> None:
-    serve(host, fake)
-    connections = Connections(host)
+    connections = Connections(host, serve(host, fake), fake)
 
-    await runner(connections, fake)(notebook)
+    await HostNotebookRunner(connections)(notebook)
 
     assert (connections.opened, connections.closed) == (1, 1)
-
-
-async def test_a_host_that_does_not_serve_the_notebook_closes_its_connection(
-    host: FakeHost, fake: FakeValueReader, tmp_path: Path
-) -> None:
-    serve(host, fake)
-    connections = Connections(host)
-
-    with pytest.raises(ConfigurationError, match="does not serve"):
-        await runner(connections, fake)(tmp_path / "other.py")
-
-    assert connections.closed == 1
 
 
 class Refusing:
@@ -255,11 +267,10 @@ class Refusing:
 async def test_a_failed_read_closes_its_connection(
     host: FakeHost, fake: FakeValueReader, notebook: Path
 ) -> None:
-    serve(host, fake)
-    connections = Connections(host)
+    connections = Connections(host, serve(host, fake), Refusing())
 
     with pytest.raises(ProtocolError, match="changed during every attempt"):
-        await runner(connections, Refusing())(
+        await HostNotebookRunner(connections)(
             notebook, values=[ValueRequest(ReadSpec("metrics", accept=JSON))]
         )
 
@@ -287,11 +298,10 @@ class Stalled:
 async def test_a_run_past_its_deadline_times_out_and_closes_its_connection(
     host: FakeHost, fake: FakeValueReader, notebook: Path
 ) -> None:
-    serve(host, fake)
-    connections = Connections(host)
+    connections = Connections(host, serve(host, fake), Stalled())
 
     with pytest.raises(RuntimeTimeoutError):
-        await runner(connections, Stalled())(
+        await HostNotebookRunner(connections)(
             notebook,
             values=[ValueRequest(ReadSpec("metrics", accept=JSON))],
             timeout=0.01,
@@ -303,13 +313,12 @@ async def test_a_run_past_its_deadline_times_out_and_closes_its_connection(
 async def test_a_cancelled_run_closes_its_connection(
     host: FakeHost, fake: FakeValueReader, notebook: Path
 ) -> None:
-    serve(host, fake)
-    connections = Connections(host)
     stalled = Stalled()
+    connections = Connections(host, serve(host, fake), stalled)
 
     async with anyio.create_task_group() as tasks:
         tasks.start_soon(
-            lambda: runner(connections, stalled)(
+            lambda: HostNotebookRunner(connections)(
                 notebook, values=[ValueRequest(ReadSpec("metrics", accept=JSON))]
             )
         )

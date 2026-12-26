@@ -110,9 +110,9 @@ targets against saved source and notebook runs.
 
 `_upstream.port` declares the upstream interface. Capabilities use it
 independently, and the render service consumes the value reader's port.
-`_composition.py` selects adapters, assembles their routes, and connects them
-to the gateway. Private contract kits used by host tests live with the Python
-test suite.
+`_attach.py` finds or starts a marimo host and composes its capabilities and
+renders, and `_composition.py` connects the result to the gateway. Private
+contract kits used by host tests live with the Python test suite.
 
 `pnpm lint` runs `packages/marimo-studio/scripts/check_architecture.py`. The checker walks
 source imports to detect cycles and boundary violations, confirms that
@@ -125,13 +125,20 @@ libraries. Ruff also rejects imports from `marimo`.
 
 | Runtime        | Root                                          | Connects                                                                               |
 | -------------- | --------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `open`         | `compose_host` in `_composition.py`           | Upstream, capabilities, development loop, renders, and listeners                       |
+| `open`         | `compose_host` in `_composition.py`           | An attachment, the development loop, and listeners                                     |
 | `view export`  | `export_view` in `_composition.py`            | The export workflow in `_delivery.workflow` and a factory for a private read-only view |
-| `serve`        | `compose_readers` in `_composition.py`        | `ProcessPerReader` and `ServingGateway`                                                |
+| `serve`        | `compose_readers` in `_composition.py`        | `ProcessPerReader` over private attachments, and `ServingGateway`                      |
 | `marimo edit`  | `_marimo_server`, with `compose_attached`     | The host record of marimo's server, the dock, and Studio for each notebook it shows    |
-| Runtime checks | `create_notebook_runner` in `_composition.py` | A `HostNotebookRunner` for notebook validation and inspection                          |
+| Runtime checks | `create_notebook_runner` in `_composition.py` | Attachments and a `HostNotebookRunner` for notebook validation and inspection          |
 | View page      | `packages/presentation/src/composition.ts`    | Transport, notebook, widgets, output renderer, and view stream                         |
 | Studio shell   | `packages/studio/src/main.tsx`                | Session transport and the workspace layer                                              |
+
+Every Python root reaches marimo through `_attach.py`. `attach` takes a
+notebook file, a folder, or a `NotebookRef`, a `Launch` that says how to start
+marimo, and an optional `PrivateCopy`, and yields an `Attachment`: the host,
+its capabilities, and its renders. `attach_host` does the same for a connected
+host, which the dock has. `Attachment.started` tells a host Studio started from
+one it found, whose cells Studio runs only when the user asks.
 
 When `marimo-studio` is installed beside marimo, marimo's server loads
 `_marimo_server/extension.py` from its `marimo.server.asgi.lifespan` and
@@ -146,8 +153,8 @@ host that Studio starts sets `MARIMO_STUDIO_UPSTREAM`, and the extension
 stays out of it.
 
 `compose_host` enters its resources on an `AsyncExitStack`. Leaving it stops
-the open run, the Studio origin, every view origin, the host surface, renders,
-the development loop, capabilities, and the upstream connection with any
+the open run, the Studio origin, every view origin, the host surface, the
+development loop, renders, capabilities, and the upstream connection with any
 process it started, then withdraws the discovery record and closes sockets.
 
 ## Trace a change

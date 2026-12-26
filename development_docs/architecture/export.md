@@ -24,16 +24,16 @@ The page checks the recording's digests with Web Crypto, so open the folder at
 2. Builds the view for production.
 3. For a `browser` host, writes the browser configuration and assets and
    stops.
-4. Otherwise reads the view's declared values (`reads_of`), the cells
-   its cell hosts show (`cells_of`), and its recording plan, `states.yaml`
-   (`_views/plan.py`), then calls `_open_snapshot` in `_composition.py`.
-   The context owns the upstream host on a
-   private copy of the notebook's folder, capabilities, and renders as `open`
-   composes them, and a `LoopbackView` that serves this view alone from its
-   publication, the same app that serves each view's origin under `open`. Its
-   grant allows reads. A plan that sets controls adds `studio.widget.send`
-   and value reads of every selector of those control variables. Nothing listens on a port:
-   `_delivery/asgi_client.py` drives the view's origin in process.
+4. Otherwise reads the view's declared values (`reads_of`), the cells its cell
+   hosts show (`cells_of`), and its recording plan, `states.yaml`
+   (`_views/plan.py`), then calls `_open_snapshot` in `_composition.py`. The
+   context owns an attachment (`_attach.py`) to a host on a private copy of
+   the notebook's folder, and a `LoopbackView` that serves this view alone
+   from its publication, the same app that serves each view's origin under
+   `open`. Its grant allows reads. A plan that sets controls adds
+   `studio.widget.send` and value reads of every selector of those control
+   variables. Nothing listens on a port: `_delivery/asgi_client.py` drives the
+   view's origin in process.
 5. Runs the notebook once (`OpenRun`), then opens the view's session and
    points a marimo-export `HostClient` at the view's origin through
    `PageRequests`, which sends each request with the session cookie as the

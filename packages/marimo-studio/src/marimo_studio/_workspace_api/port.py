@@ -8,6 +8,7 @@ implement them for a notebook on disk.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Protocol, TypeAlias
 
 from marimo_studio._artifacts.records import ViewArtifact
@@ -58,6 +59,12 @@ class Views(Protocol):
 
     @property
     def feed(self) -> Feed: ...
+
+    @property
+    def notebook(self) -> Path:
+        """The notebook file, whose environment supplies the tools renders
+        run."""
+        ...
 
     def served(self, name: str) -> Served | None:
         """What view `name`'s page serves, or None for no such view."""

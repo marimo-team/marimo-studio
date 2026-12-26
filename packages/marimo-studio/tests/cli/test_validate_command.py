@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping
 from pathlib import Path
 
 import pytest
@@ -16,6 +16,7 @@ from marimo_studio._notebook.records import (
     ValueFailure,
     ValueRequest,
 )
+from marimo_studio._upstream.port import Launch
 from marimo_studio._views.create import prepare_view
 
 from ..helpers import replace_app_shell
@@ -60,11 +61,9 @@ class Runner:
         self.commands: list[tuple[str, ...]] = []
         self.arguments: list[tuple[str, ...]] = []
 
-    def create(
-        self, command: Sequence[str], *, arguments: Sequence[str] = ()
-    ) -> Runner:
-        self.commands.append(tuple(command))
-        self.arguments.append(tuple(arguments))
+    def create(self, launch: Launch) -> Runner:
+        self.commands.append(tuple(launch.command))
+        self.arguments.append(tuple(launch.arguments))
         return self
 
     async def __call__(

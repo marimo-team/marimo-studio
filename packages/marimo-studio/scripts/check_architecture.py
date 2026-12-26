@@ -37,10 +37,13 @@ CORE_BUILTIN_PROVIDERS = {
 PROTOCOL = "marimo_studio._protocol"
 PROTOCOL_MARKER = "# Do not edit. Regenerate with `pnpm protocol:generate`."
 COMPOSITION = "marimo_studio._composition"
+# Attaches to a marimo host and composes its capabilities and renders, for
+# every root that serves or reads one.
+ATTACH = "marimo_studio._attach"
 # marimo's server loads this package from its entry points and runs Studio
 # inside its own process, so it names adapters as `_composition` does.
 MARIMO_SERVER = "marimo_studio._marimo_server"
-COMPOSITION_ROOTS = (COMPOSITION, MARIMO_SERVER)
+COMPOSITION_ROOTS = (COMPOSITION, ATTACH, MARIMO_SERVER)
 SERVING = "marimo_studio._serving"
 HOST = "marimo_studio._host"
 UPSTREAM = "marimo_studio._upstream"
@@ -72,6 +75,7 @@ OWNER_DEPENDENCIES = {
         DELIVERY,
         NOTEBOOK,
         PROCESSES,
+        f"{UPSTREAM}.port",
         VIEWS,
         WORKSPACE,
         ERRORS,

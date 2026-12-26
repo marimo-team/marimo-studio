@@ -95,9 +95,10 @@ Product code names no marimo version. See
 | `scripts`                               | Repository commands in Effect: setup, Python test profiles, packaging, release |
 
 Inside `marimo_studio`, `_protocol` holds generated bindings and `_host`
-depends on those bindings. Host consumers use ports, and `_composition.py`
-(with `_marimo_server` for the editor extension) selects adapters and
-assembles the gateway. Capabilities operate independently. `authoring.py`
+depends on those bindings. Host consumers use ports. `_attach.py` finds or
+starts a marimo host and composes its capabilities and renders, and
+`_composition.py` (with `_marimo_server` for the editor extension) assembles
+the gateway in front of it. Capabilities operate independently. `authoring.py`
 holds the public Python workspace and view handles, sharing view operations
 with the CLI and workspace API through `_views`. `_views.projections` works
 over notebook and project records, and `_artifacts` owns publication and

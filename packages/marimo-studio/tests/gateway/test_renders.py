@@ -109,10 +109,8 @@ async def serving_view(
     try:
         async with FakeHost(tmp_path) as host:
             notebook = Notebook(host, FakeValueReader())
-            views = StaticViews({"report": lease})
-            async with Renders(
-                host, notebook.reader, notebook.id, views, tmp_path / "analysis.py"
-            ) as renders:
+            views = StaticViews({"report": lease}, tmp_path / "analysis.py")
+            async with Renders(host, notebook.reader, notebook.id, views) as renders:
                 gateway = Gateway(
                     host,
                     offered=host.project.operations,

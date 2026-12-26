@@ -83,5 +83,4 @@ def _compose(
         MarimoHost.from_record(record, access_token=access_token),
         serve=serving,
         framed_by=address.port,
-        report=_LOGGER.warning,
     )

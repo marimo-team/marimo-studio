@@ -17,9 +17,14 @@ from marimo_export.host import HostRecord
 
 from marimo_studio._host.errors import Closed
 from marimo_studio._protocol import protocol
-from marimo_studio._upstream.discovery import DiscoveryLocator
+from marimo_studio._upstream.discovery import GATEWAY_NAME, DiscoveryLocator
 from marimo_studio._upstream.marimo import MarimoHost
-from marimo_studio._upstream.port import Frame, UpstreamHost
+from marimo_studio._upstream.port import (
+    Frame,
+    NotebookRef,
+    SelectionError,
+    UpstreamHost,
+)
 
 from ..upstream.support import FakeHost
 
@@ -66,12 +71,14 @@ class Hosts:
         self.notebook = notebook
         self.serving = serving
         self.connected: list[HostRecord] = []
+        self.opened: list[UpstreamHost] = []
 
     def __call__(self, record: HostRecord) -> UpstreamHost:
         self.connected.append(record)
         host = FakeHost(self.notebook.parent)
         if self.serving(record.url):
             host.add_notebook(self.notebook.name, ("answer",))
+        self.opened.append(host)
         return host
 
 
@@ -85,8 +92,11 @@ def hosts(tmp_path: Path) -> Hosts:
     return Hosts(tmp_path / "small.py")
 
 
-async def located(records: Path, hosts: Hosts) -> UpstreamHost | None:
-    async with DiscoveryLocator(records, connect=hosts).locate(hosts.notebook) as found:
+async def located(
+    records: Path, hosts: Hosts, reference: Path | NotebookRef | None = None
+) -> tuple[UpstreamHost, protocol.NotebookId] | None:
+    locator = DiscoveryLocator(records, connect=hosts)
+    async with locator.locate(reference or hosts.notebook) as found:
         return found
 
 
@@ -112,7 +122,8 @@ async def test_a_host_that_does_not_serve_the_notebook_is_passed_over(
 
     async with locator.locate(hosts.notebook) as found:
         assert found is not None
-        assert await found.resolve(hosts.notebook) is not None
+        host, notebook_id = found
+        assert await host.resolve(hosts.notebook) == notebook_id
 
 
 async def test_no_host_serving_the_notebook_finds_nothing(
@@ -124,6 +135,81 @@ async def test_no_host_serving_the_notebook_finds_nothing(
     assert await located(records, hosts) is None
 
 
+async def test_a_file_several_hosts_serve_is_a_choice(
+    records: Path, hosts: Hosts
+) -> None:
+    write(records, "a.json", record_data())
+    write(records, "b.json", record_data(url="http://127.0.0.1:1002/api/marimo/v1"))
+
+    with pytest.raises(SelectionError, match="2 running marimo hosts") as refused:
+        await located(records, hosts)
+
+    assert [choice.host_id for choice in refused.value.choices] == ["a", "b"]
+    for host in hosts.opened:
+        with pytest.raises(Closed):
+            await host.operations()
+
+
+async def test_a_studio_gateway_is_attached_by_id_alone(
+    records: Path, hosts: Hosts
+) -> None:
+    write(records, "gateway.json", record_data(name=GATEWAY_NAME))
+
+    assert await located(records, hosts) is None
+    assert hosts.connected == []
+
+    gateway = FakeHost(hosts.notebook.parent)
+    notebook_id = gateway.add_notebook(hosts.notebook.name, ("answer",))
+    locator = DiscoveryLocator(records, connect=lambda _record: gateway)
+    async with locator.locate(NotebookRef("gateway", notebook_id)) as found:
+        assert found == (gateway, notebook_id)
+
+
+@pytest.mark.parametrize(
+    ("host_id", "message"),
+    [("a", "serves no notebook 'nb-other'"), ("b", "No running marimo host")],
+)
+async def test_an_id_no_host_serves_is_refused(
+    records: Path, hosts: Hosts, host_id: str, message: str
+) -> None:
+    write(records, "a.json", record_data())
+
+    with pytest.raises(SelectionError, match=message):
+        await located(records, hosts, NotebookRef(host_id, "nb-other"))
+
+
+async def test_a_host_named_by_id_that_stays_silent_did_not_answer(
+    records: Path,
+) -> None:
+    write(records, "a.json", record_data(url="http://127.0.0.1:1001/api/marimo/v1"))
+    upstream = Upstream({1001: silent(anyio.Event())})
+    locator = DiscoveryLocator(records, connect=upstream, probe_timeout=0.05)
+
+    with pytest.raises(SelectionError, match="'a' did not answer"):
+        async with locator.locate(NotebookRef("a", "nb-1")):
+            pass
+
+    assert upstream.closed == [1001]
+
+
+async def test_a_slower_host_that_serves_the_file_too_is_still_a_choice(
+    records: Path, tmp_path: Path
+) -> None:
+    notebook = tmp_path / "small.py"
+    two_hosts(records)
+    prompt = serving(notebook)
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await anyio.sleep(0.05)
+        return await prompt(request)
+
+    upstream = Upstream({1001: slow, 1002: prompt})
+
+    with pytest.raises(SelectionError, match="2 running marimo hosts"):
+        async with DiscoveryLocator(records, connect=upstream).locate(notebook):
+            pass
+
+
 async def test_leaving_the_context_closes_the_attached_connection(
     records: Path, hosts: Hosts
 ) -> None:
@@ -131,9 +217,9 @@ async def test_leaving_the_context_closes_the_attached_connection(
 
     found = await located(records, hosts)
 
-    assert isinstance(found, FakeHost)
+    assert found is not None
     with pytest.raises(Closed):
-        await found.operations()
+        await found[0].operations()
 
 
 class Upstream:
@@ -271,20 +357,22 @@ async def test_a_host_whose_catalog_cannot_be_read_is_skipped(
 
     async with DiscoveryLocator(records, connect=upstream).locate(notebook) as found:
         assert found is not None
-        assert await found.resolve(notebook) is not None
+        assert await found[0].resolve(notebook) is not None
 
     assert sorted(upstream.closed) == [1001, 1002]
 
 
-async def test_a_host_that_never_reaches_ready_does_not_delay_a_healthy_one(
+async def test_a_host_that_never_reaches_ready_is_passed_over_for_a_healthy_one(
     records: Path, tmp_path: Path
 ) -> None:
     notebook = tmp_path / "small.py"
     two_hosts(records)
     opened = anyio.Event()
     upstream = Upstream({1001: silent(opened), 1002: serving(notebook)})
-    # The silent host would hold a sequential probe for the whole hour.
-    locator = DiscoveryLocator(records, connect=upstream, probe_timeout=3600)
+    # The silent host has an hour to answer until the other one matches.
+    locator = DiscoveryLocator(
+        records, connect=upstream, probe_timeout=3600, probe_grace=0.05
+    )
 
     with anyio.fail_after(30):
         async with locator.locate(notebook) as found:

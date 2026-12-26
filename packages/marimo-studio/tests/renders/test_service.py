@@ -56,9 +56,7 @@ async def served(notebook_path: Path, tmp_path: Path) -> AsyncIterator[Served]:
         FakeHost(tmp_path) as host,
     ):
         notebook = Notebook(host, FakeValueReader())
-        async with Renders(
-            host, notebook.reader, notebook.id, development, notebook_path
-        ) as renders:
+        async with Renders(host, notebook.reader, notebook.id, development) as renders:
             await notebook.start()
             await notebook.produce(1)
             yield Served(development, renders, notebook, main)

@@ -1,13 +1,13 @@
 # Upstream host
 
 `marimo_studio._upstream` is how Studio reaches a marimo host: one connection
-per host, locators that find or start a host, and reader hosts for `serve`.
-Everything above it (the gateway, capabilities, renders, and runtime checks)
-reaches marimo only through the ports in `_upstream/port.py`. Its adapters
-speak HTTP through the host client of
+per host, a search of the running hosts, managed hosts, and reader hosts for
+`serve`. Everything above it (the gateway, capabilities, renders, and runtime
+checks) reaches marimo only through the ports in `_upstream/port.py`. Its
+adapters speak HTTP through the host client of
 [marimo-export](https://github.com/marimo-team/marimo-export),
-`marimo_export.host`, from the release that
-[Upstream relationship](../upstream.md#the-marimo-export-pin) describes.
+`marimo_export.host`, from the release that [Upstream
+relationship](../upstream.md#the-marimo-export-pin) describes.
 
 ## Ports
 
@@ -46,52 +46,59 @@ queue behind cell runs.
 | Adapter            | File                        | Behavior                                                                                                                                                                                                                                                                            |
 | ------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MarimoHost`       | `marimo.py`                 | Wraps a `HostClient` for a loopback host. Forwards requests and streams as bytes, sends `Marimo-Attachment-Identity` on its own streams, strips client auth, cookie, and host headers. The client refuses redirects and cookies and mints request keys with Studio's private prefix |
-| `DiscoveryLocator` | `discovery.py`              | Reads `hosts-v1` records in marimo's state directory with `discover_hosts` and attaches with `BEARER` to the first live host that resolves the notebook                                                                                                                             |
+| `DiscoveryLocator` | `discovery.py`              | Reads `hosts-v1` records in marimo's state directory with `discover_hosts` and connects with `BEARER` to the one host that serves a file or a `NotebookRef`                                                                                                                         |
 | `ProcessPerReader` | `process_per_reader.py`     | One managed host per reader on a private copy of the notebook directory. See [Reader serving](serving.md)                                                                                                                                                                           |
 | `FakeHost`         | `tests/upstream/support.py` | Scripts the `host` record, operations, and frames, and records forwards. Tests only                                                                                                                                                                                                 |
 
-`open_upstream` in `_upstream/connection.py` tries discovery before starting a
-host that serves the author's notebook in place. The CLI's `--marimo` option
-sets the command, split as a shell string, and arguments after `--` go to
-`marimo edit`.
+`attach` in `_attach.py` searches the running hosts before it starts one that
+serves the author's notebook in place. A folder always gets a host of its own.
+`Launch` in `_upstream/port.py` holds how Studio starts marimo: the CLI's
+`--marimo` option split as a shell string, the arguments after `--` for
+`marimo edit`, and the environment. A `NotebookRef` names a notebook a running
+host serves by host ID and notebook ID, and never starts a host.
 
 ### Discovery records
 
 `hosts_directory` from `marimo_export.host` resolves the `hosts-v1` directory
 under `$XDG_STATE_HOME/marimo`, `~/.local/state/marimo`, or `~/.marimo` off
-POSIX. `discover_hosts` trusts a record only when its directory and file
-belong to the user with no group or other permission bits, it opens without
-following symlinks, stays under 64 KiB, matches the schema, names a loopback
-URL, and names a live process whose start time matches. `DiscoveryLocator`
-probes trusted records concurrently within five seconds (`PROBE_TIMEOUT`) and
-skips a host whose catalog fails to decode with the generated protocol models.
+POSIX. `discover_hosts` trusts a record only when its directory and file belong
+to the user with no group or other permission bits, it opens without following
+symlinks, stays under 64 KiB, matches the schema, names a loopback URL, and
+names a live process whose start time matches. `DiscoveryLocator` probes
+trusted records concurrently within five seconds (`PROBE_TIMEOUT`) and skips a
+host whose catalog fails to decode with the generated protocol models. Once one
+host matches, the others have one more second (`PROBE_GRACE`). A path several
+hosts serve raises `SelectionError` with their IDs. A search by path passes
+over Studio's own gateways, whose records are named `GATEWAY_NAME`, because
+each relays a notebook another host runs.
 
 ### Managed hosts
 
 `start_upstream` wraps the client from marimo-export's
 [`open_host`](https://github.com/marimo-team/marimo-export) in a `MarimoHost`
-with `EDITOR` credentials. The launcher waits up to 60 seconds for the owned
+with `EDITOR` credentials. `PrivateCopy` serves a copy of the notebook's
+folder instead. The launcher waits up to 60 seconds for the owned
 process to publish its discovery record and serve the notebook catalog,
 reporting startup failures with a redacted tail of child output. Leaving the
 context closes the client, stops the process tree, and cleans up the
 discovery record and any private notebook copy.
 
 Notebook ids change when a host restarts. Studio stores notebook paths and
-resolves the id with `resolve` on every attach.
+resolves the id on every attach.
 
 ## Lifecycle
 
-`compose_host` enters the locator's connection on the composition's exit
-stack, so the upstream connection and the process behind it close after the
-gateway, the development loop, renders, and capabilities. A reader host
+`compose_host` enters the attachment on its exit stack before the development
+loop and the gateway. Leaving closes those first, then the attachment's
+renders, capabilities, connection, and the process Studio started. A reader host
 closes when `ProcessPerReader` reclaims it.
 
 ## Extend
 
 A new adapter implements `UpstreamHost` and runs `UpstreamHostContract` from
 `tests/upstream/support.py`: subclass it in a test module and provide the
-`notebook` and `upstream` fixtures. Choose a new locator in
-`_upstream/connection.py`. Nothing outside `_composition.py` and the unit
+`notebook` and `upstream` fixtures. Choose between
+adapters in `_attach.py`. Nothing outside the composition roots and the unit
 itself may name an adapter.
 
 ## Tests
@@ -101,6 +108,7 @@ itself may name an adapter.
 | Every adapter meets the port         | `UpstreamHostContract` in `tests/upstream/test_fake_host.py` and `tests/upstream/test_live.py` |
 | A started host holds both tokens     | `tests/upstream/test_live.py`                                                                  |
 | Probes pass over unreadable hosts    | `tests/upstream/test_discovery.py`                                                             |
+| Attaching finds, starts, or refuses  | `tests/test_attach.py`                                                                         |
 | Editor requests use the access token | `tests/upstream/test_marimo_host.py`, `tests/upstream/test_live.py`                            |
 | Frames parse and keep their bytes    | `tests/upstream/test_frames.py`                                                                |
 | A silent stream times out            | `tests/upstream/test_marimo_host.py`                                                           |

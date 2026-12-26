@@ -105,8 +105,7 @@ class Session:
 
 class Renders:
     """The renders of the views `views` serves for notebook `notebook_id` on
-    `upstream`, read through `reader`. `notebook` is the notebook file,
-    whose environment supplies provider tools.
+    `upstream`, read through `reader`.
 
     Owner: the composition, which enters it before the gateway serves and
     leaves it after the gateway closes. Leaving ends every session, stops
@@ -120,13 +119,11 @@ class Renders:
         reader: ValueReader,
         notebook_id: protocol.NotebookId,
         views: Views,
-        notebook: Path,
     ) -> None:
         self._upstream = upstream
         self._reader = reader
         self._notebook_id = notebook_id
         self._views = views
-        self._notebook = notebook
         self._sessions: dict[tuple[str, str], Session] = {}
         # The last bundle each render of a view showed, by revision, so a
         # session that starts again shows it while it renders.
@@ -420,7 +417,7 @@ class Renders:
             renderer = provider_registry().get(artifact.provider.key)
             if not renderer.can_render:
                 raise DiagnosticsError((renderer_missing(),))
-            with notebook_tools(self._notebook):
+            with notebook_tools(self._views.notebook):
                 bundle = run_render(
                     renderer,
                     partial(_copy_template, template),

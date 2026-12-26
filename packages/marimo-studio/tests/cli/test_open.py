@@ -31,7 +31,7 @@ from marimo_studio._protocol import protocol, workspace
 from marimo_studio._upstream import connection
 from marimo_studio._upstream.discovery import read_records
 from marimo_studio._upstream.marimo import MarimoHost
-from marimo_studio._upstream.port import Frame, FrameReader
+from marimo_studio._upstream.port import Frame, FrameReader, Launch
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
 from ..live_support import (
@@ -428,9 +428,7 @@ async def test_open_reports_read_only_controls_when_attaching(
 
     with anyio.fail_after(DEADLINE):
         async with (
-            connection.start_upstream(
-                notebook, command=MARIMO, environment=env, copy=False
-            ),
+            connection.start_upstream(notebook, Launch(MARIMO, environment=env)),
             await anyio.open_process(
                 arguments, env=env, stderr=subprocess.PIPE
             ) as process,
@@ -455,6 +453,61 @@ async def test_open_reports_read_only_controls_when_attaching(
             finally:
                 process.send_signal(signal.SIGINT)
                 await process.wait()
+
+
+def test_a_folder_has_no_notebook_to_attach_to(tmp_path: Path) -> None:
+    result = CliRunner().invoke(
+        cli, ["open", str(tmp_path), "--attach", "host/notebook"]
+    )
+
+    assert result.exit_code == 2
+    assert "needs a notebook file" in result.output
+
+
+@pytest.mark.parametrize("value", ["host", "host/", "/notebook"])
+def test_attach_takes_a_host_and_a_notebook(tmp_path: Path, value: str) -> None:
+    notebook = notebook_in(tmp_path)
+
+    result = CliRunner().invoke(cli, ["open", str(notebook), "--attach", value])
+
+    assert result.exit_code == 2
+    assert "Expected HOST_ID/NOTEBOOK_ID" in result.output
+
+
+@posix
+@pytest.mark.anyio
+@pytest.mark.marimo_host
+@pytest.mark.xdist_group("marimo-host")
+async def test_open_runs_nothing_in_a_notebook_marimo_already_serves(
+    tmp_path: Path,
+) -> None:
+    notebook = notebook_in(tmp_path)
+    state = tmp_path / "state"
+    env = environment(state)
+    async with connection.start_upstream(notebook, Launch(MARIMO, environment=env)) as (
+        host,
+        (notebook_id,),
+    ):
+        with anyio.fail_after(DEADLINE):
+            async with await anyio.open_process(
+                [*STUDIO, "open", str(notebook), "--json"],
+                env=env,
+                stderr=subprocess.PIPE,
+            ) as process:
+                try:
+                    await result_of(process)
+                    assert process.stderr is not None
+                    warning = json.loads(await process.stderr.receive())
+                    snapshot = await host.notebook(notebook_id)
+                finally:
+                    process.send_signal(signal.SIGINT)
+                    await process.wait()
+
+    assert warning["code"] == "notebook-without-results"
+    assert warning["message"] == "This notebook has no results yet. Run it in marimo."
+    assert not snapshot.has_results
+    assert snapshot.messages("runtime", protocol.RuntimeMessage) == ()
+    assert processes_of(state) == []
 
 
 def example_with_a_view(root: Path) -> Path:

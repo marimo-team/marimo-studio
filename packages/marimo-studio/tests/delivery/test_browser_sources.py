@@ -9,6 +9,7 @@ import pytest
 import marimo_studio._delivery.pages.assets as assets_module
 from marimo_studio._composition import compose_host
 from marimo_studio._serving import serving
+from marimo_studio._upstream.port import Launch
 from marimo_studio.errors import ProtocolError
 
 OUTPUT = "packages/marimo-studio/src/marimo_studio/_static/browser"
@@ -86,7 +87,7 @@ async def test_open_refuses_assets_built_from_other_sources(checkout: Path) -> N
 
     with pytest.raises(ProtocolError, match=r"packages/studio/src/main\.tsx changed"):
         async with compose_host(
-            notebook, command=("marimo-not-started",), serve=serving
+            notebook, Launch(("marimo-not-started",)), serve=serving
         ):
             pass
 

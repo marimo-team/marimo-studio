@@ -7,7 +7,7 @@ the generated models in `_protocol`.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterable, AsyncIterator, Collection
+from collections.abc import AsyncIterable, AsyncIterator, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from enum import Enum
@@ -22,6 +22,58 @@ from marimo_studio._protocol import protocol
 T = TypeVar("T")
 T_co = TypeVar("T_co", covariant=True)
 ReaderId = NewType("ReaderId", str)
+
+
+@dataclass(frozen=True)
+class NotebookRef:
+    """A notebook a running host serves: the ID of the host's discovery
+    record, and the host's ID of the notebook. A person writes it as
+    `HOST_ID/NOTEBOOK_ID`."""
+
+    host_id: str
+    notebook_id: str
+
+    def __str__(self) -> str:
+        return f"{self.host_id}/{self.notebook_id}"
+
+    @classmethod
+    def parse(cls, text: str) -> NotebookRef:
+        """Read `HOST_ID/NOTEBOOK_ID`. Raises `ValueError` for other text."""
+        host_id, slash, notebook_id = text.partition("/")
+        if not (host_id and slash and notebook_id):
+            raise ValueError(f"Expected HOST_ID/NOTEBOOK_ID, received {text!r}")
+        return cls(host_id, notebook_id)
+
+
+class SelectionError(Exception):
+    """No running host serves the notebook a `NotebookRef` names, or several
+    serve the file a path names. `choices` holds the notebooks to choose
+    from in that case."""
+
+    def __init__(self, message: str, choices: Sequence[NotebookRef] = ()) -> None:
+        super().__init__(message)
+        self.choices = tuple(choices)
+
+
+@dataclass(frozen=True)
+class Launch:
+    """How Studio starts marimo: `command` runs marimo, `arguments` are added
+    to its `marimo edit`, and `environment` is the process's complete
+    environment, by default this process's own."""
+
+    command: Sequence[str]
+    arguments: Sequence[str] = ()
+    environment: Mapping[str, str] | None = None
+
+
+@dataclass(frozen=True)
+class PrivateCopy:
+    """A private copy of the notebook's folder, served by a host Studio
+    starts. Where the filesystem cannot clone files, the copy holds at most
+    `limit` bytes. With `share_cache` it uses the notebook's cell cache."""
+
+    limit: int | None = None
+    share_cache: bool = True
 
 
 class Credentials(Enum):
@@ -193,6 +245,32 @@ class Snapshot:
         """Decode every frame named `event`, such as `cell` as `CellMessage`."""
         return tuple(
             frame.decode(type) for frame in self.frames if frame.event == event
+        )
+
+    @property
+    def has_results(self) -> bool:
+        """Whether the notebook holds the results of a cell. They outlive the
+        runtime that produced them."""
+        return any(execution.cell_id is not None for execution in self._executions())
+
+    @property
+    def has_live_results(self) -> bool:
+        """Whether a cell has run in the notebook's live runtime, so that the
+        variables it bound can be read."""
+        live = {
+            message.runtime.id
+            for message in self.messages("runtime", protocol.RuntimeMessage)
+            if not isinstance(message.runtime.state, protocol.RuntimeEnded)
+        }
+        return any(
+            execution.cell_id is not None and execution.runtime_id in live
+            for execution in self._executions()
+        )
+
+    def _executions(self) -> tuple[protocol.Execution, ...]:
+        return tuple(
+            message.execution
+            for message in self.messages("execution", protocol.ExecutionMessage)
         )
 
 

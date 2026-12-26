@@ -18,7 +18,7 @@ from marimo_studio._host.keys import new_key
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.connection import start_upstream
 from marimo_studio._upstream.marimo import MarimoHost
-from marimo_studio._upstream.port import Snapshot
+from marimo_studio._upstream.port import Launch, Snapshot
 
 from ..capabilities.widgets_support import (
     KIT_NOTEBOOK,
@@ -78,7 +78,7 @@ async def served(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[Serv
     state = root / "state"
     async with (
         start_upstream(
-            directory, command=WIDGET_MARIMO, environment=environment(state), copy=False
+            directory, Launch(WIDGET_MARIMO, environment=environment(state))
         ) as (host, _ids),
     ):
         assert isinstance(host, MarimoHost)

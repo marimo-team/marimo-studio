@@ -21,7 +21,7 @@ import msgspec
 import pytest
 from marimo_export.host import HostClient
 
-from marimo_studio import _composition
+from marimo_studio import _attach, _composition
 from marimo_studio._artifacts.retention import ArtifactLease
 from marimo_studio._capabilities.lens.client import PROGRAM, ClientLens
 from marimo_studio._capabilities.lens.port import LensReader
@@ -34,7 +34,7 @@ from marimo_studio._host.capability import Capability
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.keys import new_key
 from marimo_studio._protocol import protocol
-from marimo_studio._upstream.port import Credentials
+from marimo_studio._upstream.port import Credentials, Launch
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._workspace.config import load_studio
 
@@ -347,7 +347,7 @@ async def studio_starts_fakes(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator
 
     @asynccontextmanager
     async def start_upstream(
-        notebook: Path, **_options: object
+        notebook: Path, _launch: Launch, **_options: object
     ) -> AsyncGenerator[tuple[FakeHost, tuple[protocol.NotebookId, ...]]]:
         async with FakeHost(
             notebook.parent,
@@ -357,8 +357,8 @@ async def studio_starts_fakes(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator
             yield fake, (fake.add_notebook(notebook.name, ("threshold",)),)
 
     async with HostClient("http://127.0.0.1:9/api/marimo/v1", TOKEN) as client:
-        monkeypatch.setattr(_composition, "start_upstream", start_upstream)
-        monkeypatch.setattr(_composition, "_client", lambda _upstream: client)
+        monkeypatch.setattr(_attach, "start_upstream", start_upstream)
+        monkeypatch.setattr(_attach, "_client", lambda _upstream: client)
         yield
 
 
@@ -386,7 +386,7 @@ async def test_serve_neither_offers_nor_grants_the_lens_dock(
         studio_starts_fakes(monkeypatch),
         _composition.compose_readers(
             notebook,
-            command=(sys.executable,),
+            Launch((sys.executable,)),
             host="127.0.0.1",
             port=0,
             origin=None,
@@ -428,7 +428,7 @@ async def test_an_export_neither_offers_nor_grants_the_lens_dock(
                 lease,
                 frozenset({"threshold"}),
                 1_000_000,
-                command=(sys.executable,),
+                launch=Launch((sys.executable,)),
             ) as snapshot,
         ):
             origin = str(snapshot.http.base_url).rstrip("/")

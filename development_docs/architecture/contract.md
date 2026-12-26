@@ -107,7 +107,7 @@ described in [Tests](../testing.md).
 5. Run `pnpm protocol:generate`, then add the constant to
    `_host/operations.py`, the capability word to `GRANTED_BY` in
    `_host/grant.py`, and the unit under `_capabilities/` with its line in
-   `_capabilities()` in `_composition.py`.
+   `attach_host` in `_attach.py`.
 6. Extend `packages/marimo-studio/tests/protocol/test_models.py`, then the
    TypeScript consumer in `packages/notebook` or `packages/presentation`.
 

@@ -33,6 +33,7 @@ from marimo_studio._protocol import protocol
 from marimo_studio._providers.builtin.typst import provider as typst
 from marimo_studio._serving import serving
 from marimo_studio._upstream.connection import start_upstream
+from marimo_studio._upstream.port import Launch
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
 from ..gateway.asgi_support import redeem
@@ -589,8 +590,7 @@ async def test_a_live_view_serves_its_notebooks_public_file(tmp_path: Path) -> N
     notebook = notebook_with_public_file(tmp_path)
     async with compose_host(
         notebook,
-        command=KERNEL_MARIMO,
-        environment=environment(tmp_path / "state"),
+        Launch(KERNEL_MARIMO, environment=environment(tmp_path / "state")),
         serve=serving,
     ) as assembly:
         (link,) = assembly.views
@@ -872,9 +872,7 @@ async def test_an_export_starts_its_own_host_beside_one_that_serves_the_notebook
     async with (
         start_upstream(
             notebook,
-            command=KERNEL_MARIMO,
-            environment=environment(state_directory),
-            copy=False,
+            Launch(KERNEL_MARIMO, environment=environment(state_directory)),
         ),
     ):
         completed = await anyio.run_process(

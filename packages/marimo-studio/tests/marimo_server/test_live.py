@@ -17,7 +17,7 @@ import signal
 import subprocess
 import sysconfig
 from collections.abc import AsyncGenerator
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -45,8 +45,6 @@ from .support import redeem
 
 posix = pytest.mark.skipif(os.name != "posix", reason="hosts are verified on POSIX")
 DEADLINE = 180.0
-RUN_DEADLINE = 60.0
-"""Seconds a run of the small notebook may take once Studio opened."""
 # marimo with this repository's environment, where marimo-studio is installed.
 MARIMO_WITH_STUDIO = (
     "uv",
@@ -247,9 +245,8 @@ async def test_marimos_editor_opens_studio_for_its_notebook(tmp_path: Path) -> N
 @pytest.mark.anyio
 @pytest.mark.marimo_host
 @pytest.mark.xdist_group("marimo-host")
-@pytest.mark.parametrize("panel_first", [False, True], ids=["editor", "panel"])
-async def test_opening_the_panel_runs_the_cells_the_editor_has_not_run(
-    tmp_path: Path, panel_first: bool
+async def test_opening_the_panel_leaves_cells_that_have_not_run_to_the_author(
+    tmp_path: Path,
 ) -> None:
     notebook = tmp_path / "analysis.py"
     notebook.write_text(SMALL, encoding="utf-8")
@@ -265,52 +262,30 @@ async def test_opening_the_panel_runs_the_cells_the_editor_has_not_run(
         ) as process:
             try:
                 origin, token = await editor_link(process)
-                async with (
-                    httpx.AsyncClient(base_url=origin, follow_redirects=True) as marimo,
-                    AsyncExitStack() as connected,
-                ):
+                async with httpx.AsyncClient(
+                    base_url=origin, follow_redirects=True
+                ) as marimo:
                     page = await editor_page(marimo, {"access_token": token})
                     key = re.search(r'data-key="([^"]+)"', page.text)
                     assert key is not None, page.text
-                    if panel_first:
+                    async with (
+                        editor_session(marimo) as resumed,
+                        MarimoHost.from_record(
+                            read_records(state / "marimo" / "hosts-v1")[0][1]
+                        ) as host,
+                    ):
                         answer = await open_panel(marimo, key[1])
-                        resumed = await connected.enter_async_context(
-                            editor_session(marimo)
-                        )
-                    else:
-                        resumed = await connected.enter_async_context(
-                            editor_session(marimo)
-                        )
-                        answer = await open_panel(marimo, key[1])
-                    ((_, host_record),) = read_records(state / "marimo" / "hosts-v1")
-                    async with MarimoHost.from_record(host_record) as host:
                         notebook_id = await host.resolve(notebook)
                         assert notebook_id is not None
-                        with anyio.fail_after(RUN_DEADLINE):
-                            run = await completed_run(host, notebook_id)
                         snapshot = await host.notebook(notebook_id)
-                        catalog = await host.catalog()
             finally:
                 process.send_signal(signal.SIGINT)
                 await process.wait()
 
-    cells = {
-        message.cell.id for message in snapshot.messages("cell", protocol.CellMessage)
-    }
-    runtimes = [
-        message.runtime.id
-        for message in catalog.messages("runtime", protocol.RuntimeMessage)
-        if message.runtime.notebook_id == notebook_id
-    ]
-    runs = [message.run.id for message in snapshot.messages("run", protocol.RunMessage)]
     assert answer["state"] == "ready", answer
     assert resumed is False
-    assert isinstance(run.origin, protocol.RunCellsOrigin)
-    assert set(run.origin.cell_ids) == cells
-    assert isinstance(run.state, protocol.RunCompleted)
-    assert isinstance(run.state.outcome, protocol.SucceededOutcome)
-    assert runtimes == [run.runtime_id]
-    assert runs == [run.id]
+    assert len(snapshot.messages("runtime", protocol.RuntimeMessage)) == 1
+    assert snapshot.messages("run", protocol.RunMessage) == ()
     assert processes_of(state) == []
     assert records_in(state) == []
 

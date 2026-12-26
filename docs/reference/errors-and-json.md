@@ -107,7 +107,7 @@ with that status and emits `notebook-environment-error`.
 
 | Code                              | Exit | Condition                                                                                                        |
 | --------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------- |
-| `configuration-error`             | 3    | Invalid configuration, `view.toml`, or file budget                                                               |
+| `configuration-error`             | 3    | Invalid configuration, `view.toml`, or file budget, or several running marimo hosts serve the notebook           |
 | `notebook-source-error`           | 3    | Notebook is not readable marimo source (`details.source` gives the line)                                         |
 | `view-project-error`              | 3    | View project or build breaks the view contract (carries the first diagnostic)                                    |
 | `view-not-found`                  | 3    | View does not exist (`details.available_views` lists existing views)                                             |
@@ -146,6 +146,9 @@ with that status and emits `notebook-environment-error`.
 Informational diagnostics: `next-command` suggests a follow-up command,
 `heartbeat` reports ongoing work, and `process-output` relays child process
 output.
+
+`open` warns with `notebook-without-results` when it attached to a running
+notebook whose cells have not run. Run the notebook in marimo.
 
 ## Validation codes
 

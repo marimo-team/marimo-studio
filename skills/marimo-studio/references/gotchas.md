@@ -9,7 +9,8 @@ observe, then gives the cause and the next step.
 **`no-host-record`: the marimo command did not publish a host record.**
 `open`, `view export`, `validate --level runtime`, and
 `notebook inspect --runtime` start `marimo edit` with the `--marimo` command
-when no running marimo serves the notebook. That marimo must serve the host protocol at `/api/marimo/v1`. Pass
+when no running marimo has the results they need. That marimo must serve the
+host protocol at `/api/marimo/v1`. Pass
 `--marimo` a command that runs such a marimo in the notebook's environment,
 such as `--marimo "uv run marimo"`. `details.cause` holds marimo's own
 output.
