@@ -21,6 +21,7 @@ from msgspec import UnsetType
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._protocol import workspace
 from marimo_studio._providers.host.identity import DEFAULT_STARTER_ID
+from marimo_studio._views.add_notebook import add_notebook
 from marimo_studio._views.catalog import starter_preview, starters
 from marimo_studio._views.create import create_view
 from marimo_studio._views.creation_plan import new_view_tools
@@ -29,7 +30,11 @@ from marimo_studio._views.provider_diagnostics import diagnose_providers
 from marimo_studio._views.records import ViewChoices
 from marimo_studio._views.remove import delete_view
 from marimo_studio._views.rename import rename_view
-from marimo_studio._views.sources import read_document, source_path, write_document
+from marimo_studio._views.sources import (
+    read_document,
+    source_path,
+    write_document,
+)
 from marimo_studio._workspace.config import load_studio, load_studio_definition
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio._workspace.view_owners import PresentViewOwner
@@ -145,6 +150,8 @@ class Authoring:
     ) -> workspace.Document:
         try:
             current = await self.read_document(name, path)
+        except SourceConflictError as error:
+            raise StaleDocument(str(error), None) from None
         except SourceNotFoundError:
             raise StaleDocument(f"{path} is no longer on disk.", None) from None
         if current.access != "edit":
@@ -152,15 +159,16 @@ class Authoring:
         if current.revision != revision:
             raise StaleDocument(f"{path} changed on disk.", current)
         try:
-            operation = partial(
-                write_document,
-                self._path,
-                name,
-                path,
-                content,
-                expected_revision=revision,
+            written = await run_provider_operation(
+                partial(
+                    write_document,
+                    self._path,
+                    name,
+                    path,
+                    content,
+                    expected_revision=revision,
+                )
             )
-            written = await run_provider_operation(operation)
         except SourceConflictError as error:
             current = await self._current_document(name, path)
             raise StaleDocument(str(error), current) from None
@@ -174,6 +182,23 @@ class Authoring:
             label=current.label,
             revision=workspace.Etag(written.revision),
         )
+
+    async def add_notebook(self, name: str, notebook: Path | None, etag: str) -> None:
+        """Give a running notebook the name `name` in the workspace's
+        configuration, beside its file when that is in the workspace's folder."""
+        try:
+            await run_provider_operation(
+                partial(
+                    add_notebook,
+                    self._path,
+                    name,
+                    notebook,
+                    expected_catalog_generation=etag,
+                )
+            )
+        except WorkspaceGenerationConflictError as error:
+            raise StaleWorkspace(str(error), await self._current_workspace()) from None
+        await self._development.reload()
 
     async def create_view(
         self, request: workspace.CreateViewRequest, etag: str
@@ -276,5 +301,5 @@ class Authoring:
     ) -> workspace.DocumentContent | None:
         try:
             return await self.read_document(name, path)
-        except (SourceNotFoundError, ViewNotFoundError):
+        except (SourceConflictError, SourceNotFoundError, ViewNotFoundError):
             return None

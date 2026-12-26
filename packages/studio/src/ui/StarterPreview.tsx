@@ -53,7 +53,7 @@ export const StarterPreview = ({
 }) => {
   const image = useLoadedImage(url);
   return (
-    <figure className="studio-starter-preview" data-available={starter.availability.available}>
+    <figure className="studio-starter-preview">
       {image.url ? (
         <img
           key={image.url}

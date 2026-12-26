@@ -147,14 +147,14 @@ value on `element.marimoValue`, and formats `element.textContent` as:
 
 Each host reflects its lifecycle on `data-state`:
 
-| `data-state` | Meaning                                                    |
-| ------------ | ---------------------------------------------------------- |
-| `connecting` | No notebook state has arrived yet. Host is empty           |
-| `loading`    | Waiting for a result. Host is empty                        |
-| `updating`   | Showing the previous result while a new one arrives        |
-| `ready`      | Showing the current result                                 |
-| `missing`    | Target cell or variable does not exist. Host is empty      |
-| `error`      | Showing an error and setting `data-marimo-diagnostic-code` |
+| `data-state` | Meaning                                                                      |
+| ------------ | ---------------------------------------------------------------------------- |
+| `connecting` | No notebook state has arrived yet. Host is empty                             |
+| `loading`    | Waiting for a result. Host is empty                                          |
+| `updating`   | Showing the previous result while a new one arrives                          |
+| `ready`      | Showing the current result                                                   |
+| `missing`    | No result yet. Once the notebook has run, Preview flags cells without output |
+| `error`      | Showing an error and setting `data-marimo-diagnostic-code`                   |
 
 Busy hosts set `aria-busy="true"`: `<marimo-cell>` while `connecting` or
 `loading`, and all other hosts while `connecting`, `loading`, or `updating`. A

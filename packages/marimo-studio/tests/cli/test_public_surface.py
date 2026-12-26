@@ -39,8 +39,9 @@ PARITY = (
 )
 # Commands that serve the Studio API until interrupted, not authoring steps.
 SERVING = frozenset({("demo",), ("open",), ("serve",)})
-# Finds what `--attach` can name, for a person to choose from.
-LISTING = {("notebook", "list")}
+# Lists what `--attach` can name and what notebooks show now, for a person to
+# choose from.
+LISTING = {("notebook", "list"), ("notebook", "results")}
 
 
 def _leaf_paths(

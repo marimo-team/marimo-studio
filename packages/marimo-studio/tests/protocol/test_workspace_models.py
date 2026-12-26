@@ -110,6 +110,8 @@ def test_the_route_table_names_every_workspace_operation() -> None:
     assert set(WORKSPACE_ROUTES) == {
         Route("workspace.read", "GET", "/workspace"),
         Route("workspace.events", "GET", "/events"),
+        Route("source.list", "GET", "/sources"),
+        Route("source.add", "POST", "/sources"),
         Route("provider.list", "GET", "/providers"),
         Route("starter.list", "GET", "/starters"),
         Route("starter.preview", "GET", "/starters/{starter_id}/preview"),

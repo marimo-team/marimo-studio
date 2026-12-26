@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +15,7 @@ from marimo_studio._cli.environment import (
 from marimo_studio._cli.print import echo, green, light_blue, red, yellow
 from marimo_studio._delivery.export import ExportResult
 from marimo_studio._notebook.records import CellRun, InspectionResult
+from marimo_studio._protocol.workspace import NotebookSource, SourceItem
 from marimo_studio._upstream.port import NotebookRef, Target
 from marimo_studio._views.overview import StudioOverview
 from marimo_studio._views.records import (
@@ -103,6 +104,25 @@ def render_running_notebooks(targets: Sequence[Target]) -> None:
     for target in targets:
         location = f" {target.path}" if target.path is not None else ""
         echo(f"{light_blue(target.name)} {target.ref}{location}")
+
+
+def render_notebook_results(
+    notebooks: Sequence[NotebookSource],
+    reference: Callable[[NotebookSource, SourceItem], str],
+) -> None:
+    """Write each notebook with the results a page can show."""
+    for notebook in notebooks:
+        running = notebook.running
+        path = notebook.path or (None if running is None else running.path)
+        name = " ".join(part for part in (notebook.name, path) if part is not None)
+        echo(f"{light_blue(name)} {notebook.status}")
+        for item in notebook.items:
+            preview = " ".join(item.preview.split())
+            echo(
+                "  ".join(
+                    ("", reference(notebook, item), item.kind, item.status, preview)
+                ).rstrip()
+            )
 
 
 def render_readers(

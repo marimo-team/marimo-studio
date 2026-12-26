@@ -309,3 +309,134 @@ test.describe("a page that renders one document from both notebooks", () => {
     await showsPaper(page, 7);
   });
 });
+
+test("the editor inspects both notebooks and adds a running one without granting it to a view", async ({
+  page,
+  editedCourse,
+}) => {
+  await page.setViewportSize({ width: 1480, height: 900 });
+  await page.goto(editedCourse.url);
+  await page.getByRole("button", { name: "Results" }).click();
+  const sheet = page.getByRole("complementary", { name: "Results" });
+  const preview = page.frameLocator('iframe[title="compare view"]:not([data-loading])');
+  await expect(preview.locator('[mo-value="lab:expected_heads"]')).toHaveText("7", {
+    timeout: 45_000,
+  });
+  await expect(page.getByRole("tab", { name: "index.html" })).toBeVisible();
+  await expect(sheet.getByRole("link", { name: "Open lab in marimo" })).toBeVisible();
+  await expect(sheet.getByRole("link", { name: "Open theory in marimo" })).toBeVisible();
+  await sheet.getByRole("searchbox").fill("expected_heads");
+  const detail = sheet.getByRole("region", { name: "Result preview" });
+  await sheet.getByRole("button", { name: /theory variable expected_heads, Ready/ }).hover();
+  await expect(detail).toContainText("5.0");
+  await sheet.getByRole("button", { name: /lab variable expected_heads, Ready/ }).focus();
+  await expect(detail).toContainText("7.0");
+  await preview
+    .frameLocator('marimo-cell[name="lab:coin_bias"] iframe')
+    .getByRole("slider")
+    .press("ArrowRight");
+  await expect(detail).toContainText("7.5", { timeout: 15_000 });
+  await sheet.getByRole("button", { name: "Add notebook" }).click();
+  await sheet.getByRole("button", { name: /Forecast/ }).click();
+  await expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue("forecast");
+  await sheet.getByRole("button", { name: "Add notebook" }).click();
+  await sheet.getByRole("button", { name: /forecast cell coin_bias, Ready/ }).click();
+  await expect(detail).toContainText("Forecast: 6 heads");
+  await expect(sheet.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: /view.toml/ }).click();
+  const editor = page.locator(".cm-content");
+  await expect(editor).toContainText("sources.theory");
+  await expect(editor).not.toContainText("sources.forecast");
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.insertText("\n[sources.forecast]\ncapabilities = []\n");
+  await expect(sheet.getByRole("button", { name: "Copy", exact: true })).toHaveCount(0, {
+    timeout: 15_000,
+  });
+  await page.getByRole("tab", { name: "index.html" }).click();
+  await expect(editor).toContainText("How many heads?");
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(
+    '<!doctype html><html><head><title>Results</title></head><body><main id="app-shell"><marimo-cell name="forecast:coin_bias"></marimo-cell></main></body></html>',
+  );
+  await expect(
+    preview
+      .frameLocator('marimo-cell[name="forecast:coin_bias"] iframe')
+      .getByRole("heading", { name: "Forecast: 6 heads" }),
+  ).toBeVisible({ timeout: 20_000 });
+  expect(editedCourse.unexpectedRequests).toEqual([]);
+});
+
+test("a result copies its HTML on click or Enter", async ({ page, editedCourse }) => {
+  await page.setViewportSize({ width: 1480, height: 900 });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
+    origin: new URL(editedCourse.url).origin,
+  });
+  await page.goto(editedCourse.url);
+  await page.getByRole("button", { name: "Results" }).click();
+  const sheet = page.getByRole("complementary", { name: "Results" });
+  const variable = sheet.getByRole("button", { name: /lab variable expected_heads/ });
+  const cell = sheet.getByRole("button", { name: /lab cell probability_chart/ });
+  await variable.click();
+  await expect(variable).toContainText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    '<span mo-value="lab:expected_heads"></span>',
+  );
+  await cell.press("Enter");
+  await expect(cell).toContainText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    '<marimo-cell name="lab:probability_chart"></marimo-cell>',
+  );
+});
+
+test("editing a view can display the same named cell twice and update it again", async ({
+  page,
+  editedCourse,
+}) => {
+  await page.setViewportSize({ width: 1480, height: 720 });
+  await page.goto(editedCourse.url);
+  const preview = page.frameLocator('iframe[title="compare view"]:not([data-loading])');
+  const charts = preview.locator('marimo-cell[name="lab:probability_chart"]');
+  const image = (index: number) => charts.nth(index).frameLocator("iframe").getByRole("img");
+  await expect(image(0)).toBeVisible({ timeout: 45_000 });
+  const editor = page.locator(".cm-content");
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.insertText('\n<marimo-cell name="lab:probability_chart"></marimo-cell>');
+  await expect(page.getByRole("alert").first()).toContainText("#app-shell");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  const cell = editor.getByText('<marimo-cell name="lab:probability_chart"></marimo-cell>', {
+    exact: true,
+  });
+  await cell.click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText('\n<marimo-cell name="lab:probability_chart"></marimo-cell>');
+  await expect(charts).toHaveCount(2);
+  await expect(image(0)).toBeVisible();
+  await expect(image(1)).toBeVisible();
+  const [first, second] = await charts.evaluateAll((cells) =>
+    cells.map((cell) => cell.getBoundingClientRect().top),
+  );
+  expect(second).toBeGreaterThan(first);
+  const control = preview
+    .frameLocator('marimo-cell[name="lab:coin_bias"] iframe')
+    .getByRole("slider");
+  await control.press("ArrowRight");
+  for (const index of [0, 1]) {
+    await expect(image(index)).toHaveAccessibleName(/5: 5\.84%/);
+  }
+  const offset = () => preview.locator("html").evaluate((root) => root.scrollTop);
+  await preview.locator("html").evaluate((root) => {
+    root.scrollTop = 120;
+  });
+  const before = await offset();
+  expect(before).toBeGreaterThan(0);
+  await editor.focus();
+  await page.keyboard.insertText("<h2>Comparison updated</h2>");
+  await expect(preview.getByRole("heading", { name: "Comparison updated" })).toBeVisible();
+  await expect(image(1)).toHaveAccessibleName(/5: 5\.84%/);
+  await expect(control).toHaveAttribute("aria-valuenow", "75");
+  await expect.poll(offset).toBe(before);
+});

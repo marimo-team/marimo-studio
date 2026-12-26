@@ -1,16 +1,6 @@
-import type { LucideIcon } from "lucide-react";
-
 import { useAtomSet } from "@effect/atom-react";
 import { Exit } from "effect";
-import {
-  Code2Icon,
-  Columns3Icon,
-  EyeIcon,
-  LayoutTemplateIcon,
-  MoveIcon,
-  NotebookTabsIcon,
-  RotateCcwIcon,
-} from "lucide-react";
+import { Columns3Icon, RotateCcwIcon, SlidersHorizontalIcon } from "lucide-react";
 import { useState } from "react";
 
 import type * as State from "../State.ts";
@@ -20,38 +10,21 @@ import { useShell } from "./context.ts";
 import { MoreIcon, PopoutIcon } from "./icons.tsx";
 import { useDisclosureMenu } from "./useDisclosureMenu.ts";
 
-const ACTION_ICONS = {
-  arrange: MoveIcon,
-  equalize: Columns3Icon,
-  reset: RotateCcwIcon,
-  workspace: LayoutTemplateIcon,
-} as const satisfies Readonly<Record<Layout.Action, LucideIcon>>;
-
-const MODES = [
-  { mode: "notebook", label: "Notebook beside View", Icon: NotebookTabsIcon },
-  { mode: "preview", label: "Focus View", Icon: EyeIcon },
-  { mode: "source", label: "Focus Source", Icon: Code2Icon },
-] as const;
-
 const closeParentMenu = (element: HTMLElement) =>
   element.closest("details")?.removeAttribute("open");
 
-/**
- * The workspace options: a link that opens the shown view in a tab, the
- * editor layouts, and the arrangement actions. The link is a launch the menu
- * issues each time it opens, since a launch link opens its view once.
- */
+/** A preview launch link is single-use, so each opening requests a fresh link. */
 export const WorkspaceMenu = ({
   layout,
   available,
   view,
-  previewVisible,
+  geometry,
   onLayout,
 }: {
   layout: Layout.Layout;
   available: ReadonlySet<Layout.Surface>;
   view: State.View;
-  previewVisible: boolean;
+  geometry: Layout.Geometry;
   onLayout: (layout: Layout.Layout) => void;
 }) => {
   const shell = useShell();
@@ -60,7 +33,7 @@ export const WorkspaceMenu = ({
   const menu = useDisclosureMenu({
     onToggle: (open) => {
       setTab(null);
-      if (!open || view.revision === null) {
+      if (!open || view.revision === null || !geometry.panes.has("preview")) {
         return;
       }
       void launch(view).then((exit) => {
@@ -70,14 +43,16 @@ export const WorkspaceMenu = ({
       });
     },
   });
+  const apply = (action: Layout.Action) => {
+    onLayout(Layout.apply(layout, available, action));
+    menu.close();
+  };
   const link = tab?.view === view.name ? tab.url : undefined;
   return (
     <details
       ref={menu.detailsRef}
       className="studio-menu studio-workspace-menu"
       data-studio-disclosure-menu
-      data-active={layout.arranging || undefined}
-      data-arranging={layout.arranging || undefined}
       onKeyDown={menu.onKeyDown}
       onToggle={menu.onToggle}
     >
@@ -89,7 +64,7 @@ export const WorkspaceMenu = ({
         <MoreIcon />
       </summary>
       <div className="studio-menu-popover studio-workspace-popover">
-        <div className="studio-overflow-preview" hidden={!previewVisible}>
+        <div className="studio-overflow-preview" hidden={!geometry.panes.has("preview")}>
           <a
             className="studio-menu-item studio-overflow-popout"
             href={link}
@@ -110,54 +85,22 @@ export const WorkspaceMenu = ({
           </a>
           <div className="studio-menu-separator" />
         </div>
-        <strong className="studio-menu-heading">Editor layout</strong>
-        <div className="studio-layout-commands" role="group" aria-label="Editor layout">
-          {MODES.values()
-            .filter(({ mode }) => available.has(mode))
-            .map(({ mode, label, Icon }) => (
-              <button
-                key={mode}
-                type="button"
-                className="studio-menu-item"
-                aria-pressed={layout.mode === mode}
-                onClick={(event) => {
-                  onLayout(Layout.selectMode(layout, available, mode));
-                  closeParentMenu(event.currentTarget);
-                }}
-              >
-                <Icon className="studio-menu-item-icon" aria-hidden />
-                <span>{label}</span>
-              </button>
-            ))
-            .toArray()}
-        </div>
-        <strong className="studio-menu-heading">Workspace</strong>
-        {Layout.ACTIONS.map((group, index) => (
-          <div key={group[0]?.action} className="studio-menu-action-group">
-            {index > 0 ? <div className="studio-menu-separator" /> : null}
-            {group.map((item) => {
-              const Icon = ACTION_ICONS[item.action];
-              return (
-                <button
-                  key={item.action}
-                  type="button"
-                  className="studio-menu-item"
-                  aria-current={
-                    item.action === "workspace" && layout.mode === "workspace" ? "true" : undefined
-                  }
-                  aria-pressed={item.action === "arrange" ? layout.arranging : undefined}
-                  onClick={(event) => {
-                    onLayout(Layout.apply(layout, available, item.action));
-                    closeParentMenu(event.currentTarget);
-                  }}
-                >
-                  <Icon className="studio-menu-item-icon" aria-hidden />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        ))}
+        {!geometry.compact && !layout.arranging ? (
+          <button type="button" className="studio-menu-item" onClick={() => apply("arrange")}>
+            <SlidersHorizontalIcon className="studio-menu-item-icon" aria-hidden />
+            Arrange panes
+          </button>
+        ) : null}
+        {geometry.dividers.length > 0 ? (
+          <button type="button" className="studio-menu-item" onClick={() => apply("equalize")}>
+            <Columns3Icon className="studio-menu-item-icon" aria-hidden />
+            Equalize split sizes
+          </button>
+        ) : null}
+        <button type="button" className="studio-menu-item" onClick={() => apply("reset")}>
+          <RotateCcwIcon className="studio-menu-item-icon" aria-hidden />
+          Reset layout
+        </button>
       </div>
     </details>
   );

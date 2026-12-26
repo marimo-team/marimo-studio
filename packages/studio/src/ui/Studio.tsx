@@ -1,21 +1,35 @@
 import { useAtom, useAtomSet } from "@effect/atom-react";
-import { CodeIcon, PlusIcon } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { ListIcon, PlusIcon } from "lucide-react";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import * as Layout from "../Layout.ts";
 import * as State from "../State.ts";
 import { buildLabel } from "./BuildDetails.tsx";
 import { useShell } from "./context.ts";
+import { LayoutControls } from "./LayoutControls.tsx";
 import { NewView } from "./NewView.tsx";
 import { NotebookPane } from "./NotebookPane.tsx";
 import { Panes, useGeometry } from "./Panes.tsx";
 import { PreviewPane } from "./PreviewPane.tsx";
 import { SourcePane } from "./SourcePane.tsx";
+import { Sources } from "./Sources.tsx";
 import { ViewMenu } from "./ViewMenu.tsx";
 import { WorkspaceMenu } from "./WorkspaceMenu.tsx";
 
-/** The notebook's file name, from the path the workspace names. */
-const notebookName = (path: string): string => path.split(/[\\/]/).at(-1) ?? path;
+/** What the workspace is called: its notebook's file, or its folder. */
+const workspaceName = (path: string): string => {
+  const [folder, file = path] = path.split(/[\\/]/).slice(-2);
+  return file === "studio.toml" && folder ? folder : file;
+};
+
+// The width up to which Results covers the panes, as sources.css lays it out.
+const NARROW = "(max-width: 680px)";
+const isNarrow = () => globalThis.matchMedia(NARROW).matches;
+const subscribeNarrow = (listener: () => void) => {
+  const media = globalThis.matchMedia(NARROW);
+  media.addEventListener("change", listener);
+  return () => media.removeEventListener("change", listener);
+};
 
 /**
  * The layout the shell shows for `workspace` with `view` shown, the surfaces
@@ -90,12 +104,39 @@ export const Studio = ({
   const addView = useRef<HTMLButtonElement>(null);
   const tree = dragging ?? Layout.tree(layout, available);
   const { element, ref, geometry } = useGeometry(tree, layout.compact);
-  const sourceVisible = Layout.visibleSurfaces(tree).includes("source");
-  const previewVisible = geometry.compact
-    ? layout.compact === "preview"
-    : geometry.surfaces.includes("preview");
-  const revealSource = () => setLayout(Layout.reveal(layout, available, "source"));
+  const revealSource = () => {
+    const panes = Layout.available(workspace, true);
+    setLayout(
+      geometry.compact
+        ? Layout.selectCompact(layout, panes, "source")
+        : Layout.reveal(layout, panes, "source"),
+    );
+  };
 
+  const [inspecting, setInspecting] = useState(false);
+  const narrow = useSyncExternalStore(subscribeNarrow, isNarrow);
+  const showLayout = (next: Layout.Layout) => {
+    setLayout(next);
+    if (narrow) {
+      setInspecting(false);
+    }
+  };
+  const trigger = useRef<HTMLButtonElement>(null);
+  const toggle = (
+    <button
+      type="button"
+      ref={trigger}
+      className="studio-control studio-source-toggle"
+      aria-label="Results"
+      title="Results"
+      aria-expanded={inspecting}
+      aria-controls={inspecting ? "studio-sources" : undefined}
+      onClick={() => setInspecting(!inspecting)}
+    >
+      <ListIcon className="studio-mode-icon" aria-hidden />
+      <span>Results</span>
+    </button>
+  );
   let toolbar;
   if (view === null) {
     toolbar = (
@@ -110,6 +151,7 @@ export const Studio = ({
           <PlusIcon className="studio-mode-icon" aria-hidden />
           <span>Add view</span>
         </button>
+        {toggle}
       </header>
     );
   } else {
@@ -118,7 +160,7 @@ export const Studio = ({
       <header className="studio-toolbar" aria-label="Studio">
         <div className="studio-title">
           <span className="studio-notebook" title={workspace.notebook}>
-            {notebookName(workspace.notebook)}
+            {workspaceName(workspace.notebook)}
           </span>
           <span className="studio-title-separator">/</span>
           <ViewMenu
@@ -139,43 +181,20 @@ export const Studio = ({
             <PlusIcon className="studio-mode-icon" aria-hidden />
           </button>
         </div>
-        <div className="studio-controls">
-          <button
-            type="button"
-            className="studio-control studio-icon-button studio-source-toggle"
-            aria-label="Toggle Source editor"
-            aria-pressed={sourceVisible}
-            title={sourceVisible ? "Hide Source editor" : "Edit view source"}
-            onClick={() => setLayout(Layout.toggleSource(layout, available))}
-          >
-            <CodeIcon className="studio-mode-icon" aria-hidden />
-          </button>
-          {geometry.compact && geometry.surfaces.length > 1 ? (
-            <select
-              className="studio-compact-surface studio-control"
-              aria-label="Visible surface"
-              value={layout.compact}
-              onChange={(event) => {
-                const surface = geometry.surfaces.find((item) => item === event.target.value);
-                if (surface) {
-                  setLayout(Layout.selectCompact(layout, available, surface));
-                }
-              }}
-            >
-              {geometry.surfaces.map((surface) => (
-                <option key={surface} value={surface}>
-                  {Layout.SURFACE_LABELS[surface]}
-                </option>
-              ))}
-            </select>
-          ) : null}
-        </div>
+        <LayoutControls
+          layout={layout}
+          available={available}
+          geometry={geometry}
+          covered={inspecting && narrow}
+          onLayout={showLayout}
+        />
+        {toggle}
         <WorkspaceMenu
           layout={layout}
           available={available}
           view={view}
-          previewVisible={previewVisible}
-          onLayout={setLayout}
+          geometry={geometry}
+          onLayout={showLayout}
         />
         <span
           className="studio-visually-hidden"
@@ -214,6 +233,16 @@ export const Studio = ({
           }}
         />
       )}
+      {inspecting ? (
+        <Sources
+          workspace={workspace}
+          view={view?.name}
+          onClose={() => {
+            setInspecting(false);
+            trigger.current?.focus();
+          }}
+        />
+      ) : null}
       <NewView
         open={creating}
         firstView={view === null}

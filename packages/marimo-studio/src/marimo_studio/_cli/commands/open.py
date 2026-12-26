@@ -64,33 +64,46 @@ def open_(
 
 
 @click.command(cls=ColoredCommand)
+@click.option(
+    "--multi-notebook",
+    is_flag=True,
+    help="Create studio-coin-lab, whose views read two notebooks.",
+)
 @json_option
-def demo(json_output: bool) -> None:
+def demo(multi_notebook: bool, json_output: bool) -> None:
     """Create an editable dashboard in studio-demo and start Studio with uvx."""
     if shutil.which("uvx") is None:
         raise click.ClickException(
             "Install uv to run the demo: https://docs.astral.sh/uv/"
         )
-    folder = Path.cwd() / "studio-demo"
-    notebook = folder / "analysis.py"
+    package = Path(__file__).parents[2]
+    if multi_notebook:
+        template = package / "_static" / "coin-lab"
+        folder = target = Path.cwd() / "studio-coin-lab"
+        created = "studio-coin-lab with two notebooks and their views"
+    else:
+        template = package / "_cli" / "demo"
+        folder = Path.cwd() / "studio-demo"
+        target = folder / "analysis.py"
+        created = "studio-demo/analysis.py and its dashboard"
     try:
-        shutil.copytree(Path(__file__).parents[1] / "demo", folder)
-        (folder / "analysis.py.in").rename(notebook)
+        shutil.copytree(template, folder)
+        for notebook in folder.glob("*.py.in"):
+            notebook.rename(notebook.with_suffix(""))
     except FileExistsError:
         raise click.ClickException(
-            "studio-demo already exists. Run the demo in another directory "
+            f"{folder.name} already exists. Run the demo in another directory "
             "or reopen your project with "
-            'uvx --with "marimo>=0.26.0" marimo-studio open studio-demo/analysis.py'
+            f'uvx --with "marimo>=0.26.0" marimo-studio open '
+            f"{target.relative_to(Path.cwd()).as_posix()}"
         ) from None
     except OSError as error:
         raise click.ClickException(f"Could not create {folder}: {error}") from error
     if not json_output:
-        click.echo(
-            "Created studio-demo/analysis.py and its dashboard. Starting Studio…"
-        )
+        click.echo(f"Created {created}. Starting Studio…")
     anyio.run(
         _serve,
-        notebook,
+        target,
         Launch(("uvx", "--from", "marimo>=0.26.0", "marimo")),
         "json" if json_output else "demo",
     )
@@ -138,7 +151,8 @@ async def _serve(
             await anyio.to_thread.run_sync(record.write)
         if output == "demo":
             click.echo(f"Open Studio at {assembly.studio}")
-            click.echo("Press Ctrl+C to stop. Your edits stay in studio-demo/.")
+            folder = target if target.is_dir() else target.parent
+            click.echo(f"Press Ctrl+C to stop. Your edits stay in {folder.name}/.")
         elif output == "json":
             echo_json(_opened(assembly))
         else:

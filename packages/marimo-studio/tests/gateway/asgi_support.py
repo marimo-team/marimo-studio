@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -16,10 +17,14 @@ from marimo_studio._composition import Assembly
 from marimo_studio._gateway.app import Gateway, ViewSite
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._gateway.record import HostRecordFile
+from marimo_studio._gateway.workspace import Sources
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.values import Values
 
 from ..upstream.support import Credentials, FakeHost
+
+UNREAD = Sources(AsyncMock(), AsyncMock(), dict)
+"""Notebooks for a shell whose test reads none."""
 
 
 def page_headers(link: str) -> dict[str, str]:

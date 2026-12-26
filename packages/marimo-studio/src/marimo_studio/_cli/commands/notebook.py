@@ -1,4 +1,4 @@
-"""Inspect notebook cells, and list running notebooks."""
+"""Inspect notebook cells, and list running notebooks and their results."""
 
 from __future__ import annotations
 
@@ -19,20 +19,27 @@ from marimo_studio._cli.options import (
 from marimo_studio._cli.output import (
     echo_json,
     render_inspection,
+    render_notebook_results,
     render_running_notebooks,
 )
-from marimo_studio._cli.targets import resolve_notebook
-from marimo_studio._composition import create_notebook_runner, running_notebooks
+from marimo_studio._cli.targets import resolve_notebook, resolve_workspace
+from marimo_studio._composition import (
+    create_notebook_runner,
+    notebook_results,
+    running_notebooks,
+)
+from marimo_studio._host.references import Reference
 from marimo_studio._notebook.inspection import inspect_notebook_result
 from marimo_studio._notebook.records import CellSelector, InspectionContext
 from marimo_studio._notebook.runtime_inspection import inspect_runtime
+from marimo_studio._protocol.workspace import NotebookSource, SourceItem
 from marimo_studio._upstream.port import Launch, NotebookRef
 from marimo_studio.errors import ConfigurationError
 
 
 @click.group("notebook", cls=ColoredGroup)
 def notebook() -> None:
-    """Inspect a notebook's cells, or list the notebooks that run."""
+    """Inspect a notebook's cells, or list running notebooks and results."""
 
 
 @click.command("inspect", cls=MarimoCommand)
@@ -156,5 +163,55 @@ def list_(json_output: bool) -> None:
     render_running_notebooks(found)
 
 
+@click.command("results", cls=ColoredCommand)
+@target_option
+@attach_option
+@json_option
+def results(
+    target: Path | None,
+    attach: dict[str | None, NotebookRef],
+    json_output: bool,
+) -> None:
+    """List what a workspace's notebooks show now.
+
+    Each named cell and variable appears as a page writes it, with its status
+    and a preview. The command reads running notebooks and runs nothing.
+    """
+    found = asyncio.run(notebook_results(resolve_workspace(target), attach))
+    alone = len(found.sources) == 1
+
+    def written(source: NotebookSource, item: SourceItem) -> str:
+        return str(Reference(None if alone else source.name, item.name))
+
+    if not json_output:
+        render_notebook_results(found.sources, written)
+        return
+    echo_json(
+        {
+            "schema": 1,
+            "notebooks": [
+                {
+                    "name": source.name,
+                    "path": source.path,
+                    "status": source.status,
+                    "attach": None if source.running is None else source.running.attach,
+                    "views": source.views,
+                    "results": [
+                        {
+                            "reference": written(source, item),
+                            "kind": item.kind,
+                            "status": item.status,
+                            "preview": item.preview,
+                        }
+                        for item in source.items
+                    ],
+                }
+                for source in found.sources
+            ],
+        }
+    )
+
+
 notebook.add_command(inspect)
 notebook.add_command(list_)
+notebook.add_command(results)

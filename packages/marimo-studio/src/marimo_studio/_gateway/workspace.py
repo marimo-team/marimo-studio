@@ -139,6 +139,16 @@ def _json(status: int, record: object) -> _Answer:
     return _Answer(status, msgspec.json.encode(record))
 
 
+@dataclass(frozen=True)
+class Sources:
+    """What the shell shows and asks of the workspace's notebooks. `editors`
+    gives the link behind each path that opens marimo's editor."""
+
+    inspect: Callable[[], Awaitable[workspace.SourceList]]
+    add: Callable[[workspace.AddSourceRequest, str], Awaitable[None]]
+    editors: Callable[[], Mapping[str, str]]
+
+
 class WorkspaceApi:
     """The workspace API over `operations`.
 
@@ -156,8 +166,10 @@ class WorkspaceApi:
         operations: Workspace,
         *,
         ping: float,
+        sources: Sources,
         launch: Callable[[str, str], Awaitable[str | None]],
     ) -> None:
+        self._sources = sources
         self._operations = operations
         self._ping = ping
         self._launch = launch
@@ -167,6 +179,7 @@ class WorkspaceApi:
             "provider.list": self._list_providers,
             "starter.list": self._list_starters,
             "starter.preview": self._read_starter_preview,
+            "source.list": self._list_sources,
             "view.list": self._list_views,
             "view.read": self._read_view,
             "build.list": self._list_builds,
@@ -244,6 +257,9 @@ class WorkspaceApi:
             ),
         )
 
+    async def _list_sources(self, _parameters: dict[str, str]) -> _Answer:
+        return _json(200, await self._sources.inspect())
+
     async def _list_views(self, _parameters: dict[str, str]) -> _Answer:
         return _json(200, workspace.ViewList(views=self._operations.views()))
 
@@ -294,6 +310,14 @@ class WorkspaceApi:
     ) -> Callable[[], Awaitable[_Answer]]:
         operations = self._operations
         match operation:
+            case "source.add":
+                addition = _decode(body, workspace.AddSourceRequest)
+
+                async def add() -> _Answer:
+                    await self._sources.add(addition, etag)
+                    return _Answer(204, b"")
+
+                return add
             case "view.create":
                 request = _decode(body, workspace.CreateViewRequest)
 

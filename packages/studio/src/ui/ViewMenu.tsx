@@ -214,18 +214,21 @@ export const ViewMenu = ({
                 }}
               >
                 <CheckIcon className="studio-menu-check" strokeWidth={2} aria-hidden="true" />
-                <span className="studio-view-name-text">{view.name}</span>
-                {view.default ? <small className="studio-view-default">Default</small> : null}
+                <span className="studio-view-label">
+                  <span className="studio-view-name-text" title={view.name}>
+                    {view.name}
+                  </span>
+                  {view.default ? <small className="studio-view-default">Default</small> : null}
+                </span>
                 <span
                   id={`studio-view-facts-${view.name}`}
                   className="studio-view-facts"
                   data-build={build.kind}
+                  title={view.revision ?? "Not published"}
                 >
-                  <span>{view.provider}</span>
-                  {" · "}
-                  <span className="studio-view-build">{BUILD_LABELS[build.kind]}</span>
-                  {" · "}
-                  <code title={view.revision ?? undefined}>{view.revision ?? "Not published"}</code>
+                  <span>{view.provider}</span>{" "}
+                  <span className="studio-view-build">{BUILD_LABELS[build.kind]}</span>{" "}
+                  <span className="studio-visually-hidden">{view.revision ?? "Not published"}</span>
                 </span>
               </button>
               <span className="studio-view-row-actions">

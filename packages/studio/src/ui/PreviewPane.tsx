@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Entry from "@marimo-studio/protocol/Entry";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import * as Preview from "../Preview.ts";
 import * as State from "../State.ts";
@@ -27,11 +27,11 @@ const statusOf = (
   model: Preview.Model,
 ): Status | null => {
   const rendered = model.shown !== null;
-  if (model.failure !== null) {
+  if (model.phase.kind === "failed") {
     return {
       kind: "failed",
       heading: rendered ? "The preview could not update" : "The preview could not open",
-      message: model.failure,
+      message: model.phase.message,
       diagnostics: [],
       retry: true,
     };
@@ -39,7 +39,7 @@ const statusOf = (
   if (build.kind === "failed") {
     return {
       kind: "failed",
-      heading: rendered ? "The latest build failed" : "The view could not build",
+      heading: view.revision !== null ? "The latest build failed" : "The view could not build",
       message: relationship(build, view.revision !== null),
       diagnostics: State.diagnostics(build),
       retry: false,
@@ -51,6 +51,9 @@ const statusOf = (
       heading: rendered ? "Updating preview" : "Preparing preview",
       message: relationship(build, view.revision !== null),
     };
+  }
+  if (rendered && model.phase.kind !== "idle") {
+    return { kind: "progress", heading: "Updating preview", message: "Opening the saved page." };
   }
   if (!rendered) {
     return {
@@ -133,24 +136,28 @@ const Frames = ({
   const model = useAtomValue(preview.model);
   const status = statusOf(view, build, model);
   const elements = useRef(new Map<number, HTMLIFrameElement>());
-  useEffect(() => {
-    // A link inside a frame can open another view's page, which says so from
-    // that view's own origin.
+  useLayoutEffect(() => {
     const follow = (event: MessageEvent) => {
-      const frame = [...elements.current.values()].find(
-        (element) => element.contentWindow === event.source,
+      const entry = [...elements.current].find(
+        ([, element]) => element.contentWindow === event.source,
       );
-      if (frame === undefined || !event.origin.startsWith(`${siteOf(frame.src)}:`)) {
+      if (!entry || !event.origin.startsWith(`${siteOf(entry[1].src)}:`)) {
         return;
       }
       const shown = decodeViewShown(event.data);
-      if (Option.isSome(shown)) {
+      if (Option.isNone(shown)) {
+        return;
+      }
+      const [key, frame] = entry;
+      if (shown.value.view === view.name && event.origin === new URL(frame.src).origin) {
+        preview.shown(key);
+      } else if (key === model.shown?.key) {
         onShow(shown.value.view);
       }
     };
     window.addEventListener("message", follow);
     return () => window.removeEventListener("message", follow);
-  }, [onShow]);
+  }, [onShow, preview, view.name, model.shown]);
   return (
     <>
       {Preview.frames(model).map((frame) => (
@@ -168,10 +175,9 @@ const Frames = ({
           data-preview-frame=""
           data-preview-view={view.name}
           data-preview-revision={frame.revision}
-          data-loading={frame === model.loading || undefined}
-          aria-hidden={frame === model.loading || undefined}
-          tabIndex={frame === model.loading ? -1 : undefined}
-          onLoad={() => preview.loaded(frame.key)}
+          data-loading={frame !== model.shown || undefined}
+          aria-hidden={frame !== model.shown || undefined}
+          tabIndex={frame !== model.shown ? -1 : undefined}
         />
       ))}
       {status === null ? null : (

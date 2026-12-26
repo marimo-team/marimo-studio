@@ -21,7 +21,7 @@
   --studio-error: light-dark(hsl(4deg 75% 40%), hsl(4deg 100% 77%));
   --studio-error-soft: light-dark(hsl(7deg 100% 97%), hsl(5deg 30% 20%));
   --studio-on-error: light-dark(hsl(210deg 40% 98%), hsl(222.2deg 47.4% 11.2%));
-  --studio-toolbar-height: 2.125rem;
+  --studio-toolbar-height: 2.5rem;
   --studio-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 

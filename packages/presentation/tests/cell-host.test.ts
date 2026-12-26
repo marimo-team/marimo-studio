@@ -273,19 +273,34 @@ describe("<marimo-cell>", () => {
     );
   });
 
-  test("a second host for the same cell shows the duplicate error until the first leaves", async () => {
+  test("each placement follows the same cell until it leaves the page", async () => {
     const first = mount("summary");
     const second = mount("summary");
-    const duplicate = next(second, "marimo-cell-error");
     await opened();
-
-    expect((await duplicate).detail).toMatchObject({ code: "duplicate-cell-host" });
-    expect(second.getAttribute("data-marimo-diagnostic-code")).toBe("duplicate-cell-host");
-    await reaches(first, "ready");
-
+    await Promise.all([reaches(first, "ready"), reaches(second, "ready")]);
+    expect(first.textContent).toBe("20");
+    expect(second.textContent).toBe("20");
     first.remove();
-    await reaches(second, "ready");
     expect(second.querySelector("#summary")?.textContent).toBe("20");
+  });
+
+  test("a missing cell says whether the notebook has run", async () => {
+    const chart = mount("chart");
+    const unknown = mount("nope");
+    await host.connected();
+    await host.send(
+      ...snapshot().filter((event) => event.event !== "execution" && event.event !== "output"),
+    );
+    await Promise.all([reaches(chart, "missing"), reaches(unknown, "missing")]);
+    expect(chart.hasAttribute("data-marimo-studio-unrun")).toBe(true);
+    expect(unknown.hasAttribute("data-marimo-studio-unrun")).toBe(true);
+
+    await host.send({ ...execution("e1", "c1"), id: "c-2" });
+    await vi.waitFor(() => {
+      expect(chart.hasAttribute("data-marimo-studio-unrun")).toBe(false);
+      expect(unknown.hasAttribute("data-marimo-studio-unrun")).toBe(false);
+    });
+    expect(chart.getAttribute("data-state")).toBe("missing");
   });
 
   test("a host for a name the notebook does not have is missing", async () => {
@@ -413,13 +428,13 @@ describe("<marimo-cell> Lens provenance", () => {
     expect(summary.getAttribute("data-marimo-lens-label")).toBe("Revenue summary");
   });
 
-  test("a second host for the same cell names no cell", async () => {
+  test("each copy identifies its original notebook cell", async () => {
     const first = mount("summary");
     const second = mount("summary");
     await opened();
     await reaches(first, "ready");
-    await reaches(second, "error");
+    await reaches(second, "ready");
 
-    expect(lens(second)).toEqual({ cellId: null, selector: null, output: null });
+    expect(lens(second)).toEqual({ cellId: "c1", selector: null, output: "c1" });
   });
 });

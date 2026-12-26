@@ -30,7 +30,7 @@ from marimo_studio._protocol import protocol
 from ..asgi_client import client_for
 from ..upstream.support import FakeHost
 from ..workspace_api.fakes import StaticViews, StaticWorkspace
-from .asgi_support import redeem
+from .asgi_support import UNREAD, redeem
 from .test_views import publish
 
 pytestmark = pytest.mark.anyio
@@ -101,6 +101,7 @@ async def origins(tmp_path: Path, runner: ArtifactLease) -> AsyncIterator[Origin
             assets=Assets(assets),
             launch=launch,
             ping=15,
+            sources=UNREAD,
         )
         yield Origins(view, studio)
         await studio.aclose()

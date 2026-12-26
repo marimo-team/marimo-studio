@@ -74,6 +74,7 @@ export type Message = Data.TaggedEnum<{
   WriteStarted: { readonly content: string };
   Written: { readonly saved: Version };
   WriteFailed: { readonly message: string };
+  Removed: {};
   Conflicted: { readonly current: Version | null };
   SavedVersionTaken: {};
 }>;
@@ -150,6 +151,11 @@ export function transition(model: Model, message: Message): Model {
             : Phase.Idle(),
         error: message.message,
       });
+    case "Removed":
+      if (model._tag === "Open" && (dirty(model) || model.phase._tag === "Conflict")) {
+        return Model.Open({ ...model, phase: Phase.Conflict({ current: null }) });
+      }
+      return Model.Unavailable({ message: "The file is no longer on disk." });
     case "Conflicted":
       return model._tag === "Open"
         ? Model.Open({ ...model, phase: Phase.Conflict({ current: message.current }) })
@@ -222,11 +228,14 @@ export interface Interface {
    * leave a file that is gone.
    */
   readonly takeSaved: () => void;
-  /** Write the draft over the version on disk that conflicts with it. */
-  readonly overwrite: () => void;
+  /** Overwrite the revision the author saw in the comparison. */
+  readonly overwrite: (revision: Version["revision"]) => void;
 }
 
-type Command = "save" | "overwrite" | "changed";
+type Command =
+  | { readonly kind: "save" }
+  | { readonly kind: "overwrite"; readonly revision: Version["revision"] }
+  | { readonly kind: "changed" };
 
 const isConflict = (error: Workspace.CommandError): error is Api.SourceConflictProblem =>
   Schema.is(Api.SourceConflictProblem)(error);
@@ -290,19 +299,23 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
   const run = Effect.fnUntraced(function* (command: Command) {
     const model = registry.get(current);
     if (model._tag !== "Open") {
-      if (command === "changed" && model._tag === "Unavailable") {
+      if (command.kind === "changed" && model._tag === "Unavailable") {
         yield* read(true);
       }
       return;
     }
-    switch (command) {
+    switch (command.kind) {
       case "save":
         if (model.phase._tag === "Idle" && model.access === "edit" && dirty(model)) {
           yield* write(model.saved, model.draft);
         }
         return;
       case "overwrite":
-        if (model.phase._tag === "Conflict" && model.phase.current !== null) {
+        if (
+          model.access === "edit" &&
+          model.phase._tag === "Conflict" &&
+          model.phase.current?.revision === command.revision
+        ) {
           yield* write(model.phase.current, model.draft);
         }
         return;
@@ -327,12 +340,11 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
           phase._tag === "Conflict" || phase._tag === "Overwriting"
             ? phase.current?.revision
             : model.saved.revision;
-        // A file that is gone has nothing to read.
-        if (
-          document.revision === null ||
-          document.revision === latest ||
-          (first && document.revision === model.saved.revision)
-        ) {
+        if (document.revision === null) {
+          dispatch(Message.Removed());
+          return;
+        }
+        if (document.revision === latest || (first && document.revision === model.saved.revision)) {
           return;
         }
         yield* read(true);
@@ -340,34 +352,34 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
     }
   });
 
-  // One fiber runs every write and read, so they apply in the order asked.
+  // changes starts with the latest snapshot, including edits made during this read.
+  yield* read(false);
+
   yield* Effect.forkScoped(Stream.fromQueue(commands).pipe(Stream.runForEach(run)));
   // An edit writes once no further edit arrives for 350 ms.
   yield* Effect.forkScoped(
     Stream.fromQueue(edits).pipe(
       Stream.debounce("350 millis"),
-      Stream.runForEach(() => Queue.offer(commands, "save")),
+      Stream.runForEach(() => Queue.offer(commands, { kind: "save" })),
     ),
   );
   yield* Effect.forkScoped(
     workspace.changes.pipe(
-      Stream.map((state) => record(state)?.revision ?? null),
-      Stream.changes,
-      Stream.runForEach(() => Queue.offer(commands, "changed")),
+      Stream.map(record),
+      Stream.changesWith((a, b) => a?.revision === b?.revision && a?.access === b?.access),
+      Stream.runForEach(() => Queue.offer(commands, { kind: "changed" })),
     ),
   );
-  yield* read(false);
-
   return {
     model: Atom.readable((get) => get(current)),
     edit: (draft) => {
       dispatch(Message.Edited({ draft }));
       Queue.offerUnsafe(edits, undefined);
     },
-    save: () => Queue.offerUnsafe(commands, "save"),
+    save: () => Queue.offerUnsafe(commands, { kind: "save" }),
     // A removed file leaves the document unavailable. The stream's next
     // revision for the record opens it again.
     takeSaved: () => dispatch(Message.SavedVersionTaken()),
-    overwrite: () => Queue.offerUnsafe(commands, "overwrite"),
+    overwrite: (revision) => Queue.offerUnsafe(commands, { kind: "overwrite", revision }),
   } satisfies Interface;
 });

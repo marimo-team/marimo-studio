@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Arbitrary, Schema } from "effect";
+import { Arbitrary, Equal, Schema } from "effect";
 import { describe, expect, test } from "vite-plus/test";
 
 import * as Layout from "../src/Layout.ts";
@@ -8,7 +8,7 @@ const editor = "http://127.0.0.1:2718/?access_token=t";
 const views = Layout.available({ editor: null }, true);
 const authoring = Layout.available({ editor }, true);
 const firstView = Layout.available({ editor }, false);
-const source = Layout.selectMode(Layout.initial(views), views, "source");
+const source = Layout.initial(views);
 
 const memory = () => {
   const items = new Map<string, string>();
@@ -19,7 +19,7 @@ const memory = () => {
 };
 
 describe("geometry", () => {
-  test("lays Source and Preview side by side in a wide workspace", () => {
+  test("lays Code and Preview side by side in a wide workspace", () => {
     const geometry = Layout.geometry(Layout.tree(source, views), source.compact, 1280, 760);
     expect(geometry.compact).toBe(false);
     expect([...geometry.panes.keys()]).toEqual(["source", "preview"]);
@@ -32,7 +32,6 @@ describe("geometry", () => {
     expect([...geometry.panes.entries()]).toEqual([
       ["source", { left: 0, top: 0, width: 390, height: 760 }],
     ]);
-    expect(geometry.surfaces).toEqual(["source", "preview"]);
   });
 });
 
@@ -48,25 +47,25 @@ describe("availability", () => {
     expect(layout.compact).toBe("notebook");
   });
 
-  test("a workspace without an editor opens with Preview alone", () => {
+  test("a workspace without an editor opens with Code beside Preview", () => {
     const layout = Layout.restore(undefined, views);
-    expect(Layout.visibleSurfaces(Layout.tree(layout, views))).toEqual(["preview"]);
+    expect(Layout.visibleSurfaces(Layout.tree(layout, views))).toEqual(["source", "preview"]);
     expect(layout.compact).toBe("preview");
   });
 
   test("a layout saved with the Notebook opens without it in a workspace without an editor", () => {
-    const saved = Layout.toggleSource(Layout.restore(undefined, authoring), authoring);
+    const saved = Layout.selectMode(Layout.initial(authoring), authoring, "all");
     const shown = Layout.restore(saved, views);
     expect(Layout.visibleSurfaces(Layout.tree(saved, authoring))).toEqual([
       "notebook",
-      "preview",
       "source",
+      "preview",
     ]);
-    expect(Layout.visibleSurfaces(Layout.tree(shown, views))).toEqual(["preview", "source"]);
+    expect(Layout.visibleSurfaces(Layout.tree(shown, views))).toEqual(["source", "preview"]);
   });
 
   test("a notebook without views shows its editor alone, whatever layout was saved", () => {
-    const saved = Layout.toggleSource(Layout.restore(undefined, views), views);
+    const saved = source;
     for (const layout of [Layout.restore(undefined, firstView), Layout.restore(saved, firstView)]) {
       expect(Layout.visibleSurfaces(Layout.tree(layout, firstView))).toEqual(["notebook"]);
       expect(layout.compact).toBe("notebook");
@@ -75,16 +74,65 @@ describe("availability", () => {
 });
 
 describe("commands", () => {
-  test("the Source toggle adds Source below Preview and removes it again", () => {
-    const shown = Layout.toggleSource(Layout.initial(views), views);
-    expect(Layout.visibleSurfaces(Layout.tree(shown, views))).toEqual(["preview", "source"]);
-    expect(shown.compact).toBe("source");
-    const hidden = Layout.toggleSource(shown, views);
-    expect(Layout.visibleSurfaces(Layout.tree(hidden, views))).toEqual(["preview"]);
+  test("toggling panes keeps at least one visible and restores custom positions", () => {
+    const stacked = Layout.arrange(
+      source,
+      authoring,
+      Layout.transpose(Layout.tree(source, authoring)),
+    );
+    const all = Layout.toggle(stacked, authoring, "notebook");
+    expect(Layout.visibleSurfaces(Layout.tree(all, authoring))).toEqual([
+      "notebook",
+      "source",
+      "preview",
+    ]);
+    const restored = Layout.toggle(all, authoring, "notebook");
+    expect(Layout.tree(restored, authoring)).toEqual(Layout.tree(stacked, authoring));
+    const preview = Layout.toggle(restored, authoring, "source");
+    expect(Layout.visibleSurfaces(Layout.tree(preview, authoring))).toEqual(["preview"]);
+    expect(Layout.toggle(preview, authoring, "preview")).toEqual(preview);
   });
 
-  test("revealing Source in the Preview mode switches to the Source split", () => {
-    const revealed = Layout.reveal(Layout.initial(views), views, "source");
+  test("choosing a different pane on a phone leaves the desktop split intact", () => {
+    const layout = Layout.selectCompact(Layout.initial(authoring), authoring, "source");
+    const node = Layout.tree(layout, authoring);
+    expect([...Layout.geometry(node, layout.compact, 390, 760).panes.keys()]).toEqual(["source"]);
+    expect([...Layout.geometry(node, layout.compact, 1280, 760).panes.keys()]).toEqual([
+      "notebook",
+      "preview",
+    ]);
+  });
+
+  test("each split remembers its own width across layout switches and reloads", () => {
+    const storage = memory();
+    let layout = Layout.initial(authoring);
+    for (const [mode, ratio] of [
+      ["source", 0.35],
+      ["notebook", 0.6],
+      ["editors", 0.45],
+      ["all", 0.7],
+    ] as const) {
+      layout = Layout.selectMode(layout, authoring, mode);
+      const node = Layout.tree(layout, authoring);
+      layout = Layout.resize(layout, authoring, Layout.updateRatio(node, node.id, ratio));
+    }
+    Layout.save(storage, "layout", Layout.selectMode(layout, authoring, "preview"));
+    const restored = Layout.restore(Layout.load(storage, "layout"), authoring);
+    const width = (mode: Layout.Mode, surface: Layout.Surface) => {
+      const next = Layout.selectMode(restored, authoring, mode);
+      return Layout.geometry(Layout.tree(next, authoring), next.compact, 1005, 720).panes.get(
+        surface,
+      )?.width;
+    };
+    expect(width("source", "source")).toBe(350);
+    expect(width("notebook", "notebook")).toBe(600);
+    expect(width("editors", "notebook")).toBe(450);
+    expect(width("all", "notebook")).toBe(700);
+  });
+
+  test("revealing Code alongside Preview keeps the preview visible", () => {
+    const preview = Layout.toggle(source, views, "source");
+    const revealed = Layout.reveal(preview, views, "source");
     expect(revealed.mode).toBe("source");
     expect(revealed.compact).toBe("source");
   });
@@ -92,7 +140,7 @@ describe("commands", () => {
   test("a resized divider keeps its ratio within bounds", () => {
     const tree = Layout.tree(source, views);
     const resized = Layout.resize(source, views, Layout.updateRatio(tree, "source-preview", 0.97));
-    expect(resized.source.type === "split" && resized.source.ratio).toBe(0.9);
+    expect(Layout.tree(resized, views)).toMatchObject({ ratio: 0.9 });
   });
 });
 
@@ -148,8 +196,8 @@ describe("storage", () => {
 
 /** What the author does to the layout, as the shell's controls call it. */
 const Command = Schema.Union([
-  Schema.TaggedStruct("ToggleSource", {}),
-  Schema.TaggedStruct("SelectMode", { mode: Schema.Literals(["notebook", "preview", "source"]) }),
+  Schema.TaggedStruct("SelectMode", { mode: Layout.Mode }),
+  Schema.TaggedStruct("Toggle", { surface: Layout.Surface }),
   Schema.TaggedStruct("Reveal", { surface: Layout.Surface }),
   Schema.TaggedStruct("Split", {
     target: Layout.Surface,
@@ -160,7 +208,7 @@ const Command = Schema.Union([
   Schema.TaggedStruct("Close", { surface: Layout.Surface }),
   Schema.TaggedStruct("SelectCompact", { surface: Layout.Surface }),
   Schema.TaggedStruct("Apply", {
-    action: Schema.Literals(["workspace", "arrange", "equalize", "reset"]),
+    action: Schema.Literals(["arrange", "equalize", "reset"]),
   }),
   // A drag divides the pointer's offset by the split's measured size, which
   // is 0 for a split that has not been laid out.
@@ -182,10 +230,10 @@ const step = (
 ): Layout.Layout => {
   const current = Layout.tree(layout, available);
   switch (command._tag) {
-    case "ToggleSource":
-      return Layout.toggleSource(layout, available);
     case "SelectMode":
       return Layout.selectMode(layout, available, command.mode);
+    case "Toggle":
+      return Layout.toggle(layout, available, command.surface);
     case "Reveal":
       return Layout.reveal(layout, available, command.surface);
     case "Split":
@@ -246,7 +294,7 @@ const Commands = Arbitrary.array(Arbitrary.schema(Command), { maxLength: 12 });
 const showsOnly = (layout: Layout.Layout, available: ReadonlySet<Layout.Surface>) => {
   const node = Layout.tree(layout, available);
   return (
-    Layout.visibleSurfaces(node).includes(layout.compact) &&
+    available.has(layout.compact) &&
     [1280, 390].every((width) =>
       [...Layout.geometry(node, layout.compact, width, 760).panes.keys()].every((surface) =>
         available.has(surface),
@@ -256,7 +304,9 @@ const showsOnly = (layout: Layout.Layout, available: ReadonlySet<Layout.Surface>
 };
 
 const ratios = (layout: Layout.Layout) =>
-  [...splits(layout.source), ...splits(layout.workspace)].map((split) => split.ratio);
+  [layout.source, layout.workspace, layout.notebook, layout.editors, layout.all].flatMap((node) =>
+    node ? splits(node).map((split) => split.ratio) : [],
+  );
 
 describe("layout model", () => {
   it.prop(
@@ -282,8 +332,7 @@ describe("layout model", () => {
         Layout.save(storage, "layout", layout);
         return (
           ratios(layout).every((ratio) => ratio >= 0.1 && ratio <= 0.9) &&
-          JSON.stringify(Layout.load(storage, "layout")) ===
-            JSON.stringify({ ...layout, arranging: false })
+          Equal.equals(Layout.load(storage, "layout"), { ...layout, arranging: false })
         );
       });
     },

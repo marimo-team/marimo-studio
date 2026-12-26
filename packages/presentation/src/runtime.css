@@ -59,3 +59,13 @@
   max-width: 100%;
   height: auto;
 }
+
+:where(
+  [data-marimo-studio-preview] marimo-cell[data-state="missing"]:not([data-marimo-studio-unrun])
+)::before {
+  display: block;
+  padding: 0.5rem 0.75rem;
+  color: #703e07;
+  background: #fff8ed;
+  content: "No output for “" attr(name) "”. Check the cell name and run it in marimo.";
+}
