@@ -31,10 +31,50 @@ In `index.html`, choose how to display each result.
 
 ::: details See the Python behind the dashboard
 
-These excerpts from `analysis.py` assume you’ve defined `mo`, `orders`, and
-`plot_quarters` in other cells.
+This is the whole `analysis.py`. Run it with
+`uvx marimo edit --sandbox analysis.py`, which installs the packages its
+header lists.
 
 ```python
+# /// script
+# dependencies = ["marimo", "matplotlib", "pandas"]
+# ///
+import marimo
+
+app = marimo.App()
+
+
+@app.cell
+def _():
+    import marimo as mo
+    import matplotlib.pyplot as plt
+    import pandas as pd
+    return mo, pd, plt
+
+
+@app.cell
+def _(pd):
+    _regions = ["North"] * 534 + ["South"] * 430
+    orders = pd.DataFrame(
+        {
+            "region": _regions,
+            "quarter": [f"Q{index % 4 + 1}" for index in range(len(_regions))],
+        }
+    )
+    return (orders,)
+
+
+@app.cell
+def _(plt):
+    def plot_quarters(orders, region):
+        counts = orders[orders["region"] == region].groupby("quarter").size()
+        figure, axes = plt.subplots(figsize=(5, 3))
+        axes.bar(counts.index, counts.values)
+        axes.set_title(f"{region} orders")
+        return figure
+    return (plot_quarters,)
+
+
 @app.cell
 def region_control(mo):
     region = mo.ui.dropdown(["North", "South"], value="North", label="Region")
@@ -54,6 +94,10 @@ def summary(orders, region):
     rows = orders[orders["region"] == region.value]
     summary = {"orders": len(rows), "region": region.value}
     return (summary,)
+
+
+if __name__ == "__main__":
+    app.run()
 ```
 
 :::
@@ -88,7 +132,9 @@ the chart, use the Python variable `quarterly_chart` with `<marimo-output>`.
 ```
 
 Add `accept` to request an image representation instead of marimo's native
-renderer. The host displays the first listed media type the value supports:
+renderer. The host displays the first listed media type the value supports.
+A page reads each value one way, so use this host in place of the one above,
+not beside it:
 
 ```html
 <marimo-output value="quarterly_chart" accept="image/svg+xml image/png"></marimo-output>
