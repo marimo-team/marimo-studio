@@ -391,6 +391,8 @@ async def compose_attached(
         stack.push_async_callback(upstream.aclose)
         if not notebook.is_file():
             raise ConfigurationError(f"{notebook} is not a notebook file")
+        # marimo lists the path it was given, which can pass through a link.
+        notebook = await anyio.to_thread.run_sync(notebook.resolve)
         await anyio.to_thread.run_sync(validate_browser_sources)
         notebook_id = await upstream.resolve(notebook)
         if notebook_id is None:
