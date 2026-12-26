@@ -396,6 +396,49 @@ test("the narrow starter picker keeps the draft while switching previews and fil
   await shell.close();
 });
 
+test("an edit that could not be saved is saved on Retry, or once the server answers", async ({
+  studio,
+}) => {
+  await editing(studio, async (file) => {
+    const shell = await openShell(studio);
+    await choose(shell, "shell");
+    await source(shell, "index.html");
+    const status = shell.getByRole("status", { name: "Source document status" });
+    const retry = shell.getByRole("button", { name: "Retry", exact: true });
+    const documents = "**/documents/**";
+
+    await shell.route(documents, (route) =>
+      route.fulfill({
+        status: 403,
+        contentType: "application/problem+json",
+        json: {
+          type: "urn:marimo:problem:forbidden",
+          title: "Forbidden",
+          status: 403,
+          detail: "The disk is read-only",
+        },
+      }),
+    );
+    await replaceText(shell, page("Refused"));
+    await expect(status).toHaveText("Not saved");
+    await expect(shell.getByRole("alert")).toHaveText("The disk is read-only");
+    await shell.unroute(documents);
+    await retry.click();
+    await expect(status).toHaveText("Saved");
+    await expect(retry).toHaveCount(0);
+    expect(await readFile(file, "utf8")).toBe(page("Refused"));
+
+    await shell.route(documents, (route) => route.abort());
+    await replaceText(shell, page("Lost"));
+    await expect(status).toHaveText("Not saved");
+    await expect(shell.getByRole("alert")).toHaveCount(0);
+    await shell.unroute(documents);
+    await expect(status).toHaveText("Saved");
+    expect(await readFile(file, "utf8")).toBe(page("Lost"));
+    await shell.close();
+  });
+});
+
 test("a wide window toggles Code beside Preview", async ({ studio }) => {
   const shell = await openShell(studio);
   await shell.setViewportSize({ width: 1280, height: 800 });

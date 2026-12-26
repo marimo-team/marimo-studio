@@ -72,14 +72,17 @@ function replay(path: Awaited<ReturnType<typeof reach>>) {
         );
         break;
       case "Save":
-        document = Document.transition(document, Document.Message.SaveRequested());
+        document = Document.transition(document, Document.Message.SaveRequested({ again: false }));
         assert(document._tag === "Open" && document.phase._tag === "Saving");
         assert.equal(document.phase.content, text(state.writing));
         break;
       case "LoseResponse":
+      case "LoseRequest":
         document = Document.transition(
           document,
-          Document.Message.WriteFailed({ message: "Lost response" }),
+          Document.Message.WriteFailed({
+            failure: { message: "Lost response", refused: false },
+          }),
         );
         break;
       case "Acknowledge":
@@ -163,8 +166,10 @@ test.each([
     Document.Message.Read({ content: disk, external: true }),
   );
   expect(Document.status(read)).toBe("unsaved");
-  expect(Document.transition(read, Document.Message.SaveRequested())).toMatchObject({
-    saved: { revision: disk.revision },
-    phase: { _tag: "Saving", content: text(last.typed) },
-  });
+  expect(Document.transition(read, Document.Message.SaveRequested({ again: false }))).toMatchObject(
+    {
+      saved: { revision: disk.revision },
+      phase: { _tag: "Saving", content: text(last.typed) },
+    },
+  );
 });

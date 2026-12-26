@@ -84,7 +84,7 @@ const leave = async (close: () => void) => {
 describe("documents", () => {
   test.each([
     {
-      status: "error" as const,
+      status: "not-saved" as const,
       problem: Problems.ForbiddenProblem.make({ detail: "index.html is read-only" }),
     },
     {

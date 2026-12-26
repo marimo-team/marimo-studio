@@ -66,6 +66,14 @@ LoseResponse ==
     /\ writing' = 0
     /\ UNCHANGED <<typed, draft, disk, saved, conflict, builder, preview>>
 
+\* The request never reached the gateway, as while Studio's server is away.
+\* Studio sends the draft again once its server answers.
+LoseRequest ==
+    /\ writing # 0 /\ disk = saved /\ writing \notin unconfirmed
+    /\ unconfirmed' = unconfirmed \cup {writing}
+    /\ writing' = 0
+    /\ UNCHANGED <<typed, draft, disk, saved, conflict, builder, preview>>
+
 Acknowledge ==
     /\ writing # 0 /\ disk = writing
     /\ saved' = writing
@@ -129,7 +137,7 @@ Late ==
     /\ obsolete' = 0
     /\ UNCHANGED <<editor, builder, published, requested, loading>>
 
-Work == Save \/ Commit \/ LoseResponse \/ Acknowledge \/ Refuse \/ Reread
+Work == Save \/ Commit \/ LoseResponse \/ LoseRequest \/ Acknowledge \/ Refuse \/ Reread
         \/ Build \/ Finish \/ Launch \/ Ready \/ Late
 Next == Edit \/ Work
 Spec == Init /\ [][Next]_vars /\ WF_vars(Work)

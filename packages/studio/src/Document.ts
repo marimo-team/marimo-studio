@@ -8,7 +8,10 @@
  *
  * `transition` decides whether a save can start. `make` serializes reads and
  * writes while the author can keep editing. Each edit starts a 350 ms delay.
- * A due save waits for a blocked write or conflict to clear.
+ * A due save waits for a blocked write or conflict to clear. A read or write
+ * that failed without the server's refusal runs again every 5 seconds until
+ * the server answers. It first reads a file whose record has a new revision,
+ * so a write whose answer was lost is found on disk.
  *
  * @module
  */
@@ -16,7 +19,9 @@ import * as Api from "@marimo-studio/protocol/Workspace";
 import { Data, Effect, Option, Queue, Schema, Stream } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
-import { describe } from "./errors.ts";
+import type { Failure } from "./errors.ts";
+
+import { failure } from "./errors.ts";
 import * as State from "./State.ts";
 import * as Workspace from "./Workspace.ts";
 
@@ -57,8 +62,8 @@ export interface Open {
   readonly draft: string;
   readonly access: State.Document["access"];
   readonly phase: Phase;
-  /** Why the last write failed, until the next one starts or the draft is on disk. */
-  readonly error: string | null;
+  /** Why the last read or write failed, until the next write starts or a read succeeds. */
+  readonly error: Failure | null;
   /**
    * The writes that failed since the draft's base was last confirmed. Any of
    * them may have reached disk all the same, and a version on disk with one
@@ -80,15 +85,18 @@ export const Model = Data.taggedEnum<Model>();
 
 export type Message = Data.TaggedEnum<{
   Read: { readonly content: State.DocumentContent; readonly external: boolean };
-  ReadFailed: { readonly message: string };
+  ReadFailed: { readonly failure: Failure };
   Edited: { readonly draft: string };
   AccessChanged: { readonly access: State.Document["access"] };
-  /** Autosave or the author asked to write the draft over `saved`. */
-  SaveRequested: {};
+  /**
+   * Autosave or the author asked to write the draft over `saved`, or Studio
+   * writes it `again` after a failure, which stays in view until it succeeds.
+   */
+  SaveRequested: { readonly again: boolean };
   /** The author asked to write the draft over the conflict's version at `revision`. */
   OverwriteRequested: { readonly revision: Version["revision"] };
   Written: { readonly saved: Version };
-  WriteFailed: { readonly message: string };
+  WriteFailed: { readonly failure: Failure };
   Removed: {};
   /** The document's record left the workspace, with its view or alone. */
   Withdrawn: {};
@@ -184,8 +192,8 @@ export function transition(model: Model, message: Message): Model {
     }
     case "ReadFailed":
       return model._tag === "Open"
-        ? Model.Open({ ...model, error: message.message })
-        : Model.Unavailable({ message: message.message });
+        ? Model.Open({ ...model, error: message.failure })
+        : Model.Unavailable({ message: message.failure.message });
     case "AccessChanged":
       return model._tag === "Open" ? Model.Open({ ...model, access: message.access }) : model;
     case "Edited":
@@ -201,7 +209,7 @@ export function transition(model: Model, message: Message): Model {
         ? Model.Open({
             ...model,
             phase: Phase.Saving({ revision: model.saved.revision, content: model.draft }),
-            error: null,
+            error: message.again ? model.error : null,
           })
         : model;
     case "OverwriteRequested": {
@@ -219,7 +227,13 @@ export function transition(model: Model, message: Message): Model {
     }
     case "Written":
       return model._tag === "Open"
-        ? Model.Open({ ...model, saved: message.saved, phase: Phase.Idle(), unconfirmed: [] })
+        ? Model.Open({
+            ...model,
+            saved: message.saved,
+            phase: Phase.Idle(),
+            error: null,
+            unconfirmed: [],
+          })
         : model;
     case "WriteFailed": {
       if (model._tag !== "Open") {
@@ -235,7 +249,7 @@ export function transition(model: Model, message: Message): Model {
           model.phase._tag === "Overwriting"
             ? Phase.Conflict({ current: model.phase.current })
             : Phase.Idle(),
-        error: message.message,
+        error: message.failure,
         unconfirmed: retrying(model, attempt) ? model.unconfirmed : [...model.unconfirmed, attempt],
       });
     }
@@ -292,7 +306,10 @@ export type Status =
   | "saving"
   | "external"
   | "conflict"
-  | "error";
+  /** The draft holds edits that could not be written. */
+  | "not-saved"
+  /** The file changed on disk and could not be read. The draft holds no edits. */
+  | "stale";
 
 export function status(model: Model): Status {
   switch (model._tag) {
@@ -301,21 +318,19 @@ export function status(model: Model): Status {
     case "Unavailable":
       return "unavailable";
     case "Open":
-      switch (model.phase._tag) {
-        case "Conflict":
-          return "conflict";
-        case "Saving":
-        case "Overwriting":
-          return "saving";
-        case "Idle":
-          if (model.error !== null) {
-            return "error";
-          }
-          if (dirty(model)) {
-            return "unsaved";
-          }
-          return model.external ? "external" : "saved";
+      if (model.phase._tag === "Conflict") {
+        return "conflict";
       }
+      if (model.error !== null) {
+        return dirty(model) ? "not-saved" : "stale";
+      }
+      if (model.phase._tag !== "Idle") {
+        return "saving";
+      }
+      if (dirty(model)) {
+        return "unsaved";
+      }
+      return model.external ? "external" : "saved";
   }
 }
 
@@ -328,6 +343,8 @@ export interface Interface {
   readonly edit: (draft: string) => void;
   /** Write the draft now. */
   readonly save: () => void;
+  /** Run the read or write that failed again. */
+  readonly retry: () => void;
   /**
    * Drop the draft and take the version on disk that conflicts with it, or
    * leave a file that is gone.
@@ -340,6 +357,7 @@ export interface Interface {
 type Command =
   | { readonly kind: "save"; readonly edit: number }
   | { readonly kind: "overwrite"; readonly edit: number; readonly revision: Version["revision"] }
+  | { readonly kind: "retry"; readonly by: "author" | "studio" }
   | { readonly kind: "withdrawn" }
   | { readonly kind: "changed" };
 
@@ -392,7 +410,7 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
             attempted(model, content.content);
           dispatch(Message.Read({ content, external }));
         },
-        onFailure: (error) => dispatch(Message.ReadFailed({ message: describe(error) })),
+        onFailure: (error) => dispatch(Message.ReadFailed({ failure: failure(error) })),
       }),
     );
 
@@ -412,7 +430,7 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
             ),
           onFailure: (error) => {
             if (!isConflict(error)) {
-              dispatch(Message.WriteFailed({ message: describe(error) }));
+              dispatch(Message.WriteFailed({ failure: failure(error) }));
               return;
             }
             const model = registry.get(current);
@@ -448,11 +466,44 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
       return write(model, attempt);
     });
 
+  /** Bring the model to the document's record in the workspace. */
+  const catchUp = Effect.gen(function* () {
+    const model = registry.get(current);
+    const records = yield* workspace.current;
+    if (model._tag === "Loading" || Option.isNone(records)) {
+      return;
+    }
+    const document = record(records.value);
+    if (document === undefined) {
+      dispatch(Message.Withdrawn());
+      return;
+    }
+    if (document.revision === null) {
+      dispatch(Message.Removed());
+      return;
+    }
+    if (model._tag === "Unavailable") {
+      return yield* read(true);
+    }
+    if (document.access !== model.access) {
+      dispatch(Message.AccessChanged({ access: document.access }));
+    }
+    const { phase } = model;
+    // During a conflict the latest version on disk is the conflict's,
+    // so a later return to the draft's base is a change to read. A record
+    // that trails a write's answer reads back the revision the model
+    // holds, which changes nothing.
+    const latest = phase._tag === "Conflict" ? phase.current?.revision : model.saved?.revision;
+    if (document.revision !== latest) {
+      yield* read(true);
+    }
+  });
+
   const run = Effect.fnUntraced(function* (command: Command) {
     switch (command.kind) {
       case "save":
         if (command.edit === edit) {
-          yield* start(Message.SaveRequested());
+          yield* start(Message.SaveRequested({ again: false }));
         }
         return;
       case "overwrite":
@@ -462,35 +513,18 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
         return;
       case "withdrawn":
         return dispatch(Message.Withdrawn());
-      case "changed": {
+      case "changed":
+        return yield* catchUp;
+      case "retry": {
+        yield* catchUp;
         const model = registry.get(current);
-        const records = yield* workspace.current;
-        if (model._tag === "Loading" || Option.isNone(records)) {
-          return;
-        }
-        const document = record(records.value);
-        if (document === undefined) {
-          dispatch(Message.Withdrawn());
-          return;
-        }
-        if (model._tag === "Unavailable") {
-          return yield* read(true);
-        }
-        if (document.access !== model.access) {
-          dispatch(Message.AccessChanged({ access: document.access }));
-        }
-        const { phase } = model;
-        // During a conflict the latest version on disk is the conflict's,
-        // so a later return to the draft's base is a change to read. A record
-        // that trails a write's answer reads back the revision the model
-        // holds, which changes nothing.
-        const latest = phase._tag === "Conflict" ? phase.current?.revision : model.saved?.revision;
-        if (document.revision === null) {
-          dispatch(Message.Removed());
-          return;
-        }
-        if (document.revision !== latest) {
-          yield* read(true);
+        if (
+          model._tag === "Open" &&
+          model.error !== null &&
+          writable(model) &&
+          (command.by === "author" || !model.error.refused)
+        ) {
+          yield* start(Message.SaveRequested({ again: command.by === "studio" }));
         }
       }
     }
@@ -523,6 +557,15 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
       }),
     ),
   );
+  yield* Effect.forkScoped(
+    Effect.gen(function* () {
+      yield* Effect.sleep("5 seconds");
+      const model = registry.get(current);
+      if (model._tag === "Open" && model.phase._tag === "Idle" && model.error?.refused === false) {
+        yield* Queue.offer(commands, { kind: "retry", by: "studio" });
+      }
+    }).pipe(Effect.forever),
+  );
   return {
     model: Atom.readable((get) => get(current)),
     edit: (draft) => {
@@ -532,6 +575,7 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
       Queue.offerUnsafe(edits, edit);
     },
     save: () => Queue.offerUnsafe(commands, { kind: "save", edit }),
+    retry: () => Queue.offerUnsafe(commands, { kind: "retry", by: "author" }),
     // A removed file leaves the document unavailable. The stream's next
     // revision for the record opens it again.
     takeSaved: () => dispatch(Message.SavedVersionTaken()),

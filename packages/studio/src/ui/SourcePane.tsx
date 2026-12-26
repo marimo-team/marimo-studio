@@ -27,7 +27,8 @@ const STATUS_LABELS = {
   saving: "Saving…",
   external: "Updated from disk",
   conflict: "Conflict",
-  error: "Could not save",
+  "not-saved": "Not saved",
+  stale: "Not up to date",
 } as const satisfies Record<Document.Status, string>;
 
 const TAB_END_GUTTER = 4;
@@ -100,18 +101,25 @@ const SourceDiagnostic = ({
   </div>
 );
 
-/** The document's status in the Source header. */
-const DocumentStatus = ({ model }: { model: Document.Model }) => {
+/** The document's status in the Source header, with Retry after a failed read or write. */
+const DocumentStatus = ({ model, onRetry }: { model: Document.Model; onRetry: () => void }) => {
   const status = Document.status(model);
   return (
-    <span
-      className="studio-source-status"
-      data-state={status}
-      role="status"
-      aria-label="Source document status"
-    >
-      {model._tag === "Open" && status === "error" ? model.error : STATUS_LABELS[status]}
-    </span>
+    <>
+      <span
+        className="studio-source-status"
+        data-state={status}
+        role="status"
+        aria-label="Source document status"
+      >
+        {STATUS_LABELS[status]}
+      </span>
+      {status === "not-saved" || status === "stale" ? (
+        <button type="button" className="studio-control studio-source-retry" onClick={onRetry}>
+          Retry
+        </button>
+      ) : null}
+    </>
   );
 };
 
@@ -121,6 +129,7 @@ interface Tabs {
   readonly status: State.BuildStatus;
   readonly choose: (path: string) => void;
   readonly focusEditor: () => void;
+  readonly retry: () => void;
 }
 
 /** The Source header: a tab per document, the open document's status, and the build. */
@@ -229,7 +238,7 @@ const Header = ({
               {tabs.documents.length === 0 ? "No source documents" : STATUS_LABELS.loading}
             </span>
           ) : (
-            <DocumentStatus model={model} />
+            <DocumentStatus model={model} onRetry={tabs.retry} />
           )}
           <BuildDetails view={view} status={tabs.status} />
         </div>
@@ -260,10 +269,23 @@ const OpenDocument = ({
   const model = AsyncResult.isSuccess(loaded) ? loaded.value.handle : null;
   const state = AsyncResult.isSuccess(loaded) ? loaded.value.model : Document.Model.Loading();
   const tabId = `studio-source-tab-${tabs.documents.indexOf(document)}`;
-  const withEditor: Tabs = { ...tabs, focusEditor: () => editor.current?.focus() };
+  const focusEditor = () => editor.current?.focus();
+  const withEditor: Tabs = {
+    ...tabs,
+    focusEditor,
+    retry: () => {
+      model?.retry();
+      focusEditor();
+    },
+  };
   return (
     <>
       <Header tabs={withEditor} view={view} model={state} />
+      {state._tag === "Open" && state.error?.refused ? (
+        <div className="studio-source-diagnostic" data-severity="error" role="alert">
+          {state.error.message}
+        </div>
+      ) : null}
       {diagnostic}
       {model !== null && state._tag === "Open" && state.phase._tag === "Conflict" ? (
         <SourceConflict
@@ -334,7 +356,14 @@ export const SourcePane = ({
       choose(path);
     }
   };
-  const tabs: Tabs = { documents, active, status, choose, focusEditor: () => undefined };
+  const tabs: Tabs = {
+    documents,
+    active,
+    status,
+    choose,
+    focusEditor: () => undefined,
+    retry: () => undefined,
+  };
   const banner = shown ? <SourceDiagnostic diagnostic={shown} onOpen={open} /> : null;
   if (active === undefined) {
     return (

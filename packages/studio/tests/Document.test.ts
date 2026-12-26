@@ -31,7 +31,7 @@ describe("transition", () => {
 
   test("an edit makes the draft unsaved until it is written", () => {
     expect(Document.status(edited)).toBe("unsaved");
-    const writing = Document.transition(edited, Document.Message.SaveRequested());
+    const writing = Document.transition(edited, Document.Message.SaveRequested({ again: false }));
     expect(Document.status(writing)).toBe("saving");
     const written = Document.transition(
       writing,
@@ -607,7 +607,7 @@ layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
       model.edit("<h1>Revenue</h1>");
       model.save();
       yield* server.answer({ kind: "drop", body: document({ revision: "sha256:2" }) });
-      yield* until(registry, model, "error");
+      yield* until(registry, model, "not-saved");
       yield* announce(server, "sha256:2");
       yield* server.answer({
         kind: "accept",
@@ -624,7 +624,7 @@ layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
       model.edit("<h1>Rev</h1>");
       model.save();
       yield* server.answer({ kind: "drop", body: document({ revision: "sha256:2" }) });
-      yield* until(registry, model, "error");
+      yield* until(registry, model, "not-saved");
       model.edit("<h1>Revenue</h1>");
       yield* announce(server, "sha256:2");
       yield* server.answer({
@@ -649,7 +649,7 @@ layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
       model.edit("<h1>Revenue</h1>");
       model.save();
       yield* server.answer({ kind: "drop", body: document({ revision: "sha256:2" }) });
-      yield* until(registry, model, "error");
+      yield* until(registry, model, "not-saved");
       model.edit(base.content);
       yield* announce(server, "sha256:2");
       yield* server.answer({
@@ -673,7 +673,7 @@ layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
       model.edit("<h1>Revenue</h1>");
       model.save();
       yield* server.answer({ kind: "drop", body: document({ revision: "sha256:2" }) });
-      yield* until(registry, model, "error");
+      yield* until(registry, model, "not-saved");
       model.edit(base.content);
       yield* TestClock.adjust("350 millis");
       const undo = yield* server.answer({
@@ -698,7 +698,7 @@ layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
       model.edit("<h1>Revenue</h1>");
       model.save();
       yield* server.answer({ kind: "drop", body: document({ revision: "sha256:2" }) });
-      yield* until(registry, model, "error");
+      yield* until(registry, model, "not-saved");
       model.edit(base.content);
       yield* announce(server, "sha256:3");
       yield* server.answer({
@@ -719,7 +719,7 @@ layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
       model.edit("<h1>Revenue</h1>");
       model.save();
       const lost = yield* server.answer({ kind: "drop", body: document({ revision: "sha256:2" }) });
-      yield* until(registry, model, "error");
+      yield* until(registry, model, "not-saved");
       model.save();
       const retry = yield* server.answer({
         kind: "accept",
@@ -740,7 +740,7 @@ layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
       model.edit("<h1>Revenue</h1>");
       model.save();
       const lost = yield* server.answer({ kind: "drop", body: document({ revision: "sha256:2" }) });
-      yield* until(registry, model, "error");
+      yield* until(registry, model, "not-saved");
       yield* announce(server, "sha256:2");
       yield* server.answer({
         kind: "accept",
@@ -766,7 +766,7 @@ layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
       model.edit("<h1>Rev</h1>");
       model.save();
       yield* server.answer({ kind: "drop", body: document({ revision: "sha256:2" }) });
-      yield* until(registry, model, "error");
+      yield* until(registry, model, "not-saved");
       model.edit("<h1>Revenue</h1>");
       model.save();
       // The gateway refuses this write, which no longer matches the file, and the answer is lost.
@@ -778,7 +778,7 @@ layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
         ifMatch: base.revision,
         payload: { content: "<h1>Revenue</h1>" },
       });
-      yield* until(registry, model, "error");
+      yield* until(registry, model, "not-saved");
       yield* announce(server, "sha256:2");
       yield* server.answer({
         kind: "accept",
@@ -827,11 +827,105 @@ layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
         kind: "reject",
         problem: Problems.ForbiddenProblem.make({ detail: "index.html is read-only" }),
       });
-      const failed = yield* until(registry, model, "error");
+      const failed = yield* until(registry, model, "not-saved");
       expect(failed._tag === "Open" && [failed.error, failed.draft]).toEqual([
-        "index.html is read-only",
+        { message: "index.html is read-only", refused: true },
         "<h1>Revenue</h1>",
       ]);
+    }),
+  );
+
+  it.effect("sends a write that never arrived again once the server answers", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      model.edit("<h1>Revenue</h1>");
+      yield* TestClock.adjust("350 millis");
+      const lost = yield* server.answer({ kind: "drop", body: document({ revision: "sha256:2" }) });
+      yield* until(registry, model, "not-saved");
+      yield* TestClock.adjust("5 seconds");
+      yield* server.received(({ operation }) => operation === "document.write");
+      // The failure stays in view while Studio tries by itself.
+      expect(Document.status(registry.get(model.model))).toBe("not-saved");
+      const again = yield* server.answer({
+        kind: "accept",
+        body: document({ revision: "sha256:2" }),
+      });
+      expect(again).toMatchObject({ operation: "document.write", payload: lost.payload });
+      expect(again.idempotencyKey).toBe(lost.idempotencyKey);
+      yield* until(registry, model, "saved");
+    }),
+  );
+
+  it.effect("finds a write whose answer was lost on disk and does not repeat it", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      model.edit("<h1>Revenue</h1>");
+      model.save();
+      yield* server.answer({ kind: "drop", body: document({ revision: "sha256:2" }) });
+      yield* until(registry, model, "not-saved");
+      yield* announce(server, "sha256:2");
+      const reread = yield* server.answer({
+        kind: "accept",
+        body: disk({ revision: "sha256:2", content: "<h1>Revenue</h1>" }),
+      });
+      expect(reread.operation).toBe("document.read");
+      yield* until(registry, model, "saved");
+      yield* TestClock.adjust("10 seconds");
+      expect(yield* nextRequest(server)).toBeUndefined();
+    }),
+  );
+
+  it.effect("stops trying once another writer changed the file", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      model.edit("<h1>Revenue</h1>");
+      model.save();
+      yield* server.answer({ kind: "drop", body: document({ revision: "sha256:2" }) });
+      yield* until(registry, model, "not-saved");
+      yield* announce(server, "sha256:3");
+      yield* server.answer({
+        kind: "accept",
+        body: disk({ revision: "sha256:3", content: "<h1>Costs</h1>" }),
+      });
+      expect(yield* until(registry, model, "conflict")).toMatchObject({
+        draft: "<h1>Revenue</h1>",
+      });
+      yield* TestClock.adjust("10 seconds");
+      expect(yield* nextRequest(server)).toBeUndefined();
+    }),
+  );
+
+  it.effect("sends a write the server refused again only when the author asks", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      model.edit("<h1>Revenue</h1>");
+      yield* TestClock.adjust("350 millis");
+      yield* server.answer({ kind: "reject", problem: Problems.ForbiddenProblem.make() });
+      yield* until(registry, model, "not-saved");
+      yield* TestClock.adjust("10 seconds");
+      expect(yield* nextRequest(server)).toBeUndefined();
+
+      model.retry();
+      yield* server.answer({ kind: "accept", body: document({ revision: "sha256:2" }) });
+      yield* until(registry, model, "saved");
+    }),
+  );
+
+  it.effect("reads a changed file again after a read of it failed", () =>
+    Effect.gen(function* () {
+      const { server, registry, document: model } = yield* open;
+      yield* announce(server, "sha256:2");
+      yield* server.answer({ kind: "reject", problem: Problems.InternalProblem.make() });
+      yield* until(registry, model, "stale");
+      model.retry();
+      const reread = yield* server.answer({
+        kind: "accept",
+        body: disk({ revision: "sha256:2", content: "<h1>Costs</h1>" }),
+      });
+      expect(reread.operation).toBe("document.read");
+      expect(yield* until(registry, model, "external")).toMatchObject({
+        draft: "<h1>Costs</h1>",
+      });
     }),
   );
 });
