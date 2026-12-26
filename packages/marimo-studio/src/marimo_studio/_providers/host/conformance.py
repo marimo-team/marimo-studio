@@ -599,7 +599,7 @@ class ProviderConformance:
                         else "projection-target-invalid",
                         "error",
                         str(error),
-                        "Set it on a projection host whose selector page "
+                        "Set it on a host whose selector page "
                         "JavaScript changes at runtime."
                         if dynamic
                         else 'Name a cell, such as "summary".'

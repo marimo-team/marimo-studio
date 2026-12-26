@@ -22,7 +22,7 @@ table populated from the projected `selected_roster` dataframe. Project
 table, and projects `top_sports` plus five paths from `athlete_summary`. Keep
 those selectors aligned with the notebook when the report evolves.
 
-This entry-level view uses declarative projection hosts, browser-native
+This entry-level view uses declarative hosts, browser-native
 JavaScript, provider-owned browser helpers, and focused inline CSS. Keep that
 direct contract intact. The sibling Explorer adds a framework and browser query
 engine for linked exploration.
@@ -30,7 +30,7 @@ engine for linked exploration.
 ## Work within the HTML project
 
 - Keep document structure, styles, and browser behavior in `index.html`.
-- Keep projection hosts inside `#app-shell`.
+- Keep hosts inside `#app-shell`.
 - Inline project-owned CSS, JavaScript, images, and fonts with the document.
   External HTTP URLs and `data:` URLs remain available.
 - Use browser APIs for focused interaction. Choose the React or Svelte starter

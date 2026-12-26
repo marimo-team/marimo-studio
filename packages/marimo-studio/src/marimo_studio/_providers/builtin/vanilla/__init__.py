@@ -8,6 +8,7 @@ from pathlib import PurePosixPath
 from marimo_studio._filesystem.files import FileTree
 from marimo_studio._providers.builtin.vanilla._sources import (
     VanillaLocalDependencyError,
+    VanillaScriptSyntaxError,
     VanillaSourceGraph,
     VanillaSourceGraphError,
     vanilla_entry_document,
@@ -66,6 +67,18 @@ def _source_diagnostic(
                 "in the HTML entry document."
             ),
             source=SourceLocation(entry, error.line or 1, error.column or 1),
+        )
+    if isinstance(error, VanillaScriptSyntaxError):
+        return ProjectDiagnostic(
+            code="script-syntax-invalid",
+            severity="error",
+            message=str(error),
+            hint=error.public_hint,
+            source=SourceLocation(
+                PurePosixPath(str(error.source)),
+                error.line or 1,
+                error.column or 1,
+            ),
         )
     if isinstance(error, VanillaLocalDependencyError):
         return ProjectDiagnostic(

@@ -181,8 +181,7 @@ def _site_for(
     if len(matches) != 1:
         raise ProjectionResolutionError(
             "projection-site-not-found",
-            "This projection host belongs to an earlier build of the view. "
-            "Reload the page.",
+            "This host belongs to an earlier build of the view. Reload the page.",
         )
     site = matches[0]
     return site
@@ -212,7 +211,7 @@ def validate_artifact_site(site: ArtifactSite) -> None:
     ):
         raise ProjectionResolutionError(
             "projection-site-invalid",
-            f"The {site.kind} projection host at "
+            f"The {site.kind} host at "
             f"{site.source.path}:{site.source.line}:{site.source.column} "
             "has invalid targets. "
             "Choose non-empty, distinct targets within the "

@@ -147,3 +147,20 @@ def test_html_sites_reports_every_invalid_host_and_keeps_the_valid_ones() -> Non
         ("projection-target-invalid", 1),
         ("projection-target-missing", 2),
     ]
+
+
+def test_html_sites_reports_an_unclosed_start_tag_at_its_own_line() -> None:
+    page = (
+        b'<marimo-cell name="growth"></marimo-cell>\n'
+        b'<marimo-cell name="chart"</marimo-cell>\n'
+        b'<marimo-cell name="table"></marimo-cell>\n'
+    )
+
+    sites, diagnostics = html_sites(PurePosixPath("index.html"), page)
+
+    assert [site.targets for site in sites] == [("growth",)]
+    (diagnostic,) = diagnostics
+    assert diagnostic.code == "source-document-invalid"
+    assert diagnostic.source == SourceLocation(PurePosixPath("index.html"), 2, 1)
+    assert "<marimo-cell> start tag is not closed" in diagnostic.message
+    assert "</marimo-cell>" in diagnostic.message

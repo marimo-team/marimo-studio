@@ -6,7 +6,7 @@ gestures, progress, and the slide overview. Three.js renders one point for each
 record in the projected `athlete_facts` table.
 
 Keep the project on the `marimo-studio/vanilla` provider. `index.html` is the
-entry document and owns structure and projection hosts. `style.css` owns the
+entry document and owns structure and hosts. `style.css` owns the
 visual system. `main.js` owns the point field and presentation behavior. Import
 browser dependencies from exact HTTPS ESM URLs and keep the
 `mo-value="athlete_facts"` host in the entry document so Studio can authorize
