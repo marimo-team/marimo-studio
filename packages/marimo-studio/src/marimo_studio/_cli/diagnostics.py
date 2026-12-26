@@ -20,6 +20,7 @@ from marimo_studio._cli.environment import (
     _RESULT_CHANNEL_ENV,
     SANDBOX_ENV,
     EnvironmentTarget,
+    other_studio,
     run_in_notebook_environment,
 )
 from marimo_studio.errors import DependencyError
@@ -435,6 +436,13 @@ def run_in_environment(target: EnvironmentTarget, args: list[str]) -> int:
     stream = diagnostics()
     errors_before = stream.error_count
     machine_result = stream.format == "jsonl"
+    if (studio := other_studio(target)) is not None:
+        message = (
+            f"{target.notebook.name} asks for {studio}, so that version runs this "
+            "command."
+        )
+        if not stream.emit(code="studio-version", message=message, severity="info"):
+            stream.write_activity(message)
     completed = run_in_notebook_environment(
         target,
         args,
