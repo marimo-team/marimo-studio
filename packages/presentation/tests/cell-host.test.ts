@@ -6,6 +6,7 @@ import * as Host from "../src/cells/Host.ts";
 import { Readiness } from "../src/Readiness.ts";
 import { resolver } from "../src/Sources.ts";
 import {
+  cell as cellEvent,
   edited,
   execution,
   failed,
@@ -272,6 +273,45 @@ describe("<marimo-cell>", () => {
     expect(summary.querySelector("[data-marimo-cell-error]")?.textContent).toContain(
       "ZeroDivisionError: division by zero",
     );
+  });
+
+  // `c1` raised, and marimo skipped `c2`, which depends on it.
+  test.each([
+    { cell: "summary", note: "An ancestor raised an exception (ValueError): summary" },
+    { cell: "_", note: "An ancestor raised an exception (ValueError)" },
+  ])("a skipped cell shows marimo's reason: $note", async ({ cell, note }) => {
+    const chart = mount("chart");
+    const named = [cellEvent("c1", cell), cellEvent("c2", "chart")];
+    await host.connected();
+    await host.send(
+      ...snapshot().flatMap((event) => {
+        if (event.event === "execution" || event.event === "output") {
+          return [];
+        }
+        return [event.event === "cell" ? named.shift()! : event];
+      }),
+      {
+        ...execution("e4", "c2", {
+          status: "completed",
+          started_at: null,
+          completed_at: "2026-11-23T12:02:01Z",
+          outcome: {
+            kind: "skipped",
+            reason: "upstream-failed",
+            message: "An ancestor raised an exception (ValueError)",
+            related: [
+              { cell_id: "c1", range: null, message: "Raised an exception" },
+              { cell_id: "c2", range: null, message: "Did not run" },
+            ],
+          },
+          depends_on: {},
+        }),
+        id: "c-2",
+      },
+    );
+
+    await reaches(chart, "error");
+    expect(chart.querySelector("[data-marimo-cell-error]")?.textContent).toBe(note);
   });
 
   test("each placement follows the same cell until it leaves the page", async () => {
