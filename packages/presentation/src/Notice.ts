@@ -1,6 +1,7 @@
 /**
- * The page's notice: what its notebook connections report, such as a lost
- * connection or a notebook that is not running, as text a reader sees.
+ * The page's notice: what a reader should know about the results on screen,
+ * such as a lost connection, a notebook that is not running, or controls that
+ * select no recorded state, as text the reader sees.
  *
  * The notice fills the first element with `data-marimo-studio-notice` in
  * the document, so a view places and styles its own. A page without one

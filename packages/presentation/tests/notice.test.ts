@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "vite-plus/test";
 import type { Diagnostic } from "../src/Readiness.ts";
 
 import { notice } from "../src/Notice.ts";
+import { Readiness } from "../src/Readiness.ts";
 
 const lost: Diagnostic = {
   code: "host-unavailable",
@@ -63,5 +64,21 @@ describe("the page's notice", () => {
 
     show([{ ...lost, code: "no-runtime", severity: "warning" }]);
     expect(status()?.hidden).toBe(true);
+  });
+
+  test("tells a reader that a setting was not recorded until they pick one that was", async () => {
+    const readiness = new Readiness(document.createElement("html"), notice(window));
+
+    readiness.unrecorded(true);
+    await Promise.resolve();
+    expect(status()?.textContent).toBe(
+      "This combination of settings was not recorded. The results show the last recorded one.",
+    );
+    expect(readiness.diagnostics().map(({ code }) => code)).toEqual(["state-unrecorded"]);
+
+    readiness.unrecorded(false);
+    await Promise.resolve();
+    expect(status()?.hidden).toBe(true);
+    expect(readiness.diagnostics()).toEqual([]);
   });
 });

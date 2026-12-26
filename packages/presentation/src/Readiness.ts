@@ -118,6 +118,14 @@ const write = (host: Element, name: string, value: string | undefined): void => 
 const DIAGNOSTIC_LIMIT = 200;
 const PAGE_ERROR_LIMIT = 20;
 
+/** What an exported page says while its controls select no recorded state. */
+const UNRECORDED: Diagnostic = {
+  code: "state-unrecorded",
+  message: "This combination of settings was not recorded. The results show the last recorded one.",
+  severity: "warning",
+  scope: "runtime",
+};
+
 /** What a host in the `missing` phase tells the author, by its kind. */
 const missing = (scope: HostReport["scope"], target: string | undefined): Diagnostic => ({
   code: `${scope}-missing`,
@@ -163,7 +171,7 @@ export function pageState(
   return "ready";
 }
 
-/** Show the diagnostics of the page's notebook connections, or none. */
+/** Show a reader the diagnostics that concern the page's results, or none. */
 export type Notice = (diagnostics: ReadonlyArray<Diagnostic>) => void;
 
 export class Readiness {
@@ -182,6 +190,7 @@ export class Readiness {
   readonly #waiters: Array<() => void> = [];
   readonly #entering = new Map<string | null, Array<{ resolve: () => void; waiting: boolean }>>();
   readonly #pageErrors: Array<Diagnostic> = [];
+  #unrecorded = false;
   readonly #listeners = new Set<(diagnostics: ReadonlyArray<Diagnostic>) => void>();
   #reported = "[]";
   // Pages mount their hosts after the runtime module runs, so the page stays
@@ -293,6 +302,14 @@ export class Readiness {
     this.#schedule();
   }
 
+  /** Say whether an exported page's controls select no recorded state. */
+  unrecorded(unrecorded: boolean): void {
+    if (this.#unrecorded !== unrecorded) {
+      this.#unrecorded = unrecorded;
+      this.#schedule();
+    }
+  }
+
   /**
    * Call `listener` with the page's diagnostics now and each time they
    * change, until the returned function stops it.
@@ -336,6 +353,7 @@ export class Readiness {
   diagnostics(): ReadonlyArray<Diagnostic> {
     const all = [
       ...this.#connectionDiagnostics(),
+      ...(this.#unrecorded ? [UNRECORDED] : []),
       ...this.#pageErrors,
       ...[...this.#hosts.values()].flatMap(({ diagnostic }) =>
         diagnostic === null ? [] : [diagnostic],
@@ -411,7 +429,7 @@ export class Readiness {
       this.#state = next;
       this.#root.setAttribute("data-marimo-studio-state", next);
     }
-    const noticed = this.#connectionDiagnostics();
+    const noticed = [...this.#connectionDiagnostics(), ...(this.#unrecorded ? [UNRECORDED] : [])];
     const key = JSON.stringify(noticed);
     if (key !== this.#noticed) {
       this.#noticed = key;

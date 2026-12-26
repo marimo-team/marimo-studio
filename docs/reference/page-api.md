@@ -469,7 +469,7 @@ interface Diagnostic {
 
 | `scope`                   | Reports                                                                                                                                                                                |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `runtime`                 | A notebook connection that failed                                                                                                                                                      |
+| `runtime`                 | A notebook connection that failed, or `state-unrecorded` on an export, which the page's [notice](projections.md#notice) shows                                                          |
 | `cell`, `output`, `value` | A host in `error`, with the host's error code, or a host in `missing` as a `warning` with code `cell-missing`, `output-missing`, or `value-missing`                                    |
 | `page`                    | `page-script-error`: an error a page script raised and did not catch, or a promise it left rejected. `location` names the script's URL, line, and column when the browser reports them |
 

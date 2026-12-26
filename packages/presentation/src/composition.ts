@@ -148,6 +148,11 @@ const SWAPPING_ATTRIBUTE = "data-marimo-studio-swapping";
  */
 const UNRECORDED_ATTRIBUTE = "data-marimo-studio-unrecorded";
 
+const showUnrecorded = (unrecorded: boolean) => {
+  document.documentElement.toggleAttribute(UNRECORDED_ATTRIBUTE, unrecorded);
+  readiness.unrecorded(unrecorded);
+};
+
 let activeSwap: ViewTransition | undefined;
 
 /**
@@ -199,7 +204,7 @@ const recordingFor = (source: string | null, recording: URL): Recording => {
           } else {
             missingStates.delete(source);
           }
-          document.documentElement.toggleAttribute(UNRECORDED_ATTRIBUTE, missingStates.size > 0);
+          showUnrecorded(missingStates.size > 0);
         });
         return page;
       }));

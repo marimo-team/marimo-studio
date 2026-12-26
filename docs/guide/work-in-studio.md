@@ -104,11 +104,8 @@ view**, choose a [starter](#add-a-view), and click **Create view**. If the
 icon turns red, Studio could not open, and the panel says why.
 
 Drag the divider to resize the panel, or drag it shut, as with marimo's own
-panels. The browser remembers the panel width and whether you left it open.
-
-Drag the divider to resize the panel. The notebook keeps at least 640 pixels.
-In a narrow window the panel covers the notebook while it is open. Click the
-**Studio** icon again to return to the notebook.
+panels. The browser remembers the panel width and whether you left it open. In
+a narrow window the open panel covers the notebook.
 
 By default, Preview and the editor share a kernel. Change a control in
 Preview to rerun dependent cells, or run a cell in the editor to update

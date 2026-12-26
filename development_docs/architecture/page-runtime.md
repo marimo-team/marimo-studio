@@ -86,7 +86,8 @@ as fresh as the execution that bound it.
 `Readiness.ts` sets `data-marimo-studio-state` on `<html>` to `connecting`,
 `loading`, `reconnecting`, `ready`, or `error`, fires
 `marimo-studio:runtime-ready`, and hands the connections' diagnostics to the
-notice in `src/Notice.ts`.
+notice in `src/Notice.ts`, with `state-unrecorded` while an export's controls
+select no recorded state.
 It also owns the page's diagnostics: a host in `error` reports its failure, a
 host in `missing` a warning once its notebook has run a cell, and
 `src/PageErrors.ts` the errors the page's own scripts leave uncaught, without

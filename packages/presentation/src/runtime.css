@@ -78,34 +78,6 @@
   content: "No output for “" attr(name) "”. Check the cell name and run it in marimo.";
 }
 
-:where([data-marimo-studio-notice] p) {
-  margin: 0;
-}
-
-:where([data-marimo-studio-notice="runtime"]) {
-  position: fixed;
-  inset: auto 1rem 1rem;
-  z-index: 2147483000;
-  max-width: 36rem;
-  margin: 0 auto;
-  padding: 0.5rem 0.75rem;
-  border-radius: 4px;
-  color: #703e07;
-  background: #fff8ed;
-  font:
-    0.875rem/1.4 system-ui,
-    sans-serif;
-}
-
-:where([data-marimo-studio-notice="runtime"][data-severity="error"]) {
-  color: #7a271a;
-  background: #fef3f2;
-}
-
-:where([data-marimo-studio-notice][hidden]) {
-  display: none;
-}
-
 :where(
   [data-marimo-studio-preview] marimo-output[data-state="missing"]:not([data-marimo-studio-unrun])
 )::before {
@@ -135,4 +107,33 @@
   color: #7a271a;
   background: #fef3f2;
   content: attr(mo-value) ": " attr(data-marimo-error);
+}
+
+:where([data-marimo-studio-notice] p) {
+  margin: 0;
+}
+
+:where([data-marimo-studio-notice="runtime"]) {
+  position: fixed;
+  inset: auto 1rem 1rem;
+  z-index: 2147483000;
+  width: fit-content;
+  max-width: min(36rem, calc(100vw - 2rem));
+  margin: 0 auto;
+  padding: 0.5rem 0.75rem;
+  border-radius: 4px;
+  color: light-dark(#703e07, #fbe3bd);
+  background: light-dark(#fff8ed, #3a2a12);
+  font:
+    0.875rem/1.4 system-ui,
+    sans-serif;
+}
+
+:where([data-marimo-studio-notice="runtime"][data-severity="error"]) {
+  color: light-dark(#7a271a, #fbd3cd);
+  background: light-dark(#fef3f2, #3f1a16);
+}
+
+:where([data-marimo-studio-notice][hidden]) {
+  display: none;
 }
