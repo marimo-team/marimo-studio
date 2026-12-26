@@ -150,14 +150,14 @@ value on `element.marimoValue`, and formats `element.textContent` as:
 
 Each host reflects its lifecycle on `data-state`:
 
-| `data-state` | Meaning                                                                      |
-| ------------ | ---------------------------------------------------------------------------- |
-| `connecting` | No notebook state has arrived yet. Host is empty                             |
-| `loading`    | Waiting for a result. Host is empty                                          |
-| `updating`   | Showing the previous result while a new one arrives                          |
-| `ready`      | Showing the current result                                                   |
-| `missing`    | No result yet. Once the notebook has run, Preview flags cells without output |
-| `error`      | Showing an error and setting `data-marimo-diagnostic-code`                   |
+| `data-state` | Meaning                                                                   |
+| ------------ | ------------------------------------------------------------------------- |
+| `connecting` | No notebook state has arrived yet. Host is empty                          |
+| `loading`    | Waiting for a result. Host is empty                                       |
+| `updating`   | Showing the previous result while a new one arrives                       |
+| `ready`      | Showing the current result                                                |
+| `missing`    | No result yet. Once the notebook has run, Preview names the cell or value |
+| `error`      | Showing an error and setting `data-marimo-diagnostic-code`                |
 
 Busy hosts set `aria-busy="true"`: `<marimo-cell>` while `connecting` or
 `loading`, and all other hosts while `connecting`, `loading`, or `updating`. A
@@ -217,7 +217,16 @@ author-defined `data-marimo-lens-*` attributes.
 
 `globalThis.marimoStudio.ready()` resolves when `<html data-marimo-studio-state>`
 is `ready`. `globalThis.marimoStudio.diagnostics()` returns up to 200 current
-[diagnostics](page-api.md).
+[diagnostics](page-api.md#globals-and-element-properties): one per host in
+`error` or `missing`, one per notebook whose connection failed, and one per
+error the page's own scripts raised and did not catch. [Codes](#codes) lists
+every code. A host in `missing` counts once its notebook has run a cell.
+
+In Studio's Preview, a host in `missing` or `error` shows which cell or value
+it cannot show and why. Preview lists the diagnostics of hosts and scripts over
+the page, without the errors of the notebook's own cells, which the page and
+marimo show. A served or exported page shows readers an empty host instead, so a
+host never keeps an earlier value beside an error.
 
 A page whose connection is `reconnecting` or lost keeps reconnecting. When
 the notebook answers again, the page shows its current results and returns
@@ -257,8 +266,8 @@ The element is a `role="status"` live region and carries `data-severity`,
 `warning` or `error`. It holds one `<p data-marimo-diagnostic-code>` per
 diagnostic, with the hint in a `<small>`, and is `hidden` while the page has
 nothing to report. `controls-unread` concerns the view's author and stays out
-of it. In Studio, Preview says that a notebook has not run or has
-stopped, so the page there leaves `no-runtime` out of its notice.
+of it. In Studio, Preview says itself what the connection lacks, so the page's
+notice stays empty there.
 
 On an exported page with recorded states, `<html>` also sets
 `data-marimo-studio-swapping` while switching states and
@@ -294,8 +303,8 @@ See [Page API](page-api.md#render-records) for `RenderRecord` and
 ## Codes {#codes}
 
 Hosts write these codes to `data-marimo-diagnostic-code` and error event
-details. Methods in the [Page API](page-api.md) reject with `StudioError`
-carrying the same codes.
+details, and `marimoStudio.diagnostics()` reports them. Methods in the
+[Page API](page-api.md) reject with `StudioError` carrying the same codes.
 
 | Code                                                                                      | Condition                                                                                                                                 |
 | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -303,6 +312,7 @@ carrying the same codes.
 | `duplicate-cell-host`                                                                     | Another host already displays this cell                                                                                                   |
 | `duplicate-output-host`                                                                   | Another output host already displays this target                                                                                          |
 | `output-accept-conflict`                                                                  | Another output host displays this target with a different `accept` list                                                                   |
+| `cell-missing`, `output-missing`                                                          | Warning: the host's cell or value has no result yet. Preview names it                                                                     |
 | `execution-failed`                                                                        | The cell raised an exception. The host shows the error, and the traceback with `code`                                                     |
 | `execution-cancelled`                                                                     | The cell run was cancelled                                                                                                                |
 | `execution-skipped`                                                                       | marimo skipped the cell run                                                                                                               |
@@ -314,7 +324,7 @@ carrying the same codes.
 | `projection-unpaired-surrogate`                                                           | Selector contains an unpaired UTF-16 surrogate                                                                                            |
 | `projection-accept-invalid`                                                               | `accept` lists an unsupported media type or more than 32 entries                                                                          |
 | `value-not-found`                                                                         | No current value at the selector or declared JSON Pointer                                                                                 |
-| `value-missing`                                                                           | No cell binds the variable (`notebook.value()`, `notebook.set()`)                                                                         |
+| `value-missing`                                                                           | No cell binds the variable. A `mo-value` host warns, and `notebook.value()` and `notebook.set()` reject with it                           |
 | `value-unavailable`, `output-media-unavailable`                                           | Value has no acceptable representation, or its transform, rules, or representation is nondeterministic. Message ends with the fix         |
 | `value-too-large`, `output-too-large`                                                     | Value or output exceeds its byte or item limit                                                                                            |
 | `value-size-mismatch`, `value-decode-failed`                                              | Returned bytes failed decoding or size verification                                                                                       |
@@ -335,3 +345,4 @@ carrying the same codes.
 | `host-unavailable`                                                                        | The notebook's host did not answer Studio                                                                                                 |
 | `host-unauthorized`                                                                       | The notebook's host refused Studio's token                                                                                                |
 | `controls-unread`                                                                         | Warning on a live notebook whose host offers no `studio.widget.read`. Controls show the value their cell rendered with                    |
+| `page-script-error`                                                                       | A page script raised an error it did not catch. `location` names where                                                                    |

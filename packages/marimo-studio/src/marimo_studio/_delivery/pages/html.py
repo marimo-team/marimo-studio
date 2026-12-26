@@ -1,9 +1,10 @@
 """Give a view's entry document Studio's page runtime and its revision.
 
-The gateway serves each view at `/<view>/` and inserts two tags at the start
+The gateway serves each view at `/<view>/` and inserts three tags at the start
 of the entry document's `<head>`, before any authored script. An import map
 names the runtime module, and a module script loads it. Their URLs are
-relative to the document, so the page works below any path prefix:
+relative to the document, so the page works below any path prefix. A classic
+script keeps the errors page scripts raise until the runtime starts:
 
 ```html
 <html data-marimo-studio-revision="sha256:5d2e…" data-marimo-studio-root="./"
@@ -13,6 +14,7 @@ relative to the document, so the page works below any path prefix:
 {"imports":{"marimo-studio":"./../_studio/assets/runtime.js"}}</script>
 <script type="module" src="./../_studio/assets/runtime.js"
   data-marimo-studio-runtime></script>
+<script data-marimo-studio-runtime>…</script>
 ```
 
 `data-marimo-studio-revision` on `<html>` names the revision the document
@@ -101,8 +103,21 @@ _FILE_NOTICE = (
 )
 
 
+# The browser runs a page's classic scripts while it parses the page, before
+# the runtime module. This script keeps the errors they raise, and
+# `followPageErrors` in the page runtime takes them when the module starts.
+_EARLY_ERRORS = (
+    "{const kept=[],types=['error','unhandledrejection'],"
+    "keep=(event)=>{if(kept.length<20)kept.push(event)};"
+    "for(const type of types)addEventListener(type,keep);"
+    "globalThis.marimoStudioErrors=()=>{"
+    "for(const type of types)removeEventListener(type,keep);return kept}}"
+)
+
+
 def runtime_tags(url: str) -> str:
-    """The import map and module script that load the page runtime from `url`."""
+    """The import map and module script that load the page runtime from `url`,
+    and the script that keeps page errors until it starts."""
     imports = json.dumps(
         {"imports": {RUNTIME_MODULE: url}}, separators=(",", ":")
     ).replace("<", "\\u003c")
@@ -110,7 +125,8 @@ def runtime_tags(url: str) -> str:
         Markup(imports)
     ]
     module = script({"type": "module", "src": url, "data-marimo-studio-runtime": True})
-    return f"{import_map}\n{module}"
+    errors = script({"data-marimo-studio-runtime": True})[Markup(_EARLY_ERRORS)]
+    return f"{import_map}{module}{errors}"
 
 
 class _Head(HTMLParser):
@@ -207,7 +223,8 @@ def _navigation(
     bar = nav({"aria-label": "Views", "data-studio-navigation": True})[
         strong[workspace.title], links
     ]
-    return f"\n<style>{_NAV_STYLE}</style>", str(bar)
+    style = " ".join(_NAV_STYLE.split())
+    return f"<style>{style}</style>", str(bar)
 
 
 _NAV_STYLE = """
@@ -250,7 +267,7 @@ def exported_document(
     first in `<head>`."""
     notice = script({"data-marimo-studio-runtime": True})[Markup(_FILE_NOTICE)]
     style, bar = _navigation("./", navigation)
-    tags = f"{runtime_tags(f'./{assets}/{RUNTIME_ENTRY}')}\n{notice}{style}"
+    tags = f"{runtime_tags(f'./{assets}/{RUNTIME_ENTRY}')}{notice}{style}"
     attributes = {REVISION_ATTRIBUTE: revision, **_source_attribute(sources)}
     loaded = _inserted(document, tags, attributes, navigation=bar)
     policy = meta(
@@ -279,7 +296,9 @@ def _inserted(
         offset = head.body_start
         document = f"{document[:offset]}{navigation}{document[offset:]}"
     offset = head.open_end
-    document = f"{document[:offset]}\n{tags}\n{document[offset:]}"
+    # The tags add no line, so a line a browser reports in the page is the
+    # line in the view's source.
+    document = f"{document[:offset]}{tags}{document[offset:]}"
     if not named:
         return document
     if head.html_start is None:

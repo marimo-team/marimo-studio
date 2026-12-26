@@ -68,7 +68,7 @@ const target = (command: ValueCommand): Target => {
     case "Connecting":
       return { kind: "connecting" };
     case "Missing":
-      return { kind: "missing" };
+      return { kind: "missing", ran: true };
     default:
       return { kind: "pending" };
   }

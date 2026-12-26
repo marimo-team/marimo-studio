@@ -217,6 +217,7 @@ grants, the view records them as `named` and publishes its record, and
 publication clears `named`. A build that ends with `project-changing` runs
 again.
 
+After each build, and after each change the watcher reports, including a
 notebook change, the loop resolves the sites the view serves against the
 saved notebook and adds each target that no longer resolves to the view's
 build record as a warning.

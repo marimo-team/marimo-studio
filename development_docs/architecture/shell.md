@@ -113,6 +113,14 @@ the page announces its view and the revision served in its HTML. The shell
 checks the sending frame, origin, view and revision before switching.
 Notebook results can continue arriving after the switch.
 
+The page on screen posts its diagnostics after `FRAME_SHOWN`. `PreviewPane`
+keeps those of the shown frame in `Shell.page(view)` and lists them over the
+bottom of the page. Choosing a diagnostic's location sets
+`Shell.reveal(view)`, and the Code pane moves its editor's cursor there once
+the document's editor mounts. A place in a file the view does not list, such as
+a bundle, is named and opens nothing. `PreviewBoundary` keeps an error while
+showing Preview in its pane, so no page message takes away the drafts in Code.
+
 Launch attempts share a 15-second deadline. The new page has another 15
 seconds to announce itself. If either deadline expires, the shell keeps
 the previous preview visible and offers a retry. See the

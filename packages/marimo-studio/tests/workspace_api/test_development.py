@@ -320,6 +320,70 @@ async def test_a_build_that_finds_the_project_changing_builds_again(
     assert "settled" in await anyio.to_thread.run_sync(_served_text, development)
 
 
+async def test_the_build_record_follows_a_notebook_change_that_strands_a_target(
+    development: Development, notebook_path: Path
+) -> None:
+    def warnings(events: list[Event]) -> list[str]:
+        state = events[-1].data["build"]["state"]
+        return [item["message"] for item in state["diagnostics"]]
+
+    def rename(before: str, after: str) -> None:
+        source = notebook_path.read_text(encoding="utf-8")
+        notebook_path.write_text(source.replace(before, after), encoding="utf-8")
+
+    async with development.feed.subscribe(None, development.snapshot) as stream:
+        opening(stream)
+        index = entry(notebook_path)
+        page = index.read_text(encoding="utf-8")
+        host = '<marimo-cell name="result"></marimo-cell></main>'
+        index.write_text(page.replace("</main>", host, 1), encoding="utf-8")
+        await development.refresh()
+        assert warnings(await until(stream, build_completed("dashboard"))) == []
+
+        await anyio.to_thread.run_sync(rename, "def result(", "def outcome(")
+        await development.refresh()
+        stranded = warnings(await until(stream, build_completed("dashboard")))
+        await anyio.to_thread.run_sync(rename, "def outcome(", "def result(")
+        await development.refresh()
+        restored = warnings(await until(stream, build_completed("dashboard")))
+
+    assert set(stranded) == {"Cell target 'result' does not resolve in the notebook."}
+    assert restored == []
+
+
+async def test_a_change_while_a_build_resolves_its_targets_builds_again(
+    development: Development,
+    notebook_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resolving = threading.Event()
+    release = threading.Event()
+    unresolved = development_module._unresolved
+
+    def held(*args: Any) -> tuple[workspace.Diagnostic, ...]:
+        resolving.set()
+        assert release.wait(timeout=30)
+        return unresolved(*args)
+
+    index = entry(notebook_path)
+    monkeypatch.setattr(development_module, "_unresolved", held)
+    try:
+        async with development.feed.subscribe(None, development.snapshot) as stream:
+            opening(stream)
+            edit(index, "<p>first-edit</p>")
+            await development.refresh()
+            assert await anyio.to_thread.run_sync(resolving.wait, 30)
+            edit(index, "<p>second-edit</p>")
+            await development.refresh()
+            release.set()
+            events = await until(stream, build_completed("dashboard"))
+    finally:
+        release.set()
+
+    assert _outcomes(events) == ["succeeded"]
+    assert "second-edit" in await anyio.to_thread.run_sync(_served_text, development)
+
+
 async def test_a_build_cancelled_by_a_failed_commit_leaves_no_running_build(
     development: Development,
     monkeypatch: pytest.MonkeyPatch,

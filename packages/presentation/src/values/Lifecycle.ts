@@ -134,6 +134,9 @@ export function phase(state: State): Phase {
   }
 }
 
+/** False while the host misses its value because the notebook has not run. */
+export const ran = ({ target }: State): boolean => target.kind !== "missing" || target.ran;
+
 /**
  * Whether the value the host shows is outdated: as a result that read it is
  * by the protocol's rule. A value whose record is gone or bound again was

@@ -199,6 +199,7 @@ class ValueHost {
       scope: "value",
       source: this.#source,
       target: this.#selector,
+      ran: Lifecycle.ran(state),
       lens: { source: Lifecycle.source(state, this.#selector), label: this.#selector },
     });
   }

@@ -111,7 +111,8 @@
   padding-inline: 0.45rem;
 }
 
-.studio-source-details[data-phase="stale"] .studio-source-details-trigger {
+.studio-source-details[data-phase="stale"] .studio-source-details-trigger,
+.studio-source-details[data-phase="warning"] .studio-source-details-trigger {
   color: var(--studio-warning);
 }
 
@@ -138,7 +139,8 @@
   color: var(--studio-success);
 }
 
-.studio-source-details[data-phase="stale"] .studio-source-build-icon {
+.studio-source-details[data-phase="stale"] .studio-source-build-icon,
+.studio-source-details[data-phase="warning"] .studio-source-build-icon {
   color: var(--studio-warning);
 }
 

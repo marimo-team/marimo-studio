@@ -128,7 +128,11 @@ describe("value host lifecycle", () => {
   });
 
   test("a removed record with nothing running is missing and empties the host", () => {
-    const { state, last } = run(observed(bound(0)), answered(), observed({ kind: "missing" }));
+    const { state, last } = run(
+      observed(bound(0)),
+      answered(),
+      observed({ kind: "missing", ran: true }),
+    );
 
     expect(last).toEqual([{ _tag: "Clear" }]);
     expect(Lifecycle.phase(state)).toBe("missing");

@@ -15,6 +15,7 @@
  * @module
  */
 import type { Freshness } from "@marimo-studio/notebook/Freshness";
+import type * as Entry from "@marimo-studio/protocol/Entry";
 
 import type { Source } from "./Lens.ts";
 import type { Problem } from "./problems.ts";
@@ -43,17 +44,28 @@ export type ConnectionState =
 export type Report = (state: ConnectionState, diagnostic?: Diagnostic | null) => void;
 
 /** One problem the page carries, as `marimoStudio.diagnostics()` lists it. */
-export interface Diagnostic {
+export interface Diagnostic extends Entry.PageDiagnostic {
   readonly code: string;
   readonly message: string;
   readonly hint?: string | undefined;
   readonly severity: "error" | "warning";
-  /** `runtime` for the notebook connection, or the kind of the host it concerns. */
-  readonly scope: "runtime" | "cell" | "output" | "value";
+  /**
+   * `runtime` for the notebook connection, `page` for an error the page's
+   * own scripts raised, or the kind of the host it concerns.
+   */
+  readonly scope: "runtime" | "page" | "cell" | "output" | "value";
   /** The notebook whose connection failed, on a page that names it. */
   readonly source?: string | undefined;
   /** The cell or value the host shows, as the page names it. */
   readonly target?: string | undefined;
+  /** Where a page script raised the error: the script's URL, line, and column. */
+  readonly location?: Location | undefined;
+}
+
+export interface Location {
+  readonly url: string;
+  readonly line: number;
+  readonly column: number;
 }
 
 /** What a host shows, as `Readiness.report` writes it. */
@@ -68,6 +80,11 @@ export interface HostReport {
   readonly source?: string | null | undefined;
   /** The host's cell name, value selector, or render source. */
   readonly target?: string | undefined;
+  /**
+   * False in the `missing` phase of a notebook that has not run a cell. Every
+   * host misses its result then, so none counts as a problem.
+   */
+  readonly ran?: boolean | undefined;
   /** The notebook source of what the host shows, and the label Lens names it by. */
   readonly lens?: { readonly source: Source | null; readonly label: string } | undefined;
 }
@@ -99,6 +116,23 @@ const write = (host: Element, name: string, value: string | undefined): void => 
 };
 
 const DIAGNOSTIC_LIMIT = 200;
+const PAGE_ERROR_LIMIT = 20;
+
+/** What a host in the `missing` phase tells the author, by its kind. */
+const missing = (scope: HostReport["scope"], target: string | undefined): Diagnostic => ({
+  code: `${scope}-missing`,
+  message:
+    scope === "cell"
+      ? `No output for “${target ?? ""}”.`
+      : `No notebook value for “${target ?? ""}”.`,
+  hint:
+    scope === "cell"
+      ? "Check the cell name and run the cell in marimo."
+      : "Check the variable name and run its cell in marimo.",
+  severity: "warning",
+  scope,
+  target,
+});
 
 interface ConnectionReport {
   state: ConnectionState;
@@ -147,6 +181,9 @@ export class Readiness {
   readonly #connections = new Map<string | null, ConnectionReport>();
   readonly #waiters: Array<() => void> = [];
   readonly #entering = new Map<string | null, Array<{ resolve: () => void; waiting: boolean }>>();
+  readonly #pageErrors: Array<Diagnostic> = [];
+  readonly #listeners = new Set<(diagnostics: ReadonlyArray<Diagnostic>) => void>();
+  #reported = "[]";
   // Pages mount their hosts after the runtime module runs, so the page stays
   // `connecting` until a host or the connection first reports.
   #started = false;
@@ -198,11 +235,11 @@ export class Readiness {
   /**
    * Write a host's phase to its `data-state` and `aria-busy`, its result's
    * freshness to `data-freshness` and `data-freshness-reason`, its failure's
-   * code to `data-marimo-diagnostic-code`, and the Lens attributes of what
-   * it shows, and count the phase and failure toward the page's state.
+   * code to `data-marimo-diagnostic-code`, `data-marimo-studio-unrun` while
+   * its notebook has not run, and the Lens attributes of what it shows, and count the phase and failure toward the page's state.
    */
   report(host: Element, report: HostReport): void {
-    const { phase, failure, freshness, scope, target, lens, source } = report;
+    const { phase, failure, freshness, scope, target, lens, source, ran = true } = report;
     host.setAttribute("data-state", phase);
     if (BUSY[scope].has(phase)) {
       host.setAttribute("aria-busy", "true");
@@ -216,23 +253,54 @@ export class Readiness {
       freshness?.kind === "outdated" ? freshness.reason : undefined,
     );
     write(host, "data-marimo-diagnostic-code", failure?.code);
+    host.toggleAttribute("data-marimo-studio-unrun", phase === "missing" && !ran);
     if (lens !== undefined) {
       Lens.mark(host, lens.source, lens.label);
     }
-    const diagnostic: Diagnostic | null =
-      failure === null
-        ? null
-        : {
-            code: failure.code,
-            message: failure.message,
-            hint: failure.hint,
-            severity: "error",
-            scope,
-            target,
-          };
+    let diagnostic: Diagnostic | null = null;
+    if (failure !== null) {
+      diagnostic = {
+        code: failure.code,
+        message: failure.message,
+        hint: failure.hint,
+        severity: "error",
+        scope,
+        target,
+      };
+    } else if (phase === "missing" && ran) {
+      diagnostic = missing(scope, target);
+    }
     this.#started = true;
     this.#hosts.set(host, { source, phase, diagnostic });
     this.#schedule();
+  }
+
+  /**
+   * Count an error a page script raised. The page keeps the latest
+   * `PAGE_ERROR_LIMIT` distinct errors.
+   */
+  pageError(diagnostic: Diagnostic): void {
+    const same = (other: Diagnostic) =>
+      other.message === diagnostic.message &&
+      other.location?.url === diagnostic.location?.url &&
+      other.location?.line === diagnostic.location?.line &&
+      other.location?.column === diagnostic.location?.column;
+    if (this.#pageErrors.some(same)) {
+      return;
+    }
+    this.#pageErrors.push(diagnostic);
+    this.#pageErrors.splice(0, this.#pageErrors.length - PAGE_ERROR_LIMIT);
+    this.#schedule();
+  }
+
+  /**
+   * Call `listener` with the page's diagnostics now and each time they
+   * change, until the returned function stops it.
+   */
+  follow(listener: (diagnostics: ReadonlyArray<Diagnostic>) => void): () => void {
+    this.#listeners.add(listener);
+    listener(this.diagnostics());
+    return () => this.#listeners.delete(listener);
   }
 
   forget(host: Element): void {
@@ -268,6 +336,7 @@ export class Readiness {
   diagnostics(): ReadonlyArray<Diagnostic> {
     const all = [
       ...this.#connectionDiagnostics(),
+      ...this.#pageErrors,
       ...[...this.#hosts.values()].flatMap(({ diagnostic }) =>
         diagnostic === null ? [] : [diagnostic],
       ),
@@ -293,6 +362,16 @@ export class Readiness {
   }
 
   #evaluate(): void {
+    if (this.#listeners.size > 0) {
+      const diagnostics = this.diagnostics();
+      const reported = JSON.stringify(diagnostics);
+      if (reported !== this.#reported) {
+        this.#reported = reported;
+        for (const listener of this.#listeners) {
+          listener(diagnostics);
+        }
+      }
+    }
     const connections = Array.from(this.#connections.values(), ({ state }) => state);
     const hosts = Array.from(this.#hosts.values());
     const answering = connections.every((state) => state === "live");

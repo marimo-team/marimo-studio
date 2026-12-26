@@ -52,18 +52,16 @@ describe("the page's notice", () => {
     expect(own.dataset.severity).toBe("warning");
   });
 
-  test("leaves a notebook that is not running to Studio's Preview", () => {
+  test("leaves the notebook's connection to Studio's Preview", () => {
     const show = notice(window);
-    const stopped: Diagnostic = { ...lost, code: "no-runtime", severity: "warning" };
-    show([stopped, lost]);
-    expect(status()?.childElementCount).toBe(2);
+    show([lost]);
+    expect(status()?.hidden).toBe(false);
 
     const data: Entry.FrameShown = { type: Entry.FRAME_SHOWN };
     window.dispatchEvent(new MessageEvent("message", { source: window.parent, data }));
-    expect(status()?.childElementCount).toBe(1);
-    expect(status()?.textContent).toBe(`${lost.message} ${lost.hint}`);
+    expect(status()?.hidden).toBe(true);
 
-    show([stopped]);
+    show([{ ...lost, code: "no-runtime", severity: "warning" }]);
     expect(status()?.hidden).toBe(true);
   });
 });

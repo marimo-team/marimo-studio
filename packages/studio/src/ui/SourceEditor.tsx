@@ -2,7 +2,13 @@ import type { Extension, StateEffect } from "@codemirror/state";
 import type { ViewUpdate } from "@uiw/react-codemirror";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
-import { Annotation, Compartment, EditorState, Transaction } from "@codemirror/state";
+import {
+  Annotation,
+  Compartment,
+  EditorSelection,
+  EditorState,
+  Transaction,
+} from "@codemirror/state";
 import { EditorView, getDefaultExtensions } from "@uiw/react-codemirror";
 import {
   forwardRef,
@@ -21,6 +27,8 @@ import { useStudioTheme } from "./theme.tsx";
 export interface SourceEditorHandle {
   focus(): void;
   requestMeasure(): void;
+  /** Put the cursor at a 1-based line and column, scroll it into view, and focus. */
+  reveal(line: number, column: number): void;
 }
 
 interface SourceEditorProps {
@@ -367,6 +375,20 @@ export const SourceEditor = forwardRef<SourceEditorHandle, SourceEditorProps>(fu
     () => ({
       focus: () => editor.current?.focus(),
       requestMeasure: () => editor.current?.requestMeasure(),
+      reveal: (line, column) => {
+        const view = editor.current;
+        if (!view) {
+          return;
+        }
+        const { doc } = view.state;
+        const target = doc.line(Math.min(Math.max(line, 1), doc.lines));
+        const position = target.from + Math.min(Math.max(column - 1, 0), target.length);
+        view.dispatch({
+          selection: EditorSelection.cursor(position),
+          effects: EditorView.scrollIntoView(position, { y: "center" }),
+        });
+        view.focus();
+      },
     }),
     [],
   );

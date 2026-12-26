@@ -341,6 +341,35 @@ describe("mo-value hosts", () => {
     expect(element.hasAttribute("aria-busy")).toBe(false);
   });
 
+  test("report no missing value before the notebook runs", async () => {
+    const element = mount("metrics");
+    await host.connected();
+    await host.send(
+      ...snapshot({ operations: reading }).filter(
+        ({ event }) => event !== "execution" && event !== "output",
+      ),
+    );
+
+    await reaches(element, "missing");
+    expect(element.hasAttribute("data-marimo-studio-unrun")).toBe(true);
+    expect(readiness.diagnostics()).toEqual([]);
+  });
+
+  test("tell the page's diagnostics which value is missing", async () => {
+    const element = mount("total_next_halff");
+    await opened();
+
+    await reaches(element, "missing");
+    expect(readiness.diagnostics()).toContainEqual(
+      expect.objectContaining({
+        code: "value-missing",
+        severity: "warning",
+        scope: "value",
+        target: "total_next_halff",
+      }),
+    );
+  });
+
   test("report when the notebook source offers no value reads", async () => {
     const element = mount("metrics.total");
     const failed = next(element, "marimo-value-error");

@@ -15,8 +15,9 @@ runtime uses [Effect](https://effect.website/) internally.
 ## Boot
 
 The gateway inserts into each entry document an import map that resolves
-`marimo-studio` to `runtime.js`, a module script for it, and on `<html>` the
-`data-marimo-studio-revision`, `data-marimo-studio-root`, and
+`marimo-studio` to `runtime.js`, a module script for it, a classic script that
+keeps the errors page scripts raise until the module starts, and on `<html>`
+the `data-marimo-studio-revision`, `data-marimo-studio-root`, and
 `data-marimo-studio-sources` attributes (`_delivery/pages/html.py`).
 `packages/presentation/src/runtime.ts` adopts the
 runtime stylesheet, defines `marimo-cell` and `marimo-output`, starts the
@@ -85,8 +86,17 @@ as fresh as the execution that bound it.
 `Readiness.ts` sets `data-marimo-studio-state` on `<html>` to `connecting`,
 `loading`, `reconnecting`, `ready`, or `error`, fires
 `marimo-studio:runtime-ready`, and hands the connections' diagnostics to the
-notice in `src/Notice.ts`. A page on screen in Preview leaves `no-runtime` to
-the shell's `Absence.tsx`, which says it with the way to marimo.
+notice in `src/Notice.ts`.
+It also owns the page's diagnostics: a host in `error` reports its failure, a
+host in `missing` a warning once its notebook has run a cell, and
+`src/PageErrors.ts` the errors the page's own scripts leave uncaught, without
+those of the runtime's modules. In a Preview frame, `composition.ts` posts
+`Entry.PAGE_DIAGNOSTICS` to the shell's origin once the shell's `FRAME_SHOWN`
+arrives, and again on each change. The page's notice then stays empty, because
+the shell says itself that a notebook or Studio does not answer.
+`_delivery/pages/html.py` inserts the runtime without adding lines, so a line a
+browser reports is the line in the view's source.
+
 A value or output host names a value: one the view's `view.toml` declares,
 such as `order-counts`, or a selector, such as `summary.total`. It reads that
 value through `studio.value.read` under the name `hostName` in

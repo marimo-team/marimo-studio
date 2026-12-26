@@ -12,6 +12,18 @@
   color: var(--studio-foreground);
 }
 
+.studio-diagnostic-location {
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 .studio-diagnostic-hint strong {
   display: block;
   color: var(--studio-foreground);

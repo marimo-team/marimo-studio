@@ -20,6 +20,7 @@ export type Document = typeof Api.Document.Type;
 export type DocumentContent = typeof Api.DocumentContent.Type;
 export type Build = typeof Api.Build.Type;
 export type Diagnostic = Diagnostics.Diagnostic;
+export type SourceLocation = NonNullable<Diagnostic["source"]>;
 export type ViewName = typeof Views.ViewName.Type;
 export type DocumentPath = typeof Api.DocumentPath.Type;
 export type Starter = typeof Api.Starter.Type;

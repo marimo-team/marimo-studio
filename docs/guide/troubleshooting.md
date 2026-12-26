@@ -62,6 +62,14 @@ names the cause
 without a runtime. Start it in marimo, or run its cells from a page that has
 the `run` capability.
 
+**A `mo-value` shows nothing.** Open the view in Studio's Preview. The host
+names the value and the reason, such as `No notebook value for
+“total_next_halff”` for a misspelled variable or `Variable or pointer is
+missing` for a `[values.NAME]` entry whose `pointer` matches nothing, and
+Preview lists every such problem over the page. Fix the name in the page or
+in `view.toml` and save. `marimoStudio.diagnostics()` lists the same problems
+in the browser's console.
+
 **A host stays `missing`.** For `<marimo-cell>`, check that the cell has run,
 and check its function name with
 `uvx marimo-studio notebook inspect --target analysis.py`. For

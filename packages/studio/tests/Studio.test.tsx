@@ -1,13 +1,15 @@
 import * as Entry from "@marimo-studio/protocol/Entry";
 import * as Api from "@marimo-studio/protocol/Workspace";
 import * as Problems from "@marimo-team/host-protocol/Problems";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { EditorView } from "@uiw/react-codemirror";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
 import type { Mounted } from "./shell.tsx";
 
 import * as DockMessages from "../src/DockMessages.ts";
 import { editorAt } from "../src/ui/NotebookPane.tsx";
+import { PreviewBoundary } from "../src/ui/PreviewBoundary.tsx";
 import { build, document, read, view, workspace } from "./fixtures.ts";
 import { mount } from "./shell.tsx";
 
@@ -546,12 +548,13 @@ describe("builds", () => {
     await open({
       views: [view({ revision: null })],
       builds: [build()],
+      documents: [document({ id: "report/index.html", path: "index.html" })],
     });
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("The view could not build");
     expect(alert).toHaveTextContent("index.html: <marimo-cell> names no cell");
     expect(
-      within(alert).getByRole("button", { name: "Open index.html:2:1 in Source" }),
+      within(alert).getByRole("button", { name: "Open index.html:2:1 in Code" }),
     ).toBeInTheDocument();
     expect(screen.queryByTitle("report view")).toBeNull();
   });
@@ -599,7 +602,7 @@ describe("builds", () => {
     expect(await screen.findByTitle("report view")).toBeInTheDocument();
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("The latest build failed");
-    fireEvent.click(within(alert).getByRole("button", { name: "Open index.html:2:1 in Source" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Open index.html:2:1 in Code" }));
     expect(await screen.findByRole("tab", { name: "index.html" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -609,12 +612,246 @@ describe("builds", () => {
     );
     const read_ = await shell.run(
       shell.server.answer(
-        { kind: "accept", body: { ...document(), content: "<h1>Sales</h1>" } },
+        { kind: "accept", body: { ...document(), content: "<main>\n<h1>Sales</h1>\n</main>" } },
         "document.read",
       ),
     );
     expect(read_).toMatchObject({ operation: "document.read", params: { path: "index.html" } });
+    // The diagnostic's location, line 2 column 1, is the start of `<h1>`.
+    await waitFor(() => expect(cursorOf(screen.getByRole("textbox"))).toBe("<main>\n".length));
+  });
+
+  test("a published view whose build warns is not up to date", async () => {
+    // A notebook change left a target of the view without a producer.
+    const warned = build({
+      state: {
+        status: "completed",
+        completed_at: "2026-11-23T12:01:01Z",
+        outcome: { kind: "succeeded", revision: "sha256:5d2e0c11" },
+        diagnostics: [
+          {
+            code: "projection-target-missing",
+            severity: "warning",
+            message: "index.html: <marimo-cell> names “summary”, which no cell defines",
+            hint: "Name a cell the notebook defines.",
+            source: { path: "index.html", line: 2, column: 1 },
+          },
+        ],
+      },
+    });
+    await open({
+      views: [report],
+      documents: [document({ id: "report/index.html", path: "index.html" })],
+      builds: [warned],
+    });
+
+    const status = await screen.findByRole("status", { name: "View status" });
+    expect(status).toHaveTextContent("Published with problems");
+    expect(status).not.toHaveTextContent("Up to date");
+  });
+
+  test("Preview lists the problems the page on screen reports, and opens their place", async () => {
+    const shell = await open({
+      views: [report],
+      documents: [document({ id: "report/index.html", path: "index.html" })],
+    });
+    await answerLaunch(shell, "report");
+    const frame = await screen.findByTitle<HTMLIFrameElement>("report view");
+    const origin = new URL(frame.src).origin;
+    const post = (data: unknown) =>
+      fireEvent(window, new MessageEvent("message", { source: frame.contentWindow, origin, data }));
+    post({ type: Entry.VIEW_SHOWN, view: report.name, revision: report.revision });
+    await waitFor(() => expect(screen.queryByText("Preparing preview")).toBeNull());
+
+    post({
+      type: Entry.PAGE_DIAGNOSTICS,
+      revision: report.revision,
+      diagnostics: [
+        {
+          code: "value-missing",
+          message: "No notebook value for “total_next_halff”.",
+          hint: "Check the variable name and run its cell in marimo.",
+          severity: "warning",
+          scope: "value",
+          target: "total_next_halff",
+        },
+        {
+          code: "execution-failed",
+          message: "ValueError: bad row",
+          severity: "error",
+          scope: "cell",
+          target: "summary",
+        },
+        {
+          code: "page-script-error",
+          message: "TypeError: rows is undefined",
+          severity: "error",
+          scope: "page",
+          location: { url: `${origin}/report/`, line: 3, column: 7 },
+        },
+        {
+          code: "host-unavailable",
+          message: "This page lost its connection to the notebook and is reconnecting.",
+          severity: "warning",
+          scope: "runtime",
+        },
+      ],
+    });
+
+    const problems = await screen.findByRole("group", { name: "Problems on this page" });
+    expect(problems).toHaveTextContent("No notebook value for “total_next_halff”.");
+    expect(problems).not.toHaveTextContent("lost its connection");
+    expect(problems).not.toHaveTextContent("bad row");
+    expect(screen.getByRole("status", { name: "View status" })).toHaveTextContent(
+      "Published with problems",
+    );
+    fireEvent.click(within(problems).getByRole("button", { name: "Open index.html:3:7 in Code" }));
+    expect(await screen.findByRole("tab", { name: "index.html" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 });
+
+describe("a page's problems", () => {
+  /** The shell on `report`, whose page raised an error at each of `places`. */
+  const raise = async (places: (origin: string) => ReadonlyArray<object>) => {
+    const shell = await open({
+      views: [report],
+      documents: [document({ id: "report/index.html", path: "index.html" })],
+    });
+    await answerLaunch(shell, "report");
+    const frame = await screen.findByTitle<HTMLIFrameElement>("report view");
+    const origin = new URL(frame.src).origin;
+    const post = (data: unknown) =>
+      fireEvent(window, new MessageEvent("message", { source: frame.contentWindow, origin, data }));
+    post({ type: Entry.VIEW_SHOWN, view: report.name, revision: report.revision });
+    post({
+      type: Entry.PAGE_DIAGNOSTICS,
+      revision: report.revision,
+      diagnostics: places(origin).map((location, index) => ({
+        code: "page-script-error",
+        message: `Error ${index}`,
+        severity: "error",
+        scope: "page",
+        location,
+      })),
+    });
+    return screen.findByRole("group", { name: "Problems on this page" });
+  };
+
+  test("a place the page garbles leaves the problem listed and the shell standing", async () => {
+    const problems = await raise((origin) => [
+      { url: `${origin}/report/100%.js`, line: 1, column: 1 },
+      { url: "http://[", line: 1, column: 1 },
+      { url: `${origin}/report/`, line: Number.NaN, column: 1 },
+      { url: `${origin}/report/`, line: 2, column: Number.NaN },
+    ]);
+    expect(within(problems).getAllByText(/^Error \d$/)).toHaveLength(4);
+    expect(
+      within(problems)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Open index.html:2:1 in Code"]);
+    expect(screen.getByLabelText("Switch view: report")).toBeInTheDocument();
+  });
+
+  test("a place in a file the view does not list is named and opens nothing", async () => {
+    const problems = await raise((origin) => [
+      { url: `${origin}/report/assets/app-4f2a.js`, line: 1, column: 9 },
+    ]);
+    expect(problems).toHaveTextContent("assets/app-4f2a.js:1:9");
+    expect(within(problems).queryByRole("button")).toBeNull();
+  });
+
+  test("a failure to show Preview stays in its pane until the author retries", () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    let broken = true;
+    const Page = () => {
+      if (broken) {
+        throw new Error("a message the pane cannot show");
+      }
+      return <p>The page</p>;
+    };
+    const retry = vi.fn<() => void>(() => {
+      broken = false;
+    });
+    render(
+      <>
+        <p>A draft</p>
+        <PreviewBoundary onRetry={retry}>
+          <Page />
+        </PreviewBoundary>
+      </>,
+    );
+    expect(screen.getByText("A draft")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry preview" }));
+    expect(retry).toHaveBeenCalledOnce();
+    expect(screen.getByText("The page")).toBeInTheDocument();
+    quiet.mockRestore();
+  });
+});
+
+describe("Studio on the origin of marimo's editor", () => {
+  const address = globalThis.location.href;
+  afterEach(() => globalThis.history.replaceState(null, "", address));
+
+  test("Preview opens a page error's place below the view's path token", async () => {
+    globalThis.history.replaceState(null, "", "/proxy/_studio/s/shell-token/");
+    const shell = await open({
+      views: [report],
+      documents: [
+        document({ id: "report/index.html", path: "index.html" }),
+        document({ id: "report/js/chart.js", path: "js/chart.js" }),
+      ],
+    });
+    await shell.run(
+      shell.server.answer(
+        { kind: "accept", body: { view: "report", url: "../../v/views-token/report/" } },
+        "view.launch",
+      ),
+    );
+    const frame = await screen.findByTitle<HTMLIFrameElement>("report view");
+    const root = `${globalThis.location.origin}/proxy/_studio/v/views-token/report/`;
+    expect(frame.src).toBe(root);
+    const post = (data: unknown) =>
+      fireEvent(
+        window,
+        new MessageEvent("message", {
+          source: frame.contentWindow,
+          origin: globalThis.location.origin,
+          data,
+        }),
+      );
+    post({ type: Entry.VIEW_SHOWN, view: report.name, revision: report.revision });
+    await waitFor(() => expect(screen.queryByText("Preparing preview")).toBeNull());
+    const raised = (url: string, line: number) => ({
+      code: "page-script-error",
+      message: `Error at line ${line}`,
+      severity: "error",
+      scope: "page",
+      location: { url, line, column: 7 },
+    });
+    post({
+      type: Entry.PAGE_DIAGNOSTICS,
+      revision: report.revision,
+      diagnostics: [
+        raised(root, 3),
+        raised(`${root}js/chart.js`, 4),
+        raised(`${globalThis.location.origin}/proxy/_studio/v/views-token/other/`, 5),
+      ],
+    });
+
+    const problems = await screen.findByRole("group", { name: "Problems on this page" });
+    const places = within(problems)
+      .getAllByRole("button", { name: / in Code$/ })
+      .map((button) => button.getAttribute("aria-label"));
+    expect(places).toEqual(["Open index.html:3:7 in Code", "Open js/chart.js:4:7 in Code"]);
+  });
+});
+
+/** The cursor's offset in the CodeMirror editor that holds `content`. */
+const cursorOf = (content: HTMLElement): number | undefined =>
+  EditorView.findFromDOM(content)?.state.selection.main.head;
 
 const document_ = globalThis.document;

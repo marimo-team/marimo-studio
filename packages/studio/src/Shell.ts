@@ -9,6 +9,7 @@
  *
  * @module
  */
+import type * as Entry from "@marimo-studio/protocol/Entry";
 import type * as Api from "@marimo-studio/protocol/Workspace";
 import type { Layer } from "effect";
 import type { AtomRegistry } from "effect/reactivity";
@@ -216,6 +217,17 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
     launchView: command((workspace) => workspace.launchView),
     held,
     tab,
+    /**
+     * The place a view's Code pane moves its editor to once it shows that
+     * document, or null when there is none to visit.
+     */
+    reveal: Atom.family((_view: string) =>
+      Atom.make<Reveal | null>(null).pipe(Atom.setIdleTTL("5 minutes")),
+    ),
+    /** The problems the page on screen in a view's Preview reports. */
+    page: Atom.family((_view: string) =>
+      Atom.make<ReadonlyArray<Entry.PageDiagnostic>>([]).pipe(Atom.setIdleTTL("5 minutes")),
+    ),
     /** The document at an address, its model read in the same step. */
     document: Atom.family((address: Workspace.Address) =>
       Atom.readable((get) =>
@@ -230,6 +242,12 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
     ),
   };
 };
+
+/** A place in a view's source the author chose, such as a diagnostic's location. */
+export interface Reveal extends State.SourceLocation {
+  /** Tells two visits to the same place apart. */
+  readonly visit: number;
+}
 
 /** The atoms and commands of one shell. */
 export type Shell = ReturnType<typeof make>;

@@ -1,16 +1,19 @@
 import type { ReactNode } from "react";
 
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import * as Entry from "@marimo-studio/protocol/Entry";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useLayoutEffect, useRef } from "react";
 
+import type { Opener } from "./Diagnostic.tsx";
+
 import * as Preview from "../Preview.ts";
 import * as State from "../State.ts";
 import { relationship } from "./BuildDetails.tsx";
 import { useShell } from "./context.ts";
-import { Diagnostic } from "./Diagnostic.tsx";
+import { Diagnostic, DiagnosticLocation } from "./Diagnostic.tsx";
+import { PreviewBoundary } from "./PreviewBoundary.tsx";
 
 /** What the preview reports over or instead of its frame. */
 type Status =
@@ -80,12 +83,12 @@ const StatusPanel = ({
   status,
   rendered,
   onRetry,
-  onOpen,
+  opener,
 }: {
   status: Status;
   rendered: boolean;
   onRetry: () => void;
-  onOpen: (path: string) => void;
+  opener: Opener;
 }) => {
   const failed = status.kind === "failed";
   return (
@@ -104,7 +107,7 @@ const StatusPanel = ({
               <Diagnostic
                 key={`${diagnostic.code}:${index}`}
                 diagnostic={diagnostic}
-                onOpen={onOpen}
+                opener={opener}
               />
             ))
           : null}
@@ -118,6 +121,110 @@ const StatusPanel = ({
         ) : null}
       </div>
     </div>
+  );
+};
+
+const PageDiagnostic = Schema.Struct({
+  code: Schema.String,
+  message: Schema.String,
+  hint: Schema.optional(Schema.String),
+  severity: Schema.Literals(["error", "warning"]),
+  scope: Schema.Literals(["runtime", "page", "cell", "output", "value"]),
+  source: Schema.optional(Schema.String),
+  target: Schema.optional(Schema.String),
+  location: Schema.optional(
+    Schema.Struct({ url: Schema.String, line: Schema.Number, column: Schema.Number }),
+  ),
+});
+
+const decodePageDiagnostics = Schema.decodeUnknownOption(
+  Schema.Struct({
+    type: Schema.Literal(Entry.PAGE_DIAGNOSTICS),
+    revision: Schema.String,
+    diagnostics: Schema.Array(PageDiagnostic),
+  }),
+);
+
+/**
+ * Where in view `view`'s source a page script raised an error: the path of
+ * the page's URL below the view's root on the frame's origin. A URL that
+ * names a folder names its `index.html`. `frame` is the launch link the
+ * frame opened: the launch page of an origin that serves the view at
+ * `/<view>/`, or, relative to the shell's document, the view's root itself.
+ * Null for a place that is no URL of the view or no line.
+ */
+const sourceOf = (
+  location: Entry.PageDiagnostic["location"],
+  frame: string,
+  view: string,
+): State.SourceLocation | null => {
+  if (location === undefined || !Number.isSafeInteger(location.line) || location.line < 1) {
+    return null;
+  }
+  const link = new URL(frame, document.baseURI);
+  const name = `/${encodeURIComponent(view)}/`;
+  const root = link.pathname.endsWith(name) ? link.pathname : name;
+  let path: string;
+  // The page supplies the URL, which can be malformed or hold a stray `%`.
+  try {
+    const url = new URL(location.url, link);
+    if (url.origin !== link.origin || !url.pathname.startsWith(root)) {
+      return null;
+    }
+    path = decodeURIComponent(url.pathname.slice(root.length));
+  } catch {
+    return null;
+  }
+  return {
+    path: path === "" || path.endsWith("/") ? `${path}index.html` : path,
+    line: location.line,
+    column: Number.isSafeInteger(location.column) ? Math.max(location.column, 1) : 1,
+  };
+};
+
+/** A page's problem as the shell shows a diagnostic, naming the host it concerns. */
+export const pageDiagnostic = (
+  diagnostic: Entry.PageDiagnostic,
+  frame: string,
+  view: string,
+): State.Diagnostic => {
+  const { target, message } = diagnostic;
+  return {
+    code: diagnostic.code,
+    severity: diagnostic.severity,
+    message:
+      target === undefined || target === "" || message.includes(target)
+        ? message
+        : `${target}: ${message}`,
+    hint: diagnostic.hint ?? "",
+    source: sourceOf(diagnostic.location, frame, view),
+  };
+};
+
+/** The problems the page on screen reports, over the bottom of its frame. */
+const PageProblems = ({
+  diagnostics,
+  opener,
+}: {
+  diagnostics: ReadonlyArray<State.Diagnostic>;
+  opener: Opener;
+}) => {
+  if (diagnostics.length === 0) {
+    return null;
+  }
+  return (
+    <details className="studio-page-problems" open aria-label="Problems on this page">
+      <summary>Problems on this page</summary>
+      <ul>
+        {diagnostics.map(({ code, message, hint, source }, index) => (
+          <li key={`${code}:${message}:${index}`}>
+            <p>{message}</p>
+            {source === null ? null : <DiagnosticLocation source={source} opener={opener} />}
+            {hint === "" ? null : <small>{hint}</small>}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 };
 
@@ -152,7 +259,7 @@ const Frames = ({
   build,
   preview,
   absence,
-  onOpen,
+  opener,
   onShow,
   onControls,
 }: {
@@ -160,10 +267,12 @@ const Frames = ({
   build: State.BuildStatus;
   preview: Preview.Interface;
   absence: ReactNode;
-  onOpen: (path: string) => void;
+  opener: Opener;
   onShow: (view: string) => void;
   onControls: () => void;
 }) => {
+  const shell = useShell();
+  const [problems, setProblems] = useAtom(shell.page(view.name));
   const model = useAtomValue(preview.model);
   const status = statusOf(view, build, model);
   const elements = useRef(new Map<number, HTMLIFrameElement>());
@@ -179,11 +288,24 @@ const Frames = ({
         onControls();
         return;
       }
+      const [key, frame] = entry;
+      const reported = decodePageDiagnostics(event.data);
+      if (Option.isSome(reported)) {
+        if (key === model.shown?.key && event.origin === new URL(frame.src).origin) {
+          // A cell's own error shows on the page and in marimo, and the shell
+          // says itself what a notebook's connection lacks.
+          setProblems(
+            reported.value.diagnostics.filter(
+              ({ code, scope }) => !code.startsWith("execution-") && scope !== "runtime",
+            ),
+          );
+        }
+        return;
+      }
       const shown = decodeViewShown(event.data);
       if (Option.isNone(shown)) {
         return;
       }
-      const [key, frame] = entry;
       if (key === model.shown?.key) {
         // A page that loads inside the visible frame, after a link or a
         // reload, is on screen from its first message.
@@ -203,14 +325,17 @@ const Frames = ({
     };
     window.addEventListener("message", follow);
     return () => window.removeEventListener("message", follow);
-  }, [onShow, onControls, preview, view.name, view.revision, model]);
+  }, [onShow, onControls, preview, setProblems, view.name, view.revision, model]);
   const shownKey = model.shown?.key;
   useLayoutEffect(() => {
+    // The page in the frame now on screen reports its own problems.
+    setProblems([]);
     const frame = shownKey === undefined ? undefined : elements.current.get(shownKey);
     if (frame !== undefined) {
       announceShown(frame);
     }
-  }, [shownKey]);
+  }, [setProblems, shownKey]);
+  const frameUrl = model.shown?.url;
   return (
     <>
       {Preview.frames(model).map((frame) => (
@@ -233,14 +358,21 @@ const Frames = ({
           inert={frame !== model.shown}
         />
       ))}
-      {status === null ? (
-        absence
-      ) : (
+      {status === null && frameUrl !== undefined ? (
+        <>
+          {absence}
+          <PageProblems
+            diagnostics={problems.map((problem) => pageDiagnostic(problem, frameUrl, view.name))}
+            opener={opener}
+          />
+        </>
+      ) : null}
+      {status === null ? null : (
         <StatusPanel
           status={status}
           rendered={model.shown !== null}
           onRetry={preview.retry}
-          onOpen={onOpen}
+          opener={opener}
         />
       )}
     </>
@@ -255,7 +387,7 @@ export const PreviewPane = ({
   records,
   view,
   absence,
-  onOpen,
+  opener,
   onShow,
   onControls,
 }: {
@@ -263,7 +395,7 @@ export const PreviewPane = ({
   view: State.View;
   /** What the pane shows over a page whose notebook waits to run in marimo. */
   absence: ReactNode;
-  onOpen: (path: string) => void;
+  opener: Opener;
   /** A preview frame shows the page of view `view`. */
   onShow: (view: string) => void;
   /** A control value a preview page sent reached the runtime. */
@@ -271,19 +403,22 @@ export const PreviewPane = ({
 }) => {
   const shell = useShell();
   const preview = useAtomValue(shell.preview(view.name));
+  const setProblems = useAtomSet(shell.page(view.name));
   const build = State.buildStatus(State.build(records, view.name));
   return (
     <div className="studio-pane-content studio-preview-content">
       {AsyncResult.isSuccess(preview) ? (
-        <Frames
-          view={view}
-          build={build}
-          preview={preview.value}
-          absence={absence}
-          onOpen={onOpen}
-          onShow={onShow}
-          onControls={onControls}
-        />
+        <PreviewBoundary key={view.name} onRetry={() => setProblems([])}>
+          <Frames
+            view={view}
+            build={build}
+            preview={preview.value}
+            absence={absence}
+            opener={opener}
+            onShow={onShow}
+            onControls={onControls}
+          />
+        </PreviewBoundary>
       ) : null}
     </div>
   );
