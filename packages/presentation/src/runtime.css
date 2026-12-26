@@ -17,14 +17,14 @@
 }
 
 :where(marimo-cell [data-marimo-cell-console] [data-stream="stderr"]) {
-  color: #b42318;
+  color: light-dark(#b42318, #ff9592);
 }
 
 :where(marimo-cell [data-marimo-cell-error]) {
   margin-top: 0.5em;
   padding: 0.5em 0.75em;
-  color: #7a271a;
-  background: #fef3f2;
+  color: light-dark(#7a271a, #fbd3cd);
+  background: light-dark(#fef3f2, #3f1a16);
 }
 
 :where(marimo-cell [data-marimo-cell-error] p) {
@@ -51,8 +51,8 @@
 :where(marimo-output [data-marimo-output-error]) {
   margin: 0;
   padding: 0.5em 0.75em;
-  color: #7a271a;
-  background: #fef3f2;
+  color: light-dark(#7a271a, #fbd3cd);
+  background: light-dark(#fef3f2, #3f1a16);
 }
 
 :where(marimo-output img) {
@@ -68,8 +68,8 @@
 )::before {
   display: block;
   padding: 0.5rem 0.75rem;
-  color: #703e07;
-  background: #fff8ed;
+  color: light-dark(#703e07, #fbe3bd);
+  background: light-dark(#fff8ed, #3a2a12);
 }
 
 :where(
@@ -91,8 +91,8 @@
 :where([data-marimo-studio-preview] [mo-value][data-state="error"])::after {
   padding: 0 0.25em;
   border-radius: 0.2em;
-  color: #703e07;
-  background: #fff8ed;
+  color: light-dark(#703e07, #fbe3bd);
+  background: light-dark(#fff8ed, #3a2a12);
   font-size: 0.875em;
   font-weight: 400;
 }
@@ -104,8 +104,8 @@
 }
 
 :where([data-marimo-studio-preview] [mo-value][data-state="error"])::after {
-  color: #7a271a;
-  background: #fef3f2;
+  color: light-dark(#7a271a, #fbd3cd);
+  background: light-dark(#fef3f2, #3f1a16);
   content: attr(mo-value) ": " attr(data-marimo-error);
 }
 

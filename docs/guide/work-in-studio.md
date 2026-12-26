@@ -234,11 +234,12 @@ in Preview without rebuilding the view. If marimo stops, Preview keeps the last
 results under **This notebook is not open in marimo.** and follows the notebook
 again once you open it.
 
-When the page names a cell or value the notebook does not have, or one of its
-scripts raises an error, Preview lists the problem over the page, such as
-`No notebook value for “total_next_halff”`. A script error links to its line in
-Code. Errors in the notebook's own cells show on the page and in marimo.
-Readers of a served or exported page see an empty host instead of these notes.
+When the page names a cell or value the notebook does not have, Preview says so
+in its place, such as `No notebook value for “total_next_halff”`. **Problems on
+this page** collects these and opens by itself for a script error, with a link
+to its line in Code. Errors in the notebook's own cells show on the page and in
+marimo. Readers of a served or exported page see an empty host instead of these
+notes.
 
 ## Manage views and standalone tabs
 

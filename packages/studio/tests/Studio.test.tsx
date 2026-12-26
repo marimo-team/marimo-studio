@@ -721,6 +721,7 @@ describe("builds", () => {
     });
 
     const problems = await screen.findByRole("group", { name: "Problems on this page" });
+    expect(problems).toHaveAttribute("open");
     expect(problems).toHaveTextContent("No notebook value for “total_next_halff”.");
     expect(problems).not.toHaveTextContent("lost its connection");
     expect(problems).not.toHaveTextContent("bad row");
@@ -733,6 +734,37 @@ describe("builds", () => {
       "true",
     );
   });
+});
+test("a problem the page shows in its place stays closed over Preview", async () => {
+  const shell = await open({ views: [report] });
+  await answerLaunch(shell, "report");
+  const frame = await screen.findByTitle<HTMLIFrameElement>("report view");
+  const post = (data: unknown) =>
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        source: frame.contentWindow,
+        origin: new URL(frame.src).origin,
+        data,
+      }),
+    );
+  post({ type: Entry.VIEW_SHOWN, view: report.name, revision: report.revision });
+  post({
+    type: Entry.PAGE_DIAGNOSTICS,
+    revision: report.revision,
+    diagnostics: [
+      {
+        code: "value-missing",
+        message: "No notebook value for “total”.",
+        severity: "warning",
+        scope: "value",
+        target: "total",
+      },
+    ],
+  });
+  expect(await screen.findByRole("group", { name: "Problems on this page" })).not.toHaveAttribute(
+    "open",
+  );
 });
 
 describe("a page's problems", () => {

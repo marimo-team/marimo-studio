@@ -204,16 +204,19 @@ export const pageDiagnostic = (
 /** The problems the page on screen reports, over the bottom of its frame. */
 const PageProblems = ({
   diagnostics,
+  open,
   opener,
 }: {
   diagnostics: ReadonlyArray<State.Diagnostic>;
+  /** Whether the list starts open, for a problem the page itself does not show. */
+  open: boolean;
   opener: Opener;
 }) => {
   if (diagnostics.length === 0) {
     return null;
   }
   return (
-    <details className="studio-page-problems" open aria-label="Problems on this page">
+    <details className="studio-page-problems" open={open} aria-label="Problems on this page">
       <summary>Problems on this page</summary>
       <ul>
         {diagnostics.map(({ code, message, hint, source }, index) => (
@@ -363,6 +366,7 @@ const Frames = ({
           {absence}
           <PageProblems
             diagnostics={problems.map((problem) => pageDiagnostic(problem, frameUrl, view.name))}
+            open={problems.some(({ scope }) => scope === "page")}
             opener={opener}
           />
         </>

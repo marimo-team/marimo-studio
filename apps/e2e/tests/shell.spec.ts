@@ -361,6 +361,33 @@ test("an error in a script that runs while the page parses opens at its line", a
   });
 });
 
+test("a missing cell stands out in the page's color scheme and stays one line over Preview", async ({
+  studio,
+}) => {
+  await editing(studio, async (file) => {
+    await writeFile(
+      file,
+      page("Missing").replace(
+        "</main>",
+        '<marimo-cell id="missing" name="nowhere"></marimo-cell></main>',
+      ),
+    );
+    const shell = await openShell(studio);
+    await choose(shell, "shell");
+    const missing = preview(shell, "shell").locator("#missing");
+    const background = (colorScheme: "light" | "dark") =>
+      missing.evaluate((element, colorScheme) => {
+        document.documentElement.style.colorScheme = colorScheme;
+        return getComputedStyle(element, "::before").backgroundColor;
+      }, colorScheme);
+    await expect.poll(() => background("light")).toBe("rgb(255, 248, 237)");
+    await expect.poll(() => background("dark")).toBe("rgb(58, 42, 18)");
+    const problems = shell.getByRole("group", { name: "Problems on this page" });
+    await expect(problems).not.toHaveAttribute("open");
+    await shell.close();
+  });
+});
+
 test("creates a view, renames it, makes it the default, and removes it", async ({ studio }) => {
   const shell = await openShell(studio);
   await shell.getByLabel(/^Switch view: /).click();
