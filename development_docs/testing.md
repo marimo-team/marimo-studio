@@ -157,6 +157,7 @@ server or host, as an `it.prop` or `it.effect.prop` of `@effect/vitest`:
 | The ranges the editor changes turn its text into the version on disk       | `packages/studio/tests/changedRanges.test.ts`                   |
 | A cell host shows its state's result and fires each event once             | `packages/presentation/tests/cell-lifecycle-properties.test.ts` |
 | A page reloads once, after its view publishes a new revision               | `packages/presentation/tests/revisions-properties.test.ts`      |
+| The Preview frame on screen shows the place the user last left             | `packages/presentation/tests/preview-scroll-properties.test.ts` |
 | The media store keeps the newest handles within its byte and count budgets | `packages/hosts/tests/MediaStore.test.ts`                       |
 | Control values select the state marimo-export resolves                     | `packages/hosts/tests/Snapshot.test.ts`                         |
 | Workspace records survive encoding                                         | `packages/protocol/tests/workspace/roundtrip.test.ts`           |

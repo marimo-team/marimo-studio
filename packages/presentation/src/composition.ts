@@ -28,7 +28,7 @@ import { Claims } from "./outputs/Claims.ts";
 import { Readiness } from "./Readiness.ts";
 import * as RenderRecords from "./renders/Records.ts";
 import * as Revisions from "./Revisions.ts";
-import { ownSource, resolver } from "./Sources.ts";
+import { resolver } from "./Sources.ts";
 import * as ViewStream from "./ViewStream.ts";
 
 /** The page's root: `/<view>/` of a served view, or an exported page's folder. */
@@ -418,28 +418,15 @@ function reportDiagnostics(window: Window, revision: string): void {
  * policy lets only the Studio shell and the view's own origin frame it, and
  * the shell loads each new revision into its preview frames itself. A page
  * whose notebooks are all recorded or run in the page keeps the revision it
- * loaded. The page scrolls back once its own notebook's results show, or the
- * first of several.
+ * loaded.
  */
 export function followRevisions(window: Window): void {
   const loaded = window.document.documentElement.dataset.marimoStudioRevision;
   if (loaded === undefined || window.top !== window || !served) {
     return;
   }
+  const reload = Revisions.keepScroll(window);
   viewStream().runFork(
-    Effect.scoped(
-      Effect.andThen(
-        Revisions.follow({ loaded, reload: () => Revisions.reloadKeepingScroll(window) }),
-        Effect.never,
-      ),
-    ),
+    Effect.scoped(Effect.andThen(Revisions.follow({ loaded, reload }), Effect.never)),
   );
-  const scroll = Revisions.takeScroll(window);
-  if (scroll !== null) {
-    const own = ownSource(sources);
-    const settled = own === undefined ? [...sources.keys()] : [own.name];
-    void Promise.race(settled.map((source) => readiness.entered(source))).then(() =>
-      window.scrollTo(...scroll),
-    );
-  }
 }
