@@ -236,6 +236,7 @@
 }
 
 .studio-source-status[data-state="conflict"],
+.studio-source-status[data-state="not-opened"],
 .studio-source-status[data-state="not-saved"],
 .studio-source-status[data-state="stale"] {
   color: var(--studio-error);

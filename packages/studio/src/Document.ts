@@ -78,6 +78,9 @@ export interface Open {
 
 export type Model = Data.TaggedEnum<{
   Loading: {};
+  /** The document could not be read, so there is no text to edit. */
+  Unopened: { readonly failure: Failure };
+  /** The document is gone. */
   Unavailable: { readonly message: string };
   Open: Open;
 }>;
@@ -86,6 +89,8 @@ export const Model = Data.taggedEnum<Model>();
 export type Message = Data.TaggedEnum<{
   Read: { readonly content: State.DocumentContent; readonly external: boolean };
   ReadFailed: { readonly failure: Failure };
+  /** The author asked to read a document that could not be opened again. */
+  ReadRequested: {};
   Edited: { readonly draft: string };
   AccessChanged: { readonly access: State.Document["access"] };
   /**
@@ -193,7 +198,9 @@ export function transition(model: Model, message: Message): Model {
     case "ReadFailed":
       return model._tag === "Open"
         ? Model.Open({ ...model, error: message.failure })
-        : Model.Unavailable({ message: message.failure.message });
+        : Model.Unopened({ failure: message.failure });
+    case "ReadRequested":
+      return model._tag === "Unopened" ? Model.Loading() : model;
     case "AccessChanged":
       return model._tag === "Open" ? Model.Open({ ...model, access: message.access }) : model;
     case "Edited":
@@ -300,6 +307,7 @@ export function transition(model: Model, message: Message): Model {
 /** What the author sees about the document: one phase of its lifecycle. */
 export type Status =
   | "loading"
+  | "not-opened"
   | "unavailable"
   | "saved"
   | "unsaved"
@@ -315,6 +323,8 @@ export function status(model: Model): Status {
   switch (model._tag) {
     case "Loading":
       return "loading";
+    case "Unopened":
+      return "not-opened";
     case "Unavailable":
       return "unavailable";
     case "Open":
@@ -331,6 +341,18 @@ export function status(model: Model): Status {
         return "unsaved";
       }
       return model.external ? "external" : "saved";
+  }
+}
+
+/** Why the document's last read or write failed, or null after one that did not. */
+export function failureOf(model: Model): Failure | null {
+  switch (model._tag) {
+    case "Open":
+      return model.error;
+    case "Unopened":
+      return model.failure;
+    default:
+      return null;
   }
 }
 
@@ -470,7 +492,7 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
   const catchUp = Effect.gen(function* () {
     const model = registry.get(current);
     const records = yield* workspace.current;
-    if (model._tag === "Loading" || Option.isNone(records)) {
+    if (Option.isNone(records)) {
       return;
     }
     const document = record(records.value);
@@ -482,8 +504,8 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
       dispatch(Message.Removed());
       return;
     }
-    if (model._tag === "Unavailable") {
-      return yield* read(true);
+    if (model._tag !== "Open") {
+      return yield* read(model._tag === "Unavailable");
     }
     if (document.access !== model.access) {
       dispatch(Message.AccessChanged({ access: document.access }));
@@ -516,6 +538,9 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
       case "changed":
         return yield* catchUp;
       case "retry": {
+        if (command.by === "author") {
+          dispatch(Message.ReadRequested());
+        }
         yield* catchUp;
         const model = registry.get(current);
         if (
@@ -561,7 +586,8 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
     Effect.gen(function* () {
       yield* Effect.sleep("5 seconds");
       const model = registry.get(current);
-      if (model._tag === "Open" && model.phase._tag === "Idle" && model.error?.refused === false) {
+      const idle = model._tag !== "Open" || model.phase._tag === "Idle";
+      if (idle && failureOf(model)?.refused === false) {
         yield* Queue.offer(commands, { kind: "retry", by: "studio" });
       }
     }).pipe(Effect.forever),

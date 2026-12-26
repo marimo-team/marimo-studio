@@ -439,6 +439,25 @@ test("an edit that could not be saved is saved on Retry, or once the server answ
   });
 });
 
+test("a file that could not be read opens on Retry, or once the server answers", async ({
+  studio,
+}) => {
+  const shell = await openShell(studio);
+  await choose(shell, "shell");
+  await source(shell, "index.html");
+  const status = shell.getByRole("status", { name: "Source document status" });
+  const documents = "**/documents/**";
+  await shell.route(documents, (route) => route.abort());
+  await shell.getByRole("tab", { name: "view.toml" }).click();
+  await expect(status).toHaveText("Not opened");
+  await expect(shell.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+  await expect(shell.getByText("Studio could not reach its server.")).toHaveCount(0);
+  await shell.unroute(documents);
+  await expect(status).toHaveText("Saved");
+  await expect(shell.locator(".cm-content")).toContainText("provider");
+  await shell.close();
+});
+
 test("a wide window toggles Code beside Preview", async ({ studio }) => {
   const shell = await openShell(studio);
   await shell.setViewportSize({ width: 1280, height: 800 });

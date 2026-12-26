@@ -911,6 +911,56 @@ layer(Server.workspaceLayer, { buildPerTest: true })("make", (it) => {
     }),
   );
 
+  /**
+   * A document whose first read failed with `problem`, and the read that
+   * follows the workspace's first report of it too.
+   */
+  const unopened = Effect.fnUntraced(function* (problem: Server.Problem) {
+    const server = yield* Server.Service;
+    const registry = yield* AtomRegistry.AtomRegistry;
+    yield* server.connected;
+    yield* server.send(
+      ...snapshot({
+        documents: [
+          document({ id: "report/index.html", path: "index.html", revision: disk().revision }),
+        ],
+      }),
+    );
+    const making = yield* Effect.forkChild(Document.make(address));
+    yield* server.answer({ kind: "reject", problem });
+    const model = yield* Fiber.join(making);
+    yield* server.answer({ kind: "reject", problem });
+    yield* settle;
+    // oxlint-disable-next-line vitest/no-standalone-expect -- each test yields this setup.
+    expect(Document.status(registry.get(model.model))).toBe("not-opened");
+    return { server, registry, document: model };
+  });
+
+  it.effect("opens a file that could not be read once the server answers", () =>
+    Effect.gen(function* () {
+      const problem = Problems.InternalProblem.make();
+      const { server, registry, document: model } = yield* unopened(problem);
+      yield* TestClock.adjust("5 seconds");
+      yield* server.received(({ operation }) => operation === "document.read");
+      expect(Document.status(registry.get(model.model))).toBe("not-opened");
+      yield* server.answer({ kind: "accept", body: disk() });
+      yield* until(registry, model, "saved");
+    }),
+  );
+
+  it.effect("reads a file the server refused again only when the author asks", () =>
+    Effect.gen(function* () {
+      const problem = Problems.ForbiddenProblem.make();
+      const { server, registry, document: model } = yield* unopened(problem);
+      yield* TestClock.adjust("10 seconds");
+      expect(yield* nextRequest(server)).toBeUndefined();
+      model.retry();
+      yield* until(registry, model, "loading");
+      yield* server.answer({ kind: "accept", body: disk() });
+      yield* until(registry, model, "saved");
+    }),
+  );
+
   it.effect("reads a changed file again after a read of it failed", () =>
     Effect.gen(function* () {
       const { server, registry, document: model } = yield* open;

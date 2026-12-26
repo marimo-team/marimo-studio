@@ -21,6 +21,7 @@ const SourceEditor = lazy(async () => ({
 
 const STATUS_LABELS = {
   loading: "Loading",
+  "not-opened": "Not opened",
   unavailable: "Unavailable",
   saved: "Saved",
   unsaved: "Unsaved",
@@ -30,6 +31,9 @@ const STATUS_LABELS = {
   "not-saved": "Not saved",
   stale: "Not up to date",
 } as const satisfies Record<Document.Status, string>;
+
+/** The statuses that follow a failed read or write. */
+const RETRIED: ReadonlySet<Document.Status> = new Set(["not-opened", "not-saved", "stale"]);
 
 const TAB_END_GUTTER = 4;
 
@@ -114,7 +118,7 @@ const DocumentStatus = ({ model, onRetry }: { model: Document.Model; onRetry: ()
       >
         {STATUS_LABELS[status]}
       </span>
-      {status === "not-saved" || status === "stale" ? (
+      {RETRIED.has(status) ? (
         <button type="button" className="studio-control studio-source-retry" onClick={onRetry}>
           Retry
         </button>
@@ -270,6 +274,7 @@ const OpenDocument = ({
   const state = AsyncResult.isSuccess(loaded) ? loaded.value.model : Document.Model.Loading();
   const tabId = `studio-source-tab-${tabs.documents.indexOf(document)}`;
   const focusEditor = () => editor.current?.focus();
+  const failure = Document.failureOf(state);
   const withEditor: Tabs = {
     ...tabs,
     focusEditor,
@@ -281,9 +286,9 @@ const OpenDocument = ({
   return (
     <>
       <Header tabs={withEditor} view={view} model={state} />
-      {state._tag === "Open" && state.error?.refused ? (
+      {failure?.refused ? (
         <div className="studio-source-diagnostic" data-severity="error" role="alert">
-          {state.error.message}
+          {failure.message}
         </div>
       ) : null}
       {diagnostic}
@@ -320,11 +325,12 @@ const OpenDocument = ({
               />
             </Suspense>
           </div>
-        ) : (
+        ) : null}
+        {state._tag === "Loading" || state._tag === "Unavailable" ? (
           <div className="studio-source-loading" role="status">
             {state._tag === "Unavailable" ? state.message : `Loading ${document.path}`}
           </div>
-        )}
+        ) : null}
       </div>
     </>
   );
