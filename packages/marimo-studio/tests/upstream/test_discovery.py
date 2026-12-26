@@ -27,7 +27,6 @@ from marimo_studio._protocol import protocol
 from marimo_studio._upstream import discovery
 from marimo_studio._upstream.configured import connect
 from marimo_studio._upstream.discovery import (
-    GATEWAY_NAME,
     Found,
     Listing,
     Locator,
@@ -170,16 +169,6 @@ async def test_a_file_several_hosts_serve_is_a_choice(
     for host in hosts.opened:
         with pytest.raises(Closed):
             await host.operations()
-
-
-async def test_a_studio_gateway_is_passed_over(records: Path, hosts: Hosts) -> None:
-    write(records, "gateway.json", record_data(name=GATEWAY_NAME))
-
-    assert await located(records, hosts) is None
-    with pytest.raises(SelectionError, match="No marimo on this machine"):
-        await located(records, hosts, NotebookRef("nb-1"))
-
-    assert hosts.connected == []
 
 
 @pytest.mark.parametrize(
@@ -753,11 +742,9 @@ def test_select_uses_path_identity_and_requires_one_match(tmp_path: Path) -> Non
     first = Target("host-a", NotebookRef("nb-1"), "First", same)
     second = Target("host-b", NotebookRef("nb-2"), "Second", same)
     other = Target("host-a", NotebookRef("nb-3"), "Other", tmp_path / "other.py")
-    relayed = Target("gateway", NotebookRef("nb-1"), "First", same, relayed=True)
     listed = Listing(
         {
             "host-a": (first, other),
-            "gateway": (relayed,),
             "silent": "The one at http://127.0.0.1:9 did not answer.",
             "hub": "Host 'hub' refused Studio's token.",
             "empty": (),
@@ -909,13 +896,8 @@ async def test_a_close_failure_does_not_leave_other_connections_open(
 async def test_a_host_with_unsaved_changes_is_reported_until_it_saves(
     records: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    write(
-        records,
-        "gateway.json",
-        record_data(name="Marimo Studio", url="http://127.0.0.1:1001/api/marimo/v1"),
-    )
     _write_at(records, "marimo.json", "http://127.0.0.1:1002/api/marimo/v1")
-    shared = Shared({"gateway": ("same.py",), "marimo": ("same.py",)})
+    shared = Shared({"marimo": ("same.py",)})
     _connect_to(shared, monkeypatch)
     edited: list[FakeHost] = []
 

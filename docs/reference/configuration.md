@@ -287,4 +287,4 @@ recording workflow.
 | ------------------------- | ------------------------------------------------------------------------------------ |
 | `MARIMO_STUDIO_STATE_DIR` | Build state directory for every notebook the process opens                           |
 | `MARIMO_STUDIO_CACHE_DIR` | Absolute path to the per-user provider cache (mode `0700` on POSIX)                  |
-| `XDG_STATE_HOME`          | Base directory for marimo and Studio host discovery records under `marimo/hosts-v1/` |
+| `XDG_STATE_HOME`          | Base directory for the host records that marimo keeps under `marimo/hosts-v1/` and Studio under `marimo-studio/hosts-v1/` |

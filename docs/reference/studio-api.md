@@ -30,8 +30,7 @@ marimo host and narrows the surface per view:
 - **Origin and session:** Each view page calls `/<view>/api/marimo/v1/` on its
   view origin using that origin's session cookie. Under `marimo-studio open`,
   local clients reach the full host surface at `/api/marimo/v1` on the API port
-  using the bearer token from Studio's discovery record in
-  `~/.local/state/marimo/hosts-v1/`.
+  using the bearer token in the file that `open --json` prints as `record`.
 - **Grant narrowing:** The gateway rewrites every advertised `operations` list
   on `host` and `notebook` records to the intersection of what the gateway
   serves and what the view's `view.toml` `capabilities` grant.

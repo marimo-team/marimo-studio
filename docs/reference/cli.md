@@ -118,8 +118,7 @@ and files that outputs link to are missing. `open` warns of that once for each
 notebook (`notebook-limited`).
 
 When several running hosts serve `NOTEBOOK`, `open` exits with
-`configuration-error` and lists an `--attach NOTEBOOK_ID` for each. Studio's own
-host API is passed over.
+`configuration-error` and lists an `--attach NOTEBOOK_ID` for each.
 
 `--attach` is refused when the host lists that notebook at another file of this
 machine. A path this machine does not have, such as one inside a container, is
@@ -136,7 +135,7 @@ Studio opens loopback ports chosen by the operating system:
   Views created while Studio runs get new origins, and renamed or removed views
   close theirs.
 - One port serves the full host API at `/api/marimo/v1`, published in a
-  discovery record under `~/.local/state/marimo/hosts-v1/`.
+  record under `~/.local/state/marimo-studio/hosts-v1/`.
 
 Studio builds any view without a published build before serving and rebuilds on
 build-input edits. When the notebook sets `host = "browser"`, each view's page
@@ -165,7 +164,7 @@ Open Studio at http://127.0.0.1:54197/open#key=...
   notebook http://127.0.0.1:54195/?access_token=...
   attach nb-tzrx0a93kr9ctcpb
 Serving the Studio API at http://127.0.0.1:54196/api/marimo/v1
-  record /home/you/.local/state/marimo/hosts-v1/9c6f6591-2568-4f7c-bd84-edb06d05aee6.json
+  record /home/you/.local/state/marimo-studio/hosts-v1/9c6f6591-2568-4f7c-bd84-edb06d05aee6.json
 Press Ctrl+C to stop.
 ```
 
@@ -190,7 +189,7 @@ With `--json`:
   "attach": "nb-tzrx0a93kr9ctcpb",
   "notebook": "http://127.0.0.1:54195/?access_token=...",
   "origins": { "studio": "http://127.0.0.1:54197" },
-  "record": "/home/you/.local/state/marimo/hosts-v1/9c6f6591-2568-4f7c-bd84-edb06d05aee6.json",
+  "record": "/home/you/.local/state/marimo-studio/hosts-v1/9c6f6591-2568-4f7c-bd84-edb06d05aee6.json",
   "studio": "http://127.0.0.1:54197/open#key=...",
   "views": [
     {

@@ -75,7 +75,7 @@ from marimo_studio._gateway.mounted import Mounted
 from marimo_studio._gateway.origin import Public
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._gateway.protocol.relay import PING_INTERVAL
-from marimo_studio._gateway.record import HostRecordFile
+from marimo_studio._gateway.record import HostRecordFile, records_directory
 from marimo_studio._gateway.serving import Notebooks, ServingGateway
 from marimo_studio._gateway.startup import Failed, OpenRun
 from marimo_studio._gateway.studio import Studio
@@ -106,7 +106,6 @@ from marimo_studio._renders.recorded import (
 )
 from marimo_studio._renders.service import Renders
 from marimo_studio._upstream.discovery import (
-    GATEWAY_NAME,
     Locator,
     select,
 )
@@ -277,8 +276,8 @@ async def compose_host(
             )
             port = listener.getsockname()[1]
             record = HostRecordFile(
-                hosts_directory(launch.environment),
-                name=GATEWAY_NAME,
+                records_directory(hosts_directory(launch.environment)),
+                name="Marimo Studio",
                 url=f"http://127.0.0.1:{port}{API_BASE}",
                 token=token,
             )
@@ -1281,8 +1280,7 @@ def require_saved(notebook: Path) -> None:
 
 async def running_notebooks() -> tuple[Target, ...]:
     """The notebooks `--attach` can name."""
-    listed = await Locator().listing()
-    return tuple(target for target in listed.targets if not target.relayed)
+    return (await Locator().listing()).targets
 
 
 async def notebook_results(

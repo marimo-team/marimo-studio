@@ -1,4 +1,4 @@
-"""The discovery record that publishes the gateway as a host."""
+"""The record a script reads the gateway's address and token from."""
 
 from __future__ import annotations
 

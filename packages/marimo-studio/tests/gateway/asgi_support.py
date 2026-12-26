@@ -83,6 +83,6 @@ async def composed_gateway(
 
 
 def published(assembly: Assembly) -> HostRecordFile:
-    """The discovery record of the host API `assembly` serves."""
+    """The record of the host API `assembly` serves."""
     assert assembly.record is not None
     return assembly.record

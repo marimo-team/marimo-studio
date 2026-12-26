@@ -71,8 +71,7 @@ class Target:
 
     `path` is the notebook's file on this machine, or None without one, as for
     an unsaved notebook or a host the workspace names, which may run on another
-    machine. `relayed` marks a notebook of a Studio
-    gateway, which another host runs. `host_id` is the ID of the host's
+    machine. `host_id` is the ID of the host's
     discovery record, or the name the workspace gives it.
     """
 
@@ -80,7 +79,6 @@ class Target:
     ref: NotebookRef
     name: str
     path: Path | None
-    relayed: bool = False
 
 
 @dataclass(frozen=True)

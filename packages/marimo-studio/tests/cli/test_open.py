@@ -430,7 +430,6 @@ async def test_open_serves_a_notebook_and_releases_everything_on_interrupt(
 ) -> None:
     notebook = notebook_in(tmp_path)
     state = tmp_path / "state"
-    records = state / "marimo" / "hosts-v1"
     arguments = [*STUDIO, "open", str(notebook), "--marimo", shlex.join(MARIMO)]
 
     with anyio.fail_after(DEADLINE):
@@ -439,8 +438,10 @@ async def test_open_serves_a_notebook_and_releases_everything_on_interrupt(
         ) as process:
             try:
                 served = await result_of(process)
-                trusted = dict(await anyio.to_thread.run_sync(read_records, records))
-                studio = trusted[Path(served["record"])]
+                record = Path(served["record"])
+                ((_, studio),) = read_records(record.parent)
+                # `marimo pair` lists the notebook once, as marimo's.
+                ((_, marimo),) = read_records(state / "marimo" / "hosts-v1")
                 async with MarimoHost.from_record(studio) as host:
                     catalog = await host.catalog()
                     served_id = await host.resolve(notebook)
@@ -448,7 +449,9 @@ async def test_open_serves_a_notebook_and_releases_everything_on_interrupt(
                 process.send_signal(signal.SIGINT)
                 code = await process.wait()
 
+    assert record.parent == state / "marimo-studio" / "hosts-v1"
     assert (studio.name, studio.url) == ("Marimo Studio", served["api"])
+    assert marimo.url != studio.url
     assert catalog.frames[0].event == "host"
     assert served_id is not None
     assert served["controls"] is True
@@ -474,11 +477,9 @@ async def test_open_reports_and_exits_when_the_marimo_it_started_stops(
             [*arguments, "--json"], env=environment(state), stderr=subprocess.PIPE
         ) as process:
             try:
-                served = await result_of(process)
+                await result_of(process)
                 trusted = await anyio.to_thread.run_sync(read_records, records)
-                (marimo,) = [
-                    record for path, record in trusted if path != Path(served["record"])
-                ]
+                ((_, marimo),) = trusted
                 os.kill(marimo.pid, signal.SIGKILL)
                 code = await process.wait()
             finally:

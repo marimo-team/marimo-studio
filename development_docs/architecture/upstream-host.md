@@ -80,8 +80,7 @@ the trusted records that may serve a wanted notebook concurrently within five
 seconds (`PROBE_TIMEOUT`) and skips a host whose catalog fails to decode with
 the generated protocol models. Once every wanted notebook has a host, the others
 have one more second (`PROBE_GRACE`). A path several
-hosts serve raises `SelectionError` with their IDs. Every search passes over Studio's own gateways, whose records are named `GATEWAY_NAME`, because
-each relays a notebook another host runs.
+hosts serve raises `SelectionError` with their IDs.
 
 ### Hosts a workspace names
 

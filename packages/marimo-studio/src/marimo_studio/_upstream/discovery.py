@@ -10,11 +10,6 @@ bearer token, and process identity. marimo-export's `discover_hosts` reads
 the records marimo's own discovery trusts: private files of this user that
 name a loopback URL and a live process. Other records belong to other
 processes, so they are skipped and never removed.
-
-A Studio gateway publishes a record of its own, named `GATEWAY_NAME`, whose
-catalog relays its upstream host's notebooks under the same IDs and paths. A
-search passes over it, so a notebook Studio relays has one candidate: the host
-that runs it.
 """
 
 from __future__ import annotations
@@ -57,8 +52,6 @@ PROBE_TIMEOUT = 5.0
 PROBE_GRACE = 1.0
 _SHOWN = 10
 """How many notebooks of a named host an error lists."""
-GATEWAY_NAME = "Marimo Studio"
-"""The name of the discovery record a Studio gateway publishes."""
 
 
 def read_records(directory: Path) -> list[tuple[Path, HostRecord]]:
@@ -200,9 +193,7 @@ def _unserved(listed: Listing, reference: NotebookRef) -> str:
 
 
 def names(reference: Path | NotebookRef, target: Target) -> bool:
-    """Whether `reference` names `target`, which no relayed notebook is."""
-    if target.relayed:
-        return False
+    """Whether `reference` names `target`."""
     if isinstance(reference, NotebookRef):
         return target.ref == reference
     return target.path is not None and _same_file_key(target.path) == _same_file_key(
@@ -320,7 +311,7 @@ class Locator:
             for _path, record in await anyio.to_thread.run_sync(
                 read_records, self._directory
             )
-            if not wanted or any(_may_serve(record, item) for item in wanted)
+            if not wanted or any(map(_on_this_machine, wanted))
         ]
         addresses = {
             name: address
@@ -351,7 +342,6 @@ class Locator:
                     NotebookRef(notebook.id, name if record is None else None),
                     notebook.name,
                     None if record is None else notebook.path,
-                    relayed=record is not None and record.name == GATEWAY_NAME,
                 )
                 for notebook in notebooks
             )
@@ -393,10 +383,9 @@ class Locator:
             await _close([host for host, _record in hosts.values()])
 
 
-def _may_serve(record: HostRecord, reference: Path | NotebookRef) -> bool:
-    if isinstance(reference, NotebookRef) and reference.host is not None:
-        return False
-    return record.name != GATEWAY_NAME
+def _on_this_machine(reference: Path | NotebookRef) -> bool:
+    """Whether a marimo of this machine may serve `reference`."""
+    return isinstance(reference, Path) or reference.host is None
 
 
 async def _close(hosts: Iterable[UpstreamHost]) -> None:

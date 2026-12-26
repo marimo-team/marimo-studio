@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -14,7 +13,6 @@ import anyio
 import pytest
 from click.testing import CliRunner
 
-from marimo_studio import _composition
 from marimo_studio._cli.commands import notebook as notebook_command
 from marimo_studio._cli.commands import open as open_command
 from marimo_studio._cli.commands import serve as serve_command
@@ -25,7 +23,6 @@ from marimo_studio._delivery.export import ExportResult
 from marimo_studio._delivery.progress import StaticExportProgress
 from marimo_studio._delivery.recording import ExportWarning
 from marimo_studio._host.notebooks import NotebookRef
-from marimo_studio._upstream.discovery import Listing, Locator
 from marimo_studio._upstream.port import (
     Launch,
     Target,
@@ -251,24 +248,6 @@ def test_export_without_a_view_publishes_every_one(
     }
     events = [json.loads(line) for line in result.stderr.splitlines()]
     assert events[-1]["details"] == {"view": "compare", "notebook": "lab"}
-
-
-@pytest.mark.anyio
-async def test_a_notebook_studio_relays_is_listed_once(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    path = tmp_path / "near.py"
-    near = Target("marimo", NotebookRef("near"), "near", path)
-    listed = Listing(
-        {"studio": (replace(near, host_id="studio", relayed=True),), "marimo": (near,)}
-    )
-
-    async def listing(_self: Locator) -> Listing:
-        return listed
-
-    monkeypatch.setattr(Locator, "listing", listing)
-
-    assert await _composition.running_notebooks() == (near,)
 
 
 @pytest.mark.parametrize("json_output", [False, True], ids=["text", "json"])

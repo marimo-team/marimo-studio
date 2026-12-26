@@ -281,16 +281,17 @@ export const test = base.extend<{ studio: Studio }, { worker: Studio }>({
       );
       const group = child.pid;
       const records = join(state, "marimo", "hosts-v1");
+      const studioRecords = join(state, "marimo-studio", "hosts-v1");
       let pids: Array<number> = [];
       let failure: Error | undefined;
       try {
         const studio = await served(child);
-        // SAFETY: Studio writes its host discovery records in this shape.
+        // SAFETY: Studio writes its record in this shape.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         const record = JSON.parse(await readFile(studio.record, "utf8")) as HostRecord;
         pids = await Promise.all(
           (await readdir(records)).map(async (name) => {
-            // SAFETY: Studio writes its host discovery records in this shape.
+            // SAFETY: marimo writes its host records in this shape.
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion
             const host = JSON.parse(await readFile(join(records, name), "utf8")) as HostRecord;
             return host.process.pid;
@@ -402,7 +403,10 @@ export const test = base.extend<{ studio: Studio }, { worker: Studio }>({
         }
         return cause instanceof Error ? cause.message : String(cause);
       });
-      const remaining = await readdir(records).catch(() => []);
+      const remaining = [
+        ...(await readdir(records).catch(() => [])),
+        ...(await readdir(studioRecords).catch(() => [])),
+      ];
       const running = pids.filter(alive);
       const members = group === undefined ? [] : (liveProcessGroupMembers(group) ?? []);
       await rm(root, { recursive: true, force: true });

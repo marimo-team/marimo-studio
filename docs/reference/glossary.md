@@ -96,7 +96,7 @@ To resume after a disconnect, a client sends its last cursor in `Last-Event-ID`,
 
 ### Host record {#host-record}
 
-The discovery file a marimo host or Studio writes under `~/.local/state/marimo/hosts-v1/` with its URL and bearer token so local clients can connect, as [Studio API](studio-api.md#the-host-protocol) describes.
+The private file in which a marimo host, or Studio, keeps its URL and bearer token so local clients can connect, as [Studio API](studio-api.md#the-host-protocol) describes.
 
 ### Gateway {#gateway}
 

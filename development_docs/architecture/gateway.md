@@ -332,13 +332,16 @@ needs no reload. Each origin's
 a response starts, and stops intake before its listener stops. The workspace API keeps its own
 mapper in `workspace.py`.
 
-## Discovery record
+## Record
 
-`record.py` publishes the gateway as a host: a file in
-`<state directory>/hosts-v1/` with the host surface's API URL and a fresh
-token, written atomically with mode 0600 in a 0700 directory once every
-listener serves, and removed on exit and at interpreter exit. marimo's
-conformance suite and `@marimo-team/client` find the gateway through it.
+`record.py` writes the host surface's API URL and a fresh token to a file below
+`marimo-studio/hosts-v1/` in the state directory, atomically with mode 0600 in a
+0700 directory once every listener serves, and removes it on exit and at
+interpreter exit. It has the shape of marimo's host record, so marimo's
+conformance suite and `@marimo-team/client` read it from the path that
+`open --json` prints. It stays out of marimo's own folder because the gateway
+relays a notebook another host runs, and `marimo pair` refuses a notebook that
+two hosts list.
 
 ## Opening a notebook
 

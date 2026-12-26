@@ -1,10 +1,10 @@
-"""The discovery record that publishes the gateway as a host.
+"""The record a script reads the gateway's address and token from.
 
-Clients find hosts through records in `<marimo state dir>/hosts-v1/`, and
-trust one only when the file and its directory are private to the user and
-the record names a live process whose start time matches. The writer follows
-marimo's own: a 0700 directory, a 0600 file replaced atomically, and removal
-at shutdown and at interpreter exit.
+It has the shape of the record marimo publishes for a host, and follows
+marimo's writer: a 0700 directory, a 0600 file replaced atomically, and
+removal at shutdown and at interpreter exit. It is kept apart from marimo's
+records, because the gateway relays a notebook another host runs, and
+`marimo pair` refuses a notebook that two hosts list.
 """
 
 from __future__ import annotations
@@ -22,9 +22,15 @@ import psutil
 from marimo_studio._protocol import protocol
 
 
+def records_directory(hosts: Path) -> Path:
+    """Where Studio keeps its records, given the folder of marimo's: a folder
+    beside marimo's own, such as `marimo-studio/hosts-v1`."""
+    return hosts.parent.with_name(f"{hosts.parent.name}-studio") / hosts.name
+
+
 class HostRecordFile:
     """One record naming this process, written by `write` and removed by
-    `remove`. `directory` is the `hosts-v1` directory to publish in."""
+    `remove`."""
 
     def __init__(self, directory: Path, *, name: str, url: str, token: str) -> None:
         started = psutil.Process(os.getpid()).create_time()
@@ -42,7 +48,7 @@ class HostRecordFile:
         self._written = False
 
     def write(self) -> None:
-        """Publish the record, so that no reader sees a partial file."""
+        """Write the record, so that no reader sees a partial file."""
         directory = self.path.parent
         directory.mkdir(parents=True, exist_ok=True)
         if os.name == "posix":
