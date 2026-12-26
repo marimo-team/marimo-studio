@@ -93,7 +93,7 @@ marimo host:
   Studio started or Studio running inside `marimo edit`), and omitted otherwise.
 - `studio.lens.read`: offered under `marimo-studio open` and Studio inside
   `marimo edit` whenever widgets and `runtime.execute` are available, and
-  listed for views whose grant holds both widget operations (`controls`).
+  listed for views whose grant holds `controls`.
   `serve` and `view export` omit it.
 
 ### `studio.value.read` and media handles
@@ -194,7 +194,11 @@ Content-Type: application/json
 `{ runtime_id, values, models }`, the recoverable state a renderer reads on
 mount and after every stream `reset`. Live widget notifications arrive on the
 notebook event stream as `custom` events of type `studio.widget-message`
-for clients permitted either widget operation.
+for clients permitted either widget operation. A view's read and messages
+cover the controls and widget models its page shows, and a view with `edit` or
+`execute` gets all of them. The runtime opens a widget model before the output
+that shows it, so read the state again when an output shows a model you do not
+hold.
 
 Both operations answer `409 no-runtime` when no runtime is active, `404` for an
 unknown notebook, `501` when unoffered, and `403` when denied.

@@ -22,9 +22,9 @@ from marimo_export.host import (
 )
 from marimo_export.host.experimental import (
     AdapterContext,
-    ClosedDriver,
     HostDrivers,
     MarimoWidgetDriver,
+    WidgetChannel,
 )
 
 from marimo_studio._delivery import view_host
@@ -33,7 +33,7 @@ from marimo_studio._delivery.view_host import Decide, ViewHost, view_drivers
 from marimo_studio._gateway.app import Gateway, ViewSite
 from marimo_studio._gateway.protocol.api import Upstream
 from marimo_studio._gateway.protocol.grants import serves
-from marimo_studio._host import operations
+from marimo_studio._host.capability import Shown
 from marimo_studio._host.grant import Grant, ViewCapability
 from marimo_studio._host.keys import RequestKey
 from marimo_studio._protocol import protocol
@@ -48,6 +48,7 @@ from ..gateway.disclosure_support import (
     add_secrets,
     run_secrets,
 )
+from ..gateway.marimo_markup import widget
 from ..upstream.support import FakeHost
 from ..workspace_api.fakes import StaticViews
 from .test_recording import DOCUMENT, publish
@@ -67,6 +68,16 @@ def whole(_notebook: str | None) -> Awaitable[Decide]:
         return decide
 
     return rule()
+
+
+def shown(page: ViewHost) -> Shown:
+    """What a view that shows no cell sees of the host behind `page`."""
+    upstream = Upstream(page._host, frozenset())
+    return (
+        upstream.surface("view:report", Grant.for_view(()))
+        .caller(page._host, "nb-1")
+        .shown
+    )
 
 
 async def ran(host: FakeHost) -> protocol.NotebookId:
@@ -264,41 +275,23 @@ def channel(client: HostClient, monkeypatch: pytest.MonkeyPatch) -> Channel:
     return channel
 
 
-@pytest.mark.parametrize(
-    ("words", "reached"),
-    [((), []), (("values",), []), (("controls",), ["read", "send"])],
-    ids=["nothing", "values", "controls"],
-)
-async def test_an_export_reaches_widgets_as_the_grant_does(
-    client: HostClient,
-    page: ViewHost,
-    channel: Channel,
-    words: tuple[ViewCapability, ...],
-    reached: list[str],
-) -> None:
-    inputs = (await view_drivers(client, page, "nb-1", Grant.for_view(words))).inputs
-
-    if reached:
-        assert isinstance(inputs, MarimoWidgetDriver)
-        await inputs.channel.read("nb-1")
-        await inputs.channel.send("nb-1", {}, key="k-1")
-    else:
-        # The recorder captures no widget state behind a closed driver.
-        assert isinstance(inputs, ClosedDriver)
-    assert channel.calls == reached
-
-
-async def test_an_export_of_a_read_only_view_sends_nothing_to_widgets(
+async def test_an_export_reads_widgets_and_sends_as_the_grant_allows(
     client: HostClient, page: ViewHost, channel: Channel
 ) -> None:
-    grant = Grant(frozenset({operations.WIDGET_READ}))
-    inputs = (await view_drivers(client, page, "nb-1", grant)).inputs
+    async def inputs(*words: ViewCapability) -> WidgetChannel:
+        grant = Grant.for_view(words)
+        bound = await view_drivers(client, page, "nb-1", grant, shown(page))
+        assert isinstance(bound.inputs, MarimoWidgetDriver)
+        return bound.inputs.channel
 
-    assert isinstance(inputs, MarimoWidgetDriver)
+    await (await inputs("controls")).send("nb-1", {}, key="k-1")
+    without = await inputs("values")
+    await without.read("nb-1")
     with pytest.raises(HostError) as raised:
-        await inputs.channel.send("nb-1", {}, key="k-1")
+        await without.send("nb-1", {}, key="k-2")
+
     assert raised.value.code == "forbidden"
-    assert channel.calls == []
+    assert channel.calls == ["send", "read"]
 
 
 @pytest.mark.parametrize(
@@ -327,7 +320,7 @@ async def test_an_export_reads_the_models_its_page_shows(
             notebook,
             "summary",
             media=protocol.Media(
-                data='<marimo-anywidget data-model-id="m-shown">', mimetype="text/html"
+                data=widget("Hbol-0", "m-shown"), mimetype="text/html"
             ),
         )
         await host.start_runtime(
@@ -346,12 +339,16 @@ async def test_an_export_reads_the_models_its_page_shows(
         ).surface("view:report", grant)
         page = ViewHost(host, partial(surface.rule, host))
         async with page:
-            inputs = (await view_drivers(page, page, notebook, grant)).inputs
+            inputs = (
+                await view_drivers(
+                    page, page, notebook, grant, surface.caller(host, notebook).shown
+                )
+            ).inputs
             assert isinstance(inputs, MarimoWidgetDriver)
             state = await inputs.channel.read(notebook)
 
-    shown = [model for model in channel.models if model["model_id"] in models]
-    assert list(state.models) == shown
+    kept = [model for model in channel.models if model["model_id"] in models]
+    assert list(state.models) == kept
 
 
 @pytest.mark.usefixtures("channel")
@@ -359,9 +356,13 @@ async def test_a_failed_read_keeps_the_problem_a_page_receives(
     client: HostClient, page: ViewHost
 ) -> None:
     granted = (
-        await view_drivers(client, page, "nb-1", Grant.for_view(("values",)))
+        await view_drivers(
+            client, page, "nb-1", Grant.for_view(("values",)), shown(page)
+        )
     ).values
-    denied = (await view_drivers(client, page, "nb-1", Grant.for_view(()))).values
+    denied = (
+        await view_drivers(client, page, "nb-1", Grant.for_view(()), shown(page))
+    ).values
 
     assert granted is not None and denied is not None
     with pytest.raises(HostError) as failed:

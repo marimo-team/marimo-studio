@@ -1434,6 +1434,7 @@ def _recordings(
             attachment.notebook,
             surface.access.grant,
             partial(surface.rule, attachment.host),
+            surface.caller(attachment.host, attachment.notebook).shown,
             attachment.rendering,
             fresh=fresh,
         )

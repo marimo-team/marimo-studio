@@ -7,6 +7,7 @@ import pytest
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, precondition, rule
 
+from marimo_studio._gateway.protocol.disclosure import Results
 from marimo_studio._gateway.protocol.frames import OwnAttachments, relay
 from marimo_studio._gateway.protocol.grants import Access
 from marimo_studio._host.grant import Grant
@@ -14,6 +15,8 @@ from marimo_studio._host.keys import IDENTITY, new_identity, new_key
 from marimo_studio._host.operations import Operation
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Frame
+
+from .marimo_markup import control, widget
 
 EVERYTHING = Grant(
     frozenset(
@@ -203,7 +206,28 @@ WIDGET_GRANT = Grant(frozenset(Operation(name) for name in WIDGETS))
 
 
 def widget_access(*granted: str) -> Access:
-    return access(Grant(frozenset(Operation(name) for name in granted)), WIDGETS)
+    """The access of a page that shows the cell `controls`."""
+    names = frozenset(Operation(name) for name in granted)
+    return access(Grant(names, cells=frozenset({"controls"})), WIDGETS)
+
+
+def heard(notification: bytes, *granted: str) -> Frame | None:
+    """What that page receives of `notification`."""
+    return relay(marimo_frame(notification), widget_access(*granted), results=mounted())
+
+
+def mounted() -> Results:
+    """The cell `controls`, whose output shows what the notifications name."""
+    markup = control("Xref-0") + widget("Xref-1", "d7126adc")
+    media = {"mimetype": "text/html", "data": markup}
+    return Results(
+        Frame.of(kind, msgspec.json.encode({kind: record}))
+        for kind, record in (
+            ("cell", {"id": "Xref", "name": "controls"}),
+            ("execution", {"id": "ex-1", "cell_id": "Xref"}),
+            ("output", {"id": "o-1", "execution_id": "ex-1", "media": media}),
+        )
+    )
 
 
 @pytest.mark.parametrize(
@@ -212,7 +236,7 @@ def widget_access(*granted: str) -> Access:
 def test_a_widget_notification_becomes_a_widget_message_with_its_cursor(
     notification: bytes,
 ) -> None:
-    relayed = relay(marimo_frame(notification), widget_access(*WIDGETS))
+    relayed = heard(notification, *WIDGETS)
 
     assert relayed is not None
     assert (relayed.event, relayed.id) == ("custom", "5327cfde-41")
@@ -224,11 +248,11 @@ def test_a_widget_notification_becomes_a_widget_message_with_its_cursor(
 
 @pytest.mark.parametrize("granted", WIDGETS)
 def test_either_widget_operation_receives_widget_messages(granted: str) -> None:
-    assert relay(marimo_frame(MODEL_UPDATE), widget_access(granted)) is not None
+    assert heard(MODEL_UPDATE, granted) is not None
 
 
 def test_a_function_result_carries_its_call_id_as_the_request_id() -> None:
-    relayed = relay(marimo_frame(WIDGET_NOTIFICATIONS[-1]), widget_access(*WIDGETS))
+    relayed = heard(WIDGET_NOTIFICATIONS[-1], *WIDGETS)
 
     assert relayed is not None
     message = msgspec.json.decode(relayed.data, type=protocol.CustomMessage)
@@ -236,7 +260,7 @@ def test_a_function_result_carries_its_call_id_as_the_request_id() -> None:
 
 
 def test_other_widget_messages_carry_no_request_id() -> None:
-    relayed = relay(marimo_frame(MODEL_UPDATE), widget_access(*WIDGETS))
+    relayed = heard(MODEL_UPDATE, *WIDGETS)
 
     assert relayed is not None
     message = msgspec.json.decode(relayed.data, type=protocol.CustomMessage)
@@ -264,7 +288,7 @@ def test_a_widget_operation_the_gateway_does_not_serve_brings_no_messages() -> N
     ids=lambda n: msgspec.json.decode(n)["op"],
 )
 def test_other_marimo_events_are_dropped_for_every_client(notification: bytes) -> None:
-    assert relay(marimo_frame(notification), widget_access(*WIDGETS)) is None
+    assert heard(notification, *WIDGETS) is None
 
 
 @pytest.mark.parametrize(

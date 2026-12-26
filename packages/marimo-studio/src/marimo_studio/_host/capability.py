@@ -11,10 +11,11 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, MutableMapping
 from dataclasses import dataclass, field
-from typing import Any, TypeAlias
+from typing import Any, Protocol, TypeAlias
 
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.operations import Operation
+from marimo_studio._protocol import protocol
 from marimo_studio._protocol.routes import Route
 
 VIRTUAL_FILES = "/@file/"
@@ -60,6 +61,31 @@ async def read_body(receive: Receive, *, limit: int) -> bytes:
             return bytes(body)
 
 
+class Shown(Protocol):
+    """The controls and widget models a caller's page shows of the notebook it
+    addresses. A handler reports each answer that shows some before it sends
+    the answer."""
+
+    def value(
+        self,
+        name: str,
+        variable_id: protocol.ItemId,
+        execution_id: protocol.ExecutionId,
+        media: protocol.Media,
+    ) -> None:
+        """A read of the value `name` answers `media`, as `execution_id` bound
+        its variable."""
+        ...
+
+    def lens(self, media: protocol.Media | None) -> None:
+        """A read of the Lens dock answers `media`, or None for no open Lens."""
+        ...
+
+    async def state(self, state: protocol.WidgetState) -> protocol.WidgetState:
+        """`state` cut to the widgets the page shows."""
+        ...
+
+
 @dataclass(frozen=True)
 class Caller:
     """The client a handler answers.
@@ -67,11 +93,12 @@ class Caller:
     `surface` names the surface that admitted the request, such as `host` or
     the view surface of `report`, so state a capability keeps for a client,
     such as a media handle, stays on that surface. `grant` is what the
-    surface's client may do.
+    surface's client may do, and `shown` the widgets its page shows.
     """
 
     surface: str
     grant: Grant
+    shown: Shown
 
 
 Handler: TypeAlias = Callable[[Caller, Scope, Receive, Send], Awaitable[None]]

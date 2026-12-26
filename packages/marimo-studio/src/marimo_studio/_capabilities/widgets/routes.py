@@ -2,7 +2,8 @@
 
 The gateway has already authorized each route's operation for the caller's
 surface. The send handler parses the `Idempotency-Key` and the strict request
-body, and both handlers answer with the channel's records.
+body, and both handlers answer with the channel's records. A read answers the
+widgets the caller's page shows.
 """
 
 from __future__ import annotations
@@ -67,11 +68,9 @@ def routes(channel: WidgetChannel) -> Mapping[Route, Handler]:
         )
         await _answer(send, 202, msgspec.json.encode(runtime))
 
-    async def read(
-        _caller: Caller, scope: Scope, _receive: Receive, send: Send
-    ) -> None:
+    async def read(caller: Caller, scope: Scope, _receive: Receive, send: Send) -> None:
         notebook_id = protocol.NotebookId(scope["path_params"]["notebook_id"])
-        state = await channel.read(notebook_id)
+        state = await caller.shown.state(await channel.read(notebook_id))
         await _answer(send, 200, msgspec.json.encode(state))
 
     return {

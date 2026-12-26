@@ -90,7 +90,10 @@ receipts.
 
 Live widget messages come from the notebook stream: the relay rewrites
 marimo's widget notifications into `studio.widget-message` custom
-events, one for one.
+events, one for one. The gateway decides
+[which widgets a page shows](gateway.md#what-a-page-shows). A handler whose
+answer shows a page widgets, such as a value or the Lens dock, reports it to
+`Caller.shown`, and the read route cuts its answer by it.
 
 ## Lens
 
@@ -110,7 +113,7 @@ the reader answers `installed: false`. The reader decides on the error's
 is `NotFound`.
 
 `Grant.for_view` in `_host/grant.py` adds `studio.lens.read` to a grant that
-holds both widget operations, since a page mounts the dock through them. The
+holds `controls`, since a page mounts the dock through widget sends. The
 operation is not a `view.toml` word. `serve` narrows grants to
 `READER_OPERATIONS` and composes no `lens` unit, and an export keeps only
 reads and `studio.widget.send`, so neither shows the dock.
@@ -147,7 +150,8 @@ through `_host`.
 | Attached hosts advertise no widget operations | `gateway/test_widgets.py`                                                                         |
 | Emulation stays off other clients' streams    | `gateway/test_frames.py`, `gateway/test_widgets_live.py`, `gateway/test_live.py`                  |
 | Views with `controls` reach the Lens dock     | `gateway/test_lens.py`                                                                            |
-| Every view reads widget state                 | `host/test_host_domain.py`, `gateway/test_widgets.py`                                             |
+| Every view reads the widgets it shows         | `host/test_host_domain.py`, `gateway/test_widgets.py`                                             |
+| A page follows the Lens it mounts             | `gateway/test_lens.py`, `gateway/test_lens_live.py`                                               |
 | A read says whether marimo-lens imports       | `gateway/test_lens.py`, `gateway/test_lens_live.py`                                               |
 | The Lens program raises no `ImportError`      | `capabilities/test_lens.py`                                                                       |
 | A live Lens read answers and stays private    | `gateway/test_lens_live.py`                                                                       |

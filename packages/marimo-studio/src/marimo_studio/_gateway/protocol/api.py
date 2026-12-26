@@ -44,11 +44,11 @@ from marimo_studio._gateway.protocol.grants import (
     operation_of,
 )
 from marimo_studio._gateway.protocol.relay import relay
+from marimo_studio._gateway.protocol.shown import Answered
 from marimo_studio._gateway.protocol.surface import Surface
 from marimo_studio._gateway.routing import WrongMethod, match, route_table
 from marimo_studio._host.capability import (
     BodyTooLarge,
-    Caller,
     Capability,
     Disconnected,
     Handler,
@@ -75,7 +75,8 @@ class Upstream:
     `offered` is the host's advertised `operations`, and `capabilities` the
     capabilities composed in front of it. `notebook`, for a view surface, is
     the host's id of the opened notebook. `own` holds the ids of Studio's own
-    attachments on this host.
+    attachments on this host, and `answered`, by surface name, the widgets that
+    answers to its clients showed.
     """
 
     host: UpstreamHost
@@ -83,6 +84,7 @@ class Upstream:
     capabilities: Sequence[Capability] = ()
     notebook: str | None = None
     own: OwnAttachments = field(default_factory=OwnAttachments, compare=False)
+    answered: dict[str, Answered] = field(default_factory=dict, compare=False)
     handlers: Mapping[Route, Handler] = field(init=False, repr=False)
     view_paths: Mapping[str, Handler] = field(init=False, repr=False)
     extended: frozenset[Operation] = field(init=False)
@@ -122,7 +124,8 @@ class Upstream:
     def surface(self, name: str, grant: Grant) -> Surface:
         """The surface `name` of a client with `grant`, limited to the opened
         notebook when there is one."""
-        return Surface(name, self.access(grant), self.notebook, self.own)
+        answered = self.answered.setdefault(name, Answered())
+        return Surface(name, self.access(grant), self.notebook, self.own, answered)
 
 
 def _permissions_after(
@@ -268,7 +271,7 @@ async def answer(
         return
     if handler is not None:
         await handler(
-            Caller(surface.name, surface.access.grant),
+            surface.caller(upstream.host, matched.parameters["notebook_id"]),
             {**scope, "path": relative, "path_params": matched.parameters},
             receive,
             send,

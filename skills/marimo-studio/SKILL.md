@@ -220,8 +220,8 @@ hidden. An empty `capabilities`
 list makes a read-only view.
 
 A page receives the output, console, and error of the cells its
-`<marimo-cell>` hosts name, the values it declares, and cell source only
-with `code`. When page code reads a cell that no host shows, list the cell in
+`<marimo-cell>` hosts name, the state of the controls it shows, the values it
+declares, and cell source only with `code`. When page code reads a cell that no host shows, list the cell in
 `view.toml` with `cells = ["summary"]`, or in the `[sources.NAME]` table of the
 added notebook that holds it. `notebook.cell(name).shown` is `false` for a cell whose results the
 page does not show. A view with `edit` or `execute` receives the whole

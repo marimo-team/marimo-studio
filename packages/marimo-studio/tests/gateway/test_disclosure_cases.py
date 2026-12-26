@@ -67,7 +67,7 @@ def _results() -> Results:
             {"id": "e", "cell_id": "c-hidden", "state": {"outcome": SKIPPED}},
             {"state": {"outcome": {**SKIPPED, "message": "", "related": []}}},
         ),
-        ("custom", {"type": "studio.widget-message", "data": {}}, {}),
+        ("custom", {"type": "studio.widget-message", "data": {}}, None),
         ("custom", {"type": "marimo.pair.agent-message", "data": SECRET}, None),
         ("marimo.configuration", {"theme": "dark"}, None),
         ("marimo.breakpoints", {"c-hidden": [1]}, None),

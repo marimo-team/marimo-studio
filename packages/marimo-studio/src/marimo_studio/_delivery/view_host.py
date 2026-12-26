@@ -6,7 +6,7 @@ each of them passes the view's grant, as the page's own requests do:
 - `ViewHost` serves the notebook's event streams alone. Each frame passes
   the rule the gateway relays the view's streams by.
 - `ViewWidgets` reads and sends widget state as the grant allows, and reads
-  the models of the widgets in what the page receives.
+  the models of the widgets the page shows.
 - `ViewValues` names a failed read's problem as the gateway names it, which
   is how a page tells one failure from another.
 
@@ -17,7 +17,6 @@ recording nor the view's renders take it for the author's.
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import (
     AsyncGenerator,
@@ -30,7 +29,6 @@ from collections.abc import (
 )
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from functools import partial
 from typing import Any
 from urllib.parse import unquote, urlencode
 
@@ -59,9 +57,11 @@ from marimo_export.values import Size
 
 from marimo_studio._host import errors, operations
 from marimo_studio._host.adapter import MEDIA_BYTES
+from marimo_studio._host.capability import Shown
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.keys import IDENTITY, new_shared_key
 from marimo_studio._host.values import NO_VALUES, Values
+from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Forward, Frame, UpstreamHost, parse_frames
 
 Decide = Callable[[Frame], Awaitable[Frame | None]]
@@ -153,11 +153,12 @@ async def view_drivers(
     page: ViewHost,
     notebook: str,
     grant: Grant,
+    shown: Shown,
     reads: Values = NO_VALUES,
 ) -> HostDrivers:
     """The drivers `client` binds for `notebook`, as far as `grant` reaches.
-    Widget state holds the models of the widgets the view shows: those in what
-    `page` receives, and in the values `reads` displays.
+    Widget state holds the models of the widgets in `shown`, which hears what
+    the values `reads` displays show.
 
     A host without widget access, such as one Studio attached to, gets a
     closed input driver, so the recorder records the page without widget
@@ -173,9 +174,12 @@ async def view_drivers(
     if not grant.allows(operations.WIDGET_READ):
         inputs = DeniedDriver(operations.WIDGET_READ)
     elif isinstance(inputs, MarimoWidgetDriver):
-        shown = partial(_shown, page, values, reads)
+
+        async def display(notebook: str) -> None:
+            await _display(page, values, reads, notebook, shown)
+
         inputs = MarimoWidgetDriver(
-            inputs.context, ViewWidgets(inputs.channel, grant, shown)
+            inputs.context, ViewWidgets(inputs.channel, grant, shown, display)
         )
     return HostDrivers(
         inputs=inputs,
@@ -185,24 +189,16 @@ async def view_drivers(
     )
 
 
-async def _shown(
-    page: ViewHost, values: ValueReader, reads: Values, notebook: str
-) -> str:
-    """The text of the outputs and displayed values a page shows, which name
-    the models of the widgets in them."""
-    variables: dict[str, Any] = {}
-    found: list[str] = []
-    for event in await page.snapshot(
-        notebook, kinds=("variable", "execution", "output", "console")
-    ):
-        if event.kind == "variable":
-            variables[event.data["variable"]["name"]] = event.data["variable"]
-        elif event.kind in {"output", "console"}:
-            record = event.data[event.kind]
-            display = record["content"] if event.kind == "console" else record
-            if display.get("media") is not None:
-                found.append(display["media"]["data"])
-    for declared in reads.declared.values():
+async def _display(
+    page: ViewHost, values: ValueReader, reads: Values, notebook: str, shown: Shown
+) -> None:
+    """Read the values that `reads` displays, and report what each one shows."""
+    variables = {
+        event.data["variable"]["name"]: event.data["variable"]
+        for event in await page.snapshot(notebook, kinds=("variable",))
+        if event.kind == "variable"
+    }
+    for name, declared in reads.declared.items():
         read = declared.read
         variable = variables.get(read.variable)
         if variable is None or "*/*" not in read.accept:
@@ -225,52 +221,52 @@ async def _shown(
         except HostError:
             # The recording holds the problem the read answers, and no widget.
             continue
-        found.append(data.decode("utf-8", errors="ignore"))
-    return "\n".join(found)
-
-
-def _referenced(models: Sequence[Any], text: str) -> tuple[Any, ...]:
-    """The `models` that `text` names by id, and those they name in turn, in
-    their order. A model's id is its only member Studio reads."""
-    left = list(models)
-    while True:
-        named = [
-            model
-            for model in left
-            if isinstance(model, dict)
-            and isinstance(model.get("model_id"), str)
-            and model["model_id"] in text
-        ]
-        if not named:
-            return tuple(model for model in models if model not in left)
-        left = [model for model in left if model not in named]
-        text += json.dumps(named)
+        shown.value(
+            name,
+            protocol.ItemId(value.variable_id),
+            protocol.ExecutionId(value.revision.execution_id),
+            protocol.Media(
+                data=data.decode("utf-8", errors="ignore"),
+                mimetype=value.content.mimetype,
+            ),
+        )
 
 
 class ViewWidgets:
     """A `WidgetChannel` over `channel` for a client with `grant`.
 
-    `shown` reads the text of what the page shows. Anyone who opens an export
-    can read it, so the state of a widget the page does not show stays out.
+    `shown` cuts the widget models to those the page shows, once `display` has
+    read the values its hosts display. Anyone who opens an export can read it,
+    so the state of a widget the page does not show stays out. The recorder
+    keeps the values of the controls the page shows and of those its plan sets.
     """
 
     def __init__(
         self,
         channel: WidgetChannel,
         grant: Grant,
-        shown: Callable[[str], Awaitable[str]],
+        shown: Shown,
+        display: Callable[[str], Awaitable[None]],
     ) -> None:
         self._channel = channel
         self._grant = grant
         self._shown = shown
+        self._display = display
 
     async def read(self, notebook_id: str) -> WidgetState:
         self._require(operations.WIDGET_READ)
         state = await self._channel.read(notebook_id)
         if not state.models:
             return state
-        text = await self._shown(notebook_id)
-        return replace(state, models=_referenced(state.models, text))
+        await self._display(notebook_id)
+        cut = await self._shown.state(
+            protocol.WidgetState(
+                runtime_id=protocol.RuntimeId(state.runtime_id),
+                values={},
+                models=state.models,
+            )
+        )
+        return replace(state, models=cut.models)
 
     async def send(
         self,

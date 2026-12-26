@@ -34,9 +34,10 @@ Then compare the operations available when you open and serve the view.
 
 `capabilities` is required in `view.toml`. Every view may open the catalog and
 notebook event streams (`events` and `notebook.events`), which never appear in
-`operations`, and read widget state (`studio.widget.read`). A view with
-`capabilities = []` still shows `<marimo-cell>` outputs read-only, with each
-control at the value the runtime holds.
+`operations`, and read the state of the controls it shows
+(`studio.widget.read`). A view with `capabilities = []` still shows
+`<marimo-cell>` outputs read-only, with each control at the value the runtime
+holds.
 
 | Capability | The page may                                              | Host protocol operations                                                             |
 | ---------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -73,16 +74,17 @@ the document order, the runtime, runs, executions, and each variable's name
 and revision. Content reaches the page only as the grant names it, on the
 stream and in the answers to the page's own requests:
 
-| Content                                                        | Reaches the page                                                                                                                         |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| A cell's output, console, `input()` prompts, and error message | When a `<marimo-cell>` host on the page names the cell, `cells` in `view.toml` lists it, or a host on the page picks its cell at runtime |
-| Cell source, and tracebacks in errors and consoles             | With `code`                                                                                                                              |
-| Variable values                                                | Through `values`, for the values the view declares. Variable records carry no preview or type                                            |
-| Scratch runs and their results                                 | Never                                                                                                                                    |
-| Custom events, such as an agent's messages                     | Never. Widget messages reach views with `controls`                                                                                       |
-| Other events marimo publishes, such as editor settings         | Never                                                                                                                                    |
-| The notebook's path, app settings, and the project's directory | Never                                                                                                                                    |
-| Why a run or the notebook's runtime failed as a whole          | Never                                                                                                                                    |
+| Content                                                        | Reaches the page                                                                                                                             |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| A cell's output, console, `input()` prompts, and error message | When a `<marimo-cell>` host on the page names the cell, `cells` in `view.toml` lists it, or a host on the page picks its cell at runtime     |
+| Cell source, and tracebacks in errors and consoles             | With `code`                                                                                                                                  |
+| Variable values                                                | Through `values`, for the values the view declares. Variable records carry no preview or type                                                |
+| Scratch runs and their results                                 | Never                                                                                                                                        |
+| A control's value, its widget model, and messages to it        | When the page shows the control in the output of a cell, in a value it displays, or in the Lens dock. The models a widget holds come with it |
+| Custom events, such as an agent's messages                     | Never                                                                                                                                        |
+| Other events marimo publishes, such as editor settings         | Never                                                                                                                                        |
+| The notebook's path, app settings, and the project's directory | Never                                                                                                                                        |
+| Why a run or the notebook's runtime failed as a whole          | Never                                                                                                                                        |
 
 List the cells your scripts read in `cells` when no `<marimo-cell>` shows
 them. For example, a page that draws its own chart from the output of
@@ -106,10 +108,9 @@ page receives the notebook stream as marimo sends it. `marimo-studio serve`
 withholds both, so its readers get the table above.
 
 A page still sees the notebook's cell names, variable names, which cells
-each cell depends on, every control's value and widget model with
-`controls`, the marimo version, and the kind and name of other clients
-attached to the notebook. Keep a notebook whose names alone are private out
-of the pages you publish.
+each cell depends on, the marimo version, and the kind and name of other
+clients attached to the notebook. Keep a notebook whose names alone are
+private out of the pages you publish.
 
 When a cell the page shows fails, the page shows the exception's name and
 message, and its traceback only with `code`. The author reads the full

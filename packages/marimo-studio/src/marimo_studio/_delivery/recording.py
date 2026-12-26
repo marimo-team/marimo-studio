@@ -54,6 +54,7 @@ from marimo_export.recording import Extension, Recording, RecordingError
 
 from marimo_studio._artifacts.records import ViewArtifact, view_values
 from marimo_studio._delivery.view_host import Rule, ViewHost, view_drivers
+from marimo_studio._host.capability import Shown
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.values import Values
 from marimo_studio._protocol import protocol
@@ -120,16 +121,17 @@ class Recorded:
 @dataclass(frozen=True)
 class Source:
     """The notebook a recording reads: `notebook` on `host`, with `client` for
-    what the host's event streams do not carry. `grant` and `rule` are the
-    view's, as the gateway applies them to a reader's page, and `rendering` reads what
-    the view's renders read. For a notebook that was already running, `fresh`
-    says how to record a fresh run in its place."""
+    what the host's event streams do not carry. `grant`, `rule`, and `shown`
+    are the view's, as the gateway applies them to a reader's page, and
+    `rendering` reads what the view's renders read. For a notebook that was
+    already running, `fresh` says how to record a fresh run in its place."""
 
     host: UpstreamHost
     client: HostClient
     notebook: protocol.NotebookId
     grant: Grant
     rule: Rule
+    shown: Shown
     rendering: RenderSource | None
     fresh: str = ""
 
@@ -261,7 +263,12 @@ async def record_source(
                 reads=specs,
                 rules=reads.rules,
                 drivers=await view_drivers(
-                    source.client, host, source.notebook, source.grant, reads
+                    source.client,
+                    host,
+                    source.notebook,
+                    source.grant,
+                    source.shown,
+                    reads,
                 ),
                 outputs=outputs,
                 limits=plan.limits,

@@ -64,7 +64,6 @@ from marimo_studio._host.capability import (
     PUBLIC_FILES,
     VIRTUAL_FILES,
     BodyTooLarge,
-    Caller,
     Disconnected,
     Receive,
     Scope,
@@ -420,9 +419,9 @@ class ViewOrigin:
                             surface = upstream.surface(
                                 f"view:{segment}", self._grant(served, source)
                             )
-                            caller = Caller(surface.name, surface.access.grant)
+                            assert upstream.notebook is not None
                             await handler(
-                                caller,
+                                surface.caller(upstream.host, upstream.notebook),
                                 {
                                     **scope,
                                     "path": below,
