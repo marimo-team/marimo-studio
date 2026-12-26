@@ -280,7 +280,7 @@ Rooms in use today: {{< marimo value="summary.rooms" >}}.
 
 Put a `cell` or `output` shortcode alone on its line with a blank line before
 and after it, so the element renders at full width outside a paragraph. Studio
-reports `projection-host-inline` for one inside running text. A `value`
+reports `projection-element-inline` for one inside running text. A `value`
 shortcode belongs inside a sentence.
 
 An `output` shortcode takes the same

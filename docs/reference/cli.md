@@ -220,7 +220,7 @@ With `--json`, `ok` is then `false` and `failures` lists the cells:
 stderr carries one `progress` event per step (see
 [Progress events](errors-and-json.md#progress-events)).
 
-**Errors:** `view-not-found`, `view-project-error`, `prepared-states-invalid`,
+**Errors:** `view-not-found`, `view-project-error`, `recorded-states-invalid`,
 `export-error`, `browser-configuration-too-large`, `no-host-record`,
 `host-startup-error`.
 

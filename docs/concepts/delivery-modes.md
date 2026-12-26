@@ -10,12 +10,12 @@ If you can list the settings they’ll want to try, you can record the data
 for each combination and publish static files. For new calculations, run
 Python on your server or in each reader’s browser.
 
-| Command                          | Where Python runs                              | What readers get                                                         |
-| -------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------ |
-| `open`, or Studio inside marimo  | On your machine                                | Nothing. Only you see it                                                 |
-| [`serve`](../guide/serve.md)     | On your server, in a private copy for each one | Live controls, behind a password                                         |
-| [`export`](../guide/export.md)   | While you export                               | Static files with the [settings you record](../guide/recorded-states.md) |
-| `export` with `host = "browser"` | In each reader's browser                       | Static files that hold your notebook and run it                          |
+| Command                             | Where Python runs                              | What readers get                                                         |
+| ----------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------ |
+| `open`, or Studio inside marimo     | On your machine                                | Nothing. Only you see it                                                 |
+| [`serve`](../guide/serve.md)        | On your server, in a private copy for each one | Live controls, behind a password                                         |
+| [`export`](../guide/export.md)      | While you export                               | Static files with the [settings you record](../guide/recorded-states.md) |
+| `export` with `runtime = "browser"` | In each reader's browser                       | Static files that hold your notebook and run it                          |
 
 ## Choose a mode
 

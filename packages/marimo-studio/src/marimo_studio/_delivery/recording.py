@@ -488,7 +488,7 @@ def _warnings(
         for cell in failures.get(_key(entry.inputs), ()):
             if cell.label not in opening:
                 yield ExportWarning(
-                    "prepared-state-failed",
+                    "recorded-state-failed",
                     f"{cell.label} fails in the state {_label(entry.inputs)}, and "
                     "the export shows its error there",
                 )
@@ -498,7 +498,7 @@ def _warnings(
         if skipped:
             count, examples = skipped
             yield ExportWarning(
-                "prepared-states-skip-control-values",
+                "recorded-states-skip-control-values",
                 f"{name} can take {count} value{'s' if count != 1 else ''} no "
                 f"state records, such as {', '.join(examples)}. The page keeps "
                 "its previous results when a reader picks one",

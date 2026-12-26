@@ -256,8 +256,8 @@ describe("<marimo-output value>", () => {
     const failed = next(second, "marimo-output-error");
     await opened();
 
-    expect((await failed).detail).toMatchObject({ code: "duplicate-output-host" });
-    expect(second.getAttribute("data-marimo-diagnostic-code")).toBe("duplicate-output-host");
+    expect((await failed).detail).toMatchObject({ code: "duplicate-output-element" });
+    expect(second.getAttribute("data-marimo-diagnostic-code")).toBe("duplicate-output-element");
   });
 
   test("a second host that lists other media types shows the accept conflict", async () => {
@@ -280,7 +280,7 @@ describe("<marimo-output value>", () => {
     const element = mount({ render: "main.typ", value: "chart" });
 
     await reaches(element, "error");
-    expect(element.getAttribute("data-marimo-diagnostic-code")).toBe("render-host-invalid");
+    expect(element.getAttribute("data-marimo-diagnostic-code")).toBe("render-element-invalid");
   });
 });
 

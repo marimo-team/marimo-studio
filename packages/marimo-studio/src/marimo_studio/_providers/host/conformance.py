@@ -238,7 +238,7 @@ def _stray_plans(
     names = " or ".join(map(str, plans))
     return tuple(
         ProjectDiagnostic(
-            "prepared-states-invalid",
+            "recorded-states-invalid",
             "error",
             f"{path} plans the states of no notebook this view reads",
             f"Rename it to {names}, or remove it.",

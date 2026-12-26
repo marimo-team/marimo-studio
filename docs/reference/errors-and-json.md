@@ -143,7 +143,7 @@ with that status and emits `notebook-environment-error`.
 | `export-error`                    | 3    | Export failed (`details.code` refines the cause in [Export codes](#export-codes))                                                              |
 | `browser-configuration-too-large` | 3    | Browser export configuration exceeds 16 MiB                                                                                                    |
 | `artifact-integrity-failed`       | 3    | Published files do not match their recorded digests                                                                                            |
-| `prepared-states-invalid`         | 3    | `states.yaml` is invalid or uses view-owned keys                                                                                               |
+| `recorded-states-invalid`         | 3    | `states.yaml` is invalid or uses view-owned keys                                                                                               |
 | `protocol-error`                  | 6    | Record from marimo or a provider violates its contract                                                                                         |
 | `dependency-error`                | 7    | Notebook environment could not be built                                                                                                        |
 | `usage-error`                     | 2    | Invalid CLI arguments or options                                                                                                               |
@@ -219,15 +219,15 @@ error diagnostic.
 | `build-diagnostics-truncated`                                                                   | Warning: build kept the first 512 diagnostics                                                      |
 | `projection-site-reserved`                                                                      | Authored source sets reserved `data-marimo-studio-site`                                            |
 | `projection-kind-conflict`                                                                      | Single element declares two element kinds                                                          |
-| `projection-host-nested`                                                                        | Element nested inside another element                                                              |
+| `projection-element-nested`                                                                     | Element nested inside another element                                                              |
 | `projection-render-invalid`                                                                     | Render element sets `value`, `accept`, or `data-marimo-allow`, or invalid path                     |
 | `projection-target-missing`                                                                     | Element omits or blanks its target attribute                                                       |
 | `projection-wildcard-invalid`                                                                   | `data-marimo-allow` is not `*`, or a source and `*` such as `lab:*`                                |
 | `source-required`, `unknown-source`                                                             | Element or render names no notebook of a view that reads several, or one the view does not declare |
 | `projection-accept-invalid`, `output-accept-conflict`                                           | Invalid `accept` list, or conflicting lists on one output target                                   |
 | `projection-site-missing`                                                                       | Warning: site declared during inspection is missing from built HTML                                |
-| `projection-host-inline`                                                                        | Quarto `cell` or `output` shortcode placed inside a paragraph                                      |
-| `prepared-states-invalid`                                                                       | `states.yaml` is invalid or sets view-owned keys                                                   |
+| `projection-element-inline`                                                                     | Quarto `cell` or `output` shortcode placed inside a paragraph                                      |
+| `recorded-states-invalid`                                                                       | `states.yaml` is invalid or sets view-owned keys                                                   |
 | `view-values-invalid`                                                                           | `view.toml` declares invalid values, transforms, or rules                                          |
 | `value-undeclared`                                                                              | Element or render names a value neither declared nor a valid selector                              |
 | `value-not-acceptable`                                                                          | Element or render accept list shares no entry with a declared value's `accept`                     |
@@ -273,8 +273,8 @@ marimo-export's recorder emits `unsupported-operation` through `read-failed`
 plus host error codes such as `conflict` when the notebook changes during
 recording.
 
-Export warnings appear in `warnings` and on stderr: `prepared-state-failed`,
-`prepared-states-skip-control-values`, `value-missing` (unbound variable),
+Export warnings appear in `warnings` and on stderr: `recorded-state-failed`,
+`recorded-states-skip-control-values`, `value-missing` (unbound variable),
 `value-unavailable` (`404`, `406`, or `413` state read problem), and
 `render-results-unavailable` (a document that reads a notebook which runs in the
 page).

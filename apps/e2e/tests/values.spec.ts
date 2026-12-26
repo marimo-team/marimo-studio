@@ -220,7 +220,7 @@ test("a second host for the same output shows the duplicate error", async ({ stu
   await expect(page.locator("#second")).toHaveAttribute("data-state", "error");
   await expect(page.locator("#second")).toHaveAttribute(
     "data-marimo-diagnostic-code",
-    "duplicate-output-host",
+    "duplicate-output-element",
   );
   await expect(page.locator("#chart")).toHaveAttribute("data-state", "ready");
   await page.close();

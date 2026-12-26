@@ -105,7 +105,7 @@ def built_host_site(
         )
     if nested:
         return problem(
-            "projection-host-nested",
+            "projection-element-nested",
             "An element cannot contain another element.",
             "Close the element before this one with its end tag, such as "
             "</marimo-cell>, or place them beside each other.",

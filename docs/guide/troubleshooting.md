@@ -122,7 +122,7 @@ as in `<marimo-cell name="chart"</marimo-cell>`, so the browser reads the next
 tag as part of it. Add `>` at the end of the start tag on the line the
 diagnostic names.
 
-**`An element cannot contain another element`** (`projection-host-nested`). An element
+**`An element cannot contain another element`** (`projection-element-nested`). An element
 such as `<marimo-cell>` lacks its end tag, so the elements after it sit inside
 it. Close each element with its end tag, such as `</marimo-cell>`, before the next
 one starts.
@@ -139,7 +139,7 @@ in `view.toml` lists. Add the type the message names. `<marimo-output>` without
 Release it with `marimo-studio view release` using its token or wait for it to
 expire.
 
-**`prepared-states-invalid`.** `states.yaml` does not match the recording plan
+**`recorded-states-invalid`.** `states.yaml` does not match the recording plan
 schema. Check every allowed field in
 [Configuration](../reference/configuration.md#states-yaml).
 
@@ -174,7 +174,7 @@ folder has been edited.
 **An exported control is disabled or the view stops updating.** Controls
 omitted from `states.yaml` stay disabled. If you move a slider to an unrecorded step,
 the page keeps showing the last recorded data. Look for
-`prepared-states-skip-control-values`, then [add the missing settings](recorded-states.md)
+`recorded-states-skip-control-values`, then [add the missing settings](recorded-states.md)
 and export again.
 
 **`render-results-unavailable`.** Typst and LaTeX renders require server-side

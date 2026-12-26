@@ -263,14 +263,14 @@ static output.
 the value each control takes.
 
 Studio rejects `states.yaml` keys owned elsewhere in a view project (`ordinary`,
-`reads`, `outputs`, `rules`, `include_code`) with `prepared-states-invalid` at that key's line.
+`reads`, `outputs`, `rules`, `include_code`) with `recorded-states-invalid` at that key's line.
 A recording holds cell source when `capabilities` lists `code`. Declare value rules in `view.toml` under `rules = ["rules.py"]` so live pages
 and exports share them.
 
 Studio checks the plan’s structure at build time and validates the settings
 against the controls in the running kernel at export time. A `states.NAME.yaml`
 for a notebook the view does not read fails the build with
-`prepared-states-invalid`.
+`recorded-states-invalid`.
 
 ## Environment variables
 

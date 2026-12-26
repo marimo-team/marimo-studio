@@ -152,7 +152,7 @@ alike. `record_source` records cell source when the view's grant holds `code`
 and the outputs of the cells `Grant.cells` names. The
 refusal comes before the plan resolves anything, so a plan that names rules
 fails at that key's line whatever the rules list holds. Every build loads
-the plan and fails with `prepared-states-invalid` when it cannot.
+the plan and fails with `recorded-states-invalid` when it cannot.
 
 For each state, marimo-export's recorder sets the controls through
 `ViewWidgets`, waits until the notebook settled, and records the notebook

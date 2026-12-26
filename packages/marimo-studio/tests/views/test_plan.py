@@ -51,7 +51,7 @@ def test_a_plan_studio_cannot_follow_fails_the_build(tmp_path: Path, text: str) 
     with pytest.raises(PlanError) as raised:
         load_plan(tmp_path)
 
-    assert raised.value.diagnostic.code == "prepared-states-invalid"
+    assert raised.value.diagnostic.code == "recorded-states-invalid"
     assert str(tmp_path) not in raised.value.diagnostic.message
 
 
@@ -75,7 +75,7 @@ def test_a_plan_that_names_rules_points_to_the_view_s_rules(
         load_plan(tmp_path)
 
     diagnostic = raised.value.diagnostic
-    assert diagnostic.code == "prepared-states-invalid"
+    assert diagnostic.code == "recorded-states-invalid"
     assert diagnostic.message == (
         "a view's plan names no rules: list them in view.toml as "
         'rules = ["rules.py"], which the page\'s reads and its recording share'

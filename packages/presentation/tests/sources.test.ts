@@ -267,7 +267,7 @@ test("a page's only notebook is its own under either name", async () => {
     expect([notebook.name, notebook.cell("summary")?.name]).toEqual(["lab", "summary"]);
     expect(await notebook.value("lab:heads")).toEqual(await notebook.value("heads"));
     await vi.waitFor(() =>
-      expect(readiness.diagnostics()).toMatchObject([{ code: "duplicate-output-host" }]),
+      expect(readiness.diagnostics()).toMatchObject([{ code: "duplicate-output-element" }]),
     );
     expect(shown()[0]).toBe("7");
   } finally {

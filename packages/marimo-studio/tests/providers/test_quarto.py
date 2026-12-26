@@ -189,7 +189,7 @@ def test_marimo_shortcodes_are_projection_sites(tmp_path: Path) -> None:
     assert [
         (item.code, item.source and item.source.line) for item in inspection.diagnostics
     ] == [
-        ("projection-host-inline", 16),
+        ("projection-element-inline", 16),
         ("projection-kind-conflict", 18),
         ("projection-site-reserved", 20),
     ]

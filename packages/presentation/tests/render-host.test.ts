@@ -220,12 +220,12 @@ describe("<marimo-output render>", () => {
     ]);
   });
 
-  test("a render source outside the project is render-host-invalid", async () => {
+  test("a render source outside the project is render-element-invalid", async () => {
     document.body.innerHTML = `<marimo-output render="../main.typ"></marimo-output>`;
     const element = document.querySelector("marimo-output")!;
     await reaches(element, "error");
 
-    expect(element.getAttribute("data-marimo-diagnostic-code")).toBe("render-host-invalid");
+    expect(element.getAttribute("data-marimo-diagnostic-code")).toBe("render-element-invalid");
   });
 
   test("a host that leaves the page stops following the records", async () => {
@@ -262,7 +262,7 @@ describe("<marimo-output render>", () => {
     ]);
   });
 
-  test("a page that cannot load its render host reports render-host-unavailable", async () => {
+  test("a page that cannot load its render host reports render-element-unavailable", async () => {
     vi.doMock("../src/renders/Host.ts", () => {
       throw new Error("The render host's chunk could not be loaded.");
     });
@@ -281,10 +281,10 @@ describe("<marimo-output render>", () => {
     const error = next(element, "marimo-output-error");
     await reaches(element, "error");
 
-    expect(element.getAttribute("data-marimo-diagnostic-code")).toBe("render-host-unavailable");
+    expect(element.getAttribute("data-marimo-diagnostic-code")).toBe("render-element-unavailable");
     expect((await error).detail).toMatchObject({
       render: "main.typ",
-      code: "render-host-unavailable",
+      code: "render-element-unavailable",
       hint: "Reload the page.",
     });
     vi.doUnmock("../src/renders/Host.ts");

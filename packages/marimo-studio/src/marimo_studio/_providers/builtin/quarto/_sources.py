@@ -330,7 +330,7 @@ def _shortcode_sites(
             and not _standalone(text, match)
         ):
             result = ProjectDiagnostic(
-                "projection-host-inline",
+                "projection-element-inline",
                 "error",
                 f"A marimo {kind} shortcode must be a paragraph of its own.",
                 "Put the shortcode on its own line with a blank line before and "

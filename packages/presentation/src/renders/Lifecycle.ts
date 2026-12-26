@@ -269,7 +269,7 @@ export function transition(state: State, message: Message): Step {
 /** The diagnostic of a source that names no project file. */
 export const invalid = (source: string): Diagnostic =>
   problem(
-    "render-host-invalid",
+    "render-element-invalid",
     `<marimo-output render="${source}"> names no project file.`,
     'Name the file the view renders, such as render="main.typ".',
   );

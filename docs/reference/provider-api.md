@@ -1329,7 +1329,7 @@ valid `<marimo-output render="...">` element. An element that breaks a rule retu
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `projection-site-reserved`    | Any element that sets `data-marimo-studio-site`                                                                |
 | `projection-kind-conflict`    | One element that declares two kinds, such as `<marimo-cell mo-value="...">`                                    |
-| `projection-host-nested`      | An element inside another element                                                                              |
+| `projection-element-nested`   | An element inside another element                                                                              |
 | `projection-render-invalid`   | A render element that also sets `value`, `accept`, or `data-marimo-allow`, or names a path outside the project |
 | `projection-target-missing`   | An element whose `name`, `value`, or `mo-value` is absent or blank                                             |
 | `projection-target-invalid`   | A cell name or selector that does not parse                                                                    |

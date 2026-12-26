@@ -7,7 +7,7 @@
  * `accept`, such as `accept="image/svg+xml image/png"`, it renders the first
  * listed image type the value has. The element reads `accept` once, when it
  * first connects. A page mounts each output target once: a second element for
- * it shows `duplicate-output-host`, or `output-accept-conflict` when it lists
+ * it shows `duplicate-output-element`, or `output-accept-conflict` when it lists
  * other media types. `<marimo-output render="main.typ">` is a render element,
  * which `renders/Host.ts` runs, and `element.marimoRender` holds its files. A
  * value element renders into its own light DOM:
@@ -214,7 +214,7 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
         this.#active = true;
         return this.#observe(
           fail(
-            "render-host-invalid",
+            "render-element-invalid",
             "One <marimo-output> shows a render or a value, not both.",
             'Show a render with render="main.typ", or a value with value="chart".',
           ),
@@ -263,7 +263,7 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
               }
               return sameTypes(own, owner === undefined ? undefined : accepted.get(owner))
                 ? fail(
-                    "duplicate-output-host",
+                    "duplicate-output-element",
                     `Another <marimo-output> on this page already shows ${this.#selector}.`,
                     "Show each output in one element.",
                   )
@@ -317,7 +317,7 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
     /** Report that the render element's module failed to load, as after a redeploy. */
     #unloaded(source: string, cause: unknown): void {
       const failure = {
-        code: "render-host-unavailable",
+        code: "render-element-unavailable",
         message: `The page could not load its viewer for rendered files: ${cause instanceof Error ? cause.message : String(cause)}`,
         hint: "Reload the page.",
       };

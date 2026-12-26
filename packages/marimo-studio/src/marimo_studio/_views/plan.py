@@ -39,7 +39,7 @@ from marimo_studio.view_providers import ProjectDiagnostic, SourceLocation
 class PlanError(ViewProjectError):
     """`states.yaml` is not a recording plan a view's export can follow."""
 
-    code = "prepared-states-invalid"
+    code = "recorded-states-invalid"
 
     def __init__(self, message: str, line: int = 1, *, path: Path) -> None:
         self.location = SourceLocation(PurePosixPath(path.name), line, 1)
