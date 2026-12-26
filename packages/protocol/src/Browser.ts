@@ -1,7 +1,7 @@
 /**
  * The configuration a `browser` host runs a view's notebook from.
  *
- * A view whose notebook sets `host = "browser"` runs that notebook in the
+ * A view whose notebook sets `runtime = "browser"` runs that notebook in the
  * reader's browser, in [Pyodide](https://pyodide.org/), the CPython
  * interpreter compiled to WebAssembly. The entry document names its
  * `Configuration` in `Entry.SOURCES`. The page starts a worker that loads

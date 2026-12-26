@@ -35,7 +35,7 @@ serving.
 - `marimo-studio export` records a view from a private notebook run, or
   from a running notebook with `--attach`, under the view's grant into static
   files, or emits a Pyodide browser-host bundle when the notebook sets
-  `host = "browser"`.
+  `runtime = "browser"`.
 
 Studio reaches marimo through
 [marimo-export](https://github.com/marimo-team/marimo-export)'s host client

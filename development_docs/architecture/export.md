@@ -5,7 +5,7 @@ files, and without `VIEW` every view of the workspace, each in a folder of its
 name. With the default `server` host the folder of a view is a
 [marimo-export recording](https://github.com/marimo-team/marimo-export/tree/main/protocols/recording)
 with the view's page beside it, and the page loads `packages/hosts/src/Snapshot.ts`
-to answer its Studio API from the recorded states. With `host = "browser"` in
+to answer its Studio API from the recorded states. With `runtime = "browser"` in
 the workspace configuration the folder runs the notebook in the reader's
 browser instead, as [Browser host](browser-host.md) describes.
 
@@ -86,7 +86,7 @@ under `serve` all hold what that grant shows.
 A view keeps what it holds of its default notebook at its root and of a named
 one below `sources/NAME/`, where a served view answers for them. Each has a
 recording of its own, or runs in a worker of its own when the workspace's
-`host` is `browser` and the notebook has a file. A named notebook without a file
+`runtime` is `browser` and the notebook has a file. A named notebook without a file
 is recorded beside them.
 
 ## Export host

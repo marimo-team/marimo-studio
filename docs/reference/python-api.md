@@ -19,7 +19,7 @@ from marimo_studio.authoring import open_workspace
 async def main() -> None:
     workspace = open_workspace("analysis.py")
     overview = await workspace.status()
-    print(overview.default_view, overview.hosts)
+    print(overview.default_view, overview.runtime)
 
     view = workspace.view("dashboard")
     build = await view.build()
@@ -133,7 +133,7 @@ Every result record implements `to_dict()` for JSON serialization.
 
 | Record            | Fields                                                                                                                                                                                                                            |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `StudioOverview`  | `path`, `notebook`, `state`, `generation`, `config_path`, `config_source`, `title`, `sources`, `view_root`, `state_root`, `default_view`, `default_host`, `views`, `launch_requirements`                                          |
+| `StudioOverview`  | `path`, `notebook`, `state`, `generation`, `config_path`, `config_source`, `title`, `sources`, `view_root`, `state_root`, `default_view`, `runtime`, `views`, `launch_requirements`                                               |
 | `Starter`         | `id`, `title`, `summary`, `provider`, `documents`, `availability`, `format`, `icon`, `preview`, `homepage`, `requirement`, `settings`                                                                                             |
 | `ViewInspection`  | `view`, `provider`, `documents`, `diagnostics`, `freshness`, `build`, `root`, `generation`, `catalog_generation`, `project_revision`, `published_project_revision`, `latest_build`, `files`, `files_complete`, `publication_hold` |
 | `ViewDocument`    | `path`, `language`, `access`, `content`, `revision`                                                                                                                                                                               |

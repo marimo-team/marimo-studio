@@ -1,6 +1,6 @@
 """The configuration a `browser` host runs a view's notebook from.
 
-A notebook whose `[tool.marimo-studio]` sets `host = "browser"` runs in the
+A notebook whose `[tool.marimo-studio]` sets `runtime = "browser"` runs in the
 reader's browser, in Pyodide. Its page loads `BrowserConfiguration`, which
 names the Pyodide distribution, the marimo wheel the page's worker installs,
 the notebook's source, and the view's grant. The browser build writes the

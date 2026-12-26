@@ -12,7 +12,7 @@ import type { BrowserContext } from "@playwright/test";
  * - `sessionViews` runs `marimo-studio open` with marimo and
  *   redeems a view link in a browser context its tests share.
  * - `snapshotViews` exports each view with `marimo-studio export`.
- * - `browserViews` sets `host = "browser"` on a second copy and exports each
+ * - `browserViews` sets `runtime = "browser"` on a second copy and exports each
  *   view.
  *
  * A static file server per worker serves both export folders.
@@ -225,7 +225,7 @@ export const test = base.extend<
       if (!source.includes(TABLE)) {
         throw new Error(`${notebook} has no ${TABLE}`);
       }
-      await writeFile(notebook, source.replace(TABLE, `${TABLE}\n# host = "browser"`));
+      await writeFile(notebook, source.replace(TABLE, `${TABLE}\n# runtime = "browser"`));
       const { server, origin } = await exportAll(starters, notebook, join(root, "site"), []);
       try {
         await use({ url: (provider) => `${origin}/${provider}/` });

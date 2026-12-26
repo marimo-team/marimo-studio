@@ -51,7 +51,7 @@ These rules follow from the data:
   one on each name.
 - `states.yaml` beside `view.toml` plans the default notebook's recording, and
   `states.NAME.yaml` the recording of a named one.
-- `host = "browser"` runs each source that has a file in a worker of its own.
+- `runtime = "browser"` runs each source that has a file in a worker of its own.
 - A page reaches the default notebook at the view's root, and another below
   `sources/NAME/`.
 
@@ -86,9 +86,9 @@ follows the notebook path, so a notebook restored to another path builds its
 views again.
 
 The configuration (`_workspace/config.py`) accepts `default`, `title`,
-`views`, `host`, `hosts`, `state_dir`, `view_root`, `attach`, `delivery`, and
+`views`, `runtime`, `hosts`, `state_dir`, `view_root`, `attach`, `delivery`, and
 `sources`, with `provider_dependencies` in script metadata and `notebook` in
-`pyproject.toml` and `studio.toml`. `host` is `server` or `browser` and defaults to
+`pyproject.toml` and `studio.toml`. `runtime` is `server` or `browser` and defaults to
 `server`. `hosts` gives servers an address, and `attach` names a notebook on one
 ([Upstream host](upstream-host.md#hosts-a-workspace-names)).
 

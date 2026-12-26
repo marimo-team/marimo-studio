@@ -399,13 +399,13 @@ def test_view_create_dry_run_reports_each_script_header_change(
     )
 
 
-def test_a_notebook_that_sets_only_its_host_gets_its_first_view(
+def test_a_notebook_that_sets_only_its_runtime_gets_its_first_view(
     notebook_path: Path,
 ) -> None:
     source = notebook_path.read_text(encoding="utf-8")
     notebook_path.write_text(
         '# /// script\n# dependencies = ["marimo"]\n#\n'
-        '# [tool.marimo-studio]\n# host = "browser"\n# ///\n' + source,
+        '# [tool.marimo-studio]\n# runtime = "browser"\n# ///\n' + source,
         encoding="utf-8",
     )
     runner = CliRunner()
@@ -420,5 +420,5 @@ def test_a_notebook_that_sets_only_its_host_gets_its_first_view(
         before.output + created.output + after.output
     )
     studio = load_studio(notebook_path)
-    assert (studio.default_view, studio.default_host) == ("dash", "browser")
+    assert (studio.default_view, studio.runtime) == ("dash", "browser")
     assert json.loads(after.stdout)["default_view"] == "dash"

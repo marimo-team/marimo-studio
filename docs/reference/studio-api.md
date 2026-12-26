@@ -221,7 +221,7 @@ shows of a recorded notebook, which renders read beside the running ones.
 
 ## Exported view recordings
 
-With the default `host = "server"`, `export` writes a
+With the default `runtime = "server"`, `export` writes a
 [marimo-export recording](https://github.com/marimo-team/marimo-export/tree/main/protocols/recording):
 `recording.json`, one document per recorded state, and media files addressed by
 their SHA-256 digest. Studio adds the manifest extension

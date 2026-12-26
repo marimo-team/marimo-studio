@@ -178,7 +178,7 @@ the page keeps showing the last recorded data. Look for
 and export again.
 
 **`render-results-unavailable`.** Typst and LaTeX renders require server-side
-results and cannot run under `host = "browser"`. Use `host = "server"` for these
+results and cannot run under `runtime = "browser"`. Use `runtime = "server"` for these
 views.
 
 ## Readers cannot reach a served view

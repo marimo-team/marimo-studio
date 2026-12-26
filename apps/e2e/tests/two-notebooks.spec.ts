@@ -163,7 +163,7 @@ test("an export runs both notebooks in the page", async ({ page, workspace }) =>
   const notebook = await readFile(workspace.project, "utf8");
   await writeFile(
     workspace.project,
-    notebook.replace("# default =", '# host = "browser"\n# default ='),
+    notebook.replace("# default =", '# runtime = "browser"\n# default ='),
   );
   const output = join(workspace.root, "web");
   const result = await studio(

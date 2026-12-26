@@ -36,13 +36,13 @@ const total = notebookValue("total");
 The generator yields the current value and each new one, including Arrow tables,
 and stops following when Observable invalidates it. An error stops the generator
 and appears in dependent cells. Reload the view after correcting the error. The
-host lets Studio inspect and authorize the selector. Keep it independent of
+element lets Studio inspect and authorize the selector. Keep it independent of
 cells that consume its value.
 
 Use literal targets or conditional expressions with literal branches for
 recorded exports. Unbounded interpolated selectors require
-`data-marimo-allow="*"` and the server or browser host. Observable can recreate
-these elements as its inputs change. Put projections in HTML cells rather than
+`data-marimo-allow="*"` and a notebook that runs. Observable can recreate these
+elements as its inputs change. Put projections in HTML cells rather than
 constructing them in JavaScript strings or Markdown. Studio authorizes each
 authored element and owns its native output subtree.
 

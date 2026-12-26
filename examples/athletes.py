@@ -7,7 +7,7 @@
 #
 # [tool.marimo-studio]
 # default = "overview"
-# host = "server"
+# runtime = "server"
 # ///
 
 import marimo

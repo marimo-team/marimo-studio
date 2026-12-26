@@ -118,7 +118,7 @@ Studio where its controls are set, so each shows the value its cell gave it.
 
 ## The notebook in the browser
 
-To run Python inside each reader's browser, set `host = "browser"` in the
+To run Python inside each reader's browser, set `runtime = "browser"` in the
 notebook's script header:
 
 ```python
@@ -126,7 +126,7 @@ notebook's script header:
 # dependencies = ["polars"]
 #
 # [tool.marimo-studio]
-# host = "browser"
+# runtime = "browser"
 # ///
 ```
 

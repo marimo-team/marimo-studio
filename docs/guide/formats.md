@@ -204,11 +204,11 @@ See the **Journal paper** view of
 
 ## When PDFs render
 
-| Mode                               | What Typst and LaTeX views show           |
-| ---------------------------------- | ----------------------------------------- |
-| `marimo-studio open` and `serve`   | A PDF that updates when its inputs change |
-| `marimo-studio export`             | One PDF for each recorded state           |
-| A notebook with `host = "browser"` | A `render-results-unavailable` error      |
+| Mode                                  | What Typst and LaTeX views show           |
+| ------------------------------------- | ----------------------------------------- |
+| `marimo-studio open` and `serve`      | A PDF that updates when its inputs change |
+| `marimo-studio export`                | One PDF for each recorded state           |
+| A notebook with `runtime = "browser"` | A `render-results-unavailable` error      |
 
 To make a PDF in the reader's browser, draw it from `mo-value` data with a
 JavaScript library, as the **Field report** view of

@@ -17,7 +17,7 @@ seconds) bound the reader processes.
 ## Composition
 
 `compose_readers` in `_composition.py` refuses a wildcard address without
-`--proxy` and a notebook whose host is `browser`, builds each view for
+`--proxy` and a notebook whose runtime is `browser`, builds each view for
 production unless its publication is current, then assembles
 `RuntimePool` and `ServingGateway`. Reader hosts get a private
 `XDG_STATE_HOME`, so their host records stay out of the user's. Serving

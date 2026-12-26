@@ -319,7 +319,7 @@ async def test_a_notebook_whose_views_run_in_the_browser_runs_no_cells(
 
     def in_browser(config: MutableMapping[str, object]) -> None:
         config["default"] = "overview"
-        config["host"] = "browser"
+        config["runtime"] = "browser"
 
     update_notebook_config(notebook, in_browser)
     async with (

@@ -81,48 +81,48 @@ Then look at each page. Helpers that 0.4 put in a view, such as
 
 ## Old and new names {#names}
 
-| 0.4                                                                      | Now                                                                    |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
-| **Configuration**                                                        |                                                                        |
-| `runtime = "server"`                                                     | Delete it, or `host = "server"`                                        |
-| `runtime = "wasm"`                                                       | `host = "browser"`                                                     |
-| `runtimes`                                                               | Delete it                                                              |
-| `preserve_session`                                                       | Delete it                                                              |
-| `show_cell_logs`                                                         | Delete it. `<marimo-cell>` always shows what its cell prints           |
-| `[tool.marimo-studio.cells]`                                             | The cell's name in the notebook                                        |
-| `marimo-studio[lens]`                                                    | `marimo-lens`                                                          |
-| `MARIMO_STUDIO_EDIT_ROOT`                                                | Delete it. marimo's editor is at `/`, with Studio in its sidebar       |
-| `MARIMO_STUDIO_ALLOWED_EMBED_ORIGINS`                                    | Delete it. See [Use Studio behind a proxy](../guide/hosted-editors.md) |
-| `MARIMO_STUDIO_TRUSTED_SERVER_RUNTIME`                                   | Delete it                                                              |
-| **`view.toml` and `states.yaml`**                                        |                                                                        |
-| `schema = 1`                                                             | `schema = 2` with `capabilities`                                       |
-| `schema: marimo-export.states.v1`                                        | Delete it                                                              |
-| **Page elements**                                                        |                                                                        |
-| `<marimo-cell name="ALIAS">`                                             | `<marimo-cell name="CELL">`                                            |
-| `data-state="stale"`                                                     | `data-state="updating"`                                                |
-| `event.detail.alias` of a cell event                                     | `event.detail.name`                                                    |
-| `hidden`, on an element your CSS gives a `display`                       | Add `[hidden] { display: none !important; }` to your CSS               |
-| `data-skeleton`, `--marimo-cell-skeleton-*`, `--marimo-value-skeleton-*` | Delete them. An element is empty until its first result                |
-| **Page API**                                                             |                                                                        |
-| `marimoStudio.publicUrl()`                                               | `location.href`                                                        |
-| `iframe#marimo-studio-presentation`                                      | The page itself                                                        |
-| `?runtime=wasm`                                                          | `host = "browser"`                                                     |
-| Diagnostic `view-script-error`                                           | `page-script-error`                                                    |
-| **Commands**                                                             |                                                                        |
-| `--target analysis.py`                                                   | `analysis.py`, before the view's name                                  |
-| `marimo edit analysis.py`, for Studio                                    | [`open analysis.py`](cli.md#open)                                      |
-| `marimo run analysis.py`, for views                                      | [`serve analysis.py`](cli.md#serve)                                    |
-| `status`                                                                 | `view list`                                                            |
-| `starters`, `doctor`                                                     | `view starters`                                                        |
-| `doctor --dependencies`                                                  | marimo's packages panel                                                |
-| `notebook inspect`                                                       | `results`, or `marimo pair`                                            |
-| `notebook bind`                                                          | The cell's name in the notebook                                        |
-| `validate`                                                               | `check`                                                                |
-| `validate --level runtime`, `view preflight`                             | `check --runtime`                                                      |
-| `view show`, `view preview`                                              | `open --json`, which prints a link for each view                       |
-| `view export --runtime zero-python`                                      | [`export`](cli.md#export)                                              |
-| `view export --runtime wasm`                                             | `export`, with `host = "browser"`                                      |
-| `--prepare-timeout`                                                      | `--record-timeout`                                                     |
+| 0.4                                                                             | Now                                                                    |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| **Configuration**                                                               |                                                                        |
+| `runtime = "wasm"`                                                              | `runtime = "browser"`                                                  |
+| `runtimes`                                                                      | Delete it                                                              |
+| `preserve_session`                                                              | Delete it                                                              |
+| `show_cell_logs`                                                                | Delete it. `<marimo-cell>` always shows what its cell prints           |
+| `[tool.marimo-studio.cells]`                                                    | The cell's name in the notebook                                        |
+| `marimo-studio[lens]`                                                           | `marimo-lens`                                                          |
+| `MARIMO_STUDIO_EDIT_ROOT`                                                       | Delete it. marimo's editor is at `/`, with Studio in its sidebar       |
+| `MARIMO_STUDIO_ALLOWED_EMBED_ORIGINS`                                           | Delete it. See [Use Studio behind a proxy](../guide/hosted-editors.md) |
+| `MARIMO_STUDIO_TRUSTED_SERVER_RUNTIME`                                          | Delete it                                                              |
+| **`view.toml` and `states.yaml`**                                               |                                                                        |
+| `schema = 1`                                                                    | `schema = 2` with `capabilities`                                       |
+| `schema: marimo-export.states.v1`                                               | Delete it                                                              |
+| **Page elements**                                                               |                                                                        |
+| `<marimo-cell name="ALIAS">`                                                    | `<marimo-cell name="CELL">`                                            |
+| `data-state="stale"`                                                            | `data-state="updating"`                                                |
+| `event.detail.alias` of a cell event                                            | `event.detail.name`                                                    |
+| `data-skeleton`, `--marimo-cell-skeleton-*`, `--marimo-value-skeleton-*`        | Delete them. An element is empty until its first result                |
+| **Page API**                                                                    |                                                                        |
+| `marimoStudio.publicUrl()`                                                      | `location.href`                                                        |
+| `iframe#marimo-studio-presentation`                                             | The page itself                                                        |
+| `?runtime=wasm`                                                                 | `runtime = "browser"`                                                  |
+| Diagnostic `view-script-error`                                                  | `page-script-error`                                                    |
+| Diagnostics `projection-host-*`, `render-host-invalid`, `duplicate-output-host` | The same with `element` for `host`                                     |
+| Warning `prepared-states-skip-control-values`                                   | `recorded-states-skip-control-values`                                  |
+| **Commands**                                                                    |                                                                        |
+| `--target analysis.py`                                                          | `analysis.py`, before the view's name                                  |
+| `marimo edit analysis.py`, for Studio                                           | [`open analysis.py`](cli.md#open)                                      |
+| `marimo run analysis.py`, for views                                             | [`serve analysis.py`](cli.md#serve)                                    |
+| `status`                                                                        | `view list`                                                            |
+| `starters`, `doctor`                                                            | `view starters`                                                        |
+| `doctor --dependencies`                                                         | marimo's packages panel                                                |
+| `notebook inspect`                                                              | `results`, or `marimo pair`                                            |
+| `notebook bind`                                                                 | The cell's name in the notebook                                        |
+| `validate`                                                                      | `check`                                                                |
+| `validate --level runtime`, `view preflight`                                    | `check --runtime`                                                      |
+| `view show`, `view preview`                                                     | `open --json`, which prints a link for each view                       |
+| `view export --runtime zero-python`                                             | [`export`](cli.md#export)                                              |
+| `view export --runtime wasm`                                                    | `export`, with `runtime = "browser"`                                   |
+| `--prepare-timeout`                                                             | `--record-timeout`                                                     |
 
 The names in `marimo_studio` changed too. The [Python API](python-api.md) lists
 the current ones.

@@ -43,7 +43,7 @@ HEADER = (
     "#\n"
     "# [tool.marimo-studio]\n"
     '# default = "report"\n'
-    '# host = "browser"\n'
+    '# runtime = "browser"\n'
     "# ///\n\n"
 )
 
@@ -194,7 +194,7 @@ async def test_a_browser_export_refuses_a_running_notebook(
 ) -> None:
     view = open_workspace(notebook).view("report")
 
-    with pytest.raises(ExportError, match='sets host = "browser"') as raised:
+    with pytest.raises(ExportError, match='sets runtime = "browser"') as raised:
         await view.export(tmp_path / "site", attach="nb-1")
 
     assert "Export without --attach" in raised.value.public_hint

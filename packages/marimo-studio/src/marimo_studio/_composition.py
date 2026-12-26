@@ -240,7 +240,7 @@ async def compose_host(
     of its own. The gateway also serves each view from its current publication
     on an origin of the view's own, which opens when the view appears and closes
     when it goes, and the Studio shell and the workspace API on the Studio
-    origin. Pages run the notebooks of a workspace whose host is `browser` in a
+    origin. Pages run the notebooks of a workspace whose runtime is `browser` in a
     worker, and Studio renders the others' results. A view without a publication
     is built first, and a view whose build inputs change is built again while
     Studio serves.
@@ -898,7 +898,7 @@ async def _served(
 
 def _in_browser(definition: StudioDefinition) -> InBrowser | None:
     """The notebooks each page runs in workers of its own, and the marimo wheel
-    they run with, when the workspace's host is `browser`."""
+    they run with, when the workspace's runtime is `browser`."""
     notebooks = {
         name: source.notebook
         for name, source in definition.sources.items()
@@ -1154,9 +1154,9 @@ async def compose_readers(
         )
     await anyio.to_thread.run_sync(validate_browser_sources)
     studio = await anyio.to_thread.run_sync(load_studio, target)
-    if studio.default_host == "browser":
+    if studio.runtime == "browser":
         raise ConfigurationError(
-            f'{studio.config_path.name} sets host = "browser", so its views run in '
+            f'{studio.config_path.name} sets runtime = "browser", so its views run in '
             "each reader's browser. Export them with "
             f"`{studio_command('export', target, '-o', 'dist')}` and serve the "
             "folder from a static file server."
@@ -1370,7 +1370,7 @@ def _references(
     for name in attach:
         if studio.runs_in_browser(name):
             raise ExportError(
-                f'{studio.config_path.name} sets host = "browser", so pages run the '
+                f'{studio.config_path.name} sets runtime = "browser", so pages run the '
                 f"saved file of {_named(name)} and show no running one's results",
                 hint="Export without --attach.",
             )
@@ -1559,7 +1559,7 @@ async def export_views(
     Studio runs the file of each notebook the views read on a private copy
     that `launch` starts, and records it in each state of the view's plan. A
     notebook `attach` names is recorded in the state it has, and Studio runs
-    nothing there. A notebook whose host is `browser` runs in the page, and
+    nothing there. A notebook whose runtime is `browser` runs in the page, and
     nothing runs at export. `owner` is what the caller saw of the view.
 
     Raises `ExportError` for a destination `destination` refuses, a run or a

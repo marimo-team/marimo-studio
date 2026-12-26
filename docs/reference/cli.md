@@ -255,7 +255,7 @@ its folder. See [Serve views to readers](../guide/serve.md).
         ➜  Password: 41yikF7ElLKXBUDxxtfcdw
 ```
 
-`serve` refuses a notebook with `host = "browser"`. [Export](#export) it instead.
+`serve` refuses a notebook with `runtime = "browser"`. [Export](#export) it instead.
 `GET <base-url>/health` answers `{"status":"healthy"}`.
 
 A notebook with `delivery = "recorded"` in the configuration runs once, before

@@ -88,7 +88,7 @@ def _configuration_semantics(studio: StudioDefinition) -> tuple[object, ...]:
         studio.order,
         studio.view_root,
         studio.default_view,
-        studio.default_host,
+        studio.runtime,
         studio.hosts,
     )
 

@@ -57,7 +57,7 @@ there, and runs every cell once. Tabs in the same browser share that kernel.
   [uses other notebooks](several-notebooks.md#share-the-views) can need one
   process for each.
 
-`serve` refuses a notebook with `host = "browser"`.
+`serve` refuses a notebook with `runtime = "browser"`.
 [Export it](export.md#the-notebook-in-the-browser) instead.
 
 ## Behind a reverse proxy

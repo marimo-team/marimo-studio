@@ -279,5 +279,5 @@ export const resultsUnavailable = (source: string): Diagnostic =>
   problem(
     "render-results-unavailable",
     `This page runs the notebook in the browser, so Studio has no notebook results to render ${source} with.`,
-    'Set host = "server" in [tool.marimo-studio] to render it from notebook results.',
+    'Set runtime = "server" in [tool.marimo-studio] to render it from notebook results.',
   );

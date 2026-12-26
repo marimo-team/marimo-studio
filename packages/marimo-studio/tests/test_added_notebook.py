@@ -99,7 +99,7 @@ def run_in_the_page(notebook: Path) -> None:
     text = notebook.read_text(encoding="utf-8")
     table = "# [tool.marimo-studio]\n"
     notebook.write_text(
-        text.replace(table, f'{table}# host = "browser"\n', 1), encoding="utf-8"
+        text.replace(table, f'{table}# runtime = "browser"\n', 1), encoding="utf-8"
     )
 
 

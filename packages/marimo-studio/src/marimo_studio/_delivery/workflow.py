@@ -2,7 +2,7 @@
 of its own below it.
 
 Each notebook a view reads is recorded, or runs in the page when the
-workspace's host is `browser` and the notebook has a file. A view keeps what it
+workspace's runtime is `browser` and the notebook has a file. A view keeps what it
 holds of its default notebook at its root, and of a named one below
 `sources/NAME/`, as a served view answers for them.
 """
@@ -266,7 +266,7 @@ def _unrendered(
                     "render-results-unavailable",
                     f"The page shows no file for {render}, because {notebook} runs in "
                     "the page and Studio renders from the notebooks it runs. Remove "
-                    'host = "browser" to export the rendered files.',
+                    'runtime = "browser" to export the rendered files.',
                     view=view,
                     source=source,
                 )

@@ -111,8 +111,8 @@ class StudioDefinition:
     order: tuple[str, ...] | None
     default_view: str | None
     """The configured `default`. None until `view create` writes it with the
-    first view, as for a notebook that sets only `host`."""
-    default_host: str
+    first view, as for a notebook that sets only `runtime`."""
+    runtime: str
     hosts: Mapping[str, HostAddress]
     config_generation: str
 
@@ -141,9 +141,7 @@ class StudioDefinition:
     def runs_in_browser(self, source: str | None) -> bool:
         """Whether pages run `source` in a worker of their own. A source
         without a file has nothing to run there."""
-        return (
-            self.default_host == "browser" and self.sources[source].notebook is not None
-        )
+        return self.runtime == "browser" and self.sources[source].notebook is not None
 
     @property
     def uses_notebook_config(self) -> bool:

@@ -405,7 +405,7 @@ async def test_a_command_starts_marimo_for_a_notebook_none_has_open(
 async def test_an_export_starts_no_marimo_for_a_notebook_its_pages_run(
     machine: Machine,
 ) -> None:
-    config = '# /// script\n# [tool.marimo-studio]\n# host = "browser"\n# ///\n'
+    config = '# /// script\n# [tool.marimo-studio]\n# runtime = "browser"\n# ///\n'
     machine.notebook.write_text(config + SMALL, encoding="utf-8")
 
     assert not await starts_notebook(machine.notebook, machine.launch, {}, private=True)

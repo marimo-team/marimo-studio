@@ -307,7 +307,8 @@ def test_serve_refuses_a_notebook_whose_views_run_in_the_browser(
     notebook = notebook_with_controls(tmp_path)
     notebook.write_text(
         NOTEBOOK.replace(
-            '# default = "controls"\n', '# default = "controls"\n# host = "browser"\n'
+            '# default = "controls"\n',
+            '# default = "controls"\n# runtime = "browser"\n',
         ),
         encoding="utf-8",
     )
@@ -323,7 +324,7 @@ def test_serve_refuses_a_notebook_whose_views_run_in_the_browser(
     diagnostic = json.loads(completed.stderr)
     assert completed.returncode == 3
     assert diagnostic["code"] == "configuration-error"
-    assert 'sets host = "browser"' in diagnostic["message"]
+    assert 'sets runtime = "browser"' in diagnostic["message"]
     assert "marimo-studio export" in diagnostic["message"]
 
 

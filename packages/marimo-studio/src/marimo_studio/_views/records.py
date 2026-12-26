@@ -144,7 +144,7 @@ class StudioOverview:
     state_root: Path
     """Replaceable view build state, one directory per view."""
     default_view: str | None
-    default_host: str | None
+    runtime: str | None
     views: tuple[ViewOverview, ...]
     launch_requirements: tuple[str, ...]
 
@@ -169,7 +169,7 @@ class StudioOverview:
             "view_root": str(self.view_root),
             "state_root": str(self.state_root),
             "default_view": self.default_view,
-            "default_host": self.default_host,
+            "runtime": self.runtime,
             "views": [view.to_dict() for view in self.views],
             "launch_requirements": list(self.launch_requirements),
         }

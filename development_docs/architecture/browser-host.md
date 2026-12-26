@@ -1,6 +1,6 @@
 # Browser host
 
-A notebook whose workspace configuration sets `host = "browser"` runs in
+A notebook whose workspace configuration sets `runtime = "browser"` runs in
 each reader's browser. Its view pages answer their Studio API inside the
 page: a worker runs the notebook in [Pyodide](https://pyodide.org/), the
 Python runtime compiled to WebAssembly, and `packages/hosts/src/Browser.ts`

@@ -83,8 +83,8 @@ _COMMON_CONFIG_FIELDS = frozenset(
         "attach",
         "default",
         "delivery",
-        "host",
         "hosts",
+        "runtime",
         "sources",
         "state_dir",
         "title",
@@ -99,7 +99,7 @@ _OWN_FIELD = {
 }
 """The field each configuration file holds beside the common ones."""
 _VIEWS_DIRECTORY = "views"
-_PAGE_HOSTS = ("browser", "server")
+_RUNTIMES = ("browser", "server")
 _HOST_NAME = re.compile(r"[a-z][a-z0-9-]*")
 _WORKSPACE_MATERIALIZATION_LIMIT = 8
 
@@ -674,9 +674,9 @@ def _studio_definition(
         raise ConfigurationError(
             f"The default view in {config_path} is invalid. {error}"
         ) from error
-    default_host = data.get("host", "server")
-    if default_host not in _PAGE_HOSTS:
-        raise ConfigurationError(f"host must be one of: {', '.join(_PAGE_HOSTS)}")
+    runtime = data.get("runtime", "server")
+    if runtime not in _RUNTIMES:
+        raise ConfigurationError(f"runtime must be one of: {', '.join(_RUNTIMES)}")
     config_generation = hashlib.sha256(
         repr(
             (
@@ -688,7 +688,7 @@ def _studio_definition(
                 view_root,
                 data.get("state_dir"),
                 default_view,
-                default_host,
+                runtime,
                 hosts,
                 _provider_dependency_requirements(data),
             )
@@ -702,7 +702,7 @@ def _studio_definition(
         title=title,
         order=order,
         default_view=default_view,
-        default_host=default_host,
+        runtime=runtime,
         hosts=MappingProxyType(hosts),
         config_generation=config_generation,
     )

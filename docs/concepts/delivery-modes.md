@@ -20,8 +20,8 @@ Python on your server or in each reader’s browser.
 ## Choose a mode
 
 - **Preset inputs.** List the control settings in `states.yaml` and export
-  with the default `host = "server"`.
-- **New calculations on a static site.** Use `host = "browser"` if you can
+  with the default `runtime = "server"`.
+- **New calculations on a static site.** Use `runtime = "browser"` if you can
   share the code and your packages run in [Pyodide](https://pyodide.org/),
   a Python runtime for the browser.
 - **Private data, native libraries, or live PDF reports.** Run

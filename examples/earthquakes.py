@@ -8,7 +8,7 @@
 #
 # [tool.marimo-studio]
 # default = "story"
-# host = "server"
+# runtime = "server"
 # ///
 
 import marimo

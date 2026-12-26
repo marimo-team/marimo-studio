@@ -108,7 +108,7 @@ Preview to rerun dependent cells, or run a cell in the editor to update
 Preview. Outputs of cells that haven’t run stay empty until you run those
 cells in marimo.
 
-With [`host = "browser"`](../concepts/delivery-modes.md), each page runs
+With [`runtime = "browser"`](../concepts/delivery-modes.md), each page runs
 the saved notebook in a separate browser kernel.
 
 ::: details When the Studio panel is available
