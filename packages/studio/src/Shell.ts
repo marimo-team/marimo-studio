@@ -100,9 +100,6 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
     return model;
   });
 
-  /** Whether the New view dialog is open, from Add view or from the dock. */
-  const creating = Atom.make(false).pipe(Atom.keepAlive);
-
   const command = <Input, Output>(
     select: (
       workspace: Workspace.Interface,
@@ -137,7 +134,6 @@ export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.A
     shown,
     chosen,
     layout,
-    creating,
     /** What **Results** lists while it is open. */
     sources: inspected(() => 2),
     /** What Preview follows: closely until each notebook has live results, then for one that stops. */

@@ -129,6 +129,7 @@ async def test_studio_runs_nothing_in_marimos_editor(tmp_path: Path) -> None:
         compose_attached(notebook, host, serve=serving, framed_by=2718) as attached,
         shell_at(attached.launch("127.0.0.1")) as shell,
     ):
-        assert (await shell.source())["results"] == "none"
+        source = await shell.source()
+        assert (source["results"], source["editor"]) == ("none", "here")
         snapshot = await host.notebook(notebook_id)
         assert snapshot.messages("runtime", protocol.RuntimeMessage) == ()

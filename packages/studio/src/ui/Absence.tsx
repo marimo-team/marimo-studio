@@ -44,6 +44,8 @@ export const absence = (source: Source, subject = "This notebook"): string | nul
   }
   const state = source.results === "none" ? `${subject} has not run.` : `${subject} has stopped.`;
   switch (source.editor) {
+    case "here":
+      return state;
     case "open":
       return `${state} Run it in the marimo tab you have open.`;
     case "closed":

@@ -256,6 +256,7 @@ const stopped = "This notebook has stopped.";
 test.each([
   [{}, ran, true],
   [{ editor: "open" }, `${ran} Run it in the marimo tab you have open.`, false],
+  [{ editor: "here" }, ran, false],
   [{ editor: "unavailable" }, `${ran} Run it in marimo.`, false],
   [{ results: "saved" }, stopped, true],
   [{ results: "running" }, "Running…", false],

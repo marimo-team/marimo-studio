@@ -97,9 +97,13 @@ For a trusted notebook such as the demo, if marimo asks whether to run
 in a sandbox, enter `n` to keep the environment that includes Studio.
 Supply any extra packages the notebook imports with `--with`.
 
-Click **Open Studio** on the right edge to open Preview beside your
-Python cells. Click **Add view** to create a view directly. The browser
-remembers the panel width and whether you left it open.
+Click the Studio icon on the right edge to open the panel beside your Python
+cells, and click it again to close it. For your first view, click **Add
+view**, choose a [starter](#add-a-view), and click **Create view**. If the
+icon turns red, Studio could not open, and the panel says why.
+
+Drag the divider to resize the panel, or drag it shut, as with marimo's own
+panels. The browser remembers the panel width and whether you left it open.
 
 By default, Preview and the editor share a kernel. Change a control in
 Preview to rerun dependent cells, or run a cell in the editor to update
@@ -151,8 +155,8 @@ You can also [use another notebook](several-notebooks.md) on the same page.
 
 ## Add a view
 
-Click **Add view** in the toolbar (or **New view** at the bottom of the view
-menu) to open the **New view** dialog. Pick an installed
+Click **Add view** to open the **New view** dialog. Once a view is open,
+you can also choose **New view** at the bottom of the view menu. Pick an installed
 [starter](../reference/glossary.md#starter) and set:
 
 - **Title**, written into the initial page

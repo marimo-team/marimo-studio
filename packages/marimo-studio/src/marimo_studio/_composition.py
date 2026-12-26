@@ -533,6 +533,7 @@ class _Attached:
                     item,
                     running=ran is not None and ran.outcome is None,
                     limits=self.limits(studio, item.name),
+                    here=self._here is not None and held is self._here[1],
                 )
             )
         return inputs

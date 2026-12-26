@@ -265,14 +265,16 @@
     display: none;
   }
   .studio-source-toggle {
-    padding-inline: 0.35rem;
+    padding-inline: 0;
+    width: 1.875rem;
   }
 }
 @media (max-width: 680px) {
   .studio:has(> .studio-sources) {
     grid-template-columns: minmax(0, 1fr);
   }
-  .studio:has(> .studio-sources) .studio-workspace {
+  .studio:has(> .studio-sources) :is(.studio-workspace, .studio-first-view) {
+    grid-area: 2 / 1;
     visibility: hidden;
   }
   .studio-sources {

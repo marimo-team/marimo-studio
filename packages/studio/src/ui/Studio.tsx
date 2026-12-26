@@ -94,11 +94,15 @@ const ViewPreview = ({
  * the first view appears or the last one goes.
  */
 export const Studio = ({
+  close,
+  mark,
   records,
   workspace,
   view,
 }: {
   records: State.State;
+  close: ReactNode;
+  mark: string;
   workspace: State.Workspace;
   view: State.View | null;
 }) => {
@@ -106,7 +110,7 @@ export const Studio = ({
   const { layout, available, setLayout } = useLayout(workspace, view);
   const choose = useAtomSet(shell.chosen);
   const [dragging, setDragging] = useState<Layout.Node | null>(null);
-  const [creating, setCreating] = useAtom(shell.creating);
+  const [creating, setCreating] = useState(false);
   const addView = useRef<HTMLButtonElement>(null);
   const tree = dragging ?? Layout.tree(layout, available);
   const { element, ref, geometry } = useGeometry(tree, layout.compact);
@@ -143,21 +147,30 @@ export const Studio = ({
       <span>Results</span>
     </button>
   );
+  const empty = available.size === 0;
+  const add = (
+    <button
+      ref={addView}
+      type="button"
+      className={
+        view === null ? "studio-control studio-menu-trigger" : "studio-control studio-icon-button"
+      }
+      aria-label="Add view"
+      aria-haspopup="dialog"
+      title={view === null ? undefined : "Add view"}
+      onClick={() => setCreating(true)}
+    >
+      <PlusIcon className="studio-mode-icon" aria-hidden />
+      {view === null ? <span>Add view</span> : null}
+    </button>
+  );
   let toolbar;
   if (view === null) {
     toolbar = (
       <header className="studio-toolbar" aria-label="Studio">
-        <button
-          ref={addView}
-          type="button"
-          className="studio-control studio-menu-trigger studio-first-view"
-          aria-haspopup="dialog"
-          onClick={() => setCreating(true)}
-        >
-          <PlusIcon className="studio-mode-icon" aria-hidden />
-          <span>Add view</span>
-        </button>
+        {empty ? <strong className="studio-title">Studio</strong> : add}
         {toggle}
+        {close}
       </header>
     );
   } else {
@@ -175,17 +188,7 @@ export const Studio = ({
             onChoose={choose}
             onNewView={() => setCreating(true)}
           />
-          <button
-            ref={addView}
-            type="button"
-            className="studio-control studio-icon-button"
-            aria-label="Add view"
-            aria-haspopup="dialog"
-            title="Add view"
-            onClick={() => setCreating(true)}
-          >
-            <PlusIcon className="studio-mode-icon" aria-hidden />
-          </button>
+          {add}
         </div>
         <LayoutControls
           layout={layout}
@@ -210,6 +213,7 @@ export const Studio = ({
         >
           {buildLabel(build)}
         </span>
+        {close}
       </header>
     );
   }
@@ -217,7 +221,14 @@ export const Studio = ({
   return (
     <>
       {toolbar}
-      {available.size === 0 ? null : (
+      {empty ? (
+        <main className="studio-first-view">
+          <img src={mark} alt="" width={56} height={56} />
+          <h1>Create your first view</h1>
+          <p>A view is a page that uses your notebook’s data, charts, and controls.</p>
+          {add}
+        </main>
+      ) : (
         <Panes
           layout={layout}
           available={available}

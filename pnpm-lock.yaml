@@ -580,6 +580,9 @@ importers:
       '@effect/atom-react':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(react@19.3.0)(scheduler@0.28.0)
+      '@marimo-studio/brand':
+        specifier: workspace:*
+        version: link:../brand
       '@marimo-studio/hosts':
         specifier: workspace:*
         version: link:../hosts

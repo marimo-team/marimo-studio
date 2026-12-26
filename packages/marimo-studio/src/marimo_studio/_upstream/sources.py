@@ -33,7 +33,8 @@ class Input:
     among the running hosts, `path` is its file, and `views` read it. `active`
     is the connection Studio holds to it, which it reads whatever discovery
     finds. `running` tells that Studio is running it on a host it started, and
-    `limits` what pages cannot do with it because of its host."""
+    `limits` what pages cannot do with it because of its host. `here` marks the
+    notebook whose editor frames the shell."""
 
     name: str | None
     reference: Path | NotebookRef | None
@@ -42,6 +43,7 @@ class Input:
     active: Connection | None = None
     running: bool = False
     limits: str | None = None
+    here: bool = False
 
 
 def _running(
@@ -80,7 +82,7 @@ def _results(snapshot: Snapshot) -> Results:
     return "saved" if snapshot.has_results else "none"
 
 
-Editor = Literal["open", "closed", "unavailable"]
+Editor = Literal["here", "open", "closed", "unavailable"]
 
 
 def _editor(
@@ -143,7 +145,7 @@ async def inspect_sources(
             )
             items: tuple[workspace.SourceItem, ...] = ()
             results: Results = "running" if source.running else "none"
-            editor: Editor = "unavailable"
+            editor: Editor = "here" if source.here else "unavailable"
             reason = None
             try:
                 selected = await anyio.to_thread.run_sync(_find, source, listed)
@@ -171,9 +173,10 @@ async def inspect_sources(
                     items = msgspec.convert(rows, type=tuple[workspace.SourceItem, ...])
                     if not source.running:
                         results = _results(snapshot)
-                    editor = _editor(
-                        snapshot, connection[1], named=_is_named(source.reference)
-                    )
+                    if not source.here:
+                        editor = _editor(
+                            snapshot, connection[1], named=_is_named(source.reference)
+                        )
                     status, reason = "connected", None
                 except (HostError, TimeoutError, msgspec.DecodeError, OSError) as error:
                     status = "unavailable"

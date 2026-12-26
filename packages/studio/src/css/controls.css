@@ -18,7 +18,7 @@
   cursor: pointer;
   display: inline-flex;
   font-size: 0.8125rem;
-  height: 1.9rem;
+  height: 1.875rem;
   justify-content: center;
   padding-inline: 0.55rem;
   text-decoration: none;
@@ -31,9 +31,9 @@
 
 .studio-icon-button {
   color: var(--studio-muted);
-  flex: 0 0 1.9rem;
+  flex: 0 0 1.875rem;
   padding: 0;
-  width: 1.9rem;
+  width: 1.875rem;
 }
 
 .studio-control-icon {

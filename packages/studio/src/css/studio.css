@@ -25,6 +25,17 @@
   --studio-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
+/* In marimo's editor the shell is one of its panels, so it has their dark background. */
+.studio[data-docked] {
+  --studio-background: light-dark(hsl(0deg 0% 100%), hsl(240deg 5.6% 7.1%));
+  --studio-toolbar-height: 51px;
+}
+
+/* Its toolbar shares a row with the dock's button and marimo's own, all centered 25 pixels down. */
+.studio[data-docked] .studio-toolbar {
+  padding-inline: 6px;
+}
+
 .studio[data-theme="light"] {
   color-scheme: light;
 }
