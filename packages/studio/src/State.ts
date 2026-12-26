@@ -93,18 +93,74 @@ export const views = (state: State): ReadonlyArray<View> =>
   [...state.views.values()].toSorted((a, b) => a.name.localeCompare(b.name));
 
 /**
- * The view the shell shows: `chosen` while it exists, else the default view,
- * else the first view by name. Null for a notebook without views.
+ * The view the shell shows: the first of `preferred` that exists, else the
+ * default view, else the first view by name. Null for a notebook without
+ * views.
  */
-export function shown(state: State, chosen: string | null): View | null {
+export function shown(state: State, ...preferred: ReadonlyArray<string | null>): View | null {
   const named = (name: string | null | undefined) =>
     name === null || name === undefined ? undefined : state.views.get(name);
-  return named(chosen) ?? named(state.workspace?.default_view) ?? views(state)[0] ?? null;
+  for (const name of preferred) {
+    const view = named(name);
+    if (view !== undefined) {
+      return view;
+    }
+  }
+  return named(state.workspace?.default_view) ?? views(state)[0] ?? null;
 }
 
 /** The documents of view `name`, in the order the stream listed them. */
 export const documents = (state: State, name: string): ReadonlyArray<Document> =>
   [...state.documents.values()].filter((document) => document.view === name);
+
+/**
+ * The documents view `name` lists in its Code pane: its documents in the
+ * workspace, then each document in `held` whose record left the workspace.
+ * `held` maps each document with work the author has not let go of to the
+ * last record the workspace listed for it.
+ */
+export function sourceDocuments(
+  state: State,
+  name: string,
+  held: ReadonlyMap<string, Document>,
+): ReadonlyArray<Document> {
+  const listed = documents(state, name);
+  const paths = new Set(listed.map(({ path }) => path));
+  return [
+    ...listed,
+    ...[...held.values()].filter(({ view, path }) => view === name && !paths.has(path)),
+  ];
+}
+
+/** The document a view's Code pane opens first: its first editable page source. */
+export const firstDocument = (documents: ReadonlyArray<Document>): Document | undefined =>
+  documents.find((document) => document.path !== "view.toml" && document.access === "edit") ??
+  documents[0];
+
+/**
+ * `held` after the model of the document at `path` in view `name` changes:
+ * the document's latest record while the model is `pending`, and none once it
+ * settles. A record that left the workspace stays as it was last listed.
+ */
+export function hold(
+  held: ReadonlyMap<string, Document>,
+  state: State,
+  name: string,
+  path: string,
+  pending: boolean,
+): ReadonlyMap<string, Document> {
+  const kept = [...held.values()].find((document) => document.path === path);
+  const listed = documents(state, name).find((document) => document.path === path);
+  const latest = pending ? (listed ?? kept) : undefined;
+  if (latest === kept) {
+    return held;
+  }
+  const next = new Map([...held].filter(([, document]) => document.path !== path));
+  if (latest !== undefined) {
+    next.set(latest.id, latest);
+  }
+  return next;
+}
 
 /** The latest build of view `name`. */
 export const build = (state: State, name: string): Build | undefined =>

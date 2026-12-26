@@ -51,13 +51,6 @@ const revealTab = (tab: HTMLElement): void => {
   }
 };
 
-/** The document a view's Source pane opens first: its first editable page source. */
-export const firstDocument = (
-  documents: ReadonlyArray<State.Document>,
-): State.Document | undefined =>
-  documents.find((document) => document.path !== "view.toml" && document.access === "edit") ??
-  documents[0];
-
 const tabFor = (paths: ReadonlyArray<string>, current: string, key: string): string | undefined => {
   const index = paths.indexOf(current);
   if (index < 0) {
@@ -129,6 +122,8 @@ const DocumentStatus = ({ model, onRetry }: { model: Document.Model; onRetry: ()
 
 interface Tabs {
   readonly documents: ReadonlyArray<State.Document>;
+  /** Whether the document's file left the workspace while the author held a draft of it. */
+  readonly removed: (path: string) => boolean;
   readonly active: State.Document | undefined;
   readonly status: State.BuildStatus;
   readonly choose: (path: string) => void;
@@ -168,7 +163,9 @@ const Header = ({
           {tabs.documents.map((document, index) => {
             const selected = document.path === activePath;
             const [diagnostic] = State.diagnostics(tabs.status, document.path);
+            const removed = tabs.removed(document.path);
             const descriptions = [
+              removed ? "Removed from disk" : null,
               diagnostic
                 ? `${diagnostic.severity === "error" ? "Error" : "Warning"}: ${diagnostic.message}`
                 : null,
@@ -191,6 +188,7 @@ const Header = ({
                 role="tab"
                 data-access={document.access}
                 data-diagnostic={diagnostic?.severity}
+                data-removed={removed || undefined}
                 aria-selected={selected}
                 aria-controls="studio-source-editor-panel"
                 aria-label={
@@ -350,9 +348,11 @@ export const SourcePane = ({
   visible: boolean;
 }) => {
   const shell = useShell();
-  const documents = State.documents(records, view.name);
+  const documents = State.sourceDocuments(records, view.name, useAtomValue(shell.held(view.name)));
+  const listed = new Set<string>(State.documents(records, view.name).map(({ path }) => path));
   const [chosen, choose] = useAtom(shell.tab(view.name));
-  const active = documents.find((document) => document.path === chosen) ?? firstDocument(documents);
+  const active =
+    documents.find((document) => document.path === chosen) ?? State.firstDocument(documents);
   const status = State.buildStatus(State.build(records, view.name));
   const [diagnostic] =
     active === undefined ? State.diagnostics(status) : State.diagnostics(status, active.path);
@@ -364,6 +364,7 @@ export const SourcePane = ({
   };
   const tabs: Tabs = {
     documents,
+    removed: (path) => !listed.has(path),
     active,
     status,
     choose,

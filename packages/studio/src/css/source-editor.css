@@ -348,3 +348,7 @@
     display: none;
   }
 }
+
+.studio-source-tabs [role="tab"][data-removed] > span:first-child {
+  text-decoration: line-through;
+}

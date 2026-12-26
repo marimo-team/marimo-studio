@@ -2,13 +2,7 @@ import type { Extension, StateEffect } from "@codemirror/state";
 import type { ViewUpdate } from "@uiw/react-codemirror";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
-import {
-  Annotation,
-  Compartment,
-  EditorSelection,
-  EditorState,
-  Transaction,
-} from "@codemirror/state";
+import { Annotation, Compartment, EditorState, Transaction } from "@codemirror/state";
 import { EditorView, getDefaultExtensions } from "@uiw/react-codemirror";
 import {
   forwardRef,
@@ -20,6 +14,7 @@ import {
   useState,
 } from "react";
 
+import { changedRanges } from "./changedRanges.ts";
 import { loadSourceLanguage, plainTextSourceLanguage } from "./languages.ts";
 import { useStudioTheme } from "./theme.tsx";
 
@@ -65,16 +60,19 @@ const sourceLineSeparator = (value: string): string | undefined => {
     : undefined;
 };
 
-const sourceEditorState = (value: string, extensions: ReadonlyArray<Extension>): EditorState => {
+// The line separator follows the text, so a replacement can change it.
+const separator = new Compartment();
+
+const separatorExtension = (value: string): Extension => {
   const lineSeparator = sourceLineSeparator(value);
-  return EditorState.create({
-    doc: value,
-    extensions:
-      lineSeparator === undefined
-        ? extensions
-        : [...extensions, EditorState.lineSeparator.of(lineSeparator)],
-  });
+  return lineSeparator === undefined ? [] : EditorState.lineSeparator.of(lineSeparator);
 };
+
+const sourceEditorState = (value: string, extensions: ReadonlyArray<Extension>): EditorState =>
+  EditorState.create({
+    doc: value,
+    extensions: [...extensions, separator.of(separatorExtension(value))],
+  });
 
 const basicSetup = {
   autocompletion: true,
@@ -102,20 +100,24 @@ const synchronizeValue = (view: EditorView, value: string): void => {
 const editorStateKey = (documentId: string, incarnation: number): string =>
   `${documentId}\u0000${incarnation}`;
 
-const replacementState = (
-  view: EditorView,
-  value: string,
-  extensions: ReadonlyArray<Extension>,
-): EditorState => {
-  const state = sourceEditorState(value, extensions);
-  const length = state.doc.length;
-  const ranges = view.state.selection.ranges.map((range) =>
-    EditorSelection.range(Math.min(range.anchor, length), Math.min(range.head, length)),
-  );
-  return state.update({
-    selection: EditorSelection.create(ranges, view.state.selection.mainIndex),
-    annotations: Transaction.addToHistory.of(false),
-  }).state;
+/**
+ * Replace the text with a version from disk by changing only the ranges that
+ * differ, outside the editor's undo history. The history maps the author's
+ * own edits through the changes, so undo takes back their edits and keeps the
+ * other writer's.
+ */
+const replaceText = (view: EditorView, value: string): void => {
+  if (view.state.facet(EditorState.lineSeparator) !== sourceLineSeparator(value)) {
+    view.dispatch({ effects: separator.reconfigure(separatorExtension(value)) });
+  }
+  // Offsets count each line break once, as the editor's do.
+  const next = view.state.toText(value);
+  view.dispatch({
+    changes: changedRanges(view.state.doc.toString(), next.toString()).map(
+      ({ fromA, toA, fromB, toB }) => ({ from: fromA, to: toA, insert: next.slice(fromB, toB) }),
+    ),
+    annotations: [externalChange.of(true), Transaction.addToHistory.of(false)],
+  });
 };
 
 export const SourceEditor = forwardRef<SourceEditorHandle, SourceEditorProps>(function SourceEditor(
@@ -323,7 +325,7 @@ export const SourceEditor = forwardRef<SourceEditorHandle, SourceEditorProps>(fu
       left: restored?.scrollLeft ?? view.scrollDOM.scrollLeft,
     };
     if (authoritativeReplacement) {
-      view.setState(replacementState(view, value, extensions));
+      replaceText(view, value);
     } else {
       synchronizeValue(view, value);
     }
