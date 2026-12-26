@@ -69,7 +69,8 @@ const canRun = notebook.operations.includes("runtime.run");
 A page's notebook stream carries what the page needs to place results and
 tell whether they are current: each cell's id, name, settings, and version,
 the document order, the runtime, runs, executions, and each variable's name
-and revision. Content reaches the page only as the grant names it:
+and revision. Content reaches the page only as the grant names it, on the
+stream and in the answers to the page's own requests:
 
 | Content                                                        | Reaches the page                                                                                        |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -78,6 +79,7 @@ and revision. Content reaches the page only as the grant names it:
 | Variable values                                                | Through `values`, for the values the view declares. Variable records carry no preview or type           |
 | Scratch runs and their results                                 | Never                                                                                                   |
 | Custom events, such as an agent's messages                     | Never. Widget messages reach views with `controls`                                                      |
+| Other events marimo publishes, such as editor settings         | Never                                                                                                   |
 | The notebook's path, app settings, and the project's directory | Never                                                                                                   |
 | Why a run or the notebook's runtime failed as a whole          | Never                                                                                                   |
 

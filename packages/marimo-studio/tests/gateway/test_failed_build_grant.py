@@ -27,7 +27,7 @@ from marimo_studio._workspace_api.development import Development
 
 from ..app_helpers import created_one_view
 from ..asgi_client import client_for
-from ..upstream.support import FakeHost
+from ..upstream.support import FakeHost, accepted_run
 from ..workspace_api.support import build_completed, opening, until
 from .asgi_support import redeem
 
@@ -103,7 +103,7 @@ async def opened(tmp_path: Path, notebook_path: Path) -> AsyncGenerator[Page]:
         Development(notebook_path) as development,
     ):
         notebook = fake.add_notebook("analysis.py", ("answer",))
-        fake.reply("POST", f"/notebooks/{notebook}/runtime/runs", 202, b"{}")
+        fake.reply("POST", f"/notebooks/{notebook}/runtime/runs", 202, accepted_run())
         gateway = Gateway(
             fake,
             offered=fake.project.operations,

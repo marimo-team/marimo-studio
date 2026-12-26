@@ -13,8 +13,6 @@ relayed stream. A client sees only the events of Studio's contract:
   notification becomes a `custom` widget message for a client that reaches
   `studio.widget.read` or `studio.widget.send`, keeping its cursor. Every
   other `marimo` event is dropped.
-- A `custom` event of another type reaches only a client whose grant is
-  whole, since its producer defines what it carries.
 - On a surface limited to one notebook, `notebook`, `runtime`, and
   `attachment` records of other notebooks are dropped, and so is the removal
   of another notebook. A view's catalog stream is stricter: a `CatalogScope`
@@ -22,8 +20,9 @@ relayed stream. A client sees only the events of Studio's contract:
   attachments, with their known removals.
 - `host`, `project`, and `notebook` records are rewritten with the
   `operations` the client reaches. Every other member keeps its bytes.
-- Every frame then passes `disclosure.disclose`, which rewrites it to the
-  content the client's grant shows. `ready` and `reset` pass untouched.
+- Every frame then passes `disclosure.disclose`, which drops the kinds a
+  client whose grant is not whole does not receive and rewrites the others
+  to the content its grant shows. `ready` and `reset` pass untouched.
 
 Each scoped catalog tracks ownership for id-only removals. A frame the
 gateway cannot read for these checks is dropped.
@@ -35,7 +34,11 @@ from collections.abc import Iterable
 
 import msgspec
 
-from marimo_studio._gateway.protocol.disclosure import Results, disclose
+from marimo_studio._gateway.protocol.disclosure import (
+    WIDGET_MESSAGE,
+    Results,
+    disclose,
+)
 from marimo_studio._gateway.protocol.grants import (
     WIDGETS,
     Access,
@@ -45,9 +48,6 @@ from marimo_studio._host.keys import is_own
 from marimo_studio._upstream.port import Frame
 
 NARROWED = frozenset({"host", "project", "notebook"})
-
-WIDGET_MESSAGE = "studio.widget-message"
-"""The `type` of the `custom` events that carry widget messages."""
 
 WIDGET_NOTIFICATIONS = frozenset(
     {
@@ -266,10 +266,7 @@ def relay(
             message = msgspec.json.decode(frame.data, type=_CustomMessage)
         except msgspec.DecodeError:
             return None
-        if message.custom.type != WIDGET_MESSAGE:
-            if not access.grant.whole:
-                return None
-        elif not follows_widgets(access):
+        if message.custom.type == WIDGET_MESSAGE and not follows_widgets(access):
             return None
     if _REQUEST_ID in frame.data:
         try:

@@ -7,7 +7,8 @@ for a view surface, the opened notebook's id there and its renders.
 route table (`404`, `405`), the surface's notebook (`404`), authorization of
 the route's operation against the surface's grant (`501`, then `403`), and
 then a capability's handler, or forwarding, with event streams relayed
-frame by frame.
+frame by frame. `disclosure` decides what of a stream or an answer reaches a
+client whose grant is not whole.
 """
 
 from __future__ import annotations
@@ -20,9 +21,14 @@ import anyio
 import msgspec
 
 from marimo_studio._gateway.problems import send_problem
+from marimo_studio._gateway.protocol.disclosure import (
+    Answer,
+    disclose_answer,
+)
 from marimo_studio._gateway.protocol.forwarding import (
     pass_through,
     request_of,
+    send_answer,
     stream_query,
 )
 from marimo_studio._gateway.protocol.frames import (
@@ -285,7 +291,8 @@ async def answer(
         )
         await send_problem(send, problem)
         return
-    request = request_of(scope, relative, body)
+    whole = surface.access.grant.whole
+    request = request_of(scope, relative, body, encoded=whole)
     if stream:
         query = stream_query(
             request.query,
@@ -327,8 +334,17 @@ async def answer(
                     yield
 
             await relay(reply, receive, send, decide, ping=ping, guard=guard)
-        else:
+        elif whole:
             await pass_through(reply, send)
+        else:
+            content = b"".join([chunk async for chunk in reply.body])
+            answered = disclose_answer(
+                operation, reply.status, content, surface.access.grant
+            )
+            if isinstance(answered, Answer):
+                await send_answer(send, reply.status, answered)
+            else:
+                await send_problem(send, answered)
 
 
 def _is_event_stream(reply: Reply) -> bool:

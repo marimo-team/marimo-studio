@@ -17,6 +17,7 @@ from pathlib import Path
 
 import anyio
 import httpx
+import msgspec
 import pytest
 
 from marimo_studio._delivery.published import PublishedViews
@@ -26,6 +27,7 @@ from marimo_studio._gateway.protocol.api import Upstream
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._gateway.serving import Notebooks, ServingGateway
 from marimo_studio._host.grant import Grant, ViewCapability
+from marimo_studio._protocol import protocol
 from marimo_studio._renders.service import Renders
 from marimo_studio._upstream.process_per_reader import RuntimePool
 from marimo_studio._views.build import publish_view
@@ -38,6 +40,7 @@ from ..upstream.support import FakeHost
 from ..workspace_api.fakes import StaticViews
 from .asgi_support import redeem
 from .disclosure_support import (
+    CODE,
     RESULTS,
     SHOWN,
     SOURCE,
@@ -145,6 +148,63 @@ async def test_an_open_view_link_receives_what_its_grant_shows(
                 )
 
     withholds(captured, tmp_path, code=code)
+
+
+@pytest.mark.parametrize(
+    ("capabilities", "received"),
+    [
+        (("run",), None),
+        (("run", "code"), CODE["hidden"]),
+        (("run", "execute"), CODE["hidden"]),
+    ],
+    ids=["run", "run and code", "run and execute"],
+)
+async def test_a_stale_run_answers_with_the_source_the_grant_shows(
+    tmp_path: Path, capabilities: tuple[ViewCapability, ...], received: str | None
+) -> None:
+    with publish(tmp_path, "board", capabilities) as lease:
+        async with secrets(tmp_path) as (fake, notebook, _cursor):
+            state = await fake.notebook(protocol.NotebookId(notebook))
+            cells = {
+                message.cell.id: message.cell
+                for message in state.messages("cell", protocol.CellMessage)
+            }
+            (document,) = state.messages("document", protocol.DocumentMessage)
+            hidden = cells[protocol.CellId("cell-hidden")]
+            fake.reply(
+                "POST",
+                f"/notebooks/{notebook}/runtime/runs",
+                412,
+                msgspec.json.encode(
+                    protocol.PreconditionFailedProblem(
+                        cell=hidden, document=document.document, index=0
+                    )
+                ),
+                {"content-type": "application/problem+json"},
+            )
+            gateway = Gateway(
+                fake,
+                offered=fake.project.operations,
+                grant=Grant(serves(())),
+                token="token",
+                port=PORT,
+                site=ViewSite(notebook, StaticViews({"board": lease}), tmp_path),
+            )
+            origin = gateway.view("board", PORT)
+            async with client_for(origin, port=PORT) as (http, _):
+                await redeem(http, origin.launch_link())
+                response = await http.post(
+                    f"/board/api/marimo/v1/notebooks/{notebook}/runtime/runs",
+                    headers={**PAGE, "Idempotency-Key": "stale"},
+                    json={"cells": [{"id": hidden.id, "etag": "stale"}]},
+                )
+
+    assert response.status_code == 412
+    assert response.headers["content-type"] == "application/problem+json"
+    problem = msgspec.json.decode(
+        response.content, type=protocol.PreconditionFailedProblem
+    )
+    assert problem.cell == msgspec.structs.replace(hidden, code=received)
 
 
 async def test_a_view_that_may_edit_or_execute_receives_the_notebook_whole(

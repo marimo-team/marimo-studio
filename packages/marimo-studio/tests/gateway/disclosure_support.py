@@ -46,9 +46,11 @@ RESULTS = (
     "SCRATCH-CODE",
     "SCRATCH-OUTPUT",
     "AGENT-MESSAGE",
+    "EDITOR-SETTING",
 )
 """The markers in results of cells the page does not show, in a variable
-preview, in scratch work, and in a custom event, which no page receives."""
+preview, in scratch work, in a custom event, and in an event of a kind
+marimo adds, which no page receives."""
 
 TRACEBACK = "application/vnd.marimo+traceback"
 HIDDEN_EXECUTION = protocol.ExecutionId("ex-hidden")
@@ -154,6 +156,11 @@ async def run_secrets(fake: FakeHost, notebook: protocol.NotebookId) -> None:
                 "time": "2026-12-18T12:00:00Z",
             }
         ),
+    )
+    fake.publish(
+        notebook,
+        "marimo.configuration",
+        msgspec.json.encode({"marimo.configuration": {"theme": "EDITOR-SETTING"}}),
     )
 
 

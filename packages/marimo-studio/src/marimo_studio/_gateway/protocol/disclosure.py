@@ -1,10 +1,11 @@
-"""Rewrite the frames of a stream to what a client's grant shows.
+"""Decide what a client's grant shows of everything the host sends it.
 
-A grant that holds an operation of `WHOLE` sees every frame as the host sent
-it. Any other grant sees the notebook's shape, its cells, document, runtime,
-runs, executions, and variables with their ids, names, etags, fingerprints,
-versions, and revisions, which a page needs to place results and compute
-their freshness. Content reaches it only as the grant names it:
+A grant that holds an operation of `WHOLE` sees every frame and answer as the
+host sent it. Any other grant sees the notebook's shape, its cells, document,
+runtime, runs, executions, and variables with their ids, names, etags,
+fingerprints, versions, and revisions, which a page needs to place results
+and compute their freshness. `disclose` names the event kinds it receives and
+drops every other kind. Content reaches it only as the grant names it:
 
 - A `cell` carries its source only with `Grant.code`. Otherwise `code` is
   null, which the host protocol defines as withheld source: etags,
@@ -22,6 +23,8 @@ their freshness. Content reaches it only as the grant names it:
   `studio.value.read` under its grant.
 - An `analysis` carries no diagnostics without `Grant.code`, since they
   describe the source.
+- A `custom` event carries what its producer defines, so only a widget
+  message reaches the client.
 - A `project` carries no `root`, a `notebook` no `path`, and a `document` no
   `app_config`, which names files beside the notebook. No page reads them.
 - A failed run or runtime carries no message. It names no cell the grant could
@@ -30,17 +33,32 @@ their freshness. Content reaches it only as the grant names it:
 Each rewrite replaces members in place and keeps every other member's bytes,
 so a frame keeps its cursor and the stream keeps its order. Removals carry
 ids alone and pass through.
+
+`disclose_answer` applies the same rule to the host's answer to a request. It
+reads the answer as the record or problem the operation answers with and
+keeps the members this protocol version defines. A cell in a problem
+carries its source only with `Grant.code`. A client can name a run or an
+input that its stream left out, so an answered run carries no scratch code
+and an answered input no prompt.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
-from typing import Any
+from collections.abc import Callable, Iterable, Mapping
+from types import MappingProxyType
+from typing import Any, TypeAlias
 
 import msgspec
 
+from marimo_studio._host import operations
+from marimo_studio._host.errors import Problem
 from marimo_studio._host.grant import Grant
+from marimo_studio._host.operations import Operation
+from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Frame
+
+WIDGET_MESSAGE = "studio.widget-message"
+"""The `type` of the `custom` events that carry widget messages."""
 
 TRACEBACK = "application/vnd.marimo+traceback"
 """The media type of the traceback marimo writes to a failing cell's console."""
@@ -48,7 +66,42 @@ TRACEBACK = "application/vnd.marimo+traceback"
 SEEDED = ("cell", "execution")
 """The kinds a `Results` reads before its stream starts."""
 
+Answer: TypeAlias = protocol.Runtime | protocol.Run | protocol.Input
+
+ANSWERS: Mapping[Operation, type[Answer]] = MappingProxyType(
+    {
+        operations.RUNTIME_START: protocol.Runtime,
+        operations.RUNTIME_INTERRUPT: protocol.Runtime,
+        operations.RUNTIME_RUN: protocol.Run,
+        operations.RUNTIME_CANCEL: protocol.Run,
+        operations.INPUT_REPLY: protocol.Input,
+    }
+)
+"""The record that answers each operation the gateway forwards for a grant
+that is not whole."""
+
+_UNCHANGED = frozenset(
+    {
+        "ready",
+        "reset",
+        "host",
+        "attachment",
+        "project.removed",
+        "notebook.removed",
+        "runtime.removed",
+        "attachment.removed",
+        "cell.removed",
+        "run.removed",
+        "execution.removed",
+        "output.removed",
+        "console.removed",
+        "variable.removed",
+    }
+)
+"""The kinds every client receives as the relay passes them."""
+
 _ITEMS = frozenset({"output", "console", "input"})
+_NOTEBOOK_RUNS = frozenset({"cells", "runtime"})
 _NULL = msgspec.Raw(b"null")
 
 
@@ -113,8 +166,65 @@ def disclose(frame: Frame, grant: Grant, results: Results | None) -> Frame | Non
         return None
 
 
+def disclose_answer(
+    operation: Operation, status: int, body: bytes, grant: Grant
+) -> Answer | Problem:
+    """What a client with `grant`, which is not whole, receives for the
+    host's answer to `operation`. An answer that is not one the operation
+    gives becomes a problem that carries none of its body."""
+    if status >= 400:
+        return _problem(status, body, grant)
+    record = ANSWERS.get(operation)
+    try:
+        if record is None or not 200 <= status < 300:
+            raise msgspec.DecodeError
+        answer = msgspec.json.decode(body, type=record)
+    except msgspec.DecodeError:
+        return protocol.InternalProblem(
+            detail="The host gave an answer this view cannot receive"
+        )
+    if isinstance(answer, protocol.Input):
+        return msgspec.structs.replace(answer, prompt="")
+    if isinstance(answer, protocol.Run) and isinstance(
+        answer.origin, protocol.RunCodeOrigin
+    ):
+        answer = msgspec.structs.replace(answer, origin=protocol.RunCodeOrigin(code=""))
+    outcome = getattr(answer.state, "outcome", None)
+    if isinstance(outcome, (protocol.RunFailedOutcome, protocol.RuntimeFailedOutcome)):
+        silent = msgspec.structs.replace(outcome, message=None)
+        state = msgspec.structs.replace(answer.state, outcome=silent)
+        answer = msgspec.structs.replace(answer, state=state)
+    return answer
+
+
+def _problem(status: int, body: bytes, grant: Grant) -> Problem:
+    """The host's problem. One of a type this protocol version does not
+    define keeps its type and title alone, and any other body its status."""
+    try:
+        problem = msgspec.json.decode(body, type=protocol.Problem)
+    except msgspec.DecodeError:
+        try:
+            unknown = msgspec.json.decode(body, type=protocol.UnknownProblem)
+        except msgspec.DecodeError:
+            unknown = protocol.UnknownProblem(
+                status=status, title="The host refused the request", type="about:blank"
+            )
+        return protocol.UnknownProblem(
+            status=status, title=unknown.title, type=unknown.type
+        )
+    if isinstance(problem, protocol.PreconditionFailedProblem):
+        cell = problem.cell
+        if cell is not None and not grant.code:
+            cell = msgspec.structs.replace(cell, code=None)
+        document = msgspec.structs.replace(problem.document, app_config={})
+        return msgspec.structs.replace(problem, cell=cell, document=document)
+    return problem
+
+
 def _disclosed(frame: Frame, grant: Grant, results: Results | None) -> Frame | None:
     event = frame.event
+    if event in _UNCHANGED:
+        return frame
     if event == "project":
         return _rewritten(frame, {"root": lambda _: None})
     if event == "notebook":
@@ -127,15 +237,18 @@ def _disclosed(frame: Frame, grant: Grant, results: Results | None) -> Frame | N
         return _rewritten(frame, {"state": _unexplained})
     if event == "run":
         run = frame.decode(_RunMessage).run
-        if run.origin.kind == "code":
+        if run.origin.kind not in _NOTEBOOK_RUNS:
             return None
         return _rewritten(frame, {"state": _unexplained})
     if event == "variable":
         return _rewritten(frame, {"preview": lambda _: None, "type": lambda _: None})
     if event == "analysis":
         return frame if grant.code else _rewritten(frame, {"cells": _undiagnosed})
+    if event == "custom":
+        custom = frame.decode(_CustomMessage).custom
+        return frame if custom.type == WIDGET_MESSAGE else None
     if results is None:
-        return frame
+        return None
     if event == "execution":
         execution = frame.decode(_ExecutionMessage).execution
         if execution.cell_id is None:
@@ -153,7 +266,8 @@ def _disclosed(frame: Frame, grant: Grant, results: Results | None) -> Frame | N
             return None
         if event == "console" and not grant.code and _is_traceback(record.content):
             return None
-    return frame
+        return frame
+    return None
 
 
 def _rewritten(frame: Frame, members: dict[str, Callable[[Any], Any]]) -> Frame:
@@ -242,6 +356,14 @@ class _Run(msgspec.Struct):
 
 class _RunMessage(msgspec.Struct):
     run: _Run
+
+
+class _Custom(msgspec.Struct):
+    type: str
+
+
+class _CustomMessage(msgspec.Struct):
+    custom: _Custom
 
 
 class _Media(msgspec.Struct):

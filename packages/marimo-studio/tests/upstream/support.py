@@ -88,6 +88,20 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def accepted_run() -> bytes:
+    """The body a host answers an accepted `runtime.run` with."""
+    return msgspec.json.encode(
+        protocol.Run(
+            created_at=datetime(2026, 12, 18, tzinfo=timezone.utc),
+            id=protocol.RunId("run-1"),
+            notebook_id=protocol.NotebookId("nb-1"),
+            origin=protocol.RunCellsOrigin(cell_ids=(protocol.CellId("cell-1"),)),
+            runtime_id=protocol.RuntimeId("rt-1"),
+            state=protocol.RunQueued(),
+        )
+    )
+
+
 @dataclass(frozen=True)
 class _Scripted:
     """How a run completes one cell's execution."""
