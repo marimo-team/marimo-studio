@@ -39,7 +39,7 @@ Studio reaches marimo through
 (`marimo_export.host`). `StudioAdapter` in `_host/adapter.py` binds Studio's
 overlay operations ahead of marimo-export's `MarimoAdapter`, and the browser
 host runs marimo-export's read program. `packages/marimo-studio/pyproject.toml`
-pins marimo-export 0.3, and the catalog in `pnpm-workspace.yaml` pins it with
+pins marimo-export 0.4, and the catalog in `pnpm-workspace.yaml` pins it with
 the marimo release whose frontend and protocol packages the browser build uses.
 Product code names no marimo version. See
 [Architecture](development_docs/architecture.md) and

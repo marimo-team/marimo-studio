@@ -60,7 +60,7 @@ catalog:
   "@codemirror/language": 6.12.4
   "@iconify/vue": 5.0.3
   portless: 0.18.1
-  "@marimo-team/marimo-export": 0.3.0
+  "@marimo-team/marimo-export": 0.4.0
   # marimo's packages, all from one release. npm has the frontend and its islands
   # build. The others come from the release's tag, and pnpm builds what they need.
   "@marimo-team/frontend": 0.26.0

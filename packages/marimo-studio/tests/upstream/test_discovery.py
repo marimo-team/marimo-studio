@@ -1025,8 +1025,13 @@ async def test_a_named_host_answers_beside_the_ones_of_this_machine(
             {"T": "secret"},
             "cannot reach host 'hub' at ftp://hub.example/api",
         ),
+        (
+            HostAddress("http://hub.example.com/api", token_env="T"),
+            {"T": "secret"},
+            "must use https",
+        ),
     ],
-    ids=["variable", "file", "address"],
+    ids=["variable", "file", "address", "cleartext"],
 )
 async def test_a_named_host_studio_cannot_ask_says_why(
     records: Path, address: HostAddress, environment: dict[str, str], message: str
@@ -1046,3 +1051,12 @@ def test_a_token_file_is_read_as_studio_connects(tmp_path: Path) -> None:
     host = connect("hub", HostAddress(HUB.url, token_file=token), {})
 
     assert host.client.api_url == HUB.url
+
+
+def test_a_host_on_another_machine_is_reached_over_https() -> None:
+    url = "https://hub.example.com/api/host/v1"
+
+    assert (
+        connect("hub", HostAddress(url, token_env="T"), {"T": "t"}).client.api_url
+        == url
+    )
