@@ -4,8 +4,9 @@ A notebook whose `[tool.marimo-studio]` sets `host = "browser"` runs in the
 reader's browser, in Pyodide. Its page loads `BrowserConfiguration`, which
 names the Pyodide distribution, the marimo wheel the page's worker installs,
 the notebook's source, and the view's grant. The browser build writes the
-wheel below `WHEELS` in the asset directory, with `marimo.json` naming it and
-the Pyodide distribution it runs on.
+wheel below `WHEELS` in the asset directory, with `marimo.json` naming it,
+the Pyodide distribution it runs on, and that distribution's Python and
+package versions.
 
 The source keeps the notebook's PEP 723 `dependencies`, which the worker
 installs, as marimo's WASM export does. Studio's own requirement and its
@@ -15,19 +16,30 @@ configuration tables leave it.
 from __future__ import annotations
 
 import ast
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib.metadata import packages_distributions
 from pathlib import Path, PurePosixPath
 
 import msgspec
 from marimo_export import Rules
+from packaging.markers import default_environment
+from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.values import Declared
 from marimo_studio._protocol import browser as model
-from marimo_studio._workspace.metadata import browser_notebook_metadata_source
-from marimo_studio.errors import BrowserConfigurationTooLargeError, ProtocolError
+from marimo_studio._workspace.metadata import (
+    browser_notebook_metadata_source,
+    script_metadata_source,
+)
+from marimo_studio.errors import (
+    BrowserConfigurationTooLargeError,
+    BrowserRequirementError,
+    ProtocolError,
+)
 
 WHEELS = PurePosixPath("wheels")
 """The directory below the browser assets that holds the marimo wheel."""
@@ -40,15 +52,21 @@ class _Built(msgspec.Struct, frozen=True):
     version: str
     wheel: str
     pyodide: str
+    python: str
+    packages: dict[str, str]
 
 
 @dataclass(frozen=True)
 class BrowserWheel:
     """The marimo wheel the browser build wrote, at `path` below the asset
-    directory, and the Pyodide distribution it runs on."""
+    directory, and the Pyodide distribution it runs on, with that
+    distribution's Python version and its package versions by normalized
+    name."""
 
     path: PurePosixPath
     pyodide: str
+    python: str
+    packages: Mapping[str, str]
 
     @classmethod
     def read(cls, assets: Path) -> BrowserWheel:
@@ -64,7 +82,77 @@ class BrowserWheel:
         wheel = WHEELS / built.wheel
         if len(wheel.parts) != 2 or not (assets / wheel).is_file():
             raise ProtocolError(f"{path} names no wheel beside it. Run `pnpm build`.")
-        return cls(wheel, built.pyodide)
+        return cls(wheel, built.pyodide, built.python, built.packages)
+
+    @property
+    def runtime(self) -> str:
+        """Name the Pyodide release, such as `Pyodide 314.0.0`."""
+        match = re.search(r"/v([^/]+)/", self.pyodide)
+        return f"Pyodide {match.group(1)}" if match else f"Pyodide at {self.pyodide}"
+
+
+def check_browser_requirements(notebook: Path, wheel: BrowserWheel) -> None:
+    """Raise `BrowserRequirementError` when a dependency of the notebook, as
+    the browser runs it, excludes the version of a package that the Pyodide
+    distribution provides. The page's worker installs those dependencies, and
+    Pyodide installs only its own build of such a package."""
+    document = script_metadata_source(notebook, notebook_source(notebook)) or {}
+    dependencies = document.get("dependencies")
+    python = wheel.python.split(".")
+    environment: dict[str, str] = {
+        **{key: str(value) for key, value in default_environment().items()},
+        "implementation_name": "cpython",
+        "os_name": "posix",
+        "platform_machine": "wasm32",
+        "platform_python_implementation": "CPython",
+        "platform_system": "Emscripten",
+        "python_full_version": wheel.python,
+        "python_version": ".".join(python[:2]),
+        "sys_platform": "emscripten",
+    }
+    conflicts: list[tuple[Requirement, str]] = []
+    for value in dependencies if isinstance(dependencies, list) else ():
+        try:
+            requirement = Requirement(str(value))
+        except InvalidRequirement:
+            continue
+        name = canonicalize_name(requirement.name)
+        provided = wheel.packages.get(name)
+        # The worker installs marimo from the wheel beside the page.
+        if provided is None or name == "marimo":
+            continue
+        if requirement.marker is not None and not requirement.marker.evaluate(
+            environment
+        ):
+            continue
+        if requirement.url is not None or not requirement.specifier.contains(
+            provided, prereleases=True
+        ):
+            conflicts.append((requirement, provided))
+    if not conflicts:
+        return
+    required = " and ".join(f"{requirement}" for requirement, _ in conflicts)
+    offered = " and ".join(
+        f"{requirement.name} {provided}" for requirement, provided in conflicts
+    )
+    pins = " ".join(
+        f'"{requirement.name}=={provided}"' for requirement, provided in conflicts
+    )
+    raise BrowserRequirementError(
+        f"{notebook.name} requires {required}, and the browser runtime, "
+        f"{wheel.runtime}, provides {offered}. A reader's page cannot install "
+        "the required versions.",
+        path=notebook,
+        runtime=wheel.runtime,
+        conflicts=tuple(
+            (str(requirement), provided) for requirement, provided in conflicts
+        ),
+        hint=(
+            f"Pin the provided versions in the script block, for example with "
+            f"`uv add --script {notebook.name} {pins}`, or widen each range to "
+            "include them, then export again."
+        ),
+    )
 
 
 def _imported_distributions(source: str) -> frozenset[str]:

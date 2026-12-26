@@ -60,6 +60,41 @@ class ViewProjectMissingError(ConfigurationError):
         return {"view": self.name, "path": str(self.root)}
 
 
+class BrowserRequirementError(ConfigurationError):
+    """The notebook pins a package version the browser runtime cannot install.
+
+    ``conflicts`` pairs each requirement with the version the runtime
+    provides.
+    """
+
+    code = "browser-requirement-conflict"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        path: Path,
+        runtime: str,
+        conflicts: tuple[tuple[str, str], ...],
+        hint: str,
+    ) -> None:
+        super().__init__(message)
+        self.path = path
+        self.runtime = runtime
+        self.conflicts = conflicts
+        self.public_hint = hint
+
+    def diagnostic_details(self) -> dict[str, object]:
+        return {
+            "path": str(self.path),
+            "runtime": self.runtime,
+            "conflicts": [
+                {"requirement": requirement, "provided": provided}
+                for requirement, provided in self.conflicts
+            ],
+        }
+
+
 class NotebookSourceError(ConfigurationError):
     """The saved notebook source is not a readable marimo notebook.
 
@@ -109,23 +144,28 @@ class ViewProjectError(ConfigurationError):
         line: int | None = None,
         column: int | None = None,
         hint: str | None = None,
+        diagnostic_code: str | None = None,
     ) -> None:
         super().__init__(message)
         self.source = source
         self.line = line
         self.column = column
+        self.diagnostic_code = diagnostic_code
         if hint is not None:
             self.public_hint = hint
 
     def diagnostic_details(self) -> dict[str, object]:
+        details: dict[str, object] = (
+            {} if self.diagnostic_code is None else {"diagnostic": self.diagnostic_code}
+        )
         if self.source is None:
-            return {}
+            return details
         source: dict[str, object] = {"path": str(self.source)}
         if self.line is not None:
             source["line"] = self.line
         if self.column is not None:
             source["column"] = self.column
-        return {"source": source}
+        return {**details, "source": source}
 
 
 class ProtocolError(ConfigurationError):
@@ -450,7 +490,8 @@ class ViewInUseError(MarimoStudioError):
         label = "process" if len(processes) == 1 else "processes"
         holders = ", ".join(str(process) for process in processes)
         super().__init__(
-            f"View {name!r} is in use by {label} {holders}. Stop the {label} and retry."
+            f"Studio is serving view {name!r} in {label} {holders}. Rename or remove "
+            f"it in that Studio, or stop the {label} and retry."
         )
         self.name = name
         self.processes = processes

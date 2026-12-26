@@ -55,9 +55,10 @@ class WorkspaceInitializationError(MarimoStudioError):
     status_code = 409
     public_hint = "Create its first view with `marimo-studio view create VIEW`."
 
-    def __init__(self, default_view: str) -> None:
+    def __init__(self, default_view: str | None) -> None:
         super().__init__(
-            f"Studio is configured and needs its first view {default_view!r}."
+            "Studio is configured and needs its first view"
+            + (f" {default_view!r}." if default_view is not None else ".")
         )
         self.default_view = default_view
 
@@ -105,7 +106,9 @@ class StudioDefinition:
     locations: CatalogLocations
     title: str | None
     order: tuple[str, ...] | None
-    default_view: str
+    default_view: str | None
+    """The configured `default`. None until `view create` writes it with the
+    first view, as for a notebook that sets only `host`."""
     default_host: str
     hosts: Mapping[str, HostAddress]
     config_generation: str
@@ -156,6 +159,7 @@ class StudioDefinition:
 class StudioWorkspace(StudioDefinition):
     """A workspace with its views, in the order pages list them."""
 
+    default_view: str
     views: dict[str, CatalogProject]
     view_generations: dict[str, str]
     catalog_generation: str

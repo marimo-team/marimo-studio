@@ -316,6 +316,12 @@ def resolve_projection(
             read = in_types(declared, accept).read
         root = read.variable
         variable = graph.variables.get(root)
+        if variable is None and root in graph.cell_targets:
+            raise ProjectionResolutionError(
+                f"projection-{site.kind}-variable-not-found",
+                f"{root!r} names a cell. Show its output with "
+                f'<marimo-cell name="{root}">.',
+            )
         producer = _unique_ref(
             variable.producers if variable is not None else (),
             target=root,

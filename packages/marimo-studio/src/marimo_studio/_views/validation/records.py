@@ -124,6 +124,8 @@ def _default_check_advice(stage: str, result: CheckResult) -> str:
         return "Rebuild the Studio browser assets, then rerun validation."
     if stage == "static":
         return "Fix the referenced notebook or view source, then rerun validation."
+    if result.name == "runtime":
+        return "Fix what the message names, then check again."
     return "Fix the projected notebook output, then rerun validation."
 
 

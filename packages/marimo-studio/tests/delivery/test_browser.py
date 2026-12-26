@@ -20,7 +20,11 @@ from marimo_studio._upstream.port import Launch
 from marimo_studio._views.create import prepare_view
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 from marimo_studio.authoring import open_workspace
-from marimo_studio.errors import BrowserConfigurationTooLargeError, ExportError
+from marimo_studio.errors import (
+    BrowserConfigurationTooLargeError,
+    BrowserRequirementError,
+    ExportError,
+)
 
 from ..helpers import empty_notebook_source
 
@@ -195,3 +199,44 @@ async def test_a_browser_export_refuses_a_running_notebook(
 
     assert "Export without --attach" in raised.value.public_hint
     assert not (tmp_path / "site").exists()
+
+
+async def test_a_pin_the_browser_runtime_cannot_install_fails_the_export(
+    notebook: Path, tmp_path: Path
+) -> None:
+    notebook.write_text(
+        notebook.read_text(encoding="utf-8").replace(
+            '"polars>=1.33"', '"numpy==0.0.1", "polars>=1.33"'
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(BrowserRequirementError) as raised:
+        await export_views(
+            notebook, tmp_path / "site", Launch(("false",)), view="report", force=False
+        )
+
+    error = raised.value
+    [(requirement, provided)] = error.conflicts
+    assert requirement == "numpy==0.0.1"
+    assert provided != "0.0.1"
+    assert error.runtime.startswith("Pyodide ")
+    assert f'"numpy=={provided}"' in error.public_hint
+    assert not (tmp_path / "site").exists()
+
+
+async def test_a_range_that_admits_the_browser_runtime_version_exports(
+    notebook: Path, tmp_path: Path
+) -> None:
+    notebook.write_text(
+        notebook.read_text(encoding="utf-8").replace(
+            '"polars>=1.33"', '"numpy>=1", "polars>=1.33"'
+        ),
+        encoding="utf-8",
+    )
+
+    await export_views(
+        notebook, tmp_path / "site", Launch(("false",)), view="report", force=False
+    )
+
+    assert (tmp_path / "site" / "index.html").is_file()

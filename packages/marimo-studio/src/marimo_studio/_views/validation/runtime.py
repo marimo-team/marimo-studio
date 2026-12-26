@@ -195,9 +195,48 @@ async def _source_results(
     if isinstance(run, CheckResult):
         return [run]
     results = _cell_results(resolved, source, selected, cells, run)
+    failed: dict[CellRef, Bindings] = {}
     for kind, targets in projected.items():
-        results.extend(_projected_results(studio, kind, targets, run, rules))
+        results.extend(_projected_results(studio, kind, targets, run, rules, failed))
+    # A cell the page shows whole reports its own failure.
+    for projection in cells.values():
+        failed.pop(projection.producer, None)
+    results.extend(_failed_producers(resolved.notebooks[source], run, failed))
     return [replace(result, notebook=source) for result in results]
+
+
+def _failed_producers(
+    notebook: NotebookSpec, run: NotebookRun, failed: Mapping[CellRef, Bindings]
+) -> list[CheckResult]:
+    """One `cell-execution-error` for each cell that raised, with its line in
+    the notebook and the values and outputs it leaves the page without."""
+    cells = notebook.by_ref()
+    results: list[CheckResult] = []
+    for ref, bindings in failed.items():
+        cell = cells[ref]
+        label = cell.name or f"cell {cell.index}"
+        targets = ", ".join(
+            dict.fromkeys(projection.request.target for _view, projection in bindings)
+        )
+        results.append(
+            CheckResult(
+                f"runtime-producer:{label}",
+                "fail",
+                f"Cell {label!r} at line {cell.source.start_line} of "
+                f"{notebook.path.name} raised {run.cells[ref].errors[0]}. The page "
+                f"reads {targets} from it.",
+                code="cell-execution-error",
+                details=runtime_cell_details(
+                    notebook.path,
+                    label,
+                    cell,
+                    "Fix the cell in marimo, then check again.",
+                    projection="producer",
+                    views=tuple(dict.fromkeys(view for view, _ in bindings)),
+                ),
+            )
+        )
+    return results
 
 
 def _disabled_ancestor(notebook: NotebookSpec, cell: CellSpec) -> bool:
@@ -225,31 +264,31 @@ def _cell_failure(
         return (
             "cell-disabled",
             "Projected cell is disabled",
-            "Enable the cell in Marimo or remove its projection.",
+            "Enable the cell in marimo or remove its projection.",
         )
     if _disabled_ancestor(notebook, cell):
         return (
             "cell-disabled",
             "Projected cell has a disabled upstream dependency",
-            "Enable the disabled upstream cell in Marimo or remove this projection.",
+            "Enable the disabled upstream cell in marimo or remove this projection.",
         )
     if run is None:
         return (
             "cell-runtime-incomplete",
             "The running notebook holds no cell with this cell's saved source",
-            "Save the notebook in Marimo, then rerun the check.",
+            "Save the notebook in marimo, then rerun the check.",
         )
     if run.errors:
         return (
             "cell-execution-error",
             run.errors[0],
-            "Fix the cell in Marimo, then rerun the check.",
+            "Fix the cell in marimo, then rerun the check.",
         )
     if run.status is None:
         return (
             "cell-runtime-incomplete",
             "Cell has not run",
-            "Run the cell in Marimo, then rerun the check.",
+            "Run the cell in marimo, then rerun the check.",
         )
     if run.outcome != "succeeded":
         return (
@@ -336,19 +375,21 @@ def _projected_results(
     targets: dict[str, Bindings],
     run: NotebookRun,
     rules: Mapping[str, tuple[Rules, ...]],
+    failed: dict[CellRef, Bindings],
 ) -> list[CheckResult]:
+    """One check per projected target. A target whose defining cell failed
+    gets none: `failed` collects it under that cell, which `_failed_producers`
+    reports once."""
     hint = runtime_value_hint if kind == "value" else runtime_output_hint
     results: list[CheckResult] = []
     for target, bindings in sorted(targets.items()):
         name = f"runtime-{kind}:{target}"
-        producer = run.cells.get(bindings[0][1].producer)
+        producer_ref = bindings[0][1].producer
+        producer = run.cells.get(producer_ref)
         failure: tuple[str, str, str] | None = None
         if producer is not None and producer.errors:
-            failure = (
-                "cell-execution-error",
-                f"The cell that defines {target!r} failed: {producer.errors[0]}",
-                "Fix the defining cell in Marimo, then rerun the check.",
-            )
+            failed.setdefault(producer_ref, []).extend(bindings)
+            continue
         answers = [
             run.values.get(value_request(projection, rules[view]))
             for view, projection in bindings
@@ -360,12 +401,12 @@ def _projected_results(
                 "Rerun the defining cell, then rerun the check.",
             )
         if failure is None:
-            failed = next(
+            refused = next(
                 (item for item in answers if isinstance(item, ValueFailure)), None
             )
-            if failed is not None:
-                code = _CODES[kind][failed.reason]
-                failure = (code, failed.message, hint(code))
+            if refused is not None:
+                code = _CODES[kind][refused.reason]
+                failure = (code, refused.message, hint(code))
         if failure is not None:
             code, message, advice = failure
             results.append(

@@ -32,7 +32,7 @@ You can declare the minimum Studio version alongside the default view.
 
 | Field                   | Type                          | Default                                         | Behavior                                                                                                                    |
 | ----------------------- | ----------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `default`               | View name                     | Required with views                             | View that `open` selects first and `serve` redirects `/` to                                                                 |
+| `default`               | View name                     | Required with views                             | View that `open` selects first and `serve` redirects `/` to. `view create` writes it with the first view                                                                 |
 | `title`                 | String                        | Omitted                                         | Adds a bar with this name to every page, which links the views                                                              |
 | `views`                 | Array of view names           | Omitted                                         | Order of the views in that bar. Others follow by name. It can name a view that has no folder yet, which `validate` warns of |
 | `host`                  | `"server"` or `"browser"`     | `"server"`                                      | Default result host. `"browser"` runs the notebook in [Pyodide](https://pyodide.org/) in the reader's browser               |

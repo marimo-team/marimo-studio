@@ -318,11 +318,15 @@ def failure(
     operation: str,
     output: str,
 ) -> ProjectDiagnostic:
-    """Return one actionable provider command diagnostic."""
+    """Return one actionable provider command diagnostic. Deno's package
+    download progress stays out of the message."""
+    reported = "\n".join(
+        line for line in output.splitlines() if not line.startswith("Download ")
+    )
     return ProjectDiagnostic(
         code=code,
         severity="error",
-        message=f"{provider} could not {operation}: {output.strip()}",
+        message=f"{provider} could not {operation}: {reported.strip()}",
         hint=(
             _deno.DOWNLOAD_FAILURE_HINT
             if _deno.download_failed(output)

@@ -46,7 +46,10 @@ from marimo_studio._delivery.pages.assets import (
     browser_assets_path,
     validate_browser_sources,
 )
-from marimo_studio._delivery.pages.browser import BrowserWheel
+from marimo_studio._delivery.pages.browser import (
+    BrowserWheel,
+    check_browser_requirements,
+)
 from marimo_studio._delivery.pages.html import Navigation
 from marimo_studio._delivery.progress import StaticExportProgress
 from marimo_studio._delivery.published import (
@@ -1542,6 +1545,7 @@ async def export_views(
     )
     fresh = partial(_from_file, studio, attach=attach or {})
     plans = await _recording_plans(studio, views, references, fresh)
+    await anyio.to_thread.run_sync(_check_browser_notebooks, studio, views)
     async with AsyncExitStack() as stack:
         running = await _attach_running(stack, studio, references, launch)
         leases = await _production_views(stack, studio, views, report)
@@ -1568,6 +1572,18 @@ async def export_views(
             record_timeout=record_timeout,
             progress=report,
         )
+
+
+def _check_browser_notebooks(studio: StudioWorkspace, views: Collection[str]) -> None:
+    """Refuse a notebook that a page could not start in the reader's browser."""
+    wheel: BrowserWheel | None = None
+    for name in dict.fromkeys(
+        name for view in views for name in studio.view(view).sources
+    ):
+        notebook = studio.sources[name].notebook
+        if notebook is not None and studio.runs_in_browser(name):
+            wheel = wheel or BrowserWheel.read(browser_assets_path())
+            check_browser_requirements(notebook, wheel)
 
 
 async def _record_shared(
