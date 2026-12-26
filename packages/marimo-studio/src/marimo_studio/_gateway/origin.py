@@ -32,6 +32,7 @@ stay one site.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -142,6 +143,7 @@ class Public:
         if (
             parts.scheme not in {"http", "https"}
             or not parts.hostname
+            or not re.fullmatch(r"[a-z0-9._:-]+", parts.hostname)
             or parts.path not in {"", "/"}
             or parts.query
             or parts.fragment
@@ -150,7 +152,7 @@ class Public:
         ):
             raise ValueError(f"{url} is not an http or https origin")
         default = 443 if parts.scheme == "https" else 80
-        name = parts.hostname.lower()
+        name = parts.hostname
         if ":" in name:
             name = f"[{name}]"
         authority = name if port in {None, default} else f"{name}:{port}"

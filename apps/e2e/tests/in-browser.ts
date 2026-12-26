@@ -5,7 +5,7 @@
  * The worker copies the fixtures, sets `host = "browser"` in the notebook's
  * `[tool.marimo-studio]` table with the packages its cells import as PEP 723
  * dependencies, exports the views `VIEWS` names with
- * `marimo-studio view export`, and serves the exports below
+ * `marimo-studio export`, and serves the exports below
  * `/exports/` on a loopback port the operating system picks. No marimo
  * process runs: each page loads Pyodide and runs the notebook itself.
  *
@@ -80,7 +80,7 @@ export const test = base.extend<{ inBrowser: InBrowser }, { browserExports: InBr
       const output = (view: string) => join(site, ...PREFIX.split("/").filter(Boolean), view);
       for (const view of VIEWS) {
         const result = await studio(
-          ["view", "export", view, "--target", notebook, "--output", output(view), "--json"],
+          ["export", notebook, view, "--output", output(view), "--json"],
           state,
         );
         if (result.code !== 0) {

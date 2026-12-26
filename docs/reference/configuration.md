@@ -30,16 +30,16 @@ You can declare the minimum Studio version alongside the default view.
 # ///
 ```
 
-| Field                   | Type                          | Default                                         | Behavior                                                                                                                    |
-| ----------------------- | ----------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `default`               | View name                     | Required with views                             | View that `open` selects first and `serve` redirects `/` to. `view create` writes it with the first view                                                                 |
-| `title`                 | String                        | Omitted                                         | Adds a bar with this name to every page, which links the views                                                              |
-| `views`                 | Array of view names           | Omitted                                         | Order of the views in that bar. Others follow by name. It can name a view that has no folder yet, which `validate` warns of |
-| `host`                  | `"server"` or `"browser"`     | `"server"`                                      | Default result host. `"browser"` runs the notebook in [Pyodide](https://pyodide.org/) in the reader's browser               |
-| `view_root`             | Relative path                 | `studio/<stem>/`                                | Directory holding the notebook's view projects                                                                              |
-| `state_dir`             | Relative path                 | See [Files Studio writes](#files-studio-writes) | Directory for build state, organized by notebook path hash                                                                  |
-| `provider_dependencies` | Array of PEP 508 requirements | Omitted                                         | Third-party provider requirements Studio added to script `dependencies`. Rejected in `pyproject.toml`                       |
-| `notebook`              | Relative path                 | Required in `pyproject.toml`                    | Notebook `.py` file inside the project directory. Valid only in `pyproject.toml`                                            |
+| Field                   | Type                          | Default                                         | Behavior                                                                                                                 |
+| ----------------------- | ----------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `default`               | View name                     | Required with views                             | View that `open` selects first and `serve` redirects `/` to. `view create` writes it with the first view                 |
+| `title`                 | String                        | Omitted                                         | Adds a bar with this name to every page, which links the views                                                           |
+| `views`                 | Array of view names           | Omitted                                         | Order of the views in that bar. Others follow by name. It can name a view that has no folder yet, which `check` warns of |
+| `host`                  | `"server"` or `"browser"`     | `"server"`                                      | Default result host. `"browser"` runs the notebook in [Pyodide](https://pyodide.org/) in the reader's browser            |
+| `view_root`             | Relative path                 | `studio/<stem>/`                                | Directory holding the notebook's view projects                                                                           |
+| `state_dir`             | Relative path                 | See [Files Studio writes](#files-studio-writes) | Directory for build state, organized by notebook path hash                                                               |
+| `provider_dependencies` | Array of PEP 508 requirements | Omitted                                         | Third-party provider requirements Studio added to script `dependencies`. Rejected in `pyproject.toml`                    |
+| `notebook`              | Relative path                 | Required in `pyproject.toml`                    | Notebook `.py` file inside the project directory. Valid only in `pyproject.toml`                                         |
 
 [Other notebooks](#other-notebooks) go in `sources` tables, and the servers they
 run on in [`hosts`](#hosts) tables.
@@ -76,9 +76,8 @@ source.`).
 
 ### Where Studio finds configuration {#where-studio-finds-configuration}
 
-`--target PATH` names a notebook `.py` file, a folder, a `pyproject.toml`, or a
-`studio.toml`. Without `--target`, Studio walks from the current directory
-up through parent directories until it finds a `studio.toml`, a
+A command takes a notebook, or a folder with a `studio.toml` or
+`pyproject.toml`. Without one, Studio walks from the current directory up through parent directories until it finds a `studio.toml`, a
 `pyproject.toml`, or a `*.py` notebook holding `[tool.marimo-studio]`. Two
 configured notebooks in the same directory fail with `configuration-error`
 (`Pass a notebook path.`).
@@ -231,7 +230,7 @@ capabilities and declared values.
 An optional `states.yaml` beside `view.toml`, or `states.NAME.yaml` for a named
 notebook, supplies the
 [marimo-export recording plan](https://marimo-team.github.io/marimo-export/reference/recording-plan)
-that [`view export`](cli.md#view-export) follows:
+that [`export`](cli.md#export) follows:
 
 ```yaml
 default_state: default
@@ -283,8 +282,8 @@ recording workflow.
 
 ## Environment variables
 
-| Variable                  | Effect                                                                               |
-| ------------------------- | ------------------------------------------------------------------------------------ |
-| `MARIMO_STUDIO_STATE_DIR` | Build state directory for every notebook the process opens                           |
-| `MARIMO_STUDIO_CACHE_DIR` | Absolute path to the per-user provider cache (mode `0700` on POSIX)                  |
+| Variable                  | Effect                                                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `MARIMO_STUDIO_STATE_DIR` | Build state directory for every notebook the process opens                                                                |
+| `MARIMO_STUDIO_CACHE_DIR` | Absolute path to the per-user provider cache (mode `0700` on POSIX)                                                       |
 | `XDG_STATE_HOME`          | Base directory for the host records that marimo keeps under `marimo/hosts-v1/` and Studio under `marimo-studio/hosts-v1/` |

@@ -12,8 +12,7 @@ from marimo_studio._cli.diagnostics import json_option
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.options import (
     finite_timeout,
-    target_option,
-    view_name_argument,
+    names,
 )
 from marimo_studio._cli.output import echo_json
 from marimo_studio._cli.targets import resolve_workspace
@@ -36,14 +35,13 @@ def _hold_owner(
     return value
 
 
-@click.command("hold", cls=ColoredCommand, hidden=True)
-@view_name_argument
-@target_option
+@click.command("hold", cls=ColoredCommand)
+@names("VIEW")
 @click.option(
     "--owner",
     required=True,
     callback=_hold_owner,
-    help="Identify the editor coordinating this hold.",
+    help="Who holds the view.",
 )
 @click.option(
     "--ttl",
@@ -51,55 +49,51 @@ def _hold_owner(
     callback=finite_timeout,
     default=DEFAULT_PUBLICATION_HOLD_SECONDS,
     show_default=True,
-    help="Expire the hold after this many seconds.",
+    help="Seconds until the hold ends.",
 )
 @json_option
 def hold(
-    view_name: str, target: Path | None, owner: str, ttl: float, json_output: bool
+    notebook: Path | None, view: str, owner: str, ttl: float, json_output: bool
 ) -> None:
-    """Retain the published view while editing source files.
+    """Keep the current page while you change several files.
 
-    Release with the returned token. Expiry resumes automatic publication even
-    when the editing process exits before release. Source files stay on disk.
+    `view release` ends the hold, and it ends on its own after --ttl.
     """
     operation = partial(
         hold_view_publication,
-        resolve_workspace(target),
-        view_name,
+        resolve_workspace(notebook),
+        view,
         owner=owner,
         ttl=ttl,
     )
     result = asyncio.run(run_provider_operation(operation))
     if json_output:
-        echo_json({"schema": 1, "view": view_name, **result.to_dict()})
+        echo_json({"schema": 1, "view": view, **result.to_dict()})
         return
     click.echo(f"Publication held by {result.owner} until {result.expiry}")
     click.echo(f"Release token: {result.token}")
 
 
-@click.command("release", cls=ColoredCommand, hidden=True)
-@view_name_argument
-@target_option
-@click.option(
-    "--token", required=True, help="Release the publication hold with this token."
-)
+@click.command("release", cls=ColoredCommand)
+@names("VIEW")
+@click.option("--token", required=True, help="Token that `view hold` printed.")
 @json_option
-def release(view_name: str, target: Path | None, token: str, json_output: bool) -> None:
-    """Release the matching publication hold so current source builds."""
+def release(notebook: Path | None, view: str, token: str, json_output: bool) -> None:
+    """End a hold, so the next build includes the changes."""
     operation = partial(
-        release_view_publication, resolve_workspace(target), view_name, token
+        release_view_publication, resolve_workspace(notebook), view, token
     )
     result = asyncio.run(run_provider_operation(operation))
     if json_output:
         echo_json(
             {
                 "schema": 1,
-                "view": view_name,
+                "view": view,
                 "hold": result.to_dict() if result else None,
             }
         )
         return
     if result is None:
-        click.echo(f"View {view_name} has no publication hold to release")
+        click.echo(f"View {view} has no publication hold to release")
         return
-    click.echo(f"Publication released for {view_name}")
+    click.echo(f"Publication released for {view}")

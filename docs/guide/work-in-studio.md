@@ -15,21 +15,17 @@ Run this command beside a [marimo](https://marimo.io/) notebook you trust.
 Replace `analysis.py` with its filename. Studio runs the cells when it starts.
 
 ```sh
-# uvx          Run Studio with marimo
-# analysis.py  Your notebook file
-
-uvx --with "marimo>=0.26.0" \
-  marimo-studio open \
-  analysis.py
+uvx --with "marimo>=0.26.0" marimo-studio open analysis.py
 ```
 
 [uv](https://docs.astral.sh/uv/getting-started/installation/) supplies
 `uvx`, which runs Studio and marimo together. If your notebook imports
 other packages, include them with `--with`, for example `--with polars`
-before `marimo-studio`.
+before `marimo-studio`. If its `# /// script` header lists them, pass
+`--sandbox` instead.
 
-Follow **Open Studio at** in the terminal. Each link signs one browser in
-once. If the editor says **Reconnected**, it has joined the kernel Studio
+Studio opens in your browser. The link in the terminal opens it in one more
+browser, once. If the editor says **Reconnected**, it has joined the kernel Studio
 started. You can keep working.
 
 To create a view, give an output cell a name in marimo and save the
@@ -69,7 +65,7 @@ paths inside that command. Studio stops any host it starts when you exit.
 
 ::: details Edit Python in an external editor
 
-Append `-- --watch` to the command and add
+Add `--watch` to the command, and add
 [`watcher_on_save`](https://docs.marimo.io/guides/configuration/runtime_configuration/)
 inside the notebook’s `# /// script` block to rerun changed cells on save.
 
@@ -174,15 +170,10 @@ For example, to create a [Typst report](formats.md#typst) from the terminal, run
 
 ```sh
 # uvx        Include the Typst compiler
-# report     New view name
-# --target   Add the view to this notebook
 # --starter  Typst report starter
 # --setting  Page size for the PDF
 
-uvx --from "marimo-studio[typst]" \
-  marimo-studio view create \
-  report \
-  --target analysis.py \
+uvx --from "marimo-studio[typst]" marimo-studio view create analysis.py report \
   --starter marimo-studio/typst:default \
   --setting paper=us-letter
 ```

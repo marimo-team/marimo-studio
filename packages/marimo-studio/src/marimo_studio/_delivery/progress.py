@@ -1,4 +1,4 @@
-"""Report the steps of one static view export."""
+"""Report the steps of one static export."""
 
 from __future__ import annotations
 
@@ -33,6 +33,15 @@ _STEP_KINDS = frozenset(
         "bundle_finished",
     }
 )
+
+_DOING = {
+    "build": "Building the page",
+    "record": "Running the notebook",
+    "recorded": "Recording settings",
+    "render": "Rendering documents",
+    "rendered": "Rendering documents",
+    "bundle": "Writing files",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,17 +141,13 @@ class StaticExportProgress:
             "event": self.event.to_dict(),
         }
 
-    def format_message(self) -> str:
-        """Render one concise human progress line."""
+    def describe(self) -> str:
+        """What the export is doing, for a person who waits."""
         event = self.event
-        label = event.kind.replace("_", " ").capitalize()
-        if event.completed is not None and event.total is not None:
-            label += f" ({event.completed}/{event.total})"
-        if event.elapsed_seconds is not None:
-            label += f" | {event.elapsed_seconds:.3f}s"
-        if event.message:
-            label += f" | {event.message}"
-        return label
+        doing = _DOING[event.kind.split("_")[1 if event.kind[:5] == "state" else 0]]
+        if event.completed is None or event.total is None:
+            return doing
+        return f"{doing}, {event.completed} of {event.total}"
 
 
 __all__ = [

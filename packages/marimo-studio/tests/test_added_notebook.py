@@ -286,9 +286,7 @@ class TestLive:
         for name, value in environment(tmp_path / "state").items():
             monkeypatch.setenv(name, value)
 
-        report = await open_workspace(notebook).validate(
-            level="runtime", marimo=list(MARIMO)
-        )
+        report = await open_workspace(notebook).check(runtime=True, marimo=list(MARIMO))
 
         assert report.ok
         checks = cast("Any", report.to_dict())["evidence"]["runtime"]["checks"]

@@ -1,4 +1,4 @@
-"""Inspect, read, and write Studio view source."""
+"""Build a view, and inspect, read, and write its files."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import asyncio
 import sys
 from functools import partial
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, cast
 
 import click
 
@@ -18,9 +18,8 @@ from marimo_studio._cli.environment import (
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.input import read_source_input
 from marimo_studio._cli.options import (
+    names,
     owner_generation_type,
-    target_option,
-    view_name_argument,
 )
 from marimo_studio._cli.output import (
     echo_json,
@@ -28,8 +27,10 @@ from marimo_studio._cli.output import (
     render_view_document,
     render_view_inspection,
 )
+from marimo_studio._cli.print import yellow
 from marimo_studio._cli.targets import resolve_environment_target, resolve_workspace
 from marimo_studio._processes.cancellation import run_provider_operation
+from marimo_studio._views.build import build_view
 from marimo_studio._views.inspect import inspect_notebook_view
 from marimo_studio._views.sources import (
     admit_source_owner,
@@ -44,6 +45,7 @@ from marimo_studio._workspace.project_manifest import (
 )
 from marimo_studio._workspace.view_owners import PresentViewOwner
 from marimo_studio.errors import ConfigurationError
+from marimo_studio.view_providers import BuildProfile
 
 
 def _bootstrap_provider_environment(environment: EnvironmentTarget) -> None:
@@ -51,76 +53,83 @@ def _bootstrap_provider_environment(environment: EnvironmentTarget) -> None:
         raise click.exceptions.Exit(run_in_environment(environment, sys.argv[1:]))
 
 
-def _manifest_unreadable(path: Path, view_name: str) -> bool:
+def _manifest_unreadable(path: Path, view: str) -> bool:
     definition = load_studio_definition(path)
     try:
-        load_view_project(
-            definition.view_root / view_name, locations=definition.locations
-        )
+        load_view_project(definition.view_root / view, locations=definition.locations)
     except ConfigurationError:
         return True
     return False
 
 
+@click.command("build", cls=ColoredCommand)
+@names("VIEW")
+@click.option(
+    "--profile",
+    type=click.Choice(("development", "production")),
+    default="development",
+    show_default=True,
+    help="Build for editing or for readers.",
+)
+@json_option
+def build(notebook: Path | None, view: str, profile: str, json_output: bool) -> None:
+    """Build a view's page. `open`, `serve`, and `export` build as needed."""
+    path = resolve_workspace(notebook)
+    _bootstrap_provider_environment(resolve_environment_target(notebook, path))
+    result = asyncio.run(build_view(path, view, profile=cast(BuildProfile, profile)))
+    if json_output:
+        echo_json(result.to_dict())
+        return
+    click.echo(f"Built {result.view}.")
+    for issue in result.issues:
+        if issue.severity == "warning":
+            click.echo(f"{yellow('warning')}[{issue.code}]: {issue.message}")
+
+
 @click.command("inspect", cls=ColoredCommand)
-@view_name_argument
-@target_option
+@names("VIEW")
 @json_option
 def inspect(
-    view_name: str,
-    target: Path | None,
+    notebook: Path | None,
+    view: str,
     json_output: bool,
 ) -> None:
-    """Inspect source documents, diagnostics, and build state.
-
-    When needed, Studio reruns the command through uv with requirements derived
-    from the target's saved views and Python metadata. uv may resolve and install
-    packages before provider code loads. Reviewed provider code then runs with
-    the current user's filesystem, environment, and network authority.
-    """
-    workspace = resolve_workspace(target)
-    environment = resolve_environment_target(target, workspace)
+    """Show a view's files, problems, and last build."""
+    workspace = resolve_workspace(notebook)
+    environment = resolve_environment_target(notebook, workspace)
     try:
         _bootstrap_provider_environment(environment)
     except ConfigurationError:
         # A view.toml that fails to load names no provider to install, and
         # inspection reports it as a repair record from this environment.
-        if not _manifest_unreadable(workspace, view_name):
+        if not _manifest_unreadable(workspace, view):
             raise
-    result = asyncio.run(inspect_notebook_view(workspace, view_name))
+    result = asyncio.run(inspect_notebook_view(workspace, view))
     if json_output:
         echo_json(result.to_dict())
         return
     render_view_inspection(result)
 
 
-@click.command("read", cls=ColoredCommand, hidden=True)
-@view_name_argument
-@click.argument("path")
-@target_option
+@click.command("read", cls=ColoredCommand)
+@names("VIEW", "PATH")
 @json_option
 def read(
-    view_name: str,
+    notebook: Path | None,
+    view: str,
     path: str,
-    target: Path | None,
     json_output: bool,
 ) -> None:
-    """Read one allowed source document and its revision.
+    """Print one of a view's files.
 
-    Use --json to obtain every precondition required by view write.
-
-    When needed, Studio reruns the command through uv with requirements derived
-    from the target's saved views and Python metadata. uv may resolve and install
-    packages before provider code loads. Reviewed provider code then runs with
-    the current user's filesystem, environment, and network authority. The
-    view.toml repair path stays in the current Studio environment.
+    --json adds the revision and generations that `view write` takes.
     """
-    workspace = resolve_workspace(target)
+    workspace = resolve_workspace(notebook)
     document_path = source_path(path)
-    environment = resolve_environment_target(target, workspace)
+    environment = resolve_environment_target(notebook, workspace)
     if document_path != VIEW_MANIFEST_PATH:
         _bootstrap_provider_environment(environment)
-    operation = partial(read_document_with_owner, workspace, view_name, document_path)
+    operation = partial(read_document_with_owner, workspace, view, document_path)
     snapshot = asyncio.run(run_provider_operation(operation))
     if json_output:
         echo_json({"schema": 1, **snapshot.to_dict()})
@@ -128,29 +137,27 @@ def read(
     render_view_document(snapshot.document)
 
 
-@click.command("write", cls=ColoredCommand, hidden=True)
-@view_name_argument
-@click.argument("path")
-@target_option
+@click.command("write", cls=ColoredCommand)
+@names("VIEW", "PATH")
 @click.option(
     "--expected-revision",
     required=True,
     metavar="REVISION",
-    help="Write when the current document has this revision.",
+    help="`revision` from `view read --json`.",
 )
 @click.option(
     "--catalog-generation",
     required=True,
     type=owner_generation_type,
     metavar="GENERATION",
-    help="Write when the workspace catalog has this generation.",
+    help="`catalog_generation` from `view read --json`.",
 )
 @click.option(
     "--view-generation",
     required=True,
     type=owner_generation_type,
     metavar="GENERATION",
-    help="Write when the named view has this generation.",
+    help="`view_generation` from `view read --json`.",
 )
 @click.option(
     "--from",
@@ -158,33 +165,26 @@ def read(
     required=True,
     type=click.File("rb"),
     metavar="FILE|-",
-    help="Read replacement UTF-8 content from a file or standard input.",
+    help="File with the new text, or '-' for stdin.",
 )
 @json_option
 def write(
-    view_name: str,
+    notebook: Path | None,
+    view: str,
     path: str,
-    target: Path | None,
     expected_revision: str,
     catalog_generation: str,
     view_generation: str,
     source: BinaryIO,
     json_output: bool,
 ) -> None:
-    """Conditionally replace one allowed source document.
-
-    When needed, Studio reruns the command through uv with requirements derived
-    from the target's saved views and Python metadata. uv may resolve and install
-    packages before provider code loads. Reviewed provider code then runs with
-    the current user's filesystem, environment, and network authority. The
-    view.toml repair path stays in the current Studio environment.
-    """
-    workspace = resolve_workspace(target)
+    """Replace one of a view's files, unless it changed since `view read`."""
+    workspace = resolve_workspace(notebook)
     document_path = source_path(path)
-    environment = resolve_environment_target(target, workspace)
+    environment = resolve_environment_target(notebook, workspace)
     admit_source_owner(
         workspace,
-        view_name,
+        view,
         expected_catalog_generation=catalog_generation,
         expected_generation=view_generation,
     )
@@ -193,7 +193,7 @@ def write(
     operation = partial(
         write_document_with_owner,
         workspace,
-        view_name,
+        view,
         document_path,
         read_source_input(source),
         expected_revision=expected_revision,

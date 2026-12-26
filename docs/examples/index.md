@@ -50,6 +50,5 @@ pixi run uv run \
 including `marimo>=0.26.0`. To run another example, set `notebook` to
 `examples/athletes.py`, `examples/earthquakes.py`, or `examples/occupancy.py`.
 
-Follow the link after `Open Studio at` to work in the Studio shell, or choose
-a `view` link to open that view on its own. The examples fetch datasets and
+Studio opens in your browser. The examples fetch datasets and
 load remote fonts, maps, and JavaScript modules.

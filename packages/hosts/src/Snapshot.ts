@@ -12,7 +12,7 @@ import type { HttpClientRequest } from "effect/http";
 
 /**
  * The `snapshot` host: an exported view's requests to the Studio API,
- * answered from the marimo-export recording `marimo-studio view export`
+ * answered from the marimo-export recording `marimo-studio export`
  * wrote beside it.
  *
  * Nothing runs behind it. `open` reads the recording with marimo-export's

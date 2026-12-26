@@ -15,16 +15,11 @@ Use [uv](https://docs.astral.sh/uv/) to export the dashboard. For your own
 project, replace `dashboard` with the name you chose when you created the view.
 
 ```sh
-# uvx        Run Studio with marimo
-# dashboard  Created by marimo-studio demo
-# --target   Read results from this notebook
-# --output   Write the site here
+# uvx  Run Studio with marimo
+# -o   Write the site here
 
-uvx --with "marimo>=0.26.0" \
-  marimo-studio view export \
-  dashboard \
-  --target analysis.py \
-  --output dist/dashboard
+uvx --with "marimo>=0.26.0" marimo-studio export analysis.py dashboard \
+  -o dist/dashboard
 ```
 
 To preview the export locally, start a web server in the output folder.
@@ -44,7 +39,7 @@ without a recording plan, readers see the initial result and the controls
 stay disabled.
 
 Publish the contents of `dist/dashboard/` together on an HTTPS site.
-Use `--force` to replace an existing export.
+Pass `-f` to replace an existing export.
 
 ::: details What Studio saves
 
@@ -123,9 +118,8 @@ Recording constraints:
 - **Timeout.** `--record-timeout` bounds each recorded state (30 seconds by
   default).
 - **Cell cache.** The private copy shares the notebook's `__marimo__/cache`.
-  Enable marimo's cell cache with `-- --config runtime.cache_cells=true` (or
-  `cache_cells = true` under `[tool.marimo.runtime]`) to reuse previously
-  computed states. In marimo 0.26.0, leave cell caching off for notebooks that
+  Turn on marimo's cell cache with `cache_cells = true` under
+  `[tool.marimo.runtime]` to reuse previously computed states. In marimo 0.26.0, leave cell caching off for notebooks that
   import matplotlib, which fails when restoring a cached matplotlib import.
 
 See [Studio API](../reference/studio-api.md#exported-view-recordings) for the
@@ -137,13 +131,14 @@ Pass `--attach` to record the state a notebook has in a marimo that is already
 running:
 
 ```console
-marimo-studio view export dashboard --target analysis.py --output dist/dashboard \
+marimo-studio export analysis.py dashboard \
+  -o dist/dashboard \
   --attach NOTEBOOK_ID
 ```
 
-`marimo pair list` prints `NOTEBOOK_ID` as the notebook's `id`. Studio runs none of the notebook's cells and changes none of its controls.
-The view and `states.yaml` come from the files beside `--target`, which must be
-the file that notebook runs from.
+`marimo pair list` prints the ID of each running notebook. Studio runs none of the notebook's cells and changes none of its controls.
+The view and `states.yaml` come from the files beside `analysis.py`, which must
+be the file that notebook runs from.
 
 The export fails with `export-error` when it cannot record the notebook as it
 is:

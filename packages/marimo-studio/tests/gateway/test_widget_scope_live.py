@@ -270,7 +270,7 @@ async def opened(
 ) -> AsyncGenerator[tuple[Page, Page]]:
     """The two pages of one reader, served by `open` or `serve`."""
     notebook = project(root, source)
-    launch = Launch(WIDGET_MARIMO, (), environment(root / "state"))
+    launch = Launch(WIDGET_MARIMO, environment=environment(root / "state"))
     async with AsyncExitStack() as stack:
 
         def client(origin: str) -> httpx.AsyncClient:

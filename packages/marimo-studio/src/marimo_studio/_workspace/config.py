@@ -352,8 +352,7 @@ def _load_config(target: Path) -> tuple[Path, Mapping[str, Any]]:
             return configured
         raise ConfigurationError(
             f"No [tool.marimo-studio] configuration found for {target}. "
-            "Run `marimo-studio view create dashboard "
-            f"--target {target}` to create one."
+            f"Run `marimo-studio view create {target} dashboard` to create one."
         )
     start = target if target.is_dir() else target.parent
     # The nearest configured notebook can sit above the start, as for a command
@@ -385,8 +384,8 @@ def _load_config(target: Path) -> tuple[Path, Mapping[str, Any]]:
     if inline is not None:
         return inline
     raise ConfigurationError(
-        f"No Studio configuration found in {start}. Run `marimo-studio view create "
-        "dashboard --target notebook.py` with your notebook to create one."
+        f"No notebook with views found in {start}. Name the notebook, as in "
+        "`marimo-studio view create notebook.py dashboard`."
     )
 
 

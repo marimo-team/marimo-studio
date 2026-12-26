@@ -195,7 +195,7 @@ async def test_a_browser_export_refuses_a_running_notebook(
     view = open_workspace(notebook).view("report")
 
     with pytest.raises(ExportError, match='sets host = "browser"') as raised:
-        await view.export(tmp_path / "site", attach="host/notebook")
+        await view.export(tmp_path / "site", attach="nb-1")
 
     assert "Export without --attach" in raised.value.public_hint
     assert not (tmp_path / "site").exists()

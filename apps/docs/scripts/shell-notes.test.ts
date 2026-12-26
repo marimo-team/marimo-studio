@@ -7,7 +7,7 @@ const renderer = createMarkdownRenderer(process.cwd(), { codeTransformers: [shel
 
 it("pairs shell notes with their arguments and keeps the copied command runnable", async () => {
   const md = await renderer;
-  const command = "marimo-studio view export \\\n  report \\\n  --output public";
+  const command = "marimo-studio export analysis.py \\\n  report \\\n  --output public";
   const html = await md.renderAsync(
     ["```sh", "# --output  Folder to publish", "# report    View name", "", command, "```"].join(
       "\n",
@@ -17,7 +17,7 @@ it("pairs shell notes with their arguments and keeps the copied command runnable
   const code = /<code\b[^>]*>([\s\S]*?)<\/code>/.exec(html)?.[1] ?? "";
   const text = (markup: string) => markup.replaceAll(/<[^>]*>/g, "");
   expect(text(code).split("\n")).toEqual([
-    "marimo-studio view export \\",
+    "marimo-studio export analysis.py \\",
     expect.stringMatching(/report.*# View name/),
     expect.stringMatching(/--output public.*# Folder to publish/),
   ]);
@@ -29,6 +29,6 @@ it("pairs shell notes with their arguments and keeps the copied command runnable
 
 it("reports an unmatched shell note", async () => {
   const md = await renderer;
-  const block = ["```sh", "# --target  Notebook file", "", "marimo-studio status", "```"];
-  await expect(md.renderAsync(block.join("\n"))).rejects.toThrow("--target");
+  const block = ["```sh", "# --port  Port to use", "", "marimo-studio serve", "```"];
+  await expect(md.renderAsync(block.join("\n"))).rejects.toThrow("--port");
 });

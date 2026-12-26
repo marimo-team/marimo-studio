@@ -25,9 +25,10 @@ import pyarrow
 import pytest
 
 from marimo_studio import _composition
-from marimo_studio._attach import attach_host
+from marimo_studio._attach import attach, attach_host
 from marimo_studio._composition import Assembly, compose_host
 from marimo_studio._gateway.listeners import loopback_socket
+from marimo_studio._gateway.record import HostRecordFile, records_directory
 from marimo_studio._gateway.startup import Ran
 from marimo_studio._host.keys import RequestKey, new_key
 from marimo_studio._protocol import protocol
@@ -70,20 +71,45 @@ pytestmark = [
 
 @asynccontextmanager
 async def served(
-    directory: Path,
+    notebook: Path,
     state: Path,
     command: tuple[str, ...] = MARIMO,
-    arguments: tuple[str, ...] = (),
+    options: tuple[str, ...] = (),
 ) -> AsyncGenerator[Assembly]:
-    """A gateway for `directory`, or one notebook file, on free loopback
-    ports, with its record. `arguments` go to `marimo edit`."""
+    """Studio for one notebook file, on free loopback ports, with its
+    record. `options` go to `marimo edit`."""
     async with compose_host(
-        directory,
-        Launch(command, arguments, environment(state)),
+        notebook,
+        Launch(command, options, environment=environment(state)),
         serve=serving,
     ) as assembly:
         published(assembly).write()
         yield assembly
+
+
+@asynccontextmanager
+async def relayed(
+    directory: Path, state: Path, command: tuple[str, ...] = MARIMO
+) -> AsyncGenerator[HostRecordFile]:
+    """The gateway in front of a marimo that serves a whole folder, as the
+    contract kit needs, and its record."""
+    launch = Launch(command, environment=environment(state))
+    async with AsyncExitStack() as stack:
+        listener = stack.enter_context(loopback_socket())
+        record = HostRecordFile(
+            records_directory(state / "marimo" / "hosts-v1"),
+            name="Marimo Studio",
+            url=f"http://127.0.0.1:{listener.getsockname()[1]}/api/marimo/v1",
+            token=uuid4().hex,
+        )
+        stack.callback(record.remove)
+        attachment = await stack.enter_async_context(
+            attach(directory, launch, lens=True)
+        )
+        gateway = _composition._gateway(attachment, record.record.token, listener, None)
+        await _composition._served(stack, serving, gateway, listener)
+        record.write()
+        yield record
 
 
 def workspace(root: Path) -> Path:
@@ -198,8 +224,8 @@ async def gateway_host(
     root = tmp_path_factory.mktemp("gateway-kit")
     state = root / "state"
     directory = workspace(root)
-    async with served(directory, state) as assembly:
-        yield GatewayHost(directory, published(assembly).record)
+    async with relayed(directory, state) as published_record:
+        yield GatewayHost(directory, published_record.record)
     assert processes_of(state) == []
     assert records_in(state) == []
 
@@ -265,7 +291,7 @@ async def test_a_sandboxed_notebook_runs_once_its_environment_is_installed(
     notebook = workspace(tmp_path) / "small.py"
     notebook.write_text(f"# /// script\n# dependencies = []\n# ///\n{SMALL}")
     state = tmp_path / "state"
-    async with served(notebook, state, arguments=("--sandbox",)) as assembly:
+    async with served(notebook, state, options=("--sandbox",)) as assembly:
         with anyio.fail_after(300):
             outcome = await assembly.opened[None].wait()
         async with MarimoHost.from_record(published(assembly).record) as client:

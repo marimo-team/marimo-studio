@@ -51,7 +51,7 @@ if __name__ == "__main__":
 def test_structured_diagnostics_group_multiline_process_output(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    stream = DiagnosticStream(format="jsonl", command="validate")
+    stream = DiagnosticStream(format="jsonl", command="check")
 
     stream.relay_process_stream(
         StringIO("Traceback (most recent call last):\nValueError: bad input\n")
@@ -68,11 +68,11 @@ def test_structured_diagnostics_group_multiline_process_output(
 def test_structured_diagnostics_preserve_child_events(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    stream = DiagnosticStream(format="jsonl", command="validate")
+    stream = DiagnosticStream(format="jsonl", command="check")
     child = {
         "schema": 1,
         "event": "diagnostic",
-        "command": "validate",
+        "command": "check",
         "severity": "error",
         "code": "cell-execution-error",
         "message": "ValueError:\u2028bad input",
@@ -115,7 +115,7 @@ def test_structured_diagnostics_preserve_child_progress(
 def test_structured_diagnostics_bound_large_process_output(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    stream = DiagnosticStream(format="jsonl", command="validate")
+    stream = DiagnosticStream(format="jsonl", command="check")
 
     stream.relay_process_stream(StringIO("x" * (16 * 1024 + 100)))
 
@@ -142,13 +142,7 @@ def test_failed_validation_reports_exit_status_and_error_diagnostic(
 
     result = CliRunner().invoke(
         cli,
-        [
-            "validate",
-            "dashboard",
-            "--target",
-            str(notebook_path),
-            "--json",
-        ],
+        ["check", str(notebook_path), "dashboard", "--json"],
     )
 
     payload = json.loads(result.stdout)
@@ -207,12 +201,7 @@ def test_validation_preserves_repair_diagnostics(
 
     result = CliRunner().invoke(
         cli,
-        [
-            "validate",
-            "--target",
-            str(notebook_path),
-            "--json",
-        ],
+        ["check", str(notebook_path), "--json"],
     )
 
     assert result.exit_code == 1
@@ -254,13 +243,7 @@ def test_main_structures_configuration_errors(
     monkeypatch.setattr(
         sys,
         "argv",
-        [
-            "marimo-studio",
-            "validate",
-            "--target",
-            str(missing),
-            "--json",
-        ],
+        ["marimo-studio", "check", str(missing), "--json"],
     )
 
     with pytest.raises(SystemExit) as raised:
@@ -297,7 +280,7 @@ def test_status_names_the_view_manifest_when_configuration_is_unusable(
     monkeypatch.setattr(
         sys,
         "argv",
-        ["marimo-studio", "status", "--target", str(notebook_path), "--json"],
+        ["marimo-studio", "view", "list", str(notebook_path), "--json"],
     )
 
     with pytest.raises(SystemExit) as raised:
@@ -316,7 +299,7 @@ def test_status_names_the_view_manifest_when_configuration_is_unusable(
 @pytest.mark.parametrize(
     "arguments",
     (
-        ["status"],
+        ["view", "list"],
         ["view", "build", "dashboard"],
     ),
 )
@@ -330,9 +313,9 @@ def test_provider_commands_admit_the_target_before_bootstrap(
         "_target_providers",
         lambda _target: pytest.fail("provider discovery reached an invalid target"),
     )
+    group, command, *view = arguments
     result = CliRunner().invoke(
-        cli,
-        [*arguments, "--target", str(tmp_path / "missing.py"), "--json"],
+        cli, [group, command, str(tmp_path / "missing.py"), *view, "--json"]
     )
 
     assert isinstance(result.exception, ConfigurationError)
@@ -366,7 +349,7 @@ def test_bootstrap_rejects_invalid_targets_before_provider_discovery(
     )
     result = CliRunner().invoke(
         cli,
-        ["validate", "--target", str(target), "--json"],
+        ["check", str(target), "--json"],
     )
 
     assert isinstance(result.exception, ConfigurationError)
@@ -380,14 +363,7 @@ def test_view_create_rejects_the_starter_target_limit_without_mutation(
     notebook.write_text(source, encoding="utf-8")
     result = CliRunner().invoke(
         cli,
-        [
-            "view",
-            "create",
-            "dashboard",
-            "--target",
-            str(notebook),
-            "--json",
-        ],
+        ["view", "create", str(notebook), "dashboard", "--json"],
     )
 
     assert isinstance(result.exception, ConfigurationError)
@@ -403,15 +379,7 @@ def test_view_create_lists_installed_starters_for_an_unqualified_name(
     source = notebook_path.read_text(encoding="utf-8")
     result = CliRunner().invoke(
         cli,
-        [
-            "view",
-            "create",
-            "dashboard",
-            "--starter",
-            "vanilla",
-            "--target",
-            str(notebook_path),
-        ],
+        ["view", "create", str(notebook_path), "dashboard", "--starter", "vanilla"],
     )
 
     assert isinstance(result.exception, ConfigurationError)
@@ -464,15 +432,7 @@ def test_provider_stdout_cannot_corrupt_machine_output(
     monkeypatch.setattr(
         sys,
         "argv",
-        [
-            "marimo-studio",
-            "view",
-            "create",
-            "dashboard",
-            "--target",
-            str(notebook_path),
-            "--json",
-        ],
+        ["marimo-studio", "view", "create", str(notebook_path), "dashboard", "--json"],
     )
 
     main()
@@ -520,10 +480,9 @@ def test_a_conflicting_view_write_keeps_the_source_and_names_its_target(
         "marimo-studio",
         "view",
         "write",
+        str(notebook_path),
         "dashboard",
         "index.html",
-        "--target",
-        str(notebook_path),
         "--expected-revision",
         loaded.revision,
         "--catalog-generation",
@@ -551,8 +510,7 @@ def test_a_conflicting_view_write_keeps_the_source_and_names_its_target(
     else:
         hint = output.err.splitlines()[-1]
         assert hint.startswith("Hint: ")
-    assert "marimo-studio view read" in hint
-    assert "--target" in hint
+    assert "marimo-studio view read NOTEBOOK VIEW PATH --json" in hint
     assert setup.root.joinpath("index.html").read_text(encoding="utf-8") == current
 
 
@@ -570,9 +528,8 @@ def test_main_preserves_view_not_found_details(
             "marimo-studio",
             "view",
             "remove",
-            "missing",
-            "--target",
             str(notebook_path),
+            "missing",
             "--yes",
             "--json",
         ],
@@ -591,22 +548,39 @@ def test_main_preserves_view_not_found_details(
     }
 
 
-def test_status_without_configuration_names_the_create_command(
+def test_a_folder_without_views_names_the_create_command(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("sys.argv", ["marimo-studio", "status"])
+    monkeypatch.setattr("sys.argv", ["marimo-studio", "view", "list"])
 
     with pytest.raises(SystemExit) as raised:
         main()
 
     assert raised.value.code == 3
-    assert (
-        "marimo-studio view create dashboard --target notebook.py"
-        in capsys.readouterr().err
+    assert "marimo-studio view create notebook.py dashboard" in capsys.readouterr().err
+
+
+def test_a_missing_notebook_is_a_diagnostic(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv",
+        ["marimo-studio", "check", "missing.py", "--json"],
     )
+
+    with pytest.raises(SystemExit) as raised:
+        main()
+
+    event = json.loads(capsys.readouterr().err)
+    assert raised.value.code == 3
+    assert event["code"] == "configuration-error"
+    assert event["message"] == f"{tmp_path.resolve() / 'missing.py'} does not exist."
 
 
 @pytest.mark.skipif(
@@ -621,15 +595,7 @@ def test_view_create_in_a_read_only_directory_names_the_permission_failure(
     directory = notebook_path.parent
     monkeypatch.setattr(
         "sys.argv",
-        [
-            "marimo-studio",
-            "view",
-            "create",
-            "dashboard",
-            "--target",
-            str(notebook_path),
-            "--json",
-        ],
+        ["marimo-studio", "view", "create", str(notebook_path), "dashboard", "--json"],
     )
     directory.chmod(0o555)
     try:
@@ -660,15 +626,7 @@ def test_view_build_names_the_view_root_that_refuses_its_locks(
     shutil.rmtree(view_root / ".locks")
     monkeypatch.setattr(
         "sys.argv",
-        [
-            "marimo-studio",
-            "view",
-            "build",
-            "dashboard",
-            "--target",
-            str(notebook_path),
-            "--json",
-        ],
+        ["marimo-studio", "view", "build", str(notebook_path), "dashboard", "--json"],
     )
     view_root.chmod(0o555)
     try:
@@ -684,7 +642,7 @@ def test_view_build_names_the_view_root_that_refuses_its_locks(
     )
 
 
-def test_doctor_rejects_a_project_whose_notebook_is_missing(
+def test_a_project_whose_notebook_is_missing_is_a_diagnostic(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -695,7 +653,7 @@ def test_doctor_rejects_a_project_whose_notebook_is_missing(
     )
     monkeypatch.setattr(
         "sys.argv",
-        ["marimo-studio", "doctor", "--target", str(tmp_path), "--json"],
+        ["marimo-studio", "check", str(tmp_path), "--json"],
     )
 
     with pytest.raises(SystemExit) as raised:

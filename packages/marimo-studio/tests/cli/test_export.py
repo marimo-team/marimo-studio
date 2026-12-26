@@ -1,4 +1,4 @@
-"""`marimo-studio view export` records a view from a marimo host it starts."""
+"""`marimo-studio export` records a view from a marimo host it starts."""
 
 from __future__ import annotations
 
@@ -152,11 +152,9 @@ def test_an_export_records_the_view_from_a_host_it_starts(tmp_path: Path) -> Non
     completed = subprocess.run(
         [
             STUDIO,
-            "view",
             "export",
-            "report",
-            "--target",
             str(notebook),
+            "report",
             "--output",
             str(output),
             "--marimo",
@@ -302,11 +300,9 @@ def test_an_export_records_each_declared_value_under_its_name(tmp_path: Path) ->
     completed = subprocess.run(
         [
             STUDIO,
-            "view",
             "export",
-            "report",
-            "--target",
             str(notebook),
+            "report",
             "--output",
             str(output),
             "--marimo",
@@ -396,11 +392,9 @@ def test_an_export_fails_when_the_view_s_reads_cannot_run(
     completed = subprocess.run(
         [
             STUDIO,
-            "view",
             "export",
-            "report",
-            "--target",
             str(notebook),
+            "report",
             "--output",
             str(output),
             "--marimo",
@@ -448,11 +442,9 @@ def test_an_export_records_a_value_past_the_plan_value_budget_as_too_large(
     state = tmp_path / "state"
     command = [
         STUDIO,
-        "view",
         "export",
-        "report",
-        "--target",
         str(notebook),
+        "report",
         "--output",
         str(output),
         "--marimo",
@@ -529,11 +521,9 @@ def test_a_render_failure_preserves_the_export_destination(tmp_path: Path) -> No
     completed = subprocess.run(
         [
             STUDIO,
-            "view",
             "export",
-            "report",
-            "--target",
             str(notebook),
+            "report",
             "--output",
             str(output),
             "--marimo",
@@ -612,11 +602,9 @@ def test_an_export_copies_a_notebook_outputs_public_file(tmp_path: Path) -> None
     completed = subprocess.run(
         [
             STUDIO,
-            "view",
             "export",
-            "report",
-            "--target",
             str(notebook),
+            "report",
             "--output",
             str(output),
             "--marimo",
@@ -717,11 +705,9 @@ def states_notebook_in(root: Path) -> Path:
 def export_states(notebook: Path, output: Path, state_directory: Path) -> list[str]:
     return [
         STUDIO,
-        "view",
         "export",
-        "states",
-        "--target",
         str(notebook),
+        "states",
         "--output",
         str(output),
         "--marimo",
@@ -892,6 +878,9 @@ async def test_an_export_starts_its_own_host_beside_one_that_serves_the_notebook
 CACHED_NOTEBOOK = """# /// script
 # [tool.marimo-studio]
 # default = "states"
+#
+# [tool.marimo.runtime]
+# cache_cells = true
 # ///
 
 import marimo
@@ -977,13 +966,15 @@ def cached_exports(tmp_path_factory: pytest.TempPathFactory) -> CachedExports:
     )
     state_directory = root / "state"
 
-    def export(output: Path, *marimo_arguments: str) -> list[str]:
+    def export(output: Path, *, cache: bool = True) -> list[str]:
+        if not cache:
+            source = notebook.read_text(encoding="utf-8")
+            notebook.write_text(
+                source.replace("cache_cells = true", "cache_cells = false"),
+                encoding="utf-8",
+            )
         completed = subprocess.run(
-            [
-                *export_states(notebook, output, state_directory),
-                "--",
-                *marimo_arguments,
-            ],
+            export_states(notebook, output, state_directory),
             env=environment(state_directory),
             capture_output=True,
             check=False,
@@ -998,9 +989,9 @@ def cached_exports(tmp_path_factory: pytest.TempPathFactory) -> CachedExports:
         root / "cold",
         root / "warm",
         root / "uncached",
-        export(root / "cold", "--config", "runtime.cache_cells=true"),
-        export(root / "warm", "--config", "runtime.cache_cells=true"),
-        export(root / "uncached"),
+        export(root / "cold"),
+        export(root / "warm"),
+        export(root / "uncached", cache=False),
     )
 
 

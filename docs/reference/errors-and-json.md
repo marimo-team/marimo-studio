@@ -10,14 +10,7 @@ sorted-key JSON document and stderr receives JSON Lines diagnostics and
 progress events:
 
 ```sh
-# dashboard  Existing view name
-# --target   Notebook for this view
-# --json     Write the build result to stdout
-
-marimo-studio view build \
-  dashboard \
-  --target analysis.py \
-  --json
+marimo-studio view build analysis.py dashboard --json
 ```
 
 ```json
@@ -60,7 +53,7 @@ stderr, and exits with the error's status code:
 | `code`      | Stable code from the tables below                                                                  |
 | `message`   | Human-readable failure description                                                                 |
 | `exit_code` | Present on the terminal diagnostic                                                                 |
-| `status`    | `"fail"` or `"warn"` on validation issues and export warnings                                      |
+| `status`    | `"fail"` or `"warn"` on the issues `check` finds and export warnings                               |
 | `details`   | Structured error context, `hint` when a fix is known, and `transient: true` when retry may succeed |
 
 Without `--json`, the same diagnostic prints to stderr as `Error: <message>`
@@ -69,13 +62,13 @@ followed by `Hint: <hint>`.
 ### Progress events {#progress-events}
 
 Long-running commands emit `heartbeat` diagnostics every 5 seconds with `phase`
-and `elapsed_seconds` in `details`. `view export` emits one
+and `elapsed_seconds` in `details`. `export` emits one
 `progress` event per step. `view` is `null` while Studio writes a folder of every
 view:
 
 ```json
 {
-  "command": "view export",
+  "command": "export",
   "event": "progress",
   "progress": {
     "event": {
@@ -98,15 +91,15 @@ value.
 
 ## Exit statuses
 
-| Status | Meaning                                                                  |
-| ------ | ------------------------------------------------------------------------ |
-| 0      | Command succeeded                                                        |
-| 1      | `validate` or `doctor` reported a failing check                          |
-| 2      | Invalid CLI arguments or options (`usage-error`), or invalid input field |
-| 3      | Any other Studio error                                                   |
-| 6      | `protocol-error`                                                         |
-| 7      | `dependency-error`                                                       |
-| 130    | Interrupted (`interrupted`)                                              |
+| Status | Meaning                                              |
+| ------ | ---------------------------------------------------- |
+| 0      | Command succeeded                                    |
+| 1      | `check` found an error, or a warning with `--strict` |
+| 2      | Invalid CLI arguments or options (`usage-error`)     |
+| 3      | Any other Studio error                               |
+| 6      | `protocol-error`                                     |
+| 7      | `dependency-error`                                   |
+| 130    | Interrupted (`interrupted`)                          |
 
 When Studio reruns a command inside a notebook's uv environment and that
 subprocess exits non-zero without emitting a Studio diagnostic, Studio exits
@@ -143,8 +136,8 @@ with that status and emits `notebook-environment-error`.
 | `source-too-large`                | 3    | Document exceeds 64 MiB                                                                                                                        |
 | `runtime-timeout`                 | 3    | Notebook run and reads exceeded `--runtime-timeout`                                                                                            |
 | `host-startup-error`              | 3    | Managed marimo host failed to launch or serve its catalog (`details.cause`, optional `host_code`, `host_status`)                               |
-| `no-host-record`                  | 3    | `--marimo` published no discovery record within 60 seconds (`details.command`, `cause`)                                                        |
 | `host-stopped`                    | 3    | The marimo host `open` serves stopped (`details.notebook`, `started` says whether `open` started it)                                           |
+| `no-host-record`                  | 3    | `--marimo` published no host record within 60 seconds (`details.command`, `cause`)                                                             |
 | `browser-requirement-conflict`    | 3    | The notebook pins a package version that a reader's browser cannot install (`details.conflicts`)                                               |
 | `export-error`                    | 3    | Export failed (`details.code` refines the cause in [Export codes](#export-codes))                                                              |
 | `browser-configuration-too-large` | 3    | Browser export configuration exceeds 16 MiB                                                                                                    |
@@ -155,9 +148,9 @@ with that status and emits `notebook-environment-error`.
 | `usage-error`                     | 2    | Invalid CLI arguments or options                                                                                                               |
 | `interrupted`                     | 130  | Command interrupted by signal                                                                                                                  |
 
-Informational diagnostics: `next-command` suggests a follow-up command,
-`heartbeat` reports ongoing work, and `process-output` relays child process
-output.
+Informational diagnostics: `studio-version` names the Studio version the
+notebook asks for, which runs the command, `heartbeat` reports ongoing work, and
+`process-output` relays child process output.
 
 `open` warns with `notebook-without-results` when it attached to a running
 notebook whose cells have not run, and with `notebook-without-runtime` when they
@@ -165,9 +158,9 @@ have not run in a live runtime, so pages show saved cell outputs alone. Run the
 notebook in marimo. `notebook-limited` says what pages cannot do because of a
 notebook's host.
 
-## Validation codes
+## Check codes
 
-`validate` emits each issue on stderr with `status` set to `"fail"` or
+`check` emits each issue on stderr with `status` set to `"fail"` or
 `"warn"`:
 
 | Code                                                                                                                   | Condition                                                                                                                                                                                                                       |
@@ -189,7 +182,7 @@ notebook's host.
 | `value-path-unavailable`                                                                                               | The selector points to a missing field or item                                                                                                                                                                                  |
 | `value-too-large`, `not-json-serializable`                                                                             | Value exceeds 1,000,000 bytes or has no JSON representation                                                                                                                                                                     |
 | `output-too-large`, `output-format-error`                                                                              | Output exceeds 5,000,000 bytes or failed rendering                                                                                                                                                                              |
-| `runtime-check-failed`                                                                                                 | Runtime validation check itself failed                                                                                                                                                                                          |
+| `runtime-check-failed`                                                                                                 | The check of the running notebook failed                                                                                                                                                                                        |
 
 ## Build diagnostics {#build-diagnostics}
 

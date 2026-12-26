@@ -158,7 +158,7 @@ export const test = base.extend<{ readers: Readers }, { mode: Mode; served: Read
           join(workspace, "notebook.py"),
           "--token-password-file",
           password,
-          "--origin",
+          "--proxy",
           origin,
           ...(mode === "keep" ? ["--base-url", PREFIX] : []),
           "--marimo",

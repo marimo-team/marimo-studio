@@ -11,20 +11,21 @@ from typing import Any, cast
 
 import anyio
 import pytest
+from click import unstyle
 from click.testing import CliRunner
 
+from marimo_studio._cli.commands import export as export_command
 from marimo_studio._cli.commands import open as open_command
 from marimo_studio._cli.commands import serve as serve_command
-from marimo_studio._cli.commands import view_delivery
 from marimo_studio._cli.main import cli
 from marimo_studio._composition import Assembly, ViewLink
 from marimo_studio._delivery.export import ExportResult
 from marimo_studio._delivery.progress import StaticExportProgress
 from marimo_studio._delivery.recording import ExportWarning
 from marimo_studio._host.notebooks import NotebookRef
-from marimo_studio._upstream.port import (
-    Launch,
-)
+from marimo_studio._upstream.port import Launch
+from marimo_studio._views.create import prepare_view
+from marimo_studio.errors import ConfigurationError
 
 
 class Interrupt:
@@ -81,7 +82,7 @@ def test_open_serves_the_views_of_a_studio_toml(
             None,
             {"theory": NotebookRef("notebook-1")},
             "http://127.0.0.1:1000",
-            "http://127.0.0.1:1000/launch",
+            lambda: "http://127.0.0.1:1000/launch",
             (ViewLink("lesson", "http://127.0.0.1:1002", "http://127.0.0.1:1002/"),),
             lacking={"theory": "runtime", "survey": "results"},
             editors={"theory": "http://127.0.0.1:1003/"},
@@ -94,15 +95,15 @@ def test_open_serves_the_views_of_a_studio_toml(
         cli,
         [
             *("open", str(target), "--attach", "theory=notebook-1"),
-            *("--marimo", "uv run marimo", "--json", "--", "--headless"),
+            *("--marimo", "uv run marimo", "--json", "--", "--region", "north"),
         ],
     )
 
     assert result.exit_code == 0, result.output
     assert seen == {
-        "path": target.resolve(),
-        "launch": Launch(("uv", "run", "marimo"), ("--headless",)),
-        "attach": {"theory": NotebookRef("notebook-1")},
+        "path": (folder / "studio.toml").resolve(),
+        "launch": Launch(("uv", "run", "marimo"), (), ("--region", "north")),
+        "attach": {"theory": NotebookRef.parse("notebook-1")},
     }
     assert json.loads(result.stdout) == {
         "api": None,
@@ -135,6 +136,40 @@ def test_open_serves_the_views_of_a_studio_toml(
     assert survey["message"] == (
         "survey: This notebook has no results yet. Run it in marimo."
     )
+
+
+@pytest.mark.parametrize("options", [(), ("--headless",)], ids=["shown", "headless"])
+def test_open_shows_the_browser_a_link_of_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, options: tuple[str, ...]
+) -> None:
+    course_at(tmp_path)
+    monkeypatch.chdir(tmp_path / "course")
+    links = iter("http://127.0.0.1:1000/#key=" + key for key in ("a", "b"))
+    launches: list[Launch] = []
+    shown: list[str] = []
+
+    @asynccontextmanager
+    async def compose_host(
+        _path: Path, launch: Launch, **_options: object
+    ) -> AsyncGenerator[Assembly]:
+        launches.append(launch)
+        yield Assembly(
+            cast("Any", None), None, {}, "http://127.0.0.1:1000", lambda: next(links)
+        )
+
+    monkeypatch.setattr(open_command, "until_signal", interrupted)
+    monkeypatch.setattr(open_command, "compose_host", compose_host)
+    monkeypatch.setattr(open_command, "show", shown.append)
+
+    result = CliRunner().invoke(cli, ["open", "--sandbox", "--watch", *options])
+
+    assert result.exit_code == 0, result.output
+    assert launches == [Launch(("marimo",), ("--sandbox", "--watch"))]
+    lines = unstyle(result.output).splitlines()
+    assert lines[1] == "        Open course in Studio"
+    assert lines[3].endswith("  URL: http://127.0.0.1:1000/#key=a")
+    # Each link opens Studio once, so the printed one still works.
+    assert shown == ([] if options else ["http://127.0.0.1:1000/#key=b"])
 
 
 @pytest.mark.parametrize(
@@ -203,13 +238,18 @@ def test_export_without_a_view_publishes_every_one(
             (warning,),
         )
 
-    monkeypatch.setattr(view_delivery, "export_views", export_views)
-    monkeypatch.setattr(view_delivery, "provider_bootstrap_required", lambda _: False)
+    monkeypatch.setattr(export_command, "export_views", export_views)
+    monkeypatch.setattr(export_command, "provider_bootstrap_required", lambda _: False)
     arguments = [
-        *("view", "export", "--target", str(config), "--output", str(output)),
+        *(
+            "export",
+            str(config),
+            "--output",
+            str(output),
+        ),
         *("--force", "--attach", "lab=notebook-1", "--marimo", "uv run marimo"),
         *(["--json"] if json_output else []),
-        *("--", "--headless"),
+        *("--", "--region", "north"),
     ]
 
     result = CliRunner().invoke(cli, arguments)
@@ -217,15 +257,21 @@ def test_export_without_a_view_publishes_every_one(
     assert result.exit_code == 0, result.output
     assert calls == {
         "target": config,
-        "launch": Launch(("uv", "run", "marimo"), ("--headless",)),
+        "launch": Launch(("uv", "run", "marimo"), (), ("--region", "north")),
         "force": True,
         "view": None,
         "attach": {"lab": NotebookRef("notebook-1")},
         "record_timeout": 30.0,
     }
     if not json_output:
-        assert "compare lab value-missing: No variable binds total" in result.output
-        assert f"Exported compare to {output}" in result.output
+        lines = unstyle(result.stdout).splitlines()
+        assert lines[0] == (
+            "warning[value-missing]: compare: lab: No variable binds total"
+        )
+        assert lines[-2:] == [
+            f"Exported compare to {output}.",
+            f"Try it with `python -m http.server --directory {output}`.",
+        ]
         return
     assert json.loads(result.stdout) == {
         "schema": 1,
@@ -246,6 +292,24 @@ def test_export_without_a_view_publishes_every_one(
     }
     events = [json.loads(line) for line in result.stderr.splitlines()]
     assert events[-1]["details"] == {"view": "compare", "notebook": "lab"}
+
+
+def test_results_say_how_to_run_a_notebook_and_refuse_an_unknown_id(
+    notebook_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(notebook_path.parent)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    prepare_view(notebook_path)
+
+    offline = CliRunner().invoke(cli, ["results", "analysis.py"])
+    unknown = CliRunner().invoke(cli, ["results", "analysis.py", "--attach", "nb-9"])
+
+    assert (offline.exit_code, offline.stdout) == (0, "")
+    assert offline.stderr == (
+        "analysis.py is not running. Run `marimo edit analysis.py`.\n"
+    )
+    assert isinstance(unknown.exception, ConfigurationError)
+    assert "with the ID nb-9. `marimo pair list` prints" in str(unknown.exception)
 
 
 @pytest.mark.parametrize("as_file", [False, True], ids=["directory", "file"])
@@ -296,13 +360,14 @@ def test_serve_passes_a_studio_toml_to_the_reader_composition(
             "uv run marimo",
             "--json",
             "--",
-            "--headless",
+            "--region",
+            "north",
         ],
     )
 
     assert result.exit_code == 0, result.output
-    assert seen["notebook"] == target.resolve()
-    assert seen["launch"] == Launch(("uv", "run", "marimo"), ("--headless",))
+    assert seen["notebook"] == (folder / "studio.toml").resolve()
+    assert seen["launch"] == Launch(("uv", "run", "marimo"), (), ("--region", "north"))
     assert seen["settings"] == {
         "host": "127.0.0.1",
         "port": 0,
@@ -310,7 +375,7 @@ def test_serve_passes_a_studio_toml_to_the_reader_composition(
         "base": "",
         "password": None,
         "limit": 4,
-        "idle": 600.0,
+        "idle": 120,
         "copy_limit": 1_000_000_000,
         "attach": {"lab": NotebookRef("notebook-1")},
     }
@@ -320,7 +385,7 @@ def test_serve_passes_a_studio_toml_to_the_reader_composition(
         "health": "http://127.0.0.1:4321/health",
         "authentication": "none",
         "max_readers": 4,
-        "idle_timeout": 600.0,
+        "session_ttl": 120,
         "views": [
             {"view": "compare", "url": "http://127.0.0.1:4321/compare"},
             {"view": "lesson", "url": "http://127.0.0.1:4321/lesson"},

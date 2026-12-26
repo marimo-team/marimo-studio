@@ -3,14 +3,11 @@
 from pathlib import Path
 
 from marimo_studio.authoring import (
+    CheckReport,
     ExportResult,
-    ProviderReport,
     StaticExportProgress,
-    ValidationLevel,
-    ValidationReport,
     ViewBuild,
     Workspace,
-    doctor,
     open_workspace,
 )
 from marimo_studio.view_providers import BuildProfile
@@ -21,13 +18,13 @@ def show_progress(progress: StaticExportProgress) -> None:
 
 
 async def publish_view(
-    notebook: Path, output: Path, *, level: ValidationLevel = "static"
+    notebook: Path, output: Path, *, runtime: bool = False
 ) -> ExportResult:
     workspace: Workspace = open_workspace(notebook)
     view = workspace.view("dashboard")
-    validation: ValidationReport = await view.validate(level=level)
-    if not validation.ok:
-        raise ValueError([issue.message for issue in validation.issues])
+    report: CheckReport = await view.check(runtime=runtime)
+    if not report.ok:
+        raise ValueError([issue.message for issue in report.issues])
 
     profile: BuildProfile = "production"
     build: ViewBuild = await view.build(profile=profile)
@@ -35,10 +32,9 @@ async def publish_view(
     return await view.export(output, progress=show_progress)
 
 
-async def available_providers() -> list[str]:
-    report: ProviderReport = await doctor()
+async def available_starters(notebook: Path) -> list[str]:
     return [
-        provider.provider_key
-        for provider in report.providers
-        if provider.loaded and provider.provider_key is not None
+        starter.id
+        for starter in await open_workspace(notebook).starters()
+        if starter.availability.available
     ]

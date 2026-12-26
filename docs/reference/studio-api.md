@@ -93,7 +93,7 @@ marimo host:
 - `studio.lens.read`: offered under `marimo-studio open` and Studio inside
   `marimo edit` whenever widgets and `runtime.execute` are available, and
   listed for views whose grant holds `controls`.
-  `serve` and `view export` omit it.
+  `serve` and `export` omit it.
 
 ### `studio.value.read` and media handles
 
@@ -234,7 +234,7 @@ shows of a recorded notebook, which renders read beside the running ones.
 
 ## Exported view recordings
 
-With the default `host = "server"`, `view export` writes a
+With the default `host = "server"`, `export` writes a
 [marimo-export recording](https://github.com/marimo-team/marimo-export/tree/main/protocols/recording):
 `recording.json`, one document per recorded state, and media files addressed by
 their SHA-256 digest. Studio adds the manifest extension

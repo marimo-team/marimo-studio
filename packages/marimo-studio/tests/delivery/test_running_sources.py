@@ -1,4 +1,4 @@
-"""`view export` and `serve` record a notebook on a running host in the state it
+"""`export` and `serve` record a notebook on a running host in the state it
 has, and run nothing there."""
 
 from __future__ import annotations
@@ -491,7 +491,7 @@ class TestLive:
         await _composition.export_views(
             course,
             output,
-            Launch(MARIMO, ("--sandbox",), environment(tmp_path / "state")),
+            Launch(MARIMO, ("--sandbox",), environment=environment(tmp_path / "state")),
             force=False,
         )
 

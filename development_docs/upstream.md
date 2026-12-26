@@ -125,7 +125,7 @@ MARIMO_VERSION=0.26.0 pnpm e2e
 
 Studio reaches marimo through `marimo_export.host`, the host client of
 [marimo-export](https://github.com/marimo-team/marimo-export), and the browser
-host runs its read program. `view export` records a view with
+host runs its read program. `export` records a view with
 `marimo_export.recorder.record`, and the `snapshot` host reads the recording
 with `openRecording` from `@marimo-team/marimo-export`.
 
@@ -136,7 +136,7 @@ the same release. `uv.lock` and `pnpm-lock.yaml` record each file's hash.
 `packages/hosts`, `packages/notebook`, and `packages/presentation` take the
 npm package from the catalog. `tests/fixtures/recording` holds `cases.json`
 and the `report` fixture from marimo-export's `protocols/recording` folder,
-which the `snapshot` host tests and `view export` tests read. Studio's copy
+which the `snapshot` host tests and `export` tests read. Studio's copy
 names the problem types it owns in the `urn:marimo-studio:problem` namespace.
 
 `_attach.py`, `_composition.py`, `_host/adapter.py`, the upstream and

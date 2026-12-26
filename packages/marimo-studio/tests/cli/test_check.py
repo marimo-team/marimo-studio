@@ -5,6 +5,7 @@ from collections.abc import Collection, Mapping
 from pathlib import Path
 
 import pytest
+from click import unstyle
 from click.testing import CliRunner, Result
 
 from marimo_studio._cli.main import cli
@@ -27,7 +28,7 @@ from .commands_test_support import (
 
 
 @pytest.mark.native_process
-def test_validate_emits_structured_diagnostics(
+def test_check_emits_structured_diagnostics(
     notebook_path: Path,
     browser_assets: Path,
 ) -> None:
@@ -35,8 +36,7 @@ def test_validate_emits_structured_diagnostics(
 
     result = _run_cli(
         browser_assets,
-        "validate",
-        "--target",
+        "check",
         str(notebook_path),
         "--json",
     )
@@ -54,13 +54,11 @@ def test_validate_emits_structured_diagnostics(
 
 class Runner:
     """A `LiveNotebookRunner` that reads every value as JSON, or fails the
-    reads `failures` names, and records the marimo command and `marimo edit`
-    arguments it was made for."""
+    reads `failures` names, and records how it was to start marimo."""
 
     def __init__(self, failures: Mapping[str, ValueFailure] | None = None) -> None:
         self.failures = dict(failures or {})
-        self.commands: list[tuple[str, ...]] = []
-        self.arguments: list[tuple[str, ...]] = []
+        self.launches: list[Launch] = []
         self.references: list[Mapping[str | None, NotebookRef]] = []
 
     def create(
@@ -70,8 +68,7 @@ class Runner:
         *,
         attach: Mapping[str | None, NotebookRef],
     ) -> Runner:
-        self.commands.append(tuple(launch.command))
-        self.arguments.append(tuple(launch.arguments))
+        self.launches.append(launch)
         self.references.append(attach)
         return self
 
@@ -108,32 +105,29 @@ def _project_doubled(notebook_path: Path) -> None:
     )
 
 
-def _validate(
+def _check(
     notebook_path: Path,
     runner: Runner,
     monkeypatch: pytest.MonkeyPatch,
     *options: str,
 ) -> Result:
     monkeypatch.setattr(
-        "marimo_studio._cli.commands.validate.create_notebook_runner", runner.create
+        "marimo_studio._cli.commands.check.create_notebook_runner", runner.create
     )
-    return CliRunner().invoke(
-        cli, ["validate", "--target", str(notebook_path), *options]
-    )
+    return CliRunner().invoke(cli, ["check", str(notebook_path), *options])
 
 
-def test_runtime_validation_reports_runtime_evidence_as_json(
+def test_runtime_check_reports_runtime_evidence_as_json(
     notebook_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _project_doubled(notebook_path)
     runner = Runner()
 
-    result = _validate(
+    result = _check(
         notebook_path,
         runner,
         monkeypatch,
-        "--level",
-        "runtime",
+        "--runtime",
         "--marimo",
         "uv run marimo",
         "--json",
@@ -141,7 +135,7 @@ def test_runtime_validation_reports_runtime_evidence_as_json(
 
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
-    assert (payload["level"], payload["ok"], payload["issues"]) == ("runtime", True, [])
+    assert (payload["ok"], payload["issues"]) == (True, [])
     assert payload["evidence"]["runtime"]["checks"] == [
         {
             "name": "runtime-value:doubled",
@@ -149,24 +143,32 @@ def test_runtime_validation_reports_runtime_evidence_as_json(
             "message": "Value resolved as application/json",
         }
     ]
-    assert runner.commands == [("uv", "run", "marimo")]
+    assert [launch.command for launch in runner.launches] == [("uv", "run", "marimo")]
 
 
-def test_runtime_validation_passes_the_arguments_after_dashes_to_marimo_edit(
+def test_runtime_check_passes_the_arguments_after_dashes_to_the_notebook(
     notebook_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _project_doubled(notebook_path)
     runner = Runner()
 
-    result = _validate(
-        notebook_path, runner, monkeypatch, "--level", "runtime", "--", "--sandbox"
+    result = _check(
+        notebook_path,
+        runner,
+        monkeypatch,
+        "--runtime",
+        "--sandbox",
+        "--",
+        "--region",
+        "north",
     )
 
     assert result.exit_code == 0, result.output
-    assert runner.arguments == [("--sandbox",)]
+    (launch,) = runner.launches
+    assert launch == Launch(("marimo",), ("--sandbox",), ("--region", "north"))
 
 
-def test_failed_runtime_validation_exits_1_with_a_runtime_issue(
+def test_failed_runtime_check_exits_1_with_a_runtime_issue(
     notebook_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _project_doubled(notebook_path)
@@ -174,9 +176,7 @@ def test_failed_runtime_validation_exits_1_with_a_runtime_issue(
         {"doubled": ValueFailure("missing", "The running notebook binds no 'doubled'")}
     )
 
-    result = _validate(
-        notebook_path, runner, monkeypatch, "--level", "runtime", "--json"
-    )
+    result = _check(notebook_path, runner, monkeypatch, "--runtime", "--json")
 
     assert result.exit_code == 1
     (issue,) = json.loads(result.stdout)["issues"]
@@ -190,45 +190,77 @@ def test_failed_runtime_validation_exits_1_with_a_runtime_issue(
     assert error["details"] == issue
 
 
-def test_runtime_validation_prints_its_level_and_runtime_checks(
+def test_only_strict_fails_on_a_warning(notebook_path: Path) -> None:
+    prepare_view(notebook_path)
+    source = notebook_path.read_text(encoding="utf-8")
+    listed = source.replace(
+        '# default = "dashboard"\n',
+        '# default = "dashboard"\n# views = ["dashboard", "later"]\n',
+    )
+    assert listed != source
+    notebook_path.write_text(listed, encoding="utf-8")
+
+    lenient, strict = (
+        CliRunner().invoke(cli, ["check", str(notebook_path), *options])
+        for options in ([], ["--strict"])
+    )
+
+    assert (lenient.exit_code, strict.exit_code) == (0, 1)
+    assert strict.stdout == lenient.stdout
+    assert "warning[listed-view-missing]: " in unstyle(strict.stdout)
+
+
+def test_check_prints_each_issue_as_marimo_check_does(
     notebook_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.chdir(notebook_path.parent)
     _project_doubled(notebook_path)
+    page = Path("studio/analysis/dashboard/index.html")
+    clean = CliRunner().invoke(cli, ["check", "analysis.py"])
+    page.write_text(page.read_text().replace('mo-value="doubled"', 'mo-value="doble"'))
+    broken = CliRunner().invoke(cli, ["check", "analysis.py"])
 
-    result = _validate(notebook_path, Runner(), monkeypatch, "--level", "runtime")
+    assert (clean.exit_code, clean.stdout) == (0, "Found no issues.\n")
+    assert broken.exit_code == 1
+    first, place, *rest = unstyle(broken.stdout).splitlines()
+    assert first.startswith("error[projection-value-variable-not-found]: ")
+    line = next(
+        number
+        for number, text in enumerate(page.read_text().splitlines(), 1)
+        if "doble" in text
+    )
+    assert place.startswith(f" --> {page}:{line}:")
+    assert rest[0].startswith("hint: ")
+    assert rest[-1] == "Found 1 issue."
 
-    assert result.exit_code == 0, result.output
-    assert "level runtime" in result.stdout
-    assert "runtime-value:doubled: Value resolved as application/json" in result.stdout
 
-
-def test_static_validation_runs_no_notebook(
+def test_static_check_runs_no_notebook(
     notebook_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _project_doubled(notebook_path)
     runner = Runner()
 
-    result = _validate(notebook_path, runner, monkeypatch, "--json")
+    result = _check(notebook_path, runner, monkeypatch, "--json")
 
     payload = json.loads(result.stdout)
-    assert (payload["level"], "runtime" in payload["evidence"]) == ("static", False)
-    assert runner.commands == []
+    assert list(payload["evidence"]) == ["static"]
+    assert runner.launches == []
 
 
-def test_static_validation_accepts_a_marimo_command_missing_from_path(
+def test_static_check_accepts_a_marimo_command_missing_from_path(
     notebook_path: Path,
 ) -> None:
     _project_doubled(notebook_path)
 
     result = CliRunner().invoke(
         cli,
-        ["validate", "--target", str(notebook_path), "--marimo", "no-such-marimo"],
+        ["check", str(notebook_path), "--marimo", "no-such-marimo"],
     )
 
     assert result.exit_code == 0, result.output
 
 
-def test_runtime_validation_reports_a_marimo_command_missing_from_path(
+def test_runtime_check_reports_a_marimo_command_missing_from_path(
     notebook_path: Path,
 ) -> None:
     _project_doubled(notebook_path)
@@ -236,11 +268,9 @@ def test_runtime_validation_reports_a_marimo_command_missing_from_path(
     result = CliRunner().invoke(
         cli,
         [
-            "validate",
-            "--target",
+            "check",
             str(notebook_path),
-            "--level",
-            "runtime",
+            "--runtime",
             "--marimo",
             "no-such-marimo",
             "--json",
@@ -252,17 +282,16 @@ def test_runtime_validation_reports_a_marimo_command_missing_from_path(
     assert "'no-such-marimo' is not on PATH" in json.dumps(payload)
 
 
-def test_runtime_validation_refuses_a_timeout_above_the_limit(
+def test_runtime_check_refuses_a_timeout_above_the_limit(
     notebook_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _project_doubled(notebook_path)
 
-    result = _validate(
+    result = _check(
         notebook_path,
         Runner(),
         monkeypatch,
-        "--level",
-        "runtime",
+        "--runtime",
         "--runtime-timeout",
         "301",
     )
@@ -271,19 +300,17 @@ def test_runtime_validation_refuses_a_timeout_above_the_limit(
     assert "--runtime-timeout" in result.stderr
 
 
-@pytest.mark.parametrize(
-    "flags", [["--level", "runtime"], []], ids=["runtime", "static"]
-)
+@pytest.mark.parametrize("flags", [["--runtime"], []], ids=["runtime", "static"])
 def test_attach_names_the_running_notebook_a_runtime_check_reads(
     notebook_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
 ) -> None:
     _project_doubled(notebook_path)
     runner = Runner()
 
-    result = _validate(notebook_path, runner, monkeypatch, *flags, "--attach", "nb-1")
+    result = _check(notebook_path, runner, monkeypatch, *flags, "--attach", "nb-1")
 
     if flags:
         assert runner.references == [{None: NotebookRef("nb-1")}]
     else:
         assert result.exit_code == 2
-        assert "--attach needs --level runtime" in result.output
+        assert "--attach needs --runtime." in result.output

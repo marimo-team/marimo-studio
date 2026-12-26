@@ -36,7 +36,7 @@ See [Display outputs and variables](../guide/view-pages.md) for examples.
 | `accept`                  | `<marimo-output value>`               | Up to 32 image types from `image/svg+xml`, `image/png`, `image/jpeg`, `image/gif`, separated by spaces or commas. Read once on connect |
 | `render`                  | `<marimo-output>`                     | Project-relative path of a provider render source, such as `main.typ`                                                                  |
 | `mo-value`                | Any element                           | A [value name](#value-names). Changing it retargets the host                                                                           |
-| `data-marimo-allow="*"`   | `<marimo-output value>`, `[mo-value]` | Permits page code to switch the target to any selector at runtime. Rejected by `view export`                                           |
+| `data-marimo-allow="*"`   | `<marimo-output value>`, `[mo-value]` | Permits page code to switch the target to any selector at runtime. Rejected by `export`                                                |
 | `data-marimo-studio-site` | Any host                              | Reserved. Written by Studio during builds                                                                                              |
 
 `render` cannot appear with `value`, `accept`, or `data-marimo-allow`. A host

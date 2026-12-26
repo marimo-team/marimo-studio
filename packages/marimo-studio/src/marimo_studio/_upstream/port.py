@@ -44,12 +44,14 @@ class SelectionError(Exception):
 
 @dataclass(frozen=True)
 class Launch:
-    """How Studio reaches marimo. `command` starts it, `arguments` are added to
-    its `marimo edit`, and `environment` is the process's complete environment,
-    by default this process's own, whose discovery records name the running
-    hosts. `hosts` holds those the workspace names by address."""
+    """How Studio reaches marimo. `command` starts it, `options` are added to
+    its `marimo edit`, `arguments` go to the notebook, and `environment` is the
+    process's complete environment, by default this process's own, whose
+    discovery records name the running hosts. `hosts` holds those the workspace
+    names by address."""
 
     command: Sequence[str]
+    options: Sequence[str] = ()
     arguments: Sequence[str] = ()
     environment: Mapping[str, str] | None = None
     hosts: Mapping[str, HostAddress] = field(default_factory=dict)

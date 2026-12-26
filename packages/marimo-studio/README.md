@@ -28,7 +28,7 @@ in a directory where you want to keep the project.
 uvx marimo-studio demo
 ```
 
-Open the Studio link and move **Target** to **125**. The dashboard shows
+Studio opens in your browser. Move **Target** to **125**. The dashboard shows
 **$5k below target**. You can edit the notebook and the dashboard in
 `studio-demo/`.
 

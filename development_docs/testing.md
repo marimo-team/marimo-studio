@@ -59,9 +59,9 @@ The live profile starts real marimo hosts with
 (`packages/marimo-studio/tests/live_support.py`), each with a private
 `XDG_STATE_HOME`, and checks that no process it started outlives a test. The
 version is the one `MARIMO_VERSION` names, or the one `pnpm build` used. It
-covers the upstream kit, the gateway, the
-capabilities, renders, the `open`, `serve`, `view export`, and runtime
-validation commands, and Studio inside `marimo edit`. CI runs it in the `live` job of `ci.yml`. Run it locally before
+covers the upstream kit, the gateway, the capabilities, renders, the `open`,
+`serve`, `export`, and `check --runtime` commands, and Studio inside
+`marimo edit`. CI runs it in the `live` job of `ci.yml`. Run it locally before
 handing off a change to those areas.
 
 ```sh
@@ -96,7 +96,7 @@ servers listen on port 0.
 `apps/e2e/fixtures-starters/notebook.py` and checks it through `open`, a
 recorded export, and a browser-host export. Its tests carry the `@providers`
 tag. A provider whose starter is unavailable in the environment, such as
-LaTeX without Tectonic, is skipped with the reason `marimo-studio starters`
+LaTeX without Tectonic, is skipped with the reason `marimo-studio view starters`
 gives. Run the matrix alone with every provider tool from pixi:
 
 ```sh

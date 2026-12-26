@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
  * Playwright worker.
  *
  * The worker exports each view of `VIEWS` from a private copy of the
- * fixtures with `marimo-studio view export`, then serves the exports below
+ * fixtures with `marimo-studio export`, then serves the exports below
  * `/exports/` on a loopback port the operating system picks. The server knows nothing of Studio: it answers files by path.
  *
  * @module
@@ -134,11 +134,9 @@ export const test = base.extend<{ exported: Exported }, { exports: Exported }>({
         for (const view of VIEWS) {
           const result = await studio(
             [
-              "view",
               "export",
-              view,
-              "--target",
               notebook,
+              view,
               "--output",
               output(view),
               "--marimo",

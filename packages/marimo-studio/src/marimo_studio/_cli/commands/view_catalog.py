@@ -1,4 +1,4 @@
-"""Create, rename, select, and remove the named views of a workspace."""
+"""List, create, rename, choose, and remove views."""
 
 from __future__ import annotations
 
@@ -16,22 +16,32 @@ from marimo_studio._cli.environment import (
 )
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.options import (
-    target_option,
-    view_name_argument,
+    names,
 )
 from marimo_studio._cli.output import (
     echo_json,
     emit_view_catalog,
+    render_starters,
     render_view_setup,
+    render_views,
 )
-from marimo_studio._cli.targets import resolve_environment_target, resolve_workspace
+from marimo_studio._cli.targets import (
+    resolve_environment_target,
+    resolve_tools_notebook,
+    resolve_workspace,
+)
 from marimo_studio._composition import require_saved
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._providers.host.identity import DEFAULT_STARTER_ID
-from marimo_studio._views.catalog import starter_settings
+from marimo_studio._views.catalog import starter_settings, starters
 from marimo_studio._views.create import create_view
 from marimo_studio._views.default_view import set_default_view
-from marimo_studio._views.records import ViewCatalog, ViewChoices
+from marimo_studio._views.overview import overview
+from marimo_studio._views.provider_diagnostics import (
+    ProviderReport,
+    diagnose_providers,
+)
+from marimo_studio._views.records import Starter, ViewCatalog, ViewChoices
 from marimo_studio._views.remove import delete_view
 from marimo_studio._views.rename import rename_view
 from marimo_studio._workspace.config import load_studio, load_studio_definition
@@ -88,40 +98,80 @@ def _setting_values(
     return settings
 
 
+@click.command("list", cls=ColoredCommand)
+@names()
+@json_option
+def list_(notebook: Path | None, json_output: bool) -> None:
+    """List a notebook's views."""
+    path = resolve_workspace(notebook)
+    environment = resolve_environment_target(notebook, path)
+    if provider_bootstrap_required(environment):
+        raise click.exceptions.Exit(run_in_environment(environment, sys.argv[1:]))
+    result = asyncio.run(run_provider_operation(partial(overview, path)))
+    if json_output:
+        echo_json(result.to_dict())
+        return
+    render_views(result)
+
+
+@click.command("starters", cls=ColoredCommand)
+@names()
+@json_option
+def list_starters(notebook: Path | None, json_output: bool) -> None:
+    """List what a new view can start from.
+
+    With NOTEBOOK, looks for the tools its environment brings.
+    """
+    tools = None if notebook is None else resolve_tools_notebook(notebook)
+
+    async def read() -> tuple[tuple[Starter, ...], ProviderReport]:
+        return (
+            await run_provider_operation(partial(starters, tools)),
+            await run_provider_operation(partial(diagnose_providers, notebook=tools)),
+        )
+
+    found, providers = asyncio.run(read())
+    if json_output:
+        echo_json(
+            {
+                **providers.to_dict(),
+                "starters": [starter.to_dict() for starter in found],
+            }
+        )
+        return
+    render_starters(found, providers)
+
+
 @click.command("create", cls=ColoredCommand)
-@view_name_argument
-@target_option
+@names("VIEW")
 @click.option(
     "--starter",
     default=None,
     metavar="ID",
-    help="Choose an installed starting point for the view.",
+    help="Start from this example. `view starters` lists them.",
 )
 @click.option(
     "--title",
     default=None,
-    help=("Set the view's title. Defaults to one made from its name."),
+    help="Title of the page.",
 )
 @click.option(
     "--setting",
     "settings",
     multiple=True,
     metavar="KEY=VALUE",
-    help=(
-        "Set one of the starter's settings. Write true or false for a switch. "
-        "`marimo-studio starters` lists each starter's settings."
-    ),
+    help="Set one of the starter's settings. Repeat for more.",
 )
 @click.option(
     "--make-default",
     is_flag=True,
-    help="Serve the new view at the notebook's main route.",
+    help="Show this view first.",
 )
-@click.option("--dry-run", is_flag=True, help="Report changes without writing.")
+@click.option("--dry-run", is_flag=True, help="Show what would change.")
 @json_option
 def create(
-    view_name: str,
-    target: Path | None,
+    notebook: Path | None,
+    view: str,
     starter: str | None,
     title: str | None,
     settings: tuple[str, ...],
@@ -129,15 +179,14 @@ def create(
     dry_run: bool,
     json_output: bool,
 ) -> None:
-    """Create one named view.
+    """Add a view to a notebook.
 
-    When needed, Studio reruns the command through uv with requirements derived
-    from the target's saved views and Python metadata. uv may resolve and install
-    packages before provider code loads. Reviewed provider code then runs with
-    the current user's filesystem, environment, and network authority.
+    \b
+    Example:
+        marimo-studio view create notebook.py dashboard
     """
-    path = resolve_workspace(target)
-    environment = resolve_environment_target(target, path)
+    path = resolve_workspace(notebook)
+    environment = resolve_environment_target(notebook, path)
     provider_id = _starter_provider_id(starter)
     if provider_id is not None:
         environment = include_provider_ids(environment, (provider_id,))
@@ -146,7 +195,7 @@ def create(
     operation = partial(
         create_view,
         path,
-        view_name,
+        view,
         starter=starter,
         choices=ViewChoices(title=title, settings=_setting_values(settings, starter)),
         make_default=make_default,
@@ -161,91 +210,83 @@ def create(
 
 
 @click.command("remove", cls=ColoredCommand)
-@view_name_argument
-@target_option
-@click.option("--yes", is_flag=True, help="Remove the view without prompting.")
+@names("VIEW")
+@click.option("-y", "--yes", is_flag=True, help="Remove without asking.")
 @json_option
 def remove(
-    view_name: str,
-    target: Path | None,
+    notebook: Path | None,
+    view: str,
     yes: bool,
     json_output: bool,
 ) -> None:
-    """Remove one view and its source files."""
+    """Remove a view and its files."""
+    path = resolve_workspace(notebook)
+    load_studio(path).view(view)
     if not yes and (json_output or not _stdin_is_interactive()):
         raise click.UsageError(
             "Pass --yes for machine output or non-interactive input."
         )
     if not yes and not click.confirm(
-        f"Remove view {view_name!r} and its project directory?",
+        f"Remove view {view!r} and its files?",
         default=False,
         err=True,
     ):
         raise click.exceptions.Exit(0)
-    path = resolve_workspace(target)
     studio = asyncio.run(
         run_provider_operation(
-            lambda: delete_view(
-                load_studio(path), view_name, require_saved=require_saved
-            )
+            lambda: delete_view(load_studio(path), view, require_saved=require_saved)
         )
     )
     emit_view_catalog(
         ViewCatalog.of(studio),
-        view_name,
-        "Removed",
-        f"view {view_name}",
+        view,
+        f"Removed {view}.",
         json_output=json_output,
     )
 
 
 @click.command("rename", cls=ColoredCommand)
-@view_name_argument
-@click.argument("new_name", metavar="NEW_NAME")
-@target_option
+@names("VIEW", "NEW_NAME")
 @json_option
 def rename(
-    view_name: str,
+    notebook: Path | None,
+    view: str,
     new_name: str,
-    target: Path | None,
     json_output: bool,
 ) -> None:
-    """Move one view and its project files to a new name."""
-    path = resolve_workspace(target)
+    """Rename a view."""
+    path = resolve_workspace(notebook)
     studio = asyncio.run(
         run_provider_operation(
             lambda: rename_view(
-                load_studio(path), view_name, new_name, require_saved=require_saved
+                load_studio(path), view, new_name, require_saved=require_saved
             )
         )
     )
     emit_view_catalog(
         ViewCatalog.of(studio),
         new_name,
-        "Renamed",
-        f"view {view_name} to {new_name}",
+        f"Renamed {view} to {new_name}.",
         json_output=json_output,
     )
 
 
 @click.command("default", cls=ColoredCommand)
-@view_name_argument
-@target_option
+@names("VIEW")
 @json_option
-def default(view_name: str, target: Path | None, json_output: bool) -> None:
-    """Serve one view at the notebook's main route."""
-    path = resolve_workspace(target)
+def default(notebook: Path | None, view: str, json_output: bool) -> None:
+    """Show this view first."""
+    path = resolve_workspace(notebook)
     studio = asyncio.run(
         run_provider_operation(
             lambda: set_default_view(
-                load_studio_definition(path), view_name, require_saved=require_saved
+                load_studio_definition(path), view, require_saved=require_saved
             )
         )
     )
     emit_view_catalog(
         ViewCatalog.of(studio),
-        view_name,
-        "Selected",
-        f"default view {view_name}",
+        view,
+        f"{view} opens first.",
         json_output=json_output,
     )

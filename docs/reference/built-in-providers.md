@@ -40,7 +40,7 @@ stays out of `view.toml`.
 | `marimo-studio/typst`        | `marimo-studio/typst:default`                               | `run`, `values`             | `marimo-studio[typst]`   |
 | `marimo-studio/latex`        | `marimo-studio/latex:default`                               | `run`, `values`             | Tectonic 0.15 or newer   |
 
-`marimo-studio starters --json` lists the installed catalog and current
+`marimo-studio view starters --json` lists the installed catalog and current
 availability. Its `documents` field lists the Source documents a new view
 starts with. `view create --dry-run` reports every file Studio will create or
 update.
@@ -174,13 +174,9 @@ uses.
 The Notebook Kit provider builds Observable notebook HTML with Vite and Deno:
 
 ```sh
-# report     New view name
-# --target   Add the view to this notebook
 # --starter  Notebook Kit page
 
-marimo-studio view create \
-  report \
-  --target analysis.py \
+marimo-studio view create analysis.py report \
   --starter marimo-studio/notebook-kit:default
 ```
 
@@ -229,7 +225,7 @@ combinations in the view's `states.yaml` recording plan (see
 [Record states for an export](../guide/recorded-states.md)). By default, Studio records the initial control settings when it runs the saved notebook.
 
 A selector chosen while the page runs needs `data-marimo-allow="*"`, which
-`view export` refuses for a recorded export:
+`export` refuses for a recorded export:
 
 ```html
 <script id="6" type="text/html">
@@ -353,8 +349,8 @@ pixi run marimo-studio open analysis.py
 ```
 
 conda-forge Quarto finds Pandoc and its resources through environment
-activation. Start Studio with `pixi run` or inside `pixi shell`, or `doctor` and
-`starters` report Quarto as unavailable. A notebook's pixi script environment
+activation. Start Studio with `pixi run` or inside `pixi shell`, or
+`view starters` reports Quarto as unavailable. A notebook's pixi script environment
 starts unactivated, so Studio takes Quarto from `PATH` for every notebook. The
 [Quarto installer](https://quarto.org/docs/get-started/) works as well.
 
@@ -667,7 +663,7 @@ well.
 React, Svelte, and Notebook Kit require the Deno executable that
 `marimo-studio[deno]` packages, at the minimum version listed in
 [Compatibility and support](compatibility.md). When the executable is missing
-or older, `doctor` and `starters` report the provider as unavailable with its
+or older, `view starters` reports the provider as unavailable with its
 recovery action.
 
 Provider builds run trusted frontend tooling with the current user's

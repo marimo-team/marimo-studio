@@ -219,8 +219,8 @@ def _page(heading: str, *content: Node, state: str) -> str:
 SESSION_REQUIRED = _page(
     "Open Marimo Studio from your terminal",
     p[
-        "This page needs a session. Open one of the links that ",
-        "marimo-studio open printed in your terminal.",
+        "This page needs a session. Run marimo-studio open in your terminal, ",
+        "or open the view from Studio.",
     ],
     state="session-required",
 )

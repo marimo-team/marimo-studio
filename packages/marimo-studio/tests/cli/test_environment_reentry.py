@@ -110,7 +110,7 @@ default = "dashboard"
 
     result = run_in_notebook_environment(
         NotebookTarget(studio.root, studio.path),
-        ["validate", str(studio.path), "--json"],
+        ["check", str(studio.path), "--json"],
         capture_result=True,
         diagnostic_stream=lambda output: lines.append(output.read()),
         process_stream=lambda output: process_lines.append(output.read()),
@@ -123,7 +123,7 @@ default = "dashboard"
     assert command[command.index("--project") + 1] == str(studio.root)
     assert "--frozen" in command
     assert command[command.index("--") + 1] == "marimo-studio"
-    assert command[-3:] == ["validate", str(studio.notebook), "--json"]
+    assert command[-3:] == ["check", str(studio.notebook), "--json"]
     assert ["--with", "marimo-studio==1.2.3"] in [
         list(pair) for pair in pairwise(command)
     ]
@@ -341,12 +341,7 @@ def test_a_notebook_that_asks_for_another_studio_says_which_one_answers(
         return SimpleNamespace(returncode=0, result="{}" if machine else "")
 
     monkeypatch.setattr(diagnostics_module, "run_in_notebook_environment", run)
-    arguments = [
-        "validate",
-        "--target",
-        str(notebook_path),
-        *(["--json"] if machine else []),
-    ]
+    arguments = ["check", str(notebook_path), *(["--json"] if machine else [])]
     monkeypatch.setattr(sys, "argv", ["marimo-studio", *arguments])
 
     result = CliRunner().invoke(cli, arguments)

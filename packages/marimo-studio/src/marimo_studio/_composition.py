@@ -178,8 +178,8 @@ saved cell outputs while values, renders, and controls cannot work."""
 class Assembly:
     """Studio for one workspace, served on loopback origins.
 
-    `studio_origin` serves the Studio shell, `studio` is the link that opens
-    it, and `views` holds a link for each view on the view's own origin as
+    `studio_origin` serves the Studio shell, `launch` makes a link that opens
+    it once, and `views` holds a link for each view on the view's own origin as
     Studio started. `gateway` serves the host API of the default notebook's
     host at `origin`, and `record` publishes it. Both are None in a workspace
     without a default notebook, since that API relays one host.
@@ -196,8 +196,8 @@ class Assembly:
     gateway: Gateway
     record: HostRecordFile | None
     attached: Mapping[str | None, NotebookRef]
-    studio_origin: str | None = None
-    studio: str | None = None
+    studio_origin: str
+    launch: Callable[[], str]
     views: tuple[ViewLink, ...] = ()
     opened: Mapping[str | None, OpenRun] = field(default_factory=dict)
     lacking: Mapping[str | None, Lacking] = field(default_factory=dict)
@@ -225,8 +225,7 @@ async def compose_host(
     report: Callable[[str], None] | None = None,
 ) -> AsyncGenerator[Assembly]:
     """Compose Studio for the workspace `target` names, served through `serve`
-    on loopback ports the operating system picks. A folder without a
-    `studio.toml` gets a host of its own and no views.
+    on loopback ports the operating system picks.
 
     Each notebook the views read is the one `attach` or the configuration names
     for its source, the one a running host serves from its file, or its file on
@@ -254,16 +253,12 @@ async def compose_host(
     checkout's browser assets are older than its sources.
     """
     named = dict(attach or {})
-    if target.is_dir() and (target / STUDIO_NAME).is_file():
+    if (target / STUDIO_NAME).is_file():
         target = target / STUDIO_NAME
-    definition = None
-    if target.is_file():
-        await anyio.to_thread.run_sync(validate_browser_sources)
-        definition = await anyio.to_thread.run_sync(discover_studio_definition, target)
-    path = target if definition is None else definition.path
-    folder = definition is None and not path.is_file()
+    await anyio.to_thread.run_sync(validate_browser_sources)
+    definition = await anyio.to_thread.run_sync(discover_studio_definition, target)
     if definition is None:
-        definition = lone_notebook(path)
+        definition = lone_notebook(target)
     require_sources(named, definition.sources)
     async with AsyncExitStack() as stack:
         listener = token = None
@@ -282,21 +277,6 @@ async def compose_host(
             )
             stack.callback(record.remove)
         notebooks = _Attached(named, launch, report=report or _to_stderr)
-        if folder:
-            default = await stack.enter_async_context(
-                attach_to(path, launch, lens=True)
-            )
-            gateway = _gateway(default, token or "", listener, None)
-            assert listener is not None
-            await _served(stack, serve, gateway, listener)
-            yield Assembly(
-                gateway,
-                record,
-                {},
-                editors={} if default.editor is None else {None: default.editor},
-                alive=default.alive,
-            )
-            return
         served = await _serve_workspace(
             stack,
             definition,
@@ -317,7 +297,7 @@ async def compose_host(
                 if attachment.reference is not None
             },
             served.shell.origin.url,
-            served.shell.launch_link(),
+            served.shell.launch_link,
             served.views,
             notebooks.ran,
             await notebooks.lacking(),
@@ -597,7 +577,7 @@ def _unnamed_notebook(source: str | None) -> ConfigurationError:
     named = "" if source is None else f"{source}="
     return ConfigurationError(
         f"{source or 'The workspace'} names no notebook file. Pass --attach "
-        f"{named}NOTEBOOK_ID with one `marimo pair list` prints."
+        f"{named}NOTEBOOK_ID, with an ID that `marimo pair list` prints."
     )
 
 
@@ -1075,6 +1055,12 @@ class ReaderAssembly:
     views: tuple[ViewLink, ...]
 
 
+def public_origin(url: str) -> str:
+    """The origin readers open the views at. Raises `ValueError` unless `url`
+    is an `http` or `https` origin."""
+    return Public.of(url, None).url
+
+
 @asynccontextmanager
 async def compose_readers(
     target: Path,
@@ -1124,20 +1110,15 @@ async def compose_readers(
     wildcard = host in {"0.0.0.0", "::", ""}
     if origin is None and wildcard:
         raise ConfigurationError(
-            "Studio listens on every interface. Pass --origin with the "
+            "Studio listens on every interface. Pass --proxy with the "
             "address readers open, such as https://notebooks.example.com."
         )
-    if origin is not None:
-        try:
-            Public.of(origin, None)
-        except ValueError as error:
-            raise ConfigurationError(str(error)) from None
     await anyio.to_thread.run_sync(validate_browser_sources)
     studio = await anyio.to_thread.run_sync(load_studio, target)
     if studio.default_host == "browser":
         raise ConfigurationError(
             f'{studio.config_path.name} sets host = "browser", so its views run in '
-            "each reader's browser. Export them with `marimo-studio view export` "
+            "each reader's browser. Export them with `marimo-studio export` "
             "and serve the folder from a static file server."
         )
     references = _references(studio, studio.views, attach or {})

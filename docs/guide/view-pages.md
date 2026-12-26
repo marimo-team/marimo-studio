@@ -117,7 +117,8 @@ controls, console output, and errors.
 
 `name` matches the cell's Python function name (`region_control` for
 `def region_control(mo):`). Name a cell in marimo's **Name** field or by
-renaming the function in the file. **Results** in Studio lists every named cell. You can display the same cell in several places. Each copy updates
+renaming the function in the file. **Results** in Studio lists every named cell.
+You can display the same cell in several places. Each copy updates
 when the cell runs.
 
 ## Render a single variable {#place-one-output}
@@ -295,26 +296,16 @@ that permits `eval` for charting libraries such as Vega. Review
 [Serve views to readers](serve.md#security) before exposing third-party scripts
 on a public deployment.
 
-## Validate the page
+## Check the page
 
 Check cell names and variable references before sharing your view.
 
 ```sh
-# dashboard  View to check
-# --target   Notebook to check
-# --level    Check the values in a running kernel
+uvx marimo-studio check analysis.py dashboard
 
-uvx marimo-studio validate \
-  dashboard \
-  --target analysis.py
-
-uvx --with "marimo>=0.26.0" \
-  marimo-studio validate \
-  dashboard \
-  --target analysis.py \
-  --level runtime
+uvx --with "marimo>=0.26.0" marimo-studio check analysis.py dashboard --runtime
 ```
 
-The default `static` level checks every host name against the saved notebook's
-cells. `--level runtime` runs the notebook on a marimo host and verifies every
-declared value and output.
+`check` compares every name on the page with the saved notebook, and builds the
+page. `--runtime` also runs the notebook and checks each value and output the
+page reads.

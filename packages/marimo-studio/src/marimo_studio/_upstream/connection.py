@@ -5,9 +5,10 @@ from __future__ import annotations
 import os
 from collections.abc import AsyncGenerator, Collection
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
-from marimo_export.host import MarimoLauncher, open_host
+from marimo_export.host import LaunchCommand, MarimoLauncher, open_host
 
 from marimo_studio._host.adapter import StudioAdapter
 from marimo_studio._host.keys import new_key
@@ -19,6 +20,20 @@ STARTED_BY_STUDIO = "MARIMO_STUDIO_UPSTREAM"
 """Set in the environment of every marimo host Studio starts. Studio's
 extension of marimo's server stays out of such a host, so its editor never
 carries a Studio dock of its own."""
+
+
+class _Launcher(MarimoLauncher):
+    """Start `marimo edit`, with the notebook's own arguments after `--`."""
+
+    def __init__(self, launch: Launch) -> None:
+        super().__init__(launch.command, arguments=launch.options)
+        self._notebook = tuple(launch.arguments)
+
+    def command(self, served: Path, *, port: int, secret: str) -> LaunchCommand:
+        command = super().command(served, port=port, secret=secret)
+        if not self._notebook:
+            return command
+        return replace(command, argv=(*command.argv, "--", *self._notebook))
 
 
 @asynccontextmanager
@@ -40,7 +55,7 @@ async def start_upstream(
     }
     async with open_host(
         notebook,
-        launcher=MarimoLauncher(launch.command, arguments=launch.arguments),
+        launcher=_Launcher(launch),
         adapters=(StudioAdapter(),),
         environment=environment,
         key_factory=new_key,

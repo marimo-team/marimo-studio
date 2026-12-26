@@ -167,7 +167,7 @@ transforms, conversion rules, `accept` negotiation, and `data-marimo-allow="*"`.
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `marimo-studio open` / `marimo edit` dock | Every capability in `view.toml`, plus `studio.lens.read` when `controls` is granted                                  |
 | `marimo-studio serve`                     | Readers keep the granted `values`, `controls`, and `run` capabilities. Studio withholds `edit`, `execute`, and Lens. |
-| `marimo-studio view export` (recorded)    | Readers can see saved values and switch between the control settings in `states.yaml`.                               |
+| `marimo-studio export` (recorded)         | Readers can see saved values and switch between the control settings in `states.yaml`.                               |
 
 Under `open` and the `marimo edit` dock, a build that fails keeps the last
 published page. Its grant then holds only the capabilities that both the

@@ -559,7 +559,7 @@ def build(self, request):
 
 `BuildResult.document` names the page, an `.html` file beneath
 `request.staging_root`. The `development` profile builds Studio Preview, and
-the `production` profile builds `serve` and `view export`. Each profile keeps
+the `production` profile builds `serve` and `export`. Each profile keeps
 its own build state and publication.
 
 An HTML entry document needs one `head`, one `body`, and one `#app-shell`.
@@ -580,7 +580,7 @@ arguments = ["bundle", f"--external={RUNTIME_MODULE}", "src/main.ts"]
 Studio serves the built page as its own document at the view's address,
 `/<view>/`. Under `open` each view has an origin of its own, and under `serve`
 every view shares the address readers open. The Studio shell shows the page in
-a frame, and `view export` writes it as the folder's `index.html`. The same
+a frame, and `export` writes it as the folder's `index.html`. The same
 build runs in each:
 
 | Property         | Behavior                                                                                                                                         | Consequence for the page                                                                |
@@ -817,7 +817,7 @@ def availability(self):
 ```
 
 Studio shows `reason` and `action` in the **New view** dialog and in
-`marimo-studio doctor`. Studio records the `availability()` version with each
+`marimo-studio view starters`. Studio records the `availability()` version with each
 build, so a tool upgrade rebuilds the views that use the provider.
 
 `find_tool()` returns the path of the executable a command name runs. It

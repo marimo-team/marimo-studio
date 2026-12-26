@@ -117,41 +117,11 @@ def test_studio_runs_in_the_activated_pixi_workspace(
 
     result = CliRunner().invoke(
         cli,
-        ["view", "create", "dashboard", "--target", str(notebook_path)],
+        ["view", "create", str(notebook_path), "dashboard"],
     )
 
     assert result.exit_code == 0, result.output
     assert "dependencies" not in (read_notebook_metadata(notebook_path) or {})
-
-
-def test_status_in_a_pixi_workspace_names_a_pixi_create_command(
-    notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    manifest = _pixi_notebook(notebook_path)
-    monkeypatch.setenv("PIXI_PROJECT_MANIFEST", str(manifest))
-    monkeypatch.setenv("CONDA_PREFIX", sys.prefix)
-
-    result = CliRunner().invoke(cli, ["status", "--target", str(notebook_path)])
-
-    assert result.exit_code == 0, result.output
-    command = shell_command(
-        [
-            "pixi",
-            "run",
-            "--manifest-path",
-            str(manifest),
-            "-x",
-            "marimo-studio",
-            "view",
-            "create",
-            "dashboard",
-            "--target",
-            str(notebook_path.resolve()),
-        ]
-    )
-    assert f"create {command}" in result.stderr
-    assert "uvx" not in result.stderr
 
 
 def test_studio_outside_the_pixi_workspace_names_the_command_to_run(
@@ -164,7 +134,7 @@ def test_studio_outside_the_pixi_workspace_names_the_command_to_run(
 
     result = CliRunner().invoke(
         cli,
-        ["view", "build", "dashboard", "--target", str(notebook_path)],
+        ["view", "build", str(notebook_path), "dashboard"],
     )
 
     assert isinstance(result.exception, DependencyError)
@@ -209,7 +179,7 @@ def test_uv_reentry_leaves_an_enclosing_pixi_environment_behind(
 
     environment_module.run_in_notebook_environment(
         NotebookTarget(notebook_path.parent, notebook_path),
-        ["status"],
+        ["view", "list"],
     )
 
     assert activation.keys().isdisjoint(captured)

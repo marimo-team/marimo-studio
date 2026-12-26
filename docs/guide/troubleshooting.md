@@ -14,12 +14,7 @@ fails, add [`--json`](../reference/errors-and-json.md) to get its error code.
 Studio and marimo together with [uv](https://docs.astral.sh/uv/).
 
 ```sh
-# uvx          Run Studio with marimo
-# analysis.py  Notebook to open
-
-uvx --with "marimo>=0.26.0" \
-  marimo-studio open \
-  analysis.py
+uvx --with "marimo>=0.26.0" marimo-studio open analysis.py
 ```
 
 If you see `no-host-record`, check the first error marimo printed. Include
@@ -31,15 +26,15 @@ underlying error printed after the message. Run with `--json` to inspect the
 host error code and HTTP status.
 
 **`Studio could not run the notebook's cells: ...`, and hosts stay `missing`.**
-Studio started marimo, but the initial cell run failed. Do not pass `--sandbox`
-after `--`. If an import failed, add the package with `--with` before
-`marimo-studio` in the command.
+Studio started marimo, but the initial cell run failed. If an import failed, add
+the package with `--with` before `marimo-studio` in the command, or pass
+`--sandbox` when the notebook's script header lists its packages.
 
 ## A page does not show results
 
-**This page needs a session.** Each launch link printed by `open` is single-use
-and expires when Studio stops. Open a fresh link from the terminal or click
-**Open preview in new tab** in **Workspace options**.
+**This page needs a session.** The link that `open` prints works in one browser,
+until Studio stops. In that browser, click **Open preview in new tab** in
+**Workspace options**. For another browser, run `open` again.
 
 **Preview says `This notebook has not run.`** Studio attached to a marimo that
 was already running, where you run the notebook. Select **Open in marimo**, or
@@ -71,10 +66,10 @@ in `view.toml` and save. `marimoStudio.diagnostics()` lists the same problems
 in the browser's console.
 
 **A host stays `missing`.** For `<marimo-cell>`, check that the cell has run,
-and check its name in **Results**. For
-`<marimo-output value>` or `mo-value`, check that the variable exists in
+and check its name in **Results** or with
+`uvx marimo-studio results analysis.py`. For `<marimo-output value>` or `mo-value`, check that the variable exists in
 the kernel and the selector points to a field it contains.
-[Validate the page](view-pages.md#validate-the-page) against a live run.
+[Check the page](view-pages.md#check-the-page) against a live run.
 
 **`projection-target-not-allowed`.** Page code called `notebook.value()` for a
 name or selector that neither `view.toml` nor any host declares. Declare it in
@@ -110,22 +105,15 @@ as [Grants and capabilities](../concepts/grants-and-capabilities.md#how-grants-c
 describes. Inspect builds from the CLI:
 
 ```sh
-# dashboard  View to rebuild
-# --target   Notebook for this view
+uvx marimo-studio view build analysis.py dashboard
 
-uvx marimo-studio view build \
-  dashboard \
-  --target analysis.py
-
-uvx marimo-studio view inspect \
-  dashboard \
-  --target analysis.py
+uvx marimo-studio view inspect analysis.py dashboard
 ```
 
 **`View provider '...' is unavailable`.** A required extra or external binary
 is missing: `marimo-studio[deno]` (React, Reveal.js, Svelte, Notebook Kit),
 `marimo-studio[typst]` (Typst), Quarto 1.9.38+ (Quarto), or Tectonic 0.15+
-(LaTeX). Run `marimo-studio starters` or check setup commands in
+(LaTeX). Run `marimo-studio view starters` or check setup commands in
 [Choose a format](formats.md).
 The diagnostic's **What you can do** gives the command that restarts Studio
 with a missing extra.
@@ -199,7 +187,7 @@ views with renders.
 ## Readers cannot reach a served view
 
 **`Studio answers only at <origin>`.** The incoming `Host` or `Origin` header
-does not match `--origin`. Set `--origin` to the exact public scheme, host, and
+does not match `--proxy`. Set `--proxy` to the exact public scheme, host, and
 port readers open.
 
 **Pages lose their path prefix or return 404.** Omit `--base-url` when the
@@ -210,8 +198,8 @@ the prefix unchanged
 **Every reader place is taken.** All `--max-readers` slots have open pages.
 Raise `--max-readers` or wait for a reader to close their pages.
 
-**That password is not right.** Check the password in `--token-password-file`
-(leading and trailing whitespace is ignored).
+**That password is not right.** Check the password `serve` printed, or
+the one you set.
 
 **Too many wrong passwords. Try again in a minute.** That peer address sent 10
 wrong passwords within 60 seconds and is rate-limited (`429`) until the oldest

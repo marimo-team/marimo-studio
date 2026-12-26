@@ -19,108 +19,77 @@ from marimo_studio.errors import ConfigurationError
 from ..provider_test_support import EntryPointStub, ProviderStub, candidate
 
 
-def test_provider_doctor_renders_finalized_registration_failures(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    malformed = ProviderStub("example/malformed", "malformed")
-    healthy = ProviderStub("example/healthy", "healthy")
-    registry = ProviderRegistry(
-        (
-            ProviderCandidate(
-                registration="INVALID REGISTRATION",
-                distribution="broken-package",
-                version="1.0.0",
-                entry_point=cast(Any, EntryPointStub(malformed)),
-            ),
-            candidate("healthy", healthy),
+def _registry(monkeypatch: pytest.MonkeyPatch, *candidates: ProviderCandidate) -> None:
+    registry = ProviderRegistry(candidates)
+    for user in ("provider_diagnostics", "catalog"):
+        monkeypatch.setattr(
+            f"marimo_studio._views.{user}.provider_registry", lambda: registry
         )
-    )
-    monkeypatch.setattr(
-        "marimo_studio._views.provider_diagnostics.provider_registry",
-        lambda: registry,
-    )
-
-    human = CliRunner().invoke(cli, ["doctor"])
-    result = CliRunner().invoke(
-        cli,
-        [
-            "doctor",
-            "--json",
-        ],
-    )
-
-    assert human.exit_code == 0, human.output
-    human_output = unstyle(human.output)
-    assert "distribution test-healthy" in human_output
-    assert "registration healthy" in human_output
-    assert "installed 1.0.0" in human_output
-    assert result.exit_code == 0, result.output
-    records = {
-        item["registration"]: item for item in json.loads(result.stdout)["providers"]
-    }
-    assert records["INVALID REGISTRATION"]["key"] is None
-    assert records["INVALID REGISTRATION"]["loaded"] is False
-    assert records["INVALID REGISTRATION"]["error"]
-    assert records["healthy"]["loaded"] is True
-    assert records["healthy"]["starters"] == ["test-healthy/healthy:healthy"]
 
 
-def test_provider_doctor_keeps_the_derived_key_for_import_failure(
+def test_starters_name_the_providers_that_could_not_load(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class ImportFailure(EntryPointStub):
         def load(self) -> object:
             raise ImportError("import failed")
 
-    imported = ProviderStub("example/import", "default")
-    import_registry = ProviderRegistry(
-        (
-            ProviderCandidate(
-                registration="report",
-                distribution="import-package",
-                version="1.0.0",
-                entry_point=cast(Any, ImportFailure(imported)),
+    _registry(
+        monkeypatch,
+        ProviderCandidate(
+            registration="INVALID REGISTRATION",
+            distribution="broken-package",
+            version="1.0.0",
+            entry_point=cast(
+                Any, EntryPointStub(ProviderStub("example/malformed", "malformed"))
             ),
-        )
-    )
-    monkeypatch.setattr(
-        "marimo_studio._views.provider_diagnostics.provider_registry",
-        lambda: import_registry,
-    )
-
-    result = CliRunner().invoke(
-        cli,
-        [
-            "doctor",
-            "import-package/report",
-            "--json",
-        ],
+        ),
+        ProviderCandidate(
+            registration="report",
+            distribution="import-package",
+            version="1.0.0",
+            entry_point=cast(
+                Any, ImportFailure(ProviderStub("example/import", "default"))
+            ),
+        ),
+        candidate("healthy", ProviderStub("example/healthy", "healthy")),
     )
 
-    assert result.exit_code == 1, result.output
-    records = json.loads(result.stdout)["providers"]
-    assert {record["key"] for record in records} == {"import-package/report"}
-    assert all(record["loaded"] is False for record in records)
-    assert all("import failed" in record["error"] for record in records)
+    human = CliRunner().invoke(cli, ["view", "starters"])
+    machine = CliRunner().invoke(cli, ["view", "starters", "--json"])
+
+    assert human.exit_code == machine.exit_code == 0, human.output
+    records = unstyle(human.output)
+    assert records.index("test-healthy/healthy:healthy") < records.index("unavailable")
+    assert "import-package/report\n  unavailable: " in records
+    assert "import failed" in records
+    assert "INVALID REGISTRATION\n  unavailable: " in records
+    payload = json.loads(machine.stdout)
+    providers = {item["registration"]: item for item in payload["providers"]}
+    assert providers["INVALID REGISTRATION"]["key"] is None
+    assert providers["report"]["key"] == "import-package/report"
+    assert "import failed" in providers["report"]["error"]
+    assert {key: item["loaded"] for key, item in providers.items()} == {
+        "INVALID REGISTRATION": False,
+        "report": False,
+        "healthy": True,
+    }
+    assert [item["id"] for item in payload["starters"]] == [
+        "test-healthy/healthy:healthy"
+    ]
 
 
-def test_provider_doctor_renders_recovery_after_availability_failure(
+def test_a_starter_says_why_its_provider_cannot_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     provider = ProviderStub("example/report", "default")
     provider.availability_error = RuntimeError("availability failed")
-    registry = ProviderRegistry((candidate("report", provider),))
-    monkeypatch.setattr(
-        "marimo_studio._views.provider_diagnostics.provider_registry",
-        lambda: registry,
-    )
+    _registry(monkeypatch, candidate("report", provider))
 
-    result = CliRunner().invoke(cli, ["doctor"])
+    result = CliRunner().invoke(cli, ["view", "starters"])
 
     assert result.exit_code == 0, result.output
-    output = unstyle(result.output)
-    assert "RuntimeError: availability failed" in output
-    assert any(line.strip().startswith("recover ") for line in output.splitlines())
+    assert "unavailable: RuntimeError: availability failed" in unstyle(result.output)
 
 
 def test_starter_human_output_reports_unavailable_recovery_once(
@@ -143,70 +112,18 @@ def test_starter_human_output_reports_unavailable_recovery_once(
         return (starter,)
 
     monkeypatch.setattr(
-        "marimo_studio._cli.commands.starters.installed_starters",
+        "marimo_studio._cli.commands.view_catalog.starters",
         records,
     )
 
-    result = CliRunner().invoke(cli, ["starters"])
+    result = CliRunner().invoke(cli, ["view", "starters"])
 
     assert result.exit_code == 0, result.output
-    lines = [line.strip() for line in unstyle(result.stdout).splitlines()]
-    reason = lines.index("reason deno-package-missing")
-    assert lines[0].startswith("unavailable")
-    assert lines[reason + 1] == f"recover {action}"
     assert unstyle(result.output).count(action) == 1
+    assert f"  unavailable: deno-package-missing {action}\n" in unstyle(result.output)
 
 
-def test_starter_list_separates_human_records(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from marimo_studio._views.catalog import get_starter
-    from marimo_studio.view_providers import ProviderAvailability
-
-    base = replace(
-        get_starter("marimo-studio/vanilla:default"),
-        availability=ProviderAvailability(True),
-    )
-    first = replace(
-        base,
-        id="example/first:default",
-        summary="First starter.",
-        provider="example/first",
-    )
-    second = replace(
-        base,
-        id="example/second:default",
-        summary="Second starter.",
-        provider="example/second",
-    )
-
-    def records(_notebook):
-        return (first, second)
-
-    monkeypatch.setattr(
-        "marimo_studio._cli.commands.starters.installed_starters",
-        records,
-    )
-
-    result = CliRunner().invoke(cli, ["starters"])
-
-    assert result.exit_code == 0, result.output
-    first_record, second_record = unstyle(result.output).strip().split("\n\n")
-    assert "example/first:default" in first_record
-    assert "First starter." in first_record
-    assert "example/second:default" in second_record
-    assert "Second starter." in second_record
-
-
-@pytest.mark.parametrize(
-    "arguments",
-    (["starters"], ["doctor", "marimo-studio/latex"]),
-    ids=("starters", "doctor"),
-)
-def test_tool_availability_reports_a_target_with_invalid_metadata(
-    tmp_path: Path,
-    arguments: list[str],
-) -> None:
+def test_starters_report_a_notebook_with_invalid_metadata(tmp_path: Path) -> None:
     notebook = tmp_path / "analysis.py"
     notebook.write_text(
         "# /// script\n"
@@ -220,7 +137,7 @@ def test_tool_availability_reports_a_target_with_invalid_metadata(
         encoding="utf-8",
     )
 
-    result = CliRunner().invoke(cli, [*arguments, "--target", str(notebook)])
+    result = CliRunner().invoke(cli, ["view", "starters", str(notebook)])
 
     assert isinstance(result.exception, ConfigurationError)
     assert "Notebook has invalid PEP 723 metadata" in str(result.exception)

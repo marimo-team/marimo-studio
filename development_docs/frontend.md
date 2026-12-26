@@ -121,7 +121,7 @@ builds the adapter's layer for each case, with an `AtomRegistry`,
 
 The browser build also writes `_static/build-sources.json`, a digest of each
 source file that shaped the assets. In a checkout, `open`, `serve`, and
-`view export` compare those digests first and stop with `protocol-error` and
+`export` compare those digests first and stop with `protocol-error` and
 a `pnpm build` hint once a source changed, so a test run after a source edit
 needs `pnpm build` first. An installed package skips the comparison.
 

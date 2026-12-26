@@ -709,8 +709,7 @@ def test_stopped_cli_leaves_no_provider_process_tree(
         "from tests.providers.test_process_isolation import _registry; "
         "providers._REGISTRY = _registry('build-tree', 'build_tree_provider'); "
         "from marimo_studio._cli.main import cli; "
-        f"cli.main(args=['validate', 'dashboard', '--target', "
-        f"{str(studio.notebook)!r}])"
+        f"cli.main(args=['check', {str(studio.notebook)!r}, 'dashboard'])"
     )
     environment = os.environ.copy()
     environment["PYTHONPATH"] = str(Path(__file__).parents[2])

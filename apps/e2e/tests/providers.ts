@@ -6,12 +6,12 @@ import type { BrowserContext } from "@playwright/test";
  *
  * The `starters` worker fixture copies `fixtures-starters/notebook.py` and
  * runs `marimo-studio view create` with the default starter of every
- * provider that `marimo-studio starters` reports available in this
+ * provider that `marimo-studio view starters` reports available in this
  * environment. The host fixtures build on that copy:
  *
  * - `sessionViews` runs `marimo-studio open` with marimo and
  *   redeems a view link in a browser context its tests share.
- * - `snapshotViews` exports each view with `marimo-studio view export`.
+ * - `snapshotViews` exports each view with `marimo-studio export`.
  * - `browserViews` sets `host = "browser"` on a second copy and exports each
  *   view.
  *
@@ -86,17 +86,7 @@ const exportAll = async (
       continue;
     }
     await run(
-      [
-        "view",
-        "export",
-        provider,
-        "--target",
-        notebook,
-        "--output",
-        join(site, provider),
-        "--json",
-        ...args,
-      ],
+      ["export", notebook, provider, "--output", join(site, provider), "--json", ...args],
       starters.state,
     );
   }
@@ -116,7 +106,7 @@ export const test = base.extend<
       await cp(fixture, notebook);
       // SAFETY: `marimo-studio view starters --json` prints this object.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      const listed = JSON.parse(await run(["starters", "--json"], state)) as {
+      const listed = JSON.parse(await run(["view", "starters", "--json"], state)) as {
         readonly starters: ReadonlyArray<Starter>;
       };
       const reasons = new Map(
@@ -124,7 +114,7 @@ export const test = base.extend<
           const id = `marimo-studio/${provider}:default`;
           const starter = listed.starters.find((listing) => listing.id === id);
           if (starter === undefined) {
-            throw new Error(`marimo-studio starters lists no ${id}`);
+            throw new Error(`marimo-studio view starters lists no ${id}`);
           }
           const { available, reason } = starter.availability;
           return [provider, available ? undefined : (reason ?? `${id} is unavailable`)] as const;
@@ -139,9 +129,8 @@ export const test = base.extend<
           [
             "view",
             "create",
-            provider,
-            "--target",
             notebook,
+            provider,
             "--starter",
             `marimo-studio/${provider}:default`,
             "--json",

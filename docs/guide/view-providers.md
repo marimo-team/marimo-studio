@@ -311,7 +311,7 @@ it:
 
 ```sh
 uv add --editable ./acme-views  # Use local edits on the next run
-uv run marimo-studio doctor acme-views/report  # Check the registered provider
+uv run marimo-studio view starters  # Check the registered provider
 ```
 
 ```text
@@ -328,13 +328,9 @@ Start `uv run marimo-studio open analysis.py`, open the view menu, and choose
 created** listing `index.html, AGENTS.md`. Or create the view from the CLI:
 
 ```sh
-# briefing   New view name
-# --target   Add the view to this notebook
 # --starter  Use the report starter
 
-uv run marimo-studio view create \
-  briefing \
-  --target analysis.py \
+uv run marimo-studio view create analysis.py briefing \
   --starter acme-views/report:default
 ```
 
@@ -856,18 +852,12 @@ Check every assertion it runs in
 Then check the installed provider end to end from the notebook's project:
 
 ```sh
-# dash       New view name
-# --target   Add the view to this notebook
 # --starter  Use the Vite starter
 
-uv run marimo-studio doctor acme-views/vite
-uv run marimo-studio view create \
-  dash \
-  --target analysis.py \
+uv run marimo-studio view starters
+uv run marimo-studio view create analysis.py dash \
   --starter acme-views/vite:default
-uv run marimo-studio view build \
-  dash \
-  --target analysis.py
+uv run marimo-studio view build analysis.py dash
 uv run marimo-studio open analysis.py
 ```
 

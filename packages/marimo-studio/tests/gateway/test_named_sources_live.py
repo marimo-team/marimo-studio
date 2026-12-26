@@ -260,7 +260,7 @@ async def test_an_open_workspace_reads_a_notebook_added_on_disk(
             course, Launch(MARIMO, environment=env), serve=serving
         ) as opened,
         browser(opened.views[0].url) as page,
-        browser(opened.studio or "") as shell,
+        browser(opened.launch()) as shell,
     ):
         lab = await source_notebook(page, "lab")
         config = course / "studio.toml"
@@ -295,7 +295,7 @@ async def test_the_shell_adds_a_notebook_that_runs_outside_the_folder(
         start_upstream(elsewhere, launch) as (host, (forecast,)),
         _composition.compose_host(course, launch, serve=serving) as opened,
         browser(opened.views[0].url) as page,
-        browser(opened.studio or "") as shell,
+        browser(opened.launch()) as shell,
     ):
         listed = (await shell.get("/api/sources")).json()
         (offered,) = listed["available"]

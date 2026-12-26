@@ -367,7 +367,7 @@ async def test_a_host_named_while_studio_is_open_lists_its_notebooks(
         _composition.compose_host(
             notebook, Launch(MARIMO, environment=environ), serve=serving
         ) as assembly,
-        shell_at(assembly.studio) as shell,
+        shell_at(assembly.launch()) as shell,
     ):
         assert (await shell.http.get("/api/sources")).json()["available"] == []
         source = notebook.read_text(encoding="utf-8")
@@ -413,9 +413,7 @@ async def test_an_export_and_a_runtime_check_read_a_named_host(
     assert environ is not None
     for name, value in environ.items():
         monkeypatch.setenv(name, value)
-    report = await open_workspace(notebook).validate(
-        level="runtime", marimo=list(MARIMO)
-    )
+    report = await open_workspace(notebook).check(runtime=True, marimo=list(MARIMO))
     assert report.ok, report.to_dict()
 
 

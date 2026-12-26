@@ -12,7 +12,7 @@ from marimo_studio._views.validation.check_results import (
     selected_views,
     source_location,
 )
-from marimo_studio._views.validation.records import CheckReport, CheckResult
+from marimo_studio._views.validation.records import CheckResult, StaticReport
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio.errors import MarimoStudioError
 from marimo_studio.view_providers._artifact_sites import ArtifactSite
@@ -23,7 +23,7 @@ def check_studio(
     *,
     view_name: str | None = None,
     _published_sites: Mapping[str, tuple[ArtifactSite, ...]] | None = None,
-) -> CheckReport:
+) -> StaticReport:
     """Validate the notebooks, view projects, and projections."""
     try:
         resolved = resolve_studio(
@@ -33,7 +33,7 @@ def check_studio(
         )
         selected = selected_views(resolved, view_name)
     except MarimoStudioError as error:
-        return CheckReport(
+        return StaticReport(
             studio.path,
             studio.notebook,
             view_name,
@@ -57,7 +57,7 @@ def check_studio(
         CheckResult(
             "notebook",
             "pass",
-            f"{name} names no file, so the runtime level checks what it shows",
+            f"{name} names no file, so `check --runtime` checks what it shows",
             notebook=name,
         )
         for name in studio.sources
@@ -111,4 +111,4 @@ def check_studio(
             ),
         )
     )
-    return CheckReport(studio.path, studio.notebook, view_name, tuple(results))
+    return StaticReport(studio.path, studio.notebook, view_name, tuple(results))

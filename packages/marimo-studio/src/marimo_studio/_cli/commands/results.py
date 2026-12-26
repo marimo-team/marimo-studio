@@ -1,4 +1,4 @@
-"""List the results of running notebooks."""
+"""List what a page can show from running notebooks."""
 
 from __future__ import annotations
 
@@ -8,51 +8,49 @@ from pathlib import Path
 import click
 
 from marimo_studio._cli.diagnostics import json_option
-from marimo_studio._cli.help import ColoredCommand, ColoredGroup
-from marimo_studio._cli.options import (
-    attach_option,
-    target_option,
-)
-from marimo_studio._cli.output import (
-    echo_json,
-    render_notebook_results,
-)
+from marimo_studio._cli.help import ColoredCommand
+from marimo_studio._cli.options import attach_option, names
+from marimo_studio._cli.output import echo_json, render_results
 from marimo_studio._cli.targets import resolve_workspace
-from marimo_studio._composition import (
-    notebook_results,
-)
+from marimo_studio._composition import notebook_results
 from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._host.references import Reference
 from marimo_studio._protocol.workspace import NotebookSource, SourceItem
-
-
-@click.group("notebook", cls=ColoredGroup)
-def notebook() -> None:
-    """List what running notebooks show."""
+from marimo_studio.errors import ConfigurationError
 
 
 @click.command("results", cls=ColoredCommand)
-@target_option
+@names()
 @attach_option
 @json_option
 def results(
-    target: Path | None,
+    notebook: Path | None,
     attach: dict[str | None, NotebookRef],
     json_output: bool,
 ) -> None:
-    """List what a workspace's notebooks show now.
+    """List the cells and values a page can show.
 
-    Each named cell and variable appears as a page writes it, with its status
-    and a preview. The command reads running notebooks and runs nothing.
+    Reads the notebook as it runs in marimo, and runs nothing.
+
+    \b
+    Example:
+        marimo-studio results notebook.py
     """
-    found = asyncio.run(notebook_results(resolve_workspace(target), attach))
+    found = asyncio.run(notebook_results(resolve_workspace(notebook), attach))
+    for source in found.sources:
+        if source.name in attach and source.running is None:
+            raise ConfigurationError(
+                "No running marimo serves a notebook with the ID "
+                f"{attach[source.name]}. `marimo pair list` prints the ID of each "
+                "running notebook."
+            )
     alone = len(found.sources) == 1
 
     def written(source: NotebookSource, item: SourceItem) -> str:
         return str(Reference(None if alone else source.name, item.name))
 
     if not json_output:
-        render_notebook_results(found.sources, written)
+        render_results(found.sources, written)
         return
     echo_json(
         {
@@ -79,6 +77,3 @@ def results(
             ],
         }
     )
-
-
-notebook.add_command(results)

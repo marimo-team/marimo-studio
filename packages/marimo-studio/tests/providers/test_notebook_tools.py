@@ -152,7 +152,7 @@ def test_starters_command_reports_availability_for_a_target_notebook(
     _install(monkeypatch, _Environments((str(environment),)))
     notebook = _notebook(tmp_path / "project")
 
-    result = CliRunner().invoke(cli, ["starters", "--target", str(notebook), "--json"])
+    result = CliRunner().invoke(cli, ["view", "starters", str(notebook), "--json"])
 
     assert result.exit_code == 0, result.output
     latex = [
@@ -166,7 +166,7 @@ def test_starters_command_reports_availability_for_a_target_notebook(
 
 
 @posix_only
-def test_doctor_reports_provider_availability_for_a_target_notebook(
+def test_starters_report_the_tools_a_notebook_brings(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -176,12 +176,14 @@ def test_doctor_reports_provider_availability_for_a_target_notebook(
     _install(monkeypatch, _Environments((str(environment),)))
     notebook = _notebook(tmp_path / "project")
 
-    result = CliRunner().invoke(
-        cli, ["doctor", "marimo-studio/latex", "--target", str(notebook), "--json"]
-    )
+    result = CliRunner().invoke(cli, ["view", "starters", str(notebook), "--json"])
 
     assert result.exit_code == 0, result.output
-    [record] = json.loads(result.stdout)["providers"]
+    (record,) = (
+        item
+        for item in json.loads(result.stdout)["providers"]
+        if item["key"] == "marimo-studio/latex"
+    )
     assert record["availability"]["available"] is True
     assert record["availability"]["version"] == "0.17.0"
 
@@ -385,11 +387,11 @@ def test_a_failed_render_names_the_notebook_pixi_problem(
 
 def test_starters_command_rejects_a_missing_target_notebook(tmp_path: Path) -> None:
     result = CliRunner().invoke(
-        cli, ["starters", "--target", str(tmp_path / "missing.py"), "--json"]
+        cli, ["view", "starters", str(tmp_path / "missing.py"), "--json"]
     )
 
     assert isinstance(result.exception, ConfigurationError)
-    assert str(result.exception).startswith("Target does not exist")
+    assert str(result.exception).endswith("missing.py does not exist.")
 
 
 def test_missing_pixi_is_retried_after_the_metadata_changes(

@@ -48,7 +48,7 @@ inside marimo.
 - If `marimo-lens` is not installed in the notebook's environment, Studio omits
   the dock until you install it and restart the kernel.
 - Views without `controls`, `marimo-studio serve`, and
-  `marimo-studio view export` omit the dock.
+  `marimo-studio export` omit the dock.
 
 ## What selections trace to
 

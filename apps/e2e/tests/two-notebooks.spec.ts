@@ -102,18 +102,7 @@ test("an export shows the widget of a second notebook", async ({ page, workspace
   );
   const output = join(workspace.root, "web");
   const result = await studio(
-    [
-      "view",
-      "export",
-      "dashboard",
-      "--target",
-      workspace.project,
-      "--output",
-      output,
-      "--marimo",
-      marimo,
-      "--json",
-    ],
+    ["export", workspace.project, "dashboard", "--output", output, "--marimo", marimo, "--json"],
     workspace.state,
   );
   expect(result.code, result.stderr).toBe(0);
@@ -144,18 +133,7 @@ test("an exported render follows the states of both notebooks", async ({ page, w
   );
   const output = join(workspace.root, "web");
   const result = await studio(
-    [
-      "view",
-      "export",
-      "summary",
-      "--target",
-      workspace.project,
-      "--output",
-      output,
-      "--marimo",
-      marimo,
-      "--json",
-    ],
+    ["export", workspace.project, "summary", "--output", output, "--marimo", marimo, "--json"],
     workspace.state,
   );
   expect(result.code, result.stderr).toBe(0);
@@ -189,7 +167,7 @@ test("an export runs both notebooks in the page", async ({ page, workspace }) =>
   );
   const output = join(workspace.root, "web");
   const result = await studio(
-    ["view", "export", "dashboard", "--target", workspace.project, "--output", output, "--json"],
+    ["export", workspace.project, "dashboard", "--output", output, "--json"],
     workspace.state,
   );
   expect(result.code, result.stderr).toBe(0);

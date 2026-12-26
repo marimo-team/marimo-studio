@@ -119,7 +119,11 @@ async def exported(book: Running, view: str, output: Path) -> dict[str, Any]:
     completed = await anyio.run_process(
         [
             STUDIO,
-            *("view", "export", view, "--target", str(book.notebook)),
+            *(
+                "export",
+                str(book.notebook),
+                view,
+            ),
             *("--output", str(output), "--json", "--attach"),
             str(book.reference),
         ],

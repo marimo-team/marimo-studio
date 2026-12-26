@@ -13,7 +13,7 @@ while you work.
 ### Notebook {#notebook}
 
 The Python file where you write cells. In the host protocol, a notebook includes the [document](#document) and the results the host retains across [kernel](#kernel) restarts.
-Use [`notebook results`](cli.md#notebook-results) to list the named cells of a running notebook.
+Use [`results`](cli.md#results) to list the named cells of a running notebook.
 
 ### Document {#document}
 
@@ -166,7 +166,7 @@ The kind of source a view project holds, such as plain HTML, React, Svelte, Reve
 
 ### Starter {#starter}
 
-The initial files and default capabilities a view provider writes when creating a view, such as `marimo-studio/react:reveal`, listed by [`marimo-studio starters`](cli.md#starters).
+The initial files and default capabilities a view provider writes when creating a view, such as `marimo-studio/react:reveal`, listed by [`marimo-studio view starters`](cli.md#view-starters).
 
 ### View provider {#view-provider}
 
@@ -255,7 +255,7 @@ A timed lock taken with [`view hold`](cli.md#view-hold) that keeps a view's publ
 
 ### Export {#export}
 
-A folder of static files that [`view export`](cli.md#view-export) writes for publication. It includes either recorded states or the notebook source and a Python runtime for the browser.
+A folder of static files that [`export`](cli.md#export) writes for publication. It includes either recorded states or the notebook source and a Python runtime for the browser.
 
 ### Recorded state {#recorded-state}
 
@@ -263,7 +263,7 @@ The cell outputs, variable values, and rendered files saved for one combination 
 
 ### Reader {#reader}
 
-A person who uses a view delivered by [`marimo-studio serve`](cli.md#serve) or [`marimo-studio view export`](cli.md#view-export).
+A person who uses a view delivered by [`marimo-studio serve`](cli.md#serve) or [`marimo-studio export`](cli.md#export).
 Under `serve`, each reader gets an isolated marimo host process.
 
 ## View provider API

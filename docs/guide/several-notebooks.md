@@ -89,22 +89,14 @@ reads only one of the notebooks can leave its name out.
 Give any command the folder where it takes a notebook:
 
 ```sh
-# studio-coin-lab  Folder that holds studio.toml
-
-uvx --with "marimo>=0.26.0" \
-  marimo-studio open \
-  studio-coin-lab
+uvx --with "marimo>=0.26.0" marimo-studio open studio-coin-lab
 ```
 
 ## Choose a running notebook {#running-notebooks}
 
 Studio uses the marimo that already has a notebook open, and starts one for each
-of the others. If two have it open, choose with `--attach` and the `id` that marimo
-prints for the notebook:
-
-```console
-uvx marimo pair list
-```
+of the others. If two have it open, choose one with `--attach` and the ID that
+`marimo pair list` prints:
 
 ```console
 uvx marimo-studio open studio-coin-lab --attach lab=NOTEBOOK_ID
@@ -122,13 +114,7 @@ changing a notebook that others work in, grant it `capabilities = []` in
 Leave out the view's name to [export](export.md) every view into one folder:
 
 ```sh
-# --target  Folder that holds studio.toml
-# --output  Write the pages here
-
-uvx --with "marimo>=0.26.0" \
-  marimo-studio view export \
-  --target studio-coin-lab \
-  --output course
+uvx --with "marimo>=0.26.0" marimo-studio export studio-coin-lab -o course
 ```
 
 To let readers move a control of `lab.py`, list its settings in

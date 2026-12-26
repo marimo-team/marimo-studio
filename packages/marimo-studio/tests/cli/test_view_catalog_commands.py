@@ -24,8 +24,8 @@ def _with_report(notebook: Path) -> None:
     prepare_view(notebook, "report")
 
 
-def _invoke(notebook: Path, *args: str):
-    return CliRunner().invoke(cli, ["view", *args, "--target", str(notebook)])
+def _invoke(notebook: Path, command: str, *args: str):
+    return CliRunner().invoke(cli, ["view", command, str(notebook), *args])
 
 
 @pytest.mark.parametrize(
@@ -71,9 +71,9 @@ def test_catalog_commands_report_the_committed_catalog(
 @pytest.mark.parametrize(
     ("args", "summary"),
     [
-        (("remove", "report", "--yes"), "Removed view report"),
-        (("rename", "report", "summary"), "Renamed view report to summary"),
-        (("default", "report"), "Selected default view report"),
+        (("remove", "report", "--yes"), "Removed report."),
+        (("rename", "report", "summary"), "Renamed report to summary."),
+        (("default", "report"), "report opens first."),
     ],
     ids=["remove", "rename", "default"],
 )
@@ -147,12 +147,37 @@ def test_view_remove_preserves_source_when_confirmation_is_declined(
 
     result = CliRunner().invoke(
         cli,
-        ["view", "remove", "report", "--target", str(notebook_path)],
+        ["view", "remove", str(notebook_path), "report"],
         input="n\n",
     )
 
     assert result.exit_code == 0
     assert set(load_studio(notebook_path).views) == {"dashboard", "report"}
+
+
+@pytest.mark.parametrize(
+    ("missing", "refusal"), [("notebook", "does not exist"), ("view", "no-such-view")]
+)
+def test_view_remove_asks_about_views_that_exist(
+    notebook_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    missing: str,
+    refusal: str,
+) -> None:
+    _with_report(notebook_path)
+    monkeypatch.setattr(
+        "marimo_studio._cli.commands.view_catalog._stdin_is_interactive",
+        lambda: True,
+    )
+    notebook = "no-such.py" if missing == "notebook" else str(notebook_path)
+
+    result = CliRunner().invoke(
+        cli, ["view", "remove", notebook, "no-such-view"], input="y\n"
+    )
+
+    assert result.exit_code != 0
+    assert "Remove view" not in result.output
+    assert refusal in result.output + str(result.exception)
 
 
 def test_view_remove_requires_yes_for_machine_output(
@@ -183,9 +208,8 @@ def test_view_remove_requires_yes_for_noninteractive_use(
         browser_assets,
         "view",
         "remove",
-        "report",
-        "--target",
         str(notebook_path),
+        "report",
     )
 
     assert result.returncode == 2
@@ -204,7 +228,7 @@ def test_cli_rejects_an_empty_view_name(notebook_path: Path, command: str) -> No
     result = _invoke(notebook_path, command, "", *owner)
 
     assert result.exit_code == 2
-    assert "must name a view" in result.output
+    assert "VIEW must not be empty." in result.output
 
 
 def test_view_default_waits_for_marimo_to_save_unsaved_edits(
@@ -221,12 +245,8 @@ def test_view_default_waits_for_marimo_to_save_unsaved_edits(
 
     monkeypatch.setattr("marimo_studio._composition.unsaved_hosts", unsaved_hosts)
 
-    kept = CliRunner().invoke(
-        cli, ["view", "default", "dashboard", "--target", str(notebook_path)]
-    )
-    refused = CliRunner().invoke(
-        cli, ["view", "default", "report", "--target", str(notebook_path)]
-    )
+    kept = CliRunner().invoke(cli, ["view", "default", str(notebook_path), "dashboard"])
+    refused = CliRunner().invoke(cli, ["view", "default", str(notebook_path), "report"])
 
     assert kept.exit_code == 0, kept.output
     assert asked == [notebook_path.resolve()]

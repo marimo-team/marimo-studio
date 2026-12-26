@@ -12,7 +12,7 @@ request from this repository publishes a
 A release contains one coordinated compatibility unit:
 
 - `marimo-studio` Python package and CLI, with the gateway that `open`,
-  `serve`, and `view export` run
+  `serve`, and `export` run
 - `marimo_studio.view_provider` entry points
 - Vanilla, React, Svelte, Notebook Kit, Quarto, Typst, and LaTeX provider
   implementations
@@ -245,8 +245,7 @@ Representative commands:
 
 ```sh
 uvx marimo-studio --version         # Confirm the published version
-uvx marimo-studio doctor --json     # Check provider availability
-uvx marimo-studio starters --json   # List the installed starters
+uvx marimo-studio view starters  # List the starters and what they need
 ```
 
 Use an isolated `uv run --with "marimo-studio[deno]==X.Y.Z"` environment for

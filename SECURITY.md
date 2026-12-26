@@ -36,7 +36,7 @@ reference](docs/reference/provider-api.md) defines provider execution, and
 [Export a view](docs/guide/export.md) defines browser and static-export
 boundaries.
 
-`open`, `serve`, `view export`, runtime validation, and runtime inspection run
+`open`, `serve`, `export`, and `check --runtime` run
 notebook code in a marimo process that Studio starts or attaches to. Studio
 owns that process's lifecycle, timeouts, and cleanup. It provides no
 operating-system security sandbox: the notebook inherits the user's

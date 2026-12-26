@@ -370,8 +370,8 @@ class LoopbackView:
                 await send_problem(
                     send,
                     protocol.UnauthorizedProblem(
-                        detail="Run marimo-studio open in your terminal and open the "
-                        "view's link it prints."
+                        detail="Open the view from Studio, or run marimo-studio open "
+                        "in your terminal for a new link."
                     ),
                 )
             else:

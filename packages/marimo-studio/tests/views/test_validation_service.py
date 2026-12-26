@@ -11,7 +11,7 @@ from marimo_studio._views.create import prepare_view
 from marimo_studio._views.validation.records import (
     CheckReport,
     CheckResult,
-    ValidationReport,
+    StaticReport,
 )
 from marimo_studio._views.validation.service import validate_studio
 from marimo_studio._workspace.config import load_studio
@@ -21,8 +21,8 @@ from marimo_studio._workspace.models import StudioWorkspace
 def _check_report(
     studio: StudioWorkspace,
     *checks: CheckResult,
-) -> CheckReport:
-    return CheckReport(studio.path, studio.notebook, None, checks)
+) -> StaticReport:
+    return StaticReport(studio.path, studio.notebook, None, checks)
 
 
 def _passing_checks(
@@ -31,7 +31,7 @@ def _passing_checks(
 ) -> None:
     def check(
         studio: StudioWorkspace, *_args: object, **_kwargs: object
-    ) -> CheckReport:
+    ) -> StaticReport:
         during(studio)
         return _check_report(studio, CheckResult("static", "pass", "ready"))
 
@@ -59,8 +59,8 @@ def test_validation_issues_preserve_projection_repair_context(
         },
     )
 
-    (action,) = ValidationReport.from_checks(
-        CheckReport(notebook_path, notebook_path, None, (check,))
+    (action,) = CheckReport.from_checks(
+        StaticReport(notebook_path, notebook_path, None, (check,))
     ).issues
 
     assert action.code == "missing-variable"

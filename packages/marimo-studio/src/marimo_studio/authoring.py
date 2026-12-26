@@ -11,7 +11,7 @@ from typing import TypeAlias, TypeVar
 from marimo_studio._delivery.export import ExportResult
 from marimo_studio._delivery.progress import StaticExportProgress
 from marimo_studio._host.notebooks import NotebookRef
-from marimo_studio._notebook.ports import RUNTIME_TIMEOUT
+from marimo_studio._notebook.ports import RUNTIME_TIMEOUT, LiveNotebookRunner
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._upstream.port import Launch
 from marimo_studio._views.build import build_view
@@ -21,7 +21,6 @@ from marimo_studio._views.creation_plan import new_view_tools
 from marimo_studio._views.default_view import set_default_view
 from marimo_studio._views.inspect import inspect_notebook_view
 from marimo_studio._views.overview import overview
-from marimo_studio._views.provider_diagnostics import ProviderReport, diagnose_providers
 from marimo_studio._views.publication_hold import (
     DEFAULT_PUBLICATION_HOLD_SECONDS,
     PublicationHold,
@@ -40,7 +39,7 @@ from marimo_studio._views.records import (
 from marimo_studio._views.remove import delete_view
 from marimo_studio._views.rename import rename_view
 from marimo_studio._views.sources import read_document, write_document
-from marimo_studio._views.validation.records import ValidationLevel, ValidationReport
+from marimo_studio._views.validation.records import CheckReport
 from marimo_studio._views.validation.workspace import validate_workspace
 from marimo_studio._workspace.config import (
     discover_studio_definition,
@@ -73,28 +72,25 @@ from marimo_studio.errors import (
 from marimo_studio.view_providers import BuildProfile
 
 __all__ = [
+    "CheckReport",
     "ExportResult",
-    "ProviderReport",
     "PublicationHold",
     "Starter",
     "StaticExportProgress",
     "StudioOverview",
-    "ValidationLevel",
-    "ValidationReport",
     "View",
     "ViewBuild",
     "ViewCatalog",
     "ViewDocument",
     "ViewInspection",
     "Workspace",
-    "doctor",
     "open_workspace",
 ]
 
 
 Attach: TypeAlias = str | Mapping[str | None, str] | None
-"""The running notebook to read, by the ID `marimo pair list` prints, or one for
-each notebook the workspace names, by its name."""
+"""The running notebook to read, as its ID in `marimo pair list`, or one for each
+notebook the workspace names, by its name."""
 
 _Workspace = TypeVar("_Workspace", bound="Workspace")
 _View = TypeVar("_View", bound="View")
@@ -255,6 +251,7 @@ class Workspace:
         force: bool = False,
         attach: Attach = None,
         marimo: Sequence[str] = ("marimo",),
+        sandbox: bool = False,
         arguments: Sequence[str] = (),
         progress: Callable[[StaticExportProgress], None] | None = None,
     ) -> ExportResult:
@@ -265,7 +262,7 @@ class Workspace:
             view=None,
             force=force,
             attach=attach,
-            launch=Launch(marimo, arguments),
+            launch=_launch(marimo, sandbox, arguments),
             progress=progress,
         )
 
@@ -293,32 +290,52 @@ class Workspace:
             progress=progress,
         )
 
-    async def validate(
+    async def check(
         self,
         *,
-        level: ValidationLevel = "static",
+        runtime: bool = False,
         view: str | None = None,
         runtime_timeout: float = RUNTIME_TIMEOUT,
         attach: Attach = None,
         marimo: Sequence[str] = ("marimo",),
+        sandbox: bool = False,
         arguments: Sequence[str] = (),
-    ) -> ValidationReport:
-        """Validate the saved notebooks, view projects, and projections, and at
-        the runtime level the projections against each notebook's results."""
-        runner = None
-        if level == "runtime":
-            from marimo_studio._composition import create_notebook_runner
+    ) -> CheckReport:
+        """Check the saved notebooks, the view projects, and the names each page
+        reads. With `runtime`, also check the results the pages read. A running
+        host that has results answers, and otherwise the notebook runs in a
+        private copy of its folder.
 
-            runner = create_notebook_runner(
-                Launch(marimo, arguments), self.path, attach=_references(attach)
-            )
+        `attach` selects the running notebook by its ID in `marimo pair list`.
+        `marimo` is the command that starts marimo, `sandbox` starts it as
+        `marimo edit --sandbox`, and `arguments` go to the notebook."""
+        runner = (
+            _runner(self.path, marimo, sandbox, arguments, attach) if runtime else None
+        )
         return await validate_workspace(
             self.path,
-            level=level,
             view=view,
             runtime_timeout=runtime_timeout,
             run_notebook=runner,
         )
+
+
+def _launch(marimo: Sequence[str], sandbox: bool, arguments: Sequence[str]) -> Launch:
+    return Launch(marimo, ("--sandbox",) if sandbox else (), arguments)
+
+
+def _runner(
+    workspace: Path,
+    marimo: Sequence[str],
+    sandbox: bool,
+    arguments: Sequence[str],
+    attach: Attach,
+) -> LiveNotebookRunner:
+    from marimo_studio._composition import create_notebook_runner
+
+    return create_notebook_runner(
+        _launch(marimo, sandbox, arguments), workspace, attach=_references(attach)
+    )
 
 
 def _references(attach: Attach) -> dict[str | None, NotebookRef]:
@@ -433,16 +450,17 @@ class View:
         force: bool = False,
         attach: Attach = None,
         marimo: Sequence[str] = ("marimo",),
+        sandbox: bool = False,
         arguments: Sequence[str] = (),
         progress: Callable[[StaticExportProgress], None] | None = None,
     ) -> ExportResult:
         """Export this view as a folder of static files in `output`.
 
         `marimo` is the command that runs marimo in the notebook's
-        environment, and `arguments` are added to its `marimo edit`. `attach`
+        environment, and `arguments` go to the notebook. `attach`
         records the state the running notebook has instead, and runs none of its
         cells. See
-        `marimo-studio view export`.
+        `marimo-studio export`.
         """
         return await self.workspace._export(
             output,
@@ -450,7 +468,7 @@ class View:
             owner=self._present_owner(),
             force=force,
             attach=attach,
-            launch=Launch(marimo, arguments),
+            launch=_launch(marimo, sandbox, arguments),
             progress=progress,
         )
 
@@ -488,29 +506,25 @@ class View:
         )
         return await run_provider_operation(operation)
 
-    async def validate(
+    async def check(
         self,
         *,
-        level: ValidationLevel = "static",
+        runtime: bool = False,
         runtime_timeout: float = RUNTIME_TIMEOUT,
         attach: Attach = None,
         marimo: Sequence[str] = ("marimo",),
+        sandbox: bool = False,
         arguments: Sequence[str] = (),
-    ) -> ValidationReport:
-        """Validate this view's project and projections against its notebooks,
-        and at the runtime level against their results."""
-        runner = None
-        if level == "runtime":
-            from marimo_studio._composition import create_notebook_runner
-
-            runner = create_notebook_runner(
-                Launch(marimo, arguments),
-                self.workspace.path,
-                attach=_references(attach),
-            )
+    ) -> CheckReport:
+        """Check this view's project and the names its page reads. See
+        `Workspace.check`."""
+        runner = (
+            _runner(self.workspace.path, marimo, sandbox, arguments, attach)
+            if runtime
+            else None
+        )
         return await validate_workspace(
             self.workspace.path,
-            level=level,
             view=self.name,
             runtime_timeout=runtime_timeout,
             run_notebook=runner,
@@ -581,8 +595,3 @@ class View:
                 studio.catalog_generation, studio.view_generations[name]
             ),
         )
-
-
-async def doctor(provider: str | None = None) -> ProviderReport:
-    """Return installed provider diagnostics."""
-    return await run_provider_operation(partial(diagnose_providers, provider))

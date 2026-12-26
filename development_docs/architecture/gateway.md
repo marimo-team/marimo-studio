@@ -34,13 +34,11 @@ the view's listener before it answers a link on that origin. At shutdown
 host surface, each ending its requests before its server stops.
 
 The host surface keeps a port of its own, apart from every view origin. Its
-URL is the discovery record's for the life of the process, while view
-origins open and close with their views, and a directory target serves the
-host surface with no views at all.
+URL is the record's for the life of the process, while view origins open and
+close with their views.
 
 A workspace gets the Studio origin and an origin per view, and the host surface
-when it has a default notebook, whose host the surface relays. A folder without
-a `studio.toml` gets the host surface alone. `serve` and export use other applications over the same pieces:
+when it has a default notebook, whose host the surface relays. `serve` and export use other applications over the same pieces:
 `ServingGateway` in `serving.py`, which serves every view on one public
 origin, and `Surface.decide` for the frames an export records, described in
 [Reader serving](serving.md) and [Export](export.md).
@@ -107,7 +105,7 @@ the server or its proxy applies to the editor's origin.
 
 A surface, in `protocol/surface.py`, is one entry point into the Studio API with its
 own grant. The host surface at `/api/marimo/v1` requires the bearer token
-that the gateway's discovery record publishes, and `auth.py` compares it in
+that the gateway's record holds, and `auth.py` compares it in
 constant time. A view surface at `/<view>/api/marimo/v1/` on the view's
 origin serves the opened notebook alone and authenticates by that origin's
 session cookie.

@@ -84,7 +84,7 @@ A notebook has no fixed limit on the number of views.
 | Upstream event stream idle timeout           | 45 seconds                                     | `internal` problem                                    |
 | `Idempotency-Key` receipt retention          | 300 seconds                                    | Subsequent calls execute again                        |
 | `serve --max-readers`                        | At least 1, default 4                          | `503` page for browsers, `500 internal` for API calls |
-| `serve --idle-timeout`                       | Above 0 seconds, default 600                   | Reader marimo process stops                           |
+| `serve --session-ttl`                        | At least 1 second, default 120                 | Reader marimo process stops                           |
 | `serve --max-copy-size`                      | At least 0 MB, default 1000                    | `serve` refuses to start, or reader gets `internal`   |
 | Workspace API request body                   | 64 KiB (384 MiB for document writes)           | `invalid-request`                                     |
 | Widget message body                          | 32 MiB                                         | `invalid-request`                                     |

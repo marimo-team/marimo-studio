@@ -8,7 +8,6 @@ from marimo_studio._providers.host.registry import (
     provider_registry,
 )
 from marimo_studio._workspace.tools import notebook_tools
-from marimo_studio.errors import ConfigurationError
 
 
 @dataclass(frozen=True)
@@ -25,20 +24,13 @@ class ProviderReport:
 
 
 def diagnose_providers(
-    provider: str | None = None, notebook: Path | None = None
+    notebook: Path | None = None,
 ) -> ProviderReport:
-    """Return finalized provider diagnostics, optionally for one key.
+    """Return the state of every installed provider.
 
     With ``notebook``, availability includes the tools its pixi metadata
     declares.
     """
     with notebook_tools(notebook):
         records = provider_registry().diagnostics()
-    selected = tuple(
-        record
-        for record in records
-        if provider is None or record.provider_key == provider
-    )
-    if provider is not None and not selected:
-        raise ConfigurationError(f"Unknown view provider {provider!r}")
-    return ProviderReport(selected)
+    return ProviderReport(records)

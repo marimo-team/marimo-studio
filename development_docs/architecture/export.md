@@ -1,6 +1,6 @@
 # Export and recorded states
 
-`marimo-studio view export VIEW -o DIR` writes one view as a folder of static
+`marimo-studio export NOTEBOOK VIEW -o DIR` writes one view as a folder of static
 files, and without `VIEW` every view of the workspace, each in a folder of its
 name. With the default `server` host the folder of a view is a
 [marimo-export recording](https://github.com/marimo-team/marimo-export/tree/main/protocols/recording)
@@ -14,9 +14,7 @@ view=dashboard         # View created by marimo-studio demo
 target=analysis.py     # Notebook that supplies the results
 output=dist/dashboard  # Folder to publish
 
-marimo-studio view export "$view" \
-  --target "$target" \
-  --output "$output"
+marimo-studio export "$target" "$view" -o "$output"
 
 python -m http.server \
   --directory "$output" \
@@ -105,9 +103,8 @@ on a private copy of the notebook's folder. The launcher links the copy's
       cache          a link to <notebook's folder>/__marimo__/cache
 ```
 
-Set `runtime.cache_cells` in the notebook's marimo configuration or pass
-`-- --config runtime.cache_cells=true` to `marimo-studio view export`. With
-the cache enabled, marimo keys a cell's cache entry by its
+Set `cache_cells = true` under `[tool.marimo.runtime]` in the notebook's script
+header. With the cache enabled, marimo keys a cell's cache entry by its
 code and inputs, a control by its value, and writes the entries of a host on
 the copy into the notebook's cache. A state the author or an earlier export
 computed restores from the cache. An author session with the cache on
@@ -122,8 +119,7 @@ matplotlib: `_reset_matplotlib_context` in
 `marimo/_runtime/runner/hooks_post_execution.py` calls
 `marimo._output.mpl.close_figures()`, and a restore never imports that module.
 The `states` fixture view of `apps/e2e` trips it on a warm cache. Once marimo
-fixes the hook, `_recording_source` passes `--config runtime.cache_cells=true` ahead
-of the arguments after `--`.
+fixes the hook, `_recording_source` passes `--config runtime.cache_cells=true`.
 
 The link is a directory symlink because a `cache.store` given with `--config`
 does not make two hosts share entries: with
@@ -136,7 +132,7 @@ author's notebook, whose folder selects their tool environment.
 With `--attach`, Studio records the state a running notebook has. marimo-export
 refuses what it cannot capture as it is: a run in progress, a shown cell whose results are outdated, and a referenced file
 the host does not serve. marimo serves notebook files to its editor's token,
-which a discovery record does not hold. The recording then also holds no widget
+which a host record does not hold. The recording then also holds no widget
 state. Studio refuses a notebook without results, a shown or rendered cell that
 has not run, a view whose plan sets controls, and a view with renders once the
 runtime has ended. Each `ExportError` carries the hint in `Source.fresh`, which

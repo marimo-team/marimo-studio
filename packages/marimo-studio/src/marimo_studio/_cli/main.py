@@ -6,13 +6,11 @@ import sys
 
 import click
 
-from marimo_studio._cli.commands.doctor import doctor
-from marimo_studio._cli.commands.notebook import notebook
+from marimo_studio._cli.commands.check import check
+from marimo_studio._cli.commands.export import export
 from marimo_studio._cli.commands.open import demo, open_
+from marimo_studio._cli.commands.results import results
 from marimo_studio._cli.commands.serve import serve
-from marimo_studio._cli.commands.starters import starters
-from marimo_studio._cli.commands.status import status
-from marimo_studio._cli.commands.validate import validate
 from marimo_studio._cli.commands.view import view
 from marimo_studio._cli.diagnostics import (
     capture_command_output,
@@ -27,33 +25,26 @@ from marimo_studio.errors import MarimoStudioError
 @click.group(
     cls=ColoredGroup,
     context_settings={"help_option_names": ["-h", "--help"]},
-    epilog="""\b
-Examples:
-  marimo-studio open analysis.py
-  marimo-studio status --target analysis.py
-  marimo-studio view create dashboard --target analysis.py
-  marimo-studio view build dashboard --target analysis.py
-""",
     no_args_is_help=True,
 )
 @click.version_option(prog_name="marimo-studio", package_name="marimo-studio")
 @click.pass_context
 def cli(context: click.Context) -> None:
-    """Design custom views for marimo notebooks."""
+    """Custom views for marimo notebooks.
+
+    \b
+    Getting started:
+        marimo-studio demo                               open an example
+        marimo-studio open notebook.py                   open a notebook
+        marimo-studio view create notebook.py dashboard  add a view
+    """
     # A command targets one notebook, so its provider calls may install the
     # pixi environment that notebook's metadata declares.
     context.with_resource(command_installs())
 
 
-cli.add_command(demo)
-cli.add_command(doctor)
-cli.add_command(notebook)
-cli.add_command(open_)
-cli.add_command(serve)
-cli.add_command(starters)
-cli.add_command(status)
-cli.add_command(validate)
-cli.add_command(view)
+for command in (check, demo, export, open_, results, serve, view):
+    cli.add_command(command)
 
 
 def _show_click_error(error: click.ClickException) -> None:
@@ -87,9 +78,8 @@ def _hint(error: MarimoStudioError, command: str | None) -> str:
         error.code in _GENERATION_CONFLICTS or error.code == "source-conflict"
     ):
         return (
-            "Run `marimo-studio view read VIEW PATH --target TARGET --json` with "
-            "the same --target as the write for the current revision and "
-            "generations, then retry the write."
+            "Run `marimo-studio view read NOTEBOOK VIEW PATH --json` for the current "
+            "revision and generations, then write again."
         )
     if error.code in _GENERATION_CONFLICTS:
         return "Run the command again."

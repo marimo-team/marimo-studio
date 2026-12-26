@@ -120,16 +120,11 @@ to rerun and record. Run this example beside
 
 ```sh
 # uvx               Install the notebook’s dependencies
-# overview          View in the athletes example
-# --target          Notebook to run
-# --output          Write the site here
+# -o                Write the site here
 # --record-timeout  Seconds to wait for each state
 
-uvx --with-requirements athletes.py \
-  marimo-studio view export \
-  overview \
-  --target athletes.py \
-  --output dist/overview \
+uvx --with-requirements athletes.py marimo-studio export athletes.py overview \
+  -o dist/overview \
   --record-timeout 120
 ```
 

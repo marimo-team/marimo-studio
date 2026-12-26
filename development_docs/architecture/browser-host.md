@@ -5,7 +5,7 @@ each reader's browser. Its view pages answer their Studio API inside the
 page: a worker runs the notebook in [Pyodide](https://pyodide.org/), the
 Python runtime compiled to WebAssembly, and `packages/hosts/src/Browser.ts`
 plays the gateway's part. `open` previews such a notebook this way, and
-`view export` writes a folder that does the same from static files.
+`export` writes a folder that does the same from static files.
 
 ## Configuration
 
@@ -40,7 +40,7 @@ checks it against the SHA-256 PyPI lists, and writes `marimo.json` with the
 version, the wheel name, and the jsDelivr Pyodide URL for the exact
 `pyodide` version that the release's frontend pins, with the
 Python version and package versions of that distribution's
-`pyodide-lock.json`. `view export` checks a `browser` notebook's
+`pyodide-lock.json`. `export` checks a `browser` notebook's
 dependencies against those versions before it builds
 (`check_browser_requirements` in `_delivery/pages/browser.py`), because the
 worker can install only Pyodide's own build of a package the lockfile holds.

@@ -24,12 +24,7 @@ For a different build tool, [add a view provider](view-providers.md).
 ## HTML
 
 ```sh
-# report    New view name
-# --target  Add the view to this notebook
-
-uvx marimo-studio view create \
-  report \
-  --target analysis.py
+uvx marimo-studio view create analysis.py report
 ```
 
 Edit `index.html` to arrange the outputs of your named cells. The starter
@@ -61,54 +56,34 @@ command that restarts Studio with it, such as
 ::: code-group
 
 ```sh [React]
-# uvx         Include Deno for the build
-# operations  New view name
-# --target    Add the view to this notebook
-# --starter   React app starter
+# uvx        Include Deno for the build
+# --starter  React app starter
 
-uvx --from "marimo-studio[deno]" \
-  marimo-studio view create \
-  operations \
-  --target analysis.py \
+uvx --from "marimo-studio[deno]" marimo-studio view create analysis.py operations \
   --starter marimo-studio/react:default
 ```
 
 ```sh [Reveal.js]
 # uvx        Include Deno for the build
-# briefing   New view name
-# --target   Add the view to this notebook
 # --starter  Reveal.js slide deck
 
-uvx --from "marimo-studio[deno]" \
-  marimo-studio view create \
-  briefing \
-  --target analysis.py \
+uvx --from "marimo-studio[deno]" marimo-studio view create analysis.py briefing \
   --starter marimo-studio/react:reveal
 ```
 
 ```sh [Svelte]
 # uvx        Include Deno for the build
-# explorer   New view name
-# --target   Add the view to this notebook
 # --starter  Svelte app starter
 
-uvx --from "marimo-studio[deno]" \
-  marimo-studio view create \
-  explorer \
-  --target analysis.py \
+uvx --from "marimo-studio[deno]" marimo-studio view create analysis.py explorer \
   --starter marimo-studio/svelte:default
 ```
 
 ```sh [Notebook Kit]
 # uvx        Include Deno for the build
-# monitor    New view name
-# --target   Add the view to this notebook
 # --starter  Notebook Kit page
 
-uvx --from "marimo-studio[deno]" \
-  marimo-studio view create \
-  monitor \
-  --target analysis.py \
+uvx --from "marimo-studio[deno]" marimo-studio view create analysis.py monitor \
   --starter marimo-studio/notebook-kit:default
 ```
 
@@ -145,13 +120,9 @@ Install [Quarto](https://quarto.org/) 1.9.38 or newer (for example with
 `pixi global install quarto`), then create a view:
 
 ```sh
-# article    New view name
-# --target   Add the view to this notebook
 # --starter  Quarto document starter
 
-uvx marimo-studio view create \
-  article \
-  --target analysis.py \
+uvx marimo-studio view create analysis.py article \
   --starter marimo-studio/quarto:default
 ```
 
@@ -177,14 +148,9 @@ a PDF report.
 
 ```sh
 # uvx        Include the Typst compiler
-# report     New view name
-# --target   Add the view to this notebook
 # --starter  Typst report starter
 
-uvx --from "marimo-studio[typst]" \
-  marimo-studio view create \
-  report \
-  --target analysis.py \
+uvx --from "marimo-studio[typst]" marimo-studio view create analysis.py report \
   --starter marimo-studio/typst:default
 ```
 
@@ -213,15 +179,11 @@ newer on `PATH` (for example with [pixi](https://pixi.prefix.dev/)):
 
 ```sh
 # pixi       Install the LaTeX compiler
-# paper      New view name
-# --target   Add the view to this notebook
 # --starter  LaTeX document starter
 
 pixi global install tectonic
 
-uvx marimo-studio view create \
-  paper \
-  --target analysis.py \
+uvx marimo-studio view create analysis.py paper \
   --starter marimo-studio/latex:default
 ```
 
@@ -250,7 +212,7 @@ See the **Journal paper** view of
 | Mode                               | What Typst and LaTeX views show             |
 | ---------------------------------- | ------------------------------------------- |
 | `marimo-studio open` and `serve`   | A PDF that updates when its inputs change   |
-| `marimo-studio view export`        | One precompiled PDF for each recorded state |
+| `marimo-studio export`             | One precompiled PDF for each recorded state |
 | A notebook with `host = "browser"` | A `render-results-unavailable` error        |
 
 To generate a PDF inside the browser on every result host including Pyodide,
@@ -261,10 +223,7 @@ with [pdfcn](https://github.com/shadcn-labs/pdfcn).
 ## List installed starters
 
 ```sh
-# --target  Check tools available to this notebook
-
-uvx marimo-studio starters \
-  --target analysis.py
+uvx marimo-studio view starters analysis.py
 ```
 
 This command prints every installed starter ID, provider, availability status,

@@ -2,7 +2,7 @@
 // values" as a reader copies them: the notebook in the first page's
 // "Python behind the dashboard", one view per HTML example on that notebook,
 // with the `view.toml` values and Python files the pages show, checked with
-// `marimo-studio validate --level runtime`. A name that resolves to nothing
+// `marimo-studio check --runtime`. A name that resolves to nothing
 // on the notebook fails the build. The cache skips the run while the pages,
 // the Studio package, and the marimo release stay the same.
 import { spawn } from "node:child_process";
@@ -150,13 +150,11 @@ for (const [index, example] of examples.entries()) {
   }
 }
 await studioCommand([
-  "validate",
-  "--target",
+  "check",
   notebook,
-  "--level",
-  "runtime",
+  "--runtime",
   "--marimo",
   `uv run --no-project --with marimo==${version} --with-requirements ${JSON.stringify(notebook)} marimo`,
 ]);
 await writeFile(stamp, key);
-console.log(`guide examples: ${views.length} views validated against ${pages.join(" and ")}`);
+console.log(`guide examples: ${views.length} views checked against ${pages.join(" and ")}`);

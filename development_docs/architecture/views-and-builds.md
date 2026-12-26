@@ -230,7 +230,7 @@ revision.
 `read_notebook_source` in `_notebook/source_reader.py` uses Python's standard
 library to parse marimo notebook source. It reads cell configuration from
 decorators and analyzes each cell body for definitions and references. View
-creation, inspection, and static validation call `inspect_notebook` in
+creation, inspection, and `check` call `inspect_notebook` in
 `_notebook/inspection.py` to read the cell inventory.
 
 `_views/project_inspection.py` reads provider project metadata and projection
@@ -238,23 +238,22 @@ sites for builds and view inspection. `_views/projections/studio.py`
 resolves those sites against the saved notebook. Validation can also use the
 sites recorded in a published artifact to check the targets the page serves.
 
-`validate --level runtime` uses
-`HostNotebookRunner` (`_notebook/host_runner.py`), built by
+`check --runtime` uses `HostNotebookRunner` (`_notebook/host_runner.py`), built by
 `create_notebook_runner`. The runner reads the results of a running host that
 serves the notebook when its cells ran in a live runtime, since values are
 read from one. Beside such a host, the cells run on a private copy. When no host
 serves the notebook, they run on a host started in place, where relative paths
-such as `../data` and the project of `uv run marimo` resolve. Its discovery
+such as `../data` and the project of `uv run marimo` resolve. Its host
 record goes to a private state directory (`_undiscovered` in
 `_composition.py`), so checks of one notebook never attach to each other.
 `_views/validation/` checks the saved notebook and views before running
 runtime checks.
 
 The CLI (`_cli/`) and the Python API (`marimo_studio.authoring`,
-`open_workspace`) expose the same operations: `status`, `doctor`,
-`starters`, `validate`, and the `view` group (`create`,
-`default`, `rename`, `remove`, `inspect`, `read`, `write`, `hold`, `release`,
-`build`, `export`). Every command takes `--json`.
+`open_workspace`) expose the same operations: `check`, `export`, and the `view` group (`list`,
+`starters`, `create`, `default`, `rename`, `remove`, `inspect`, `read`, `write`,
+`hold`, `release`, `build`). Every command takes `--json`. A command names its
+notebook first, as marimo's commands do, then the view.
 
 ## Tests
 

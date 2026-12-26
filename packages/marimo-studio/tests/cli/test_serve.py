@@ -19,22 +19,28 @@ import threading
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 from uuid import uuid4
 
 import anyio
+import anyio.lowlevel
 import httpx
 import psutil
 import pytest
 from anyio.abc import Process
+from click import unstyle
+from click.testing import CliRunner
 from marimo_export.host import CopyLimitError
 
 from marimo_studio import _attach, _composition
-from marimo_studio._cli.main import main
+from marimo_studio._cli.commands import serve as serve_command
+from marimo_studio._cli.main import cli, main
 from marimo_studio._protocol import protocol
 from marimo_studio._providers.host.registry import provider_registry
 from marimo_studio._upstream.discovery import read_records
 from marimo_studio._upstream.port import Frame, FrameReader, Launch
+from marimo_studio.errors import ConfigurationError
 from marimo_studio.view_providers import BuildRequest, BuildResult
 
 from ..live_support import MARIMO, environment, records_in
@@ -43,7 +49,7 @@ posix = pytest.mark.skipif(os.name != "posix", reason="hosts are verified on POS
 STUDIO = (str(Path(sysconfig.get_path("scripts")) / "marimo-studio"),)
 DEADLINE = 180.0
 PASSWORD = "correct horse battery staple"
-IDLE = 3.0
+IDLE = 3
 NOTEBOOK = """# /// script
 # requires-python = ">=3.10"
 #
@@ -120,39 +126,179 @@ def notebook_with_controls(root: Path) -> Path:
     return notebook
 
 
-def test_serve_needs_a_password_or_an_explicit_no_token(tmp_path: Path) -> None:
-    completed = subprocess.run(
-        [*STUDIO, "serve", str(notebook_with_controls(tmp_path))],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=DEADLINE,
+class _Composed(Exception):
+    """Raised in place of serving, once `serve` has read its options."""
+
+
+@pytest.fixture
+def composed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Callable[..., dict[str, Any]]:
+    """Run `serve` with options and return what it would compose."""
+    notebook = notebook_with_controls(tmp_path)
+
+    def run(*options: str, typed: str | None = None) -> dict[str, Any]:
+        seen: dict[str, Any] = {}
+
+        def compose(target: Path, launch: Launch, **settings: Any) -> None:
+            seen.update(settings, target=target, launch=launch)
+            raise _Composed
+
+        monkeypatch.setattr(serve_command, "compose_readers", compose)
+        result = CliRunner().invoke(
+            cli, ["serve", str(notebook), *options], input=typed
+        )
+        if not isinstance(result.exception, _Composed):
+            seen["refusal"] = result.output
+        return seen
+
+    return run
+
+
+def test_serve_asks_readers_for_a_random_password(
+    composed: Callable[..., dict[str, Any]],
+) -> None:
+    first, second = (composed()["password"] for _ in range(2))
+
+    assert len(first) >= 16
+    assert first != second
+
+
+def test_serve_takes_the_password_marimo_run_takes(
+    composed: Callable[..., dict[str, Any]], tmp_path: Path
+) -> None:
+    file = tmp_path / "password"
+    file.write_text("from a file\n", encoding="utf-8")
+
+    assert composed("--token-password", "typed")["password"] == "typed"
+    assert composed("--token-password-file", str(file))["password"] == "from a file"
+    piped = composed("--token-password-file", "-", typed="piped\n")
+    assert piped["password"] == "piped"
+    assert composed("--no-token")["password"] is None
+
+
+@pytest.mark.parametrize(
+    ("options", "refusal"),
+    [
+        (("--token-password", ""), "The password is empty."),
+        (("--no-token", "--token-password", "a"), "--no-token takes no password."),
+        (
+            ("--token-password", "a", "--token-password-file", "-"),
+            "Pass --token-password or --token-password-file, not both.",
+        ),
+        (("--token-password-file", "no-such-file"), "Could not read no-such-file"),
+        (("--session-ttl", "0"), "--session-ttl"),
+        (("--proxy", "not a url"), "'--proxy': http://not a url is not an http"),
+        (("--proxy", "ftp://a.example"), "is not an http or https origin"),
+        (("--proxy", "https://a.example/views"), "with --base-url"),
+    ],
+)
+def test_serve_refuses_options_it_cannot_keep(
+    composed: Callable[..., dict[str, Any]], options: tuple[str, ...], refusal: str
+) -> None:
+    assert refusal in composed(*options)["refusal"]
+
+
+def test_serve_reads_its_address_as_marimo_does(
+    composed: Callable[..., dict[str, Any]],
+) -> None:
+    served = composed("-p", "8080", "--host", "0.0.0.0", "--proxy", "example.com:8443")
+
+    assert (served["host"], served["port"]) == ("0.0.0.0", 8080)
+    assert served["origin"] == "http://example.com:8443"
+    assert served["idle"] == 120
+    secure = composed("--proxy", "https://example.com")
+    assert secure["origin"] == "https://example.com"
+
+
+def test_serve_starts_marimo_with_its_options_and_the_notebook_with_the_rest(
+    composed: Callable[..., dict[str, Any]],
+) -> None:
+    served = composed("--sandbox", "--marimo", "uv run marimo", "--", "--region", "eu")
+
+    assert served["launch"] == Launch(
+        ("uv", "run", "marimo"), ("--sandbox",), ("--region", "eu")
     )
 
-    assert completed.returncode == 2
-    assert "--token-password-file" in completed.stderr
-    assert "--no-token" in completed.stderr
 
+@pytest.mark.parametrize(
+    ("options", "shown", "printed"),
+    [
+        ((), True, True),
+        (("--headless",), False, True),
+        (("--token-password", "own"), True, False),
+        (("--no-token",), True, False),
+    ],
+    ids=["default", "headless", "own-password", "open-to-all"],
+)
+def test_serve_opens_the_browser_and_prints_a_password_it_made(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    options: tuple[str, ...],
+    shown: bool,
+    printed: bool,
+) -> None:
+    url = "http://127.0.0.1:4321/"
+    opened: list[str] = []
 
-def test_serve_on_every_interface_needs_an_origin(tmp_path: Path) -> None:
-    completed = subprocess.run(
-        [
-            *STUDIO,
-            "serve",
-            str(notebook_with_controls(tmp_path)),
-            "--no-token",
-            "--host",
-            "0.0.0.0",
-            "--json",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=DEADLINE,
+    @asynccontextmanager
+    async def compose_readers(
+        *_args: object, **settings: Any
+    ) -> AsyncGenerator[object]:
+        passwords.append(settings["password"])
+        yield SimpleNamespace(
+            listener=SimpleNamespace(
+                app=object(),
+                sock=SimpleNamespace(
+                    getsockname=lambda: ("127.0.0.1", 4321),
+                    family=SimpleNamespace(name="AF_INET"),
+                ),
+            ),
+            gateway=SimpleNamespace(aclose=anyio.lowlevel.checkpoint),
+            url=url,
+            views=(),
+        )
+
+    class Server:
+        def __init__(self, _app: object) -> None:
+            self.listening = anyio.Event()
+            self.should_exit = False
+
+        async def serve(self, _sockets: object) -> None:
+            self.listening.set()
+
+    @asynccontextmanager
+    async def until_signal() -> AsyncGenerator[object]:
+        yield SimpleNamespace(wait=anyio.lowlevel.checkpoint)
+
+    passwords: list[str | None] = []
+    monkeypatch.setattr(serve_command, "compose_readers", compose_readers)
+    monkeypatch.setattr(serve_command, "Server", Server)
+    monkeypatch.setattr(serve_command, "until_signal", until_signal)
+    monkeypatch.setattr(serve_command, "show", opened.append)
+
+    result = CliRunner().invoke(
+        cli, ["serve", str(notebook_with_controls(tmp_path)), *options]
     )
 
-    assert completed.returncode != 0
-    assert "--origin" in completed.stderr
+    assert result.exit_code == 0, result.output
+    assert opened == ([url] if shown else [])
+    output = unstyle(result.stdout)
+    assert "        Serving analysis.py\n" in output
+    assert f"URL: {url}\n" in output
+    assert ("Password: " in output) is printed
+    if printed:
+        assert f"Password: {passwords[0]}\n" in output
+
+
+def test_serve_on_every_interface_needs_an_address(tmp_path: Path) -> None:
+    result = CliRunner().invoke(
+        cli,
+        ["serve", str(notebook_with_controls(tmp_path)), "--host", "0.0.0.0"],
+    )
+
+    assert isinstance(result.exception, ConfigurationError)
+    assert "--proxy" in str(result.exception)
 
 
 def test_serve_refuses_a_notebook_whose_views_run_in_the_browser(
@@ -178,7 +324,7 @@ def test_serve_refuses_a_notebook_whose_views_run_in_the_browser(
     assert completed.returncode == 3
     assert diagnostic["code"] == "configuration-error"
     assert 'sets host = "browser"' in diagnostic["message"]
-    assert "marimo-studio view export" in diagnostic["message"]
+    assert "marimo-studio export" in diagnostic["message"]
 
 
 def test_serve_refuses_a_marimo_command_missing_from_path(tmp_path: Path) -> None:
@@ -522,7 +668,7 @@ async def test_readers_hold_their_own_controls_and_leave_nothing_behind(
         str(password),
         "--max-readers",
         "2",
-        "--idle-timeout",
+        "--session-ttl",
         str(IDLE),
         "--marimo",
         shlex.join(MARIMO),

@@ -97,7 +97,7 @@ async def test_the_host_opens_a_notebook_without_results_and_keeps_its_token(
     async with (
         start_upstream(notebook, launch) as (host, (notebook_id,)),
         compose_host(notebook, launch, serve=serving) as assembly,
-        shell_at(assembly.studio) as shell,
+        shell_at(assembly.launch()) as shell,
     ):
         source = await shell.source()
         assert (source["results"], source["editor"]) == ("none", "closed")

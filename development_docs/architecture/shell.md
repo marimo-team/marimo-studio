@@ -69,7 +69,7 @@ every ten seconds from then on.
 
 ## Lifecycle
 
-`open` prints a Studio link whose launch key the `/open` page redeems for a
+`open` shows the browser a Studio link whose launch key the `/open` page redeems for a
 cookie on the Studio origin. The shell then follows the workspace stream.
 The shell shows the view in `?view=`, else the view it holds open, `opened`
 in `Shell.ts`. That is the default view when the workspace stream first lists

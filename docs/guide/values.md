@@ -162,7 +162,7 @@ variable name to inspect), mark one host with `data-marimo-allow="*"`:
 ```
 
 That attribute widens the view's value access to any valid selector. Because an
-export records only statically declared reads, `marimo-studio view export`
+export records only statically declared reads, `marimo-studio export`
 refuses views that contain a `data-marimo-allow="*"` host.
 
 ## Live reads and exported recordings

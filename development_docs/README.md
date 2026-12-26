@@ -76,12 +76,12 @@ uv run marimo-studio open "$notebook" \
 
 `uv` reads the notebook’s dependencies, including `marimo>=0.26.0`.
 Studio connects to the host already serving the notebook or starts marimo.
-It prints a Studio link and a link for each view. Let the operating system
+It opens Studio in the browser. Let the operating system
 choose free ports so several sessions can run at once. Press Ctrl+C to stop
 Studio.
 
-For scripts, `--json` returns the links and the discovery record path in a
-single object.
+For scripts, `--json` prints every link and the path of the file with the host
+API's address and token, and opens no browser.
 
 ## Check a change
 

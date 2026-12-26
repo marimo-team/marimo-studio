@@ -1,4 +1,4 @@
-"""Return one validation shape across static and runtime evidence."""
+"""Report what checking a notebook's views found."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ ValidationStage: TypeAlias = Literal["validation", "static", "runtime"]
 
 @dataclass(frozen=True)
 class ValidationIssue:
-    """One problem and repair step reported by validation."""
+    """One problem and repair step reported by a check."""
 
     stage: ValidationStage
     severity: Literal["warning", "error"]
@@ -121,16 +121,16 @@ def _string_keyed_mapping(value: object) -> dict[str, object] | None:
 
 def _default_check_advice(stage: str, result: CheckResult) -> str:
     if result.name == "runtime-assets":
-        return "Rebuild the Studio browser assets, then rerun validation."
+        return "Rebuild the Studio browser assets, then check again."
     if stage == "static":
-        return "Fix the referenced notebook or view source, then rerun validation."
+        return "Fix the referenced notebook or view source, then check again."
     if result.name == "runtime":
         return "Fix what the message names, then check again."
-    return "Fix the projected notebook output, then rerun validation."
+    return "Fix the projected notebook output, then check again."
 
 
 @dataclass(frozen=True)
-class CheckReport:
+class StaticReport:
     """Static checks for a Studio workspace."""
 
     path: Path
@@ -142,7 +142,7 @@ class CheckReport:
     def ok(self) -> bool:
         return not any(result.status == "fail" for result in self.checks)
 
-    def extend(self, checks: tuple[CheckResult, ...]) -> CheckReport:
+    def extend(self, checks: tuple[CheckResult, ...]) -> StaticReport:
         return replace(self, checks=(*self.checks, *checks))
 
     def to_dict(self) -> dict[str, object]:
@@ -155,21 +155,17 @@ class CheckReport:
         }
 
 
-ValidationLevel = Literal["static", "runtime"]
-
-
 @dataclass(frozen=True)
-class ValidationReport:
-    """Stable agent and CLI validation result.
+class CheckReport:
+    """What a check of a notebook's views found.
 
     ``evidence`` holds the checks of each stage that ran: ``static``, and
-    ``runtime`` at the runtime level.
+    ``runtime`` when the check read results.
     """
 
     path: Path
     notebook: Path | None
     view: str | None
-    level: ValidationLevel
     ok: bool
     issues: tuple[ValidationIssue, ...]
     evidence: Mapping[str, object]
@@ -179,7 +175,6 @@ class ValidationReport:
             "schema": 1,
             "notebook": None if self.notebook is None else str(self.notebook),
             "view": self.view,
-            "level": self.level,
             "ok": self.ok,
             "issues": [issue.to_dict() for issue in self.issues],
             "evidence": dict(self.evidence),
@@ -188,16 +183,15 @@ class ValidationReport:
     @classmethod
     def from_checks(
         cls,
-        static: CheckReport,
+        static: StaticReport,
         *,
-        level: ValidationLevel = "static",
-        runtime: tuple[CheckResult, ...] = (),
-    ) -> ValidationReport:
+        runtime: tuple[CheckResult, ...] | None = None,
+    ) -> CheckReport:
         evidence: dict[str, object] = {
             "static": {"checks": [item.to_dict() for item in static.checks]}
         }
         issues = _check_issues(static.checks, "static", default_view=static.view)
-        if level == "runtime":
+        if runtime is not None:
             evidence["runtime"] = {"checks": [item.to_dict() for item in runtime]}
             issues = (
                 *issues,
@@ -207,7 +201,6 @@ class ValidationReport:
             path=static.path,
             notebook=static.notebook,
             view=static.view,
-            level=level,
             ok=not any(issue.severity == "error" for issue in issues),
             issues=issues,
             evidence=evidence,

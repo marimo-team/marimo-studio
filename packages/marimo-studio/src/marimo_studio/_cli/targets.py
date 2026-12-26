@@ -1,4 +1,4 @@
-"""Resolve CLI targets to the workspace or notebook a command works on."""
+"""Resolve what a command names to the workspace or notebook it works on."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def resolve_workspace(target: str | Path | None) -> Path:
         return found
     resolved = path.resolve()
     if not resolved.exists():
-        raise ConfigurationError(f"Target does not exist: {resolved}")
+        raise ConfigurationError(f"{resolved} does not exist.")
     return resolved
 
 
