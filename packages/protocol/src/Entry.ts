@@ -15,6 +15,26 @@
 export const ROOT = "data-marimo-studio-root";
 
 /**
+ * Headers every request a page sends to Studio carries, as a JSON object by
+ * header name, such as `{"Marimo-Server-Token":"…"}`. Present when Studio
+ * serves on the origin of a server that refuses a request without them.
+ * The Studio shell's document carries it too.
+ */
+export const HEADERS = "data-marimo-studio-headers";
+
+/** Parse the `HEADERS` attribute Studio wrote on `element`, or none without it. */
+export const headersOf = (element: Element): Readonly<Record<string, string>> => {
+  const parsed: unknown = JSON.parse(element.getAttribute(HEADERS) ?? "{}");
+  return typeof parsed !== "object" || parsed === null
+    ? {}
+    : Object.fromEntries(
+        Object.entries(parsed).filter(
+          (entry): entry is [string, string] => typeof entry[1] === "string",
+        ),
+      );
+};
+
+/**
  * The notebooks the page reads, as a JSON object by source name, with the
  * empty name for the notebook the view sits beside. Each entry may hold:
  *

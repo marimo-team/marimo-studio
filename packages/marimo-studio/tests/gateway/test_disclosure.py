@@ -26,6 +26,7 @@ from marimo_studio._gateway.origin import Public
 from marimo_studio._gateway.protocol.api import Upstream
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._gateway.serving import Notebooks, ServingGateway
+from marimo_studio._host.capability import Receive, Scope, Send
 from marimo_studio._host.grant import Grant, ViewCapability
 from marimo_studio._protocol import protocol
 from marimo_studio._renders.service import Renders
@@ -148,6 +149,34 @@ async def test_an_open_view_link_receives_what_its_grant_shows(
                 )
 
     withholds(captured, tmp_path, code=code)
+
+
+async def test_a_view_on_the_editor_s_origin_receives_what_its_grant_shows(
+    tmp_path: Path,
+) -> None:
+    with publish(tmp_path, "board", ("values",)) as lease:
+        async with secrets(tmp_path) as (fake, notebook, cursor):
+            gateway = Gateway(
+                fake,
+                offered=fake.project.operations,
+                grant=Grant(serves(())),
+                site=ViewSite(notebook, StaticViews({"board": lease}), tmp_path),
+            )
+            mounted = gateway.mounted(headers={})
+
+            async def editor(scope: Scope, receive: Receive, send: Send) -> None:
+                below = scope["path"].removeprefix("/_studio/")
+                await mounted.answer(scope, receive, send, below)
+
+            link = await mounted.view_link("board", "")
+            assert link is not None
+            base = link.replace("../../", "/_studio/")
+            async with client_for(editor, port=PORT) as (http, _):
+                captured = await capture(
+                    http, f"{base}api/marimo/v1", notebook, cursor, {}
+                )
+
+    withholds(captured, tmp_path, code=False)
 
 
 @pytest.mark.parametrize(

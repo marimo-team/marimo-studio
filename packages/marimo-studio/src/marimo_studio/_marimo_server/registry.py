@@ -136,6 +136,14 @@ class Compositions(Generic[K, T]):
             self._tasks.start_soon(self._run, key, composition)
         return composition.phase
 
+    def ready(self) -> tuple[T, ...]:
+        """The values of the compositions that serve now."""
+        return tuple(
+            composition.phase.value
+            for composition in self._compositions.values()
+            if isinstance(composition.phase, Ready)
+        )
+
     async def settled(self, key: K) -> Phase[T]:
         """`request`, answered once the composition is no longer starting.
         A composition that is ending is waited for and requested again."""

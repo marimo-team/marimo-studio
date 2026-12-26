@@ -12,7 +12,7 @@ import anyio
 from marimo_export.host import HostRecord
 from starlette.applications import Starlette
 
-from marimo_studio._composition import Attached, compose_attached
+from marimo_studio._composition import Attached, EditorOrigin, compose_attached
 from marimo_studio._delivery.pages.assets import browser_assets_path
 from marimo_studio._gateway.files import Assets
 from marimo_studio._marimo_server.dock import Dock
@@ -39,6 +39,10 @@ async def open_dock(app: Starlette) -> AsyncGenerator[Dock | None]:
     out: in a marimo host Studio started, and in a server that serves no
     editor, such as `marimo run`.
 
+    Studio serves its pages on the editor's origin when browsers reach
+    marimo elsewhere than at the root of a loopback address, and on loopback
+    origins of its own otherwise.
+
     Without marimo's editor credential, Studio connects with the host's
     bearer token alone, and the views show controls read-only.
     """
@@ -52,16 +56,17 @@ async def open_dock(app: Starlette) -> AsyncGenerator[Dock | None]:
             "Studio cannot read marimo's editor credential, so views in "
             "marimo's editor show their controls read-only."
         )
+    mounted = not address.at_loopback
     studio = EditorStudio(
         find=_own_record,
         resolve=_resolve,
         compose=lambda record, notebook: _compose(
-            record, notebook, access_token, address
+            record, notebook, access_token, address, mounted=mounted
         ),
         report=_LOGGER.warning,
     )
     async with studio:
-        yield Dock(address, studio, Assets(browser_assets_path()))
+        yield Dock(address, studio, Assets(browser_assets_path()), mounted=mounted)
 
 
 async def _own_record() -> HostRecord | None:
@@ -76,11 +81,16 @@ async def _resolve(record: HostRecord, file: str | None) -> Path | None:
 
 
 def _compose(
-    record: HostRecord, notebook: Path, access_token: str | None, address: Editor
+    record: HostRecord,
+    notebook: Path,
+    access_token: str | None,
+    address: Editor,
+    *,
+    mounted: bool,
 ) -> AbstractAsyncContextManager[Attached]:
     return compose_attached(
         notebook,
         MarimoHost.from_record(record, access_token=access_token),
         serve=serving,
-        framed_by=address.port,
+        framed_by=EditorOrigin(dict(address.headers)) if mounted else address.port,
     )

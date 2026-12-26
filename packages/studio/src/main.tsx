@@ -1,16 +1,17 @@
 /**
  * The Studio shell, which the gateway serves at `/` on its Studio origin to
- * the session the Studio link of `marimo-studio open` establishes.
+ * the session the Studio link of `marimo-studio open` establishes, or below a
+ * path token on the origin of marimo's editor.
  *
  * `startStudio` is the shell's composition root: it follows the workspace
- * API at `/api` on the same origin, with the session cookie the browser
- * holds, and renders the screens into the document's `#marimo-studio-root`.
+ * API at `api/` beside the shell's document, and renders the screens into
+ * the document's `#marimo-studio-root`.
  *
  * @module
  */
 import { RegistryProvider } from "@effect/atom-react";
 import * as Session from "@marimo-studio/hosts/Session";
-import * as Api from "@marimo-studio/protocol/Workspace";
+import * as Entry from "@marimo-studio/protocol/Entry";
 import { Layer } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { createRoot } from "react-dom/client";
@@ -21,6 +22,7 @@ import * as Shell from "./Shell.ts";
 import { App } from "./ui/App.tsx";
 import { ShellContext } from "./ui/context.ts";
 import * as Workspace from "./Workspace.ts";
+import { API_PATH } from "./Workspace.ts";
 import "./style.css";
 
 export interface StudioOptions {
@@ -36,7 +38,12 @@ export const startStudio = (options: StudioOptions): void => {
   }
   const shell = Shell.make(
     Workspace.layer.pipe(
-      Layer.provide(Session.layer({ baseUrl: new URL(`${Api.BASE_PATH}/`, location.origin) })),
+      Layer.provide(
+        Session.layer({
+          baseUrl: new URL(API_PATH, document.baseURI),
+          headers: Entry.headersOf(document.documentElement),
+        }),
+      ),
       Layer.provide(SecureRandom.layerWebCrypto),
     ),
   );
