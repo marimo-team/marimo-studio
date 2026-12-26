@@ -16,8 +16,8 @@ import type { HttpClientRequest } from "effect/http";
  * notifications reach the notebook stream as `custom` widget messages.
  * Streams stay open with a heartbeat comment every 15 seconds.
  *
- * A worker that fails to start answers every request `no-runtime` with the
- * reason, so a client does not retry it.
+ * A fatal worker error makes subsequent requests return `no-runtime` with
+ * the reason, so clients stop reconnecting.
  *
  * @module
  */
@@ -39,6 +39,7 @@ import * as R from "./internal/browser/records.ts";
 import * as Values from "./internal/browser/values.ts";
 import * as Edge from "./internal/edge.ts";
 import { match } from "./internal/routes.ts";
+import { valueQuery } from "./internal/value-query.ts";
 import { widgetSender } from "./internal/widget-sends.ts";
 
 const BASE = "http://browser.invalid/";
@@ -130,10 +131,11 @@ export const make = Effect.fnUntraced(function* (
   };
 
   const reached = Deferred.await(tracker.ready).pipe(
+    Effect.andThen(channel.check),
     Effect.mapBoth({
       onFailure: (error) =>
         Problems.NoRuntimeProblem.make({
-          detail: `The notebook could not start in this browser: ${error.message}`,
+          detail: `The notebook worker is unavailable: ${error.message}`,
         }),
       onSuccess: () => Access.access(new Set(tracker.operations), granted),
     }),
@@ -196,7 +198,8 @@ export const make = Effect.fnUntraced(function* (
 
   const readValue = (url: URL, access: Access.Access, name: string) =>
     Effect.gen(function* () {
-      const requested = parseAccept(url.searchParams.get("accept") ?? "");
+      const query = yield* valueQuery(url.searchParams);
+      const requested = parseAccept(query.accept ?? "");
       if ("invalid" in requested) {
         return yield* Problems.InvalidRequestProblem.make({ detail: requested.invalid });
       }
@@ -224,19 +227,25 @@ export const make = Effect.fnUntraced(function* (
           detail: `${name} has a pointer that is not an RFC 6901 pointer.`,
         });
       }
-      const variable = [...tracker.variables.values()].find(
-        (record) => record.name === value.variable,
-      );
+      const variable = tracker.variable(value.variable);
       if (variable === undefined) {
         return yield* Problems.NotFoundProblem.make({ detail: `No cell binds ${value.variable}` });
+      }
+      const { revision } = query;
+      if (revision !== undefined && !Values.sameRevision(variable.revision, revision)) {
+        return yield* Values.revisionConflict();
       }
       if (!tracker.live) {
         return yield* Problems.NoRuntimeProblem.make({ detail: "The notebook has no runtime" });
       }
-      const read = yield* reader.read(variable, parsed, accept, {
-        transform: value.transform,
-        rules: grant.rules,
-      });
+      const pinned = revision !== undefined;
+      const result = yield* reader
+        .read(variable, parsed, accept, { transform: value.transform, rules: grant.rules }, pinned)
+        .pipe(Effect.result);
+      if (pinned && !tracker.holds(variable)) {
+        return yield* Values.revisionConflict();
+      }
+      const read = yield* Effect.fromResult(result);
       const content = read.content;
       // A display size is a member only when the read program gave one.
       const shown = <A extends object>(item: A) =>
@@ -278,7 +287,7 @@ export const make = Effect.fnUntraced(function* (
       };
     });
 
-  const sendWidget = widgetSender((payload, key) =>
+  const sendWidget = yield* widgetSender((payload, key, runtimeId) =>
     Effect.gen(function* () {
       const runtime = tracker.runtime;
       if (runtime === undefined || !tracker.live) {
@@ -286,18 +295,25 @@ export const make = Effect.fnUntraced(function* (
           detail: "The notebook has no live runtime",
         });
       }
+      if (runtimeId !== undefined && runtime.id !== runtimeId) {
+        return yield* Problems.ConflictProblem.make({ detail: "The notebook runtime changed." });
+      }
       const reply = yield* channel
         .command(command(payload, key))
         .pipe(Effect.mapError((error) => Problems.InternalProblem.make({ detail: error.message })));
       if (reply.status >= 400) {
         return yield* Edge.Relayed.make(reply);
       }
+      if (payload.kind === "set_values" && tracker.runtime?.id === runtime.id) {
+        for (const id of Object.keys(payload.values)) {
+          tracker.kernelValues.delete(id);
+        }
+      }
       return HttpServerResponse.jsonUnsafe(runtime.record, { status: 202 });
     }),
   );
 
-  // A new subscription gets `kernel-ready`, whose `ui_values` hold every
-  // control value, then one `model-lifecycle` per model the runtime has.
+  // A new subscription supplies client edits and the current open models.
   const readWidgets = Effect.gen(function* () {
     const { runtime, values, models } = yield* channel
       .subscribe("notebook", null, "runtime,marimo")
@@ -312,7 +328,12 @@ export const make = Effect.fnUntraced(function* (
     if (runtime === undefined || runtime.status === "ended") {
       return yield* Problems.NoRuntimeProblem.make({ detail: "The notebook has no live runtime" });
     }
-    return { runtime_id: runtime.id, values, models: [...models.values()] };
+    const updates = tracker.runtime?.id === runtime.id ? tracker.kernelValues : [];
+    return {
+      runtime_id: runtime.id,
+      values: { ...values, ...Object.fromEntries(updates) },
+      models: [...models.values()],
+    };
   });
 
   const answer = Effect.fnUntraced(function* (
@@ -359,7 +380,7 @@ export const make = Effect.fnUntraced(function* (
       case Operations.ValueRead:
         return Edge.json(request, yield* readValue(url, access, params.get("name") ?? ""));
       case Operations.WidgetSend:
-        return yield* sendWidget(request);
+        return yield* sendWidget(request, url);
       case Operations.WidgetRead:
         return Edge.json(request, yield* readWidgets);
       default:

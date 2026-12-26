@@ -4,7 +4,7 @@ of their own, behind a sign-in and a reverse proxy.
 Readers are httpx clients with cookie jars of their own, which reach the
 gateway as a proxy forwards a browser's requests: from a non-loopback
 address, with the public `Host`. Each reader's host is a `FakeHost` from a
-`FakeLocator`, behind a real `ProcessPerReader`, and the views are real
+`FakeLocator`, behind a real `RuntimePool`, and the views are real
 publications of Vanilla projects.
 """
 
@@ -14,9 +14,8 @@ import base64
 import hashlib
 import re
 from collections.abc import AsyncGenerator, Iterator
-from contextlib import ExitStack, asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager, nullcontext
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import cast
 from urllib.parse import urljoin
@@ -30,13 +29,13 @@ from starlette.types import Message, Scope
 from marimo_studio._artifacts.retention import ArtifactLease
 from marimo_studio._gateway.origin import Public
 from marimo_studio._gateway.protocol.api import Upstream
-from marimo_studio._gateway.serving import ServingGateway
+from marimo_studio._gateway.serving import Notebooks, ServingGateway
 from marimo_studio._host.grant import ViewCapability
 from marimo_studio._protocol import protocol
 from marimo_studio._renders.service import Renders
 from marimo_studio._renders.store import Bundles
 from marimo_studio._upstream.port import Frame, FrameReader
-from marimo_studio._upstream.process_per_reader import ProcessPerReader
+from marimo_studio._upstream.process_per_reader import RuntimePool
 from marimo_studio._views.build import publish_view
 from marimo_studio._views.renders import BundleFile, RenderBundle
 from marimo_studio._workspace.project_manifest import encode_view_manifest
@@ -102,15 +101,18 @@ def notebook(tmp_path: Path) -> Path:
 
 @asynccontextmanager
 async def connected(
-    locator: FakeLocator, notebook: Path, renders: Renders | None = None
-) -> AsyncGenerator[Upstream]:
-    async with locator.locate(notebook) as host:
-        yield Upstream(
+    locator: FakeLocator, notebook: Path, views: StaticViews, renders: Renders | None
+) -> AsyncGenerator[Notebooks]:
+    async with (
+        locator.locate(notebook) as host,
+        Renders(views, lambda _: nullcontext()) as none,
+    ):
+        upstream = Upstream(
             host,
             frozenset(await host.operations()),
             notebook=await host.resolve(Path(host.project.root or "") / notebook.name),
-            renders=renders,
         )
+        yield Notebooks(lambda _source: nullcontext(upstream), renders or none)
 
 
 @dataclass
@@ -118,7 +120,7 @@ class Served:
     gateway: ServingGateway
     locator: FakeLocator
     clock: ManualClock
-    readers: ProcessPerReader[Upstream]
+    readers: RuntimePool[Notebooks]
 
 
 @asynccontextmanager
@@ -134,8 +136,8 @@ async def serving(
 ) -> AsyncGenerator[Served]:
     locator = FakeLocator()
     clock = ManualClock()
-    async with ProcessPerReader(
-        partial(connected, locator, notebook, renders),
+    async with RuntimePool(
+        lambda _: connected(locator, notebook, views, renders),
         limit=limit,
         idle=IDLE,
         clock=clock,

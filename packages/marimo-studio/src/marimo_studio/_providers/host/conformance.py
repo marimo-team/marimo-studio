@@ -18,19 +18,20 @@ import json
 import math
 import re
 import sys
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import TypeVar, cast
 
 from marimo_studio._filesystem.budgets import BUILD_INPUT_BUDGET
+from marimo_studio._host.references import SourceError, bind
 from marimo_studio._host.values import (
-    DATA_ACCEPT,
     DISPLAY_ACCEPT,
     VALUE_NOT_ACCEPTABLE,
     VALUE_UNDECLARED,
     VALUES_INVALID,
     DeclarationError,
+    declaration_scopes,
     declared_files,
     load_declarations,
     selector_read,
@@ -49,6 +50,7 @@ from marimo_studio._providers.host._shapes import (
     input_path,
     is_manifest,
     overlaps,
+    plan_path,
     provider_path,
     require_casefold_unique,
     require_disjoint_paths,
@@ -93,12 +95,20 @@ from marimo_studio.view_providers import (
     ViewProvider,
     project_path,
 )
+from marimo_studio.view_providers._artifact_sites import (
+    ArtifactSite,
+    artifact_sites,
+    literal_targets,
+    read_accept,
+    render_sites,
+    source_sites,
+)
 from marimo_studio.view_providers._targets import (
     MAX_CELL_TARGETS,
     MAX_RENDER_FILES,
     MAX_RENDERS,
     MAX_VALUE_TARGETS,
-    validate_projection_target,
+    validate_reference,
 )
 from marimo_studio.view_providers._validation import (
     PAGE_MEDIA_TYPES,
@@ -116,7 +126,7 @@ else:
 
 _PROFILES = frozenset({"development", "production"})
 _MAX_MANIFEST_BYTES = 1024 * 1024
-_BUILD_CONTRACT_VERSION = 4
+_BUILD_CONTRACT_VERSION = 5
 _GUIDANCE_DOCUMENTS = (PurePosixPath("AGENTS.md"), PurePosixPath("DESIGN.md"))
 _MAX_OPTIONS = 256
 _MAX_BUILD_INPUTS = BUILD_INPUT_BUDGET.max_files
@@ -213,14 +223,39 @@ def _view_manifest(root: Path) -> dict[str, object]:
         return {}
 
 
+def _stray_plans(
+    root: Path, sources: Collection[str | None]
+) -> tuple[ProjectDiagnostic, ...]:
+    """The recording plans at `root` for no notebook in `sources`, which an
+    export would pass over."""
+    plans = sorted(map(plan_path, sources))
+    found = {
+        PurePosixPath(file.name)
+        for pattern in (STATES_PATH.name, "states.*.yaml")
+        for file in root.glob(pattern)
+    }
+    names = " or ".join(map(str, plans))
+    return tuple(
+        ProjectDiagnostic(
+            "prepared-states-invalid",
+            "error",
+            f"{path} plans the states of no notebook this view reads",
+            f"Rename it to {names}, or remove it.",
+            SourceLocation(path, 1, 1),
+        )
+        for path in sorted(found.difference(plans))
+    )
+
+
 def _value_diagnostics(
     root: Path,
     declaration: Mapping[str, object],
-    sites: Collection[ProjectionSite],
-    renders: Collection[Render],
+    sites: Collection[ArtifactSite],
+    source: str | None,
 ) -> tuple[ProjectDiagnostic, ...]:
-    """Problems with the values `view.toml` declares, and with hosts and
-    render reads that name a value it does not declare."""
+    """Problems with the values `view.toml` declares for `source`, and with
+    its `sites`' hosts and render reads that name a value it does not declare."""
+    prefix = "" if source is None else f"sources.{source}."
     try:
         declared = load_declarations(root, declaration).declared
     except DeclarationError as error:
@@ -228,84 +263,63 @@ def _value_diagnostics(
             ProjectDiagnostic(
                 VALUES_INVALID,
                 "error",
-                str(error),
-                "Fix the [values] entries and rules in view.toml.",
+                f"{prefix}{error}",
+                f"Fix the [{prefix}values] entries and rules in view.toml.",
                 SourceLocation(MANIFEST_PATH, 1, 1),
             ),
         )
-    named = [
-        (target, site.source)
-        for site in sites
-        if site.kind != "cell" and site.targets != "*"
-        for target in site.targets
-    ]
-    named.extend(
-        (read.target, read.source)
-        for render in renders
-        for read in (*render.values, *render.outputs)
-    )
-    diagnostics: dict[str, ProjectDiagnostic] = {}
     readers = [
-        (
-            "A mo-value host" if site.kind == "value" else _OUTPUT_HOST,
-            site.targets,
-            DATA_ACCEPT if site.kind == "value" else site.accept or DISPLAY_ACCEPT,
+        (target, site)
+        for site in sites
+        if site.kind != "cell"
+        for target in literal_targets(site)
+    ]
+    diagnostics: dict[str, ProjectDiagnostic] = {}
+    for target, site in readers:
+        accept = read_accept(site)
+        value = declared.get(target)
+        if value is None or shared_types(value, accept):
+            continue
+        reader = (
+            f"The render of {site.render.as_posix()}"
+            if site.render is not None
+            else "A mo-value host"
+            if site.kind == "value"
+            else _OUTPUT_HOST
+        )
+        wanted = ", ".join(accept)
+        listed = ", ".join(value.read.accept)
+        field = f"[{prefix}values.{target}]"
+        if reader != _OUTPUT_HOST:
+            hint = (
+                f"Add one of {wanted} to {field}.accept in view.toml, "
+                "or remove its accept so the value reads in the types each "
+                "host asks for."
+            )
+        elif accept == DISPLAY_ACCEPT:
+            images = [item for item in value.read.accept if item in PAGE_MEDIA_TYPES]
+            image = (
+                "give the host an accept attribute that lists one of "
+                + ", ".join(images)
+                if images
+                else "add an image type such as image/png to it and list that type "
+                "in the host's accept attribute"
+            )
+            hint = f'Add "*/*" to {field}.accept in view.toml, or {image}.'
+        else:
+            hint = (
+                f"Add one of {wanted} to {field}.accept in view.toml, "
+                f"or list one of {listed} in the host's accept attribute."
+            )
+        diagnostics[f"{target}@{wanted}"] = ProjectDiagnostic(
+            VALUE_NOT_ACCEPTABLE,
+            "error",
+            f"{reader} reads {target} in {wanted}, and {field} in "
+            f"view.toml accepts only {listed}.",
+            hint,
             site.source,
         )
-        for site in sites
-        if site.kind != "cell" and site.targets != "*"
-    ]
-    for render in renders:
-        reader = f"The render of {render.source.as_posix()}"
-        readers.extend(
-            (reader, (read.target,), ("application/json",), read.source)
-            for read in render.values
-        )
-        readers.extend(
-            (reader, (read.target,), read.accept, read.source)
-            for read in render.outputs
-        )
-    for reader, targets, accept, source in readers:
-        for target in targets:
-            value = declared.get(target)
-            if value is None or shared_types(value, accept):
-                continue
-            wanted = ", ".join(accept)
-            listed = ", ".join(value.read.accept)
-            if reader != _OUTPUT_HOST:
-                hint = (
-                    f"Add one of {wanted} to [values.{target}].accept in view.toml, "
-                    "or remove its accept so the value reads in the types each "
-                    "host asks for."
-                )
-            elif accept == DISPLAY_ACCEPT:
-                images = [
-                    item for item in value.read.accept if item in PAGE_MEDIA_TYPES
-                ]
-                image = (
-                    "give the host an accept attribute that lists one of "
-                    + ", ".join(images)
-                    if images
-                    else "add an image type such as image/png to it and list that type "
-                    "in the host's accept attribute"
-                )
-                hint = (
-                    f'Add "*/*" to [values.{target}].accept in view.toml, or {image}.'
-                )
-            else:
-                hint = (
-                    f"Add one of {wanted} to [values.{target}].accept in view.toml, "
-                    f"or list one of {listed} in the host's accept attribute."
-                )
-            diagnostics[f"{target}@{wanted}"] = ProjectDiagnostic(
-                VALUE_NOT_ACCEPTABLE,
-                "error",
-                f"{reader} reads {target} in {wanted}, and [values.{target}] in "
-                f"view.toml accepts only {listed}.",
-                hint,
-                source,
-            )
-    for target, source in named:
+    for target, site in readers:
         if target in declared or target in diagnostics:
             continue
         try:
@@ -315,8 +329,8 @@ def _value_diagnostics(
                 VALUE_UNDECLARED,
                 "error",
                 f"{target} names no value that view.toml declares.",
-                f"Declare [values.{target}] in view.toml with the variable it reads.",
-                source,
+                f"Set the variable in [{prefix}values.{target}] in view.toml.",
+                site.source,
             )
     return tuple(diagnostics.values())
 
@@ -510,9 +524,32 @@ class ProviderConformance:
 
         manifest = MANIFEST_PATH
         declaration = _view_manifest(root)
+        scopes = declaration_scopes(declaration)
+        source_errors: list[ProjectDiagnostic] = []
+
+        def bound(targets: Iterable[str], source: SourceLocation) -> bool:
+            """Whether every reference names one of the view's notebooks."""
+            errors: dict[str, ProjectDiagnostic] = {}
+            for target in targets:
+                try:
+                    bind(target, scopes)
+                except SourceError as error:
+                    errors[str(error)] = ProjectDiagnostic(
+                        error.code, "error", str(error), error.hint, source
+                    )
+            source_errors.extend(errors.values())
+            return not errors
+
+        strays = _stray_plans(root, scopes) if declaration else ()
+        source_errors.extend(strays)
         added = [
             path
-            for path in (manifest, STATES_PATH, *declared_files(declaration))
+            for path in (
+                manifest,
+                *map(plan_path, scopes),
+                *(stray.source.path for stray in strays if stray.source is not None),
+                *declared_files(declaration),
+            )
             if not covered(path)
         ]
         if added:
@@ -542,13 +579,20 @@ class ProviderConformance:
                     documents=document_set,
                 )
             except InvalidTargetError as error:
+                rejected = cast(ProjectionSite, site)
+                dynamic = isinstance(rejected.targets, str)
                 invalid_sites.append(
                     ProjectDiagnostic(
-                        "projection-target-invalid",
+                        "projection-wildcard-invalid"
+                        if dynamic
+                        else "projection-target-invalid",
                         "error",
                         str(error),
-                        'Set the projection target to a cell name such as "summary".'
-                        if cast(ProjectionSite, site).kind == "cell"
+                        "Set it on a projection host whose selector page "
+                        "JavaScript changes at runtime."
+                        if dynamic
+                        else 'Name a cell, such as "summary".'
+                        if rejected.kind == "cell"
                         else 'Use a selector such as "summary.total".',
                         error.source,
                     )
@@ -557,6 +601,12 @@ class ProviderConformance:
             except ValueError as error:
                 raise conformance_error(self.key, str(error)) from error
             require_input(validated_site.source.path, "a projection site")
+            targets = validated_site.targets
+            if not bound(
+                (targets,) if isinstance(targets, str) else targets,
+                validated_site.source,
+            ):
+                continue
             site_bytes += len(
                 json.dumps(
                     validated_site.to_dict(),
@@ -612,7 +662,8 @@ class ProviderConformance:
                 except ValueError as error:
                     raise conformance_error(self.key, str(error)) from error
                 require_input(item.source.path, f"a render {kind}")
-                validated.append(item)
+                if bound((item.target,), item.source):
+                    validated.append(item)
             limit = MAX_CELL_TARGETS if kind == "cell" else MAX_VALUE_TARGETS
             if len({item.target for item in validated}) > limit:
                 raise conformance_error(
@@ -640,6 +691,7 @@ class ProviderConformance:
         require_unique(
             tuple(render.source for render in renders), self.key, "render sources"
         )
+        published = (*artifact_sites(tuple(sites)), *render_sites(tuple(renders)))
         return replace(
             value,
             documents=(*accepted, *guidance),
@@ -650,8 +702,18 @@ class ProviderConformance:
                 *diagnostics,
                 *invalid_sites,
                 *invalid_reads,
-                *accept_diagnostics(sites, renders),
-                *_value_diagnostics(root, declaration, sites, renders),
+                *source_errors,
+                *accept_diagnostics(sites, renders, scopes),
+                *(
+                    diagnostic
+                    for name, scope in scopes.items()
+                    for diagnostic in _value_diagnostics(
+                        root,
+                        scope,
+                        source_sites(published, name, scopes),
+                        name,
+                    )
+                ),
             ),
         )
 
@@ -926,7 +988,7 @@ class ProviderConformance:
             raise conformance_error(self.key, "requires render values to be a mapping")
         for target in value.values:
             try:
-                validate_projection_target("value", target)
+                validate_reference("value", target)
             except ValueError as error:
                 raise conformance_error(
                     self.key,
@@ -939,7 +1001,7 @@ class ProviderConformance:
                 )
             for target, representation in media.items():
                 try:
-                    validate_projection_target(kind, target)
+                    validate_reference(kind, target)
                 except ValueError as error:
                     raise conformance_error(
                         self.key,

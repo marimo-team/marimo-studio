@@ -127,9 +127,11 @@ test("an exported Typst view shows the PDF it rendered at export", async ({ page
 
   await expect(host).toHaveAttribute("data-state", "ready");
   await expect(host.locator(".page .textLayer").first()).toContainText("Total medals: 42");
-  // The recording holds the PDF by digest, and the page links it from there.
   const download = host.locator("[part=download]");
-  await expect(download).toHaveAttribute("href", /^blob:/);
+  await expect(download).toHaveAttribute(
+    "href",
+    new RegExp(`^${RegExp.escape(exported.url("paper"))}_studio/renders/[a-f0-9]{64}/main\\.pdf$`),
+  );
   await expect(download).toHaveAttribute("download", "main.pdf");
   expect(opened.elsewhere(exported.origin)).toEqual([]);
   expect(opened.refused).toEqual([]);

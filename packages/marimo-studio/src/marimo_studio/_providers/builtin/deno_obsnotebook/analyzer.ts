@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { parseFragment } from "npm:parse5@7.3.0";
 
 import {
+  isWildcard,
   projectionAcceptDynamic,
   projectionAttributeMissing,
   projectionKindConflict,
@@ -41,7 +42,7 @@ type Diagnostic = {
 type Site = {
   path: string;
   kind: ProjectionKind;
-  targets: readonly string[] | null;
+  targets: readonly string[] | string;
   line: number;
   column: number;
   offset: number;
@@ -174,7 +175,7 @@ for (const path of paths) {
         continue;
       }
       const wildcard = attrs.get("data-marimo-allow");
-      if (wildcard !== undefined && wildcard !== "*") {
+      if (wildcard !== undefined && !isWildcard(wildcard)) {
         report(
           offset,
           "projection-wildcard-invalid",
@@ -194,12 +195,12 @@ for (const path of paths) {
         kind,
         targetDomain(source, node, attribute, target),
       );
-      let targets: readonly string[] | null = null;
+      let targets: readonly string[] | string = wildcard ?? "";
       if ("status" in domain) {
         if (domain.status === "invalid") {
           report(offset, domain.code, { message: domain.message });
           continue;
-        } else if (wildcard !== "*") {
+        } else if (!isWildcard(wildcard)) {
           report(offset, "projection-target-unbounded", {
             ...projectionTargetUnbounded(kind),
             hint:
@@ -207,7 +208,7 @@ for (const path of paths) {
           });
           continue;
         }
-      } else if (wildcard !== "*") {
+      } else if (!isWildcard(wildcard)) {
         targets = domain;
       }
       sites.push({

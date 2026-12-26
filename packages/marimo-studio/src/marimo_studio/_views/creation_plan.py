@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from types import MappingProxyType
 
@@ -22,8 +23,6 @@ from marimo_studio._providers.host.requirements import (
 )
 from marimo_studio._providers.host.starters import (
     resolve_starter_settings,
-    validate_view_title,
-    view_title,
 )
 from marimo_studio._views.catalog import resolve_starter
 from marimo_studio._views.project_inspection import (
@@ -31,14 +30,21 @@ from marimo_studio._views.project_inspection import (
     project_provenance,
 )
 from marimo_studio._views.records import DEFAULT_VIEW_CHOICES, Starter, ViewChoices
-from marimo_studio._workspace.config import default_view_source, discover_views
+from marimo_studio._workspace.config import (
+    catalog_source,
+    discover_studio_definition,
+    discover_views,
+)
 from marimo_studio._workspace.config_snapshot import WorkspaceConfigSnapshot
 from marimo_studio._workspace.locations import CatalogLocations
 from marimo_studio._workspace.metadata import configured_notebook_source
 from marimo_studio._workspace.models import StudioDefinition
 from marimo_studio._workspace.project_manifest import (
     CatalogProject,
+    ViewSource,
     encode_view_manifest,
+    validate_view_title,
+    view_title,
 )
 from marimo_studio._workspace.view_owners import view_owner_transition
 from marimo_studio.errors import ConfigurationError
@@ -63,9 +69,13 @@ class PreparedExistingView:
 
 @dataclass(frozen=True)
 class SavedNotebook:
+    """The notebook a new view starts from, as saved. `path` is None in a
+    workspace whose notebooks all run elsewhere."""
+
+    path: Path | None
     notebook: NotebookSpec
     source: str
-    identity: Version
+    identity: Version | None
 
 
 @dataclass(frozen=True)
@@ -84,7 +94,7 @@ class PreparedStarter:
 
 @dataclass(frozen=True)
 class ValidatedViewCreation:
-    notebook_path: Path
+    path: Path
     saved_notebook: SavedNotebook
     config_snapshot: WorkspaceConfigSnapshot[StudioDefinition] | None
     studio: StudioDefinition | None
@@ -101,7 +111,8 @@ class ViewCreationPlan:
     writes: Mapping[Path, str | bytes]
     expected_identities: Mapping[Path, Version | None]
     new_directories: tuple[Path, ...]
-    notebook: Path
+    path: Path
+    notebook: Path | None
     config_path: Path
     name: str
     root: Path
@@ -147,7 +158,7 @@ def prepare_existing_view(project: CatalogProject) -> PreparedExistingView:
 
 def select_starter(
     value: str | Starter | None,
-    notebook: Path,
+    notebook: Path | None,
 ) -> tuple[Starter, ViewProvider, ProviderStarter]:
     identity = value.id if isinstance(value, Starter) else value or DEFAULT_STARTER_ID
     starter, provider, provider_starter = resolve_starter(identity, notebook)
@@ -177,6 +188,55 @@ def workspace_provider_requirements(
     return tuple(
         registry.get(provider_id).requirement
         for provider_id in workspace_provider_ids(locations, starter)
+    )
+
+
+def new_view_sources(locations: CatalogLocations) -> tuple[str | None, ...]:
+    """The sources a new view grants: the default notebook, or every source
+    of a workspace without one."""
+    return (None,) if None in locations.notebooks else tuple(locations.notebooks)
+
+
+def new_view_tools(path: Path) -> Path | None:
+    """The notebook whose environment supplies the tools a view created in the
+    workspace `path` names uses."""
+    definition = discover_studio_definition(path)
+    if definition is None:
+        return path
+    return definition.locations.tools(new_view_sources(definition.locations))
+
+
+def catalog_after(
+    studio: StudioDefinition, locations: CatalogLocations, new_views: tuple[str, ...]
+) -> tuple[str, ...]:
+    """The view names once `new_views` exist, in the order pages list them."""
+    current = (*(studio.order or ()), *discover_views(locations))
+    return tuple(dict.fromkeys((*current, *new_views)))
+
+
+def configured_notebook(
+    notebook: Path,
+    studio: StudioDefinition | None,
+    locations: CatalogLocations,
+    default_view: str,
+    new_views: tuple[str, ...],
+    starter: Starter | None,
+    source: str,
+) -> str:
+    """The notebook's source with the script header the new catalog needs."""
+    configured = configured_notebook_source(
+        notebook,
+        default_view,
+        workspace_provider_requirements(locations, starter),
+        source=source,
+    )
+    if studio is None:
+        return configured
+    return catalog_source(
+        replace(studio, default_view=default_view),
+        configured,
+        views=catalog_after(studio, locations, new_views),
+        default_view=default_view,
     )
 
 
@@ -234,7 +294,7 @@ def _provider_plans(
 
 
 def prepare_starter(
-    notebook_path: Path,
+    path: Path,
     saved: SavedNotebook,
     studio: StudioDefinition | None,
     config_identity: Version | None,
@@ -269,12 +329,17 @@ def prepare_starter(
             initial,
         )
 
-    configured = configured_notebook_source(
-        notebook_path,
+    planned_source = partial(
+        configured_notebook,
+        path,
+        studio,
+        locations,
         default_view,
-        workspace_provider_requirements(locations, starter),
-        source=saved.source,
+        view_names,
+        starter,
+        saved.source,
     )
+    configured = planned_source()
     if configured == saved.source:
         return PreparedStarter(
             starter,
@@ -290,7 +355,7 @@ def prepare_starter(
         )
 
     planned_notebook = inspect_notebook(
-        notebook_path,
+        path,
         include_code=True,
         source=configured,
     )
@@ -310,12 +375,7 @@ def prepare_starter(
             "Starter cell selection changed after notebook configuration was "
             "planned. Run the operation again."
         )
-    final_source = configured_notebook_source(
-        notebook_path,
-        default_view,
-        workspace_provider_requirements(locations, starter),
-        source=saved.source,
-    )
+    final_source = planned_source()
     if final_source != configured:
         raise ConfigurationError(
             "Starter configuration changed after provider planning. "
@@ -370,7 +430,7 @@ def _revalidate_prepared_starter(
         validated.studio is not None and validated.studio.uses_notebook_config
     ):
         return prepare_starter(
-            validated.notebook_path,
+            validated.path,
             saved,
             validated.studio,
             validated.config_identity,
@@ -407,10 +467,10 @@ def _prepared_starter_for_plan(
             "Run the operation again."
         )
     selected, provider, provider_starter = select_starter(
-        starter, validated.notebook_path
+        starter, validated.locations.tools(new_view_sources(validated.locations))
     )
     return prepare_starter(
-        validated.notebook_path,
+        validated.path,
         validated.saved_notebook,
         validated.studio,
         validated.config_identity,
@@ -428,26 +488,28 @@ def _prepared_starter_for_plan(
 def _configuration_transition(
     validated: ValidatedViewCreation,
     prepared: PreparedStarter | None,
-    provider_requirements: tuple[str, ...],
 ) -> _ConfigurationTransition:
     studio = validated.studio
     saved = validated.saved_notebook
-    notebook_path = validated.notebook_path
+    path = validated.path
     expected: dict[Path, Version | None] = {}
     if studio is None or studio.uses_notebook_config:
-        expected[notebook_path] = saved.identity
-        configured = configured_notebook_source(
-            notebook_path,
+        expected[path] = saved.identity
+        configured = configured_notebook(
+            path,
+            studio,
+            validated.locations,
             validated.default_view,
-            provider_requirements,
-            source=saved.source,
+            validated.new_views,
+            prepared.starter if prepared is not None else None,
+            saved.source,
         )
         if prepared is not None:
             prospective = (
                 saved.notebook
                 if configured == saved.source
                 else inspect_notebook(
-                    notebook_path,
+                    path,
                     include_code=True,
                     source=configured,
                 )
@@ -457,22 +519,20 @@ def _configuration_transition(
                     "Notebook configuration changed while starter files were "
                     "prepared. Run the operation again."
                 )
-        write = (notebook_path, configured) if configured != saved.source else None
-        return _ConfigurationTransition(
-            notebook_path.parent,
-            notebook_path,
-            write,
-            expected,
-        )
+        write = (path, configured) if configured != saved.source else None
+        return _ConfigurationTransition(path.parent, path, write, expected)
 
-    if prepared is not None:
-        expected[notebook_path] = saved.identity
+    if prepared is not None and saved.path is not None:
+        expected[saved.path] = saved.identity
     snapshot = validated.config_snapshot
     assert snapshot is not None
     expected.update(snapshot.expected_identities)
-    configured = snapshot.source
-    if validated.default_view != studio.default_view:
-        configured = default_view_source(studio, configured, validated.default_view)
+    configured = catalog_source(
+        studio,
+        snapshot.source,
+        views=catalog_after(studio, validated.locations, validated.new_views),
+        default_view=validated.default_view,
+    )
     write = (studio.config_path, configured) if configured != snapshot.source else None
     return _ConfigurationTransition(
         studio.root,
@@ -518,8 +578,15 @@ def _new_project_writes(
             path = project_root / relative
             expected[path] = None
             writes[path] = payload
+        capabilities = prepared.provider_starter.capabilities
+        granted = new_view_sources(validated.locations)
         manifests[manifest] = encode_view_manifest(
-            prepared.starter.provider, prepared.provider_starter.capabilities
+            prepared.starter.provider,
+            capabilities if None in granted else None,
+            sources={
+                name: ViewSource(capabilities) for name in granted if name is not None
+            },
+            title=prepared.choices.title if view_name == validated.selected else None,
         )
         owner_writes, owner_expected = view_owner_transition(
             validated.locations.view_root,
@@ -634,16 +701,7 @@ def build_view_creation_plan(
             "Run the operation again."
         )
 
-    requirements = (
-        workspace_provider_requirements(validated.locations, selected_starter)
-        if validated.studio is None or validated.studio.uses_notebook_config
-        else ()
-    )
-    transition = _configuration_transition(
-        validated,
-        prepared,
-        requirements,
-    )
+    transition = _configuration_transition(validated, prepared)
     projects = _new_project_writes(validated, prepared)
 
     writes: dict[Path, str | bytes] = {}
@@ -672,7 +730,8 @@ def build_view_creation_plan(
         writes=MappingProxyType(writes),
         expected_identities=MappingProxyType(expected),
         new_directories=projects.new_directories,
-        notebook=validated.notebook_path,
+        path=validated.path,
+        notebook=validated.locations.notebooks.get(None),
         config_path=transition.config_path,
         name=validated.selected,
         root=validated.locations.view_root / validated.selected,

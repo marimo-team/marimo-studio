@@ -11,7 +11,7 @@ Each subscriber has a bounded buffer. One that falls behind loses its stream,
 and its client reconnects with its cursor.
 
 The same feed carries the `render` records of each view's pages, as
-`Rendered` changes that name the view and revision whose pages receive them.
+`Rendered` changes that hold the render session whose pages receive them.
 """
 
 from __future__ import annotations
@@ -32,11 +32,10 @@ from marimo_studio._protocol import workspace
 
 @dataclass(frozen=True)
 class Rendered:
-    """The record of one render of view `view` at revision `revision`. Only
-    the pages of that view and revision follow it, as a `render` event."""
+    """The record of one render of `session`, whose pages alone follow it, as a
+    `render` event."""
 
-    view: str
-    revision: str
+    session: object
     render: workspace.Render
 
 

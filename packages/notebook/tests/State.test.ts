@@ -5,6 +5,9 @@ import { event, events, fold } from "./fixtures.ts";
 
 const snapshot = events("notebook-snapshot.sse");
 const live = fold(snapshot);
+const [analysis] = snapshot.flatMap((item) =>
+  !("_tag" in item) && item.event === "analysis" ? [item] : [],
+);
 
 describe("State.reduce", () => {
   test("publishes the snapshot's document at ready, with cells in document order", () => {
@@ -14,6 +17,66 @@ describe("State.reduce", () => {
     expect(beforeReady.document).toBeNull();
     expect(state.document?.cells.map((cell) => cell.id)).toEqual(state.document?.order);
     expect(state.document?.cells.map((cell) => cell.name)).toContain("threshold_out");
+  });
+
+  test("publishes snapshot analysis alongside its document at ready", () => {
+    expect(State.view(fold(snapshot.slice(0, -1))).analysis).toBeNull();
+    expect(State.view(live).analysis?.cells["SFPL"]).toEqual({
+      defs: ["doubled"],
+      refs: ["threshold"],
+      parents: ["Xref"],
+      diagnostics: [],
+    });
+  });
+
+  test("applies late analysis for the current document and notebook", () => {
+    const ready = fold(snapshot.filter((item) => item.event !== "analysis"));
+    const { analysis: record } = analysis.data;
+    const foreign = event("analysis", { analysis: { ...record, notebook_id: "other" } }, "200");
+    const stale = event("analysis", { analysis: { ...record, document_etag: "old" } }, "201");
+
+    expect(State.view(ready).analysis).toBeNull();
+    expect(State.view(fold([foreign], ready)).analysis).toBeNull();
+    expect(State.view(fold([stale], ready)).analysis).toBeNull();
+    expect(State.view(fold([event("analysis", analysis.data, "202")], ready)).analysis).toEqual(
+      record,
+    );
+  });
+
+  test("invalidates analysis when the document changes", () => {
+    const { cells: _cells, ...revision } = State.view(live).document!;
+    const document = { ...revision, version: revision.version + 1, etag: "d2" };
+    const edited = fold([event("document", { document }, "200")], live);
+
+    expect(State.view(edited).analysis).toBeNull();
+    expect(State.view(fold([event("analysis", analysis.data, "201")], edited)).analysis).toBeNull();
+  });
+
+  test("keeps document analysis while a replacement runtime starts", () => {
+    const runtime = State.view(live).runtime!;
+    const restarted = fold(
+      [
+        event("runtime.removed", { id: runtime.id }, "200"),
+        event("runtime", { runtime: { ...runtime, id: "replacement" } }, "201"),
+      ],
+      live,
+    );
+
+    expect(State.view(restarted).analysis).toEqual(analysis.data.analysis);
+  });
+
+  test("prefers a binding from a cell that defines the name in the current document", () => {
+    const current = State.variable(State.view(live), "doubled")!;
+    const other = Object.values(State.view(live).executions).find((e) => e.cell_id === "Hbol")!;
+    const variable = {
+      ...current,
+      id: "earlier-doubled",
+      execution_id: other.id,
+      revision: { execution_id: other.id, update: 0 },
+    };
+    const state = State.view(fold([event("variable", { variable }), ...snapshot]));
+
+    expect(State.variable(state, "doubled")).toEqual(current);
   });
 
   test("selects a cell's latest execution, output, and console by name", () => {

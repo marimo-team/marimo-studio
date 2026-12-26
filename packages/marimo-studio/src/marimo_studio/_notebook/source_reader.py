@@ -42,12 +42,12 @@ import sys
 import textwrap
 import tokenize
 import warnings
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
 
-from marimo_studio._notebook.records import CellKind, SourceSpan
+from marimo_studio._notebook.records import CellKind, ListedCell, SourceSpan
 from marimo_studio.errors import NotebookSourceError
 
 _CELL_DECORATORS = frozenset({"cell", "function", "class_definition"})
@@ -95,6 +95,26 @@ def read_notebook_source(path: Path, source: str) -> StaticNotebook:
     error.
     """
     return _Reader(path, source).read()
+
+
+def read_cells(path: Path, cells: Iterable[ListedCell]) -> StaticNotebook:
+    """Read the graph of cells a marimo host lists, each a name, its code, and
+    its config. `path` names the notebook in errors."""
+    sources = [
+        _CellSource(
+            kind="setup"
+            if name == _SETUP_NAME
+            else "function"
+            if name.startswith(_TOPLEVEL_PREFIX)
+            else "cell",
+            name=name,
+            code=code,
+            options=dict(config),
+            span=SourceSpan(start_line=index, end_line=index, end_column=0),
+        )
+        for index, (name, code, config) in enumerate(cells, start=1)
+    ]
+    return _Reader(path, "\n".join(cell.code for cell in sources)).link(sources)
 
 
 @dataclass
@@ -154,10 +174,14 @@ class _Reader:
                 None,
             )
         app_config, cells = self._notebook(module.body)
-        analyzed = [self._analyze(cell) for cell in cells]
+        return self.link(cells, app_config)
+
+    def link(
+        self, cells: list[_CellSource], app_config: dict[str, object] | None = None
+    ) -> StaticNotebook:
         return StaticNotebook(
-            cells=self._link(analyzed),
-            app_config=app_config,
+            cells=self._link([self._analyze(cell) for cell in cells]),
+            app_config=app_config or {},
             source_revision=sha256(self.source.encode("utf-8")).hexdigest(),
         )
 

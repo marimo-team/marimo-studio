@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, MutableMapping
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from marimo_export import ReadSpec
 
-from marimo_studio._notebook.inspection import inspect_notebook
+from marimo_studio._notebook.inspection import inspect_cells, inspect_notebook
 from marimo_studio._notebook.records import (
     CellRef,
     CellRun,
@@ -26,7 +27,9 @@ from marimo_studio._views.validation.service import prepare_validation
 from marimo_studio._views.validation.static import check_studio
 from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.models import StudioWorkspace
+from marimo_studio.errors import ConfigurationError
 
+from ..helpers import update_notebook_config
 from .workspace_test_support import (
     _shell,
 )
@@ -57,8 +60,9 @@ class Runner:
 
     async def __call__(
         self,
-        path: Path,
+        path: Path | None,
         *,
+        source: str | None = None,
         values: Collection[ValueRequest] = (),
         timeout: float = 60.0,
     ) -> NotebookRun:
@@ -138,7 +142,7 @@ def test_runtime_check_scopes_values_to_the_selected_view(
 
     results = _check_runtime(load_studio(notebook_path), runner, view_name="dashboard")
     resolved = resolve_studio(load_studio(notebook_path), view_name="dashboard")
-    current = resolved.notebook.named_cells()["result"]
+    current = resolved.notebooks[None].named_cells()["result"]
     value_projection = next(
         projection
         for projection in resolved.view("dashboard").projections
@@ -469,8 +473,9 @@ class Omitting(Runner):
 
     async def __call__(
         self,
-        path: Path,
+        path: Path | None,
         *,
+        source: str | None = None,
         values: Collection[ValueRequest] = (),
         timeout: float = 60.0,
     ) -> NotebookRun:
@@ -480,8 +485,9 @@ class Omitting(Runner):
 class Crashing(Runner):
     async def __call__(
         self,
-        path: Path,
+        path: Path | None,
         *,
+        source: str | None = None,
         values: Collection[ValueRequest] = (),
         timeout: float = 60.0,
     ) -> NotebookRun:
@@ -511,4 +517,79 @@ def test_runtime_check_reports_a_runner_failure(notebook_path: Path) -> None:
     assert (failure.code, failure.message) == (
         "runtime-check-failed",
         "Notebook runtime check failed: the runner broke",
+    )
+
+
+class Notebooks:
+    """A `LiveNotebookRunner` over notebooks by source. `lab` runs elsewhere,
+    and lists the cell `shown`."""
+
+    def __init__(self, *failing: str | None) -> None:
+        self.failing = failing
+        self.asked: list[tuple[str | None, tuple[str, ...]]] = []
+
+    async def __call__(
+        self,
+        path: Path | None,
+        *,
+        source: str | None = None,
+        values: Collection[ValueRequest] = (),
+        timeout: float = 60.0,
+    ) -> NotebookRun:
+        self.asked.append((source, tuple(item.read.variable for item in values)))
+        if source in self.failing:
+            raise ConfigurationError(f"{source} is not running.")
+        listed = (("shown", "rate = 7\nrate", {}),) if path is None else ()
+        spec = (
+            inspect_cells(Path("lab"), listed)
+            if path is None
+            else inspect_notebook(path)
+        )
+        cells = {
+            cell.ref: CellRun("completed", "succeeded", (), "text/html", ())
+            for cell in spec.cells
+        }
+        answers = {item: ValueAnswer("application/json") for item in values}
+        return NotebookRun(cells, answers, listed)
+
+
+def over_two_notebooks(notebook_path: Path) -> StudioWorkspace:
+    """The dashboard, reading a second notebook that runs elsewhere."""
+    prepare_view(notebook_path)
+
+    def declare(config: MutableMapping[str, object]) -> None:
+        config["sources"] = {"lab": {}}
+
+    update_notebook_config(notebook_path, declare)
+    view = load_studio(notebook_path).view("dashboard")
+    view.manifest.write_text(
+        view.manifest.read_text() + "\n[sources.lab]\ncapabilities = []\n"
+    )
+    return load_studio(notebook_path)
+
+
+def test_each_notebook_is_checked_and_named_in_one_report(notebook_path: Path) -> None:
+    runner = Notebooks()
+
+    results = _check_runtime(over_two_notebooks(notebook_path), cast("Any", runner))
+
+    assert {result.status for result in results} == {"pass"}
+    # A notebook without a file is read once for its cells, then for its values.
+    assert [source for source, _values in runner.asked] == ["lab", None, "lab"]
+
+
+def test_a_notebook_that_cannot_be_read_leaves_the_others_checked(
+    notebook_path: Path,
+) -> None:
+    results = _check_runtime(
+        over_two_notebooks(notebook_path), cast("Any", Notebooks("lab"))
+    )
+
+    failed = [result for result in results if result.status == "fail"]
+    assert [(result.notebook, result.message) for result in failed] == [
+        ("lab", "lab is not running.")
+    ]
+    assert any(
+        result.notebook is None and result.name.startswith("runtime-")
+        for result in results
     )

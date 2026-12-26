@@ -11,9 +11,14 @@ import pytest
 from marimo_studio._host.errors import Rejected
 from marimo_studio._host.keys import new_key
 from marimo_studio._protocol import protocol
-from marimo_studio._upstream.port import Credentials, Forward, UpstreamHost
+from marimo_studio._upstream.port import Forward, UpstreamHost
 
-from ..upstream.support import FakeHost, UpstreamHostContract, until_ready
+from ..upstream.support import (
+    Credentials,
+    FakeHost,
+    UpstreamHostContract,
+    until_ready,
+)
 
 
 class TestFakeHost(UpstreamHostContract):

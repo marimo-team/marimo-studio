@@ -52,6 +52,7 @@ interface Notebook {
   readonly id: string;
   readonly name: string;
   readonly operations: readonly string[];
+  source(name: string): NotebookSource;
   snapshot(): NotebookSnapshot;
   subscribe(listener: (snapshot: NotebookSnapshot) => void): () => void;
   cell(name: string): CellResult | undefined;
@@ -70,6 +71,7 @@ interface Notebook {
 | ---------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `id`, `name`                       | `readonly string`                                                                             | Notebook ID on its host and notebook name                                                                                                                                |
 | `operations`                       | `readonly string[]`                                                                           | Host protocol operations granted to this view (such as `runtime.run`)                                                                                                    |
+| `source(name)`                     | `(name: string) => NotebookSource`                                                            | One notebook of a [page that reads several](#several-notebooks), by its source name                                                                                      |
 | `snapshot()`                       | `() => NotebookSnapshot`                                                                      | Current snapshot of named cells and runtime status. Cells named `_` are omitted                                                                                          |
 | `subscribe(listener)`              | `(listener: (snapshot: NotebookSnapshot) => void) => () => void`                              | Calls `listener` on every state change and returns an unsubscribe function. A listener that throws is reported and the others still run. Returns a no-op after `close()` |
 | `cell(name)`                       | `(name: string) => CellResult \| undefined`                                                   | Latest result for the cell named `name`, or `undefined`                                                                                                                  |
@@ -83,6 +85,7 @@ interface Notebook {
 - `run()` rejects with `forbidden` without `run`, `unknown-cell` for a missing
   cell name, `invalid-request` for an empty `names` array, and `closed` after
   `close()`.
+- `source()` throws `unknown-source` for a name the view does not declare.
 - `value()` rejects with `closed` after `close()` or any host value error code
   listed in [Codes](projections.md#codes), such as `forbidden`,
   `projection-target-not-allowed`, `value-missing`, `value-unavailable`,
@@ -121,6 +124,38 @@ for `value()`.
   each stop the follower, cancel a read no one else waits for, and release its
   hold on the notebook connection.
 
+### Pages that read several notebooks {#several-notebooks}
+
+`connect()` covers every notebook of the page. Put the source name in front of
+a result of a named one, as in its [hosts](projections.md#several-notebooks):
+
+```js
+const notebook = await connect();
+const { value } = await notebook.value("lab:metrics.total");
+notebook.follow("theory:metrics.total", ({ value }) => console.log(value));
+await notebook.run(["lab:summary"]);
+if (notebook.source("lab").connection === "failed") console.warn("No lab results");
+```
+
+```ts
+interface NotebookSource {
+  readonly id: string;
+  readonly name: string;
+  readonly operations: readonly string[];
+  readonly connection: "connecting" | "live" | "reconnecting" | "failed";
+  readonly runtime: "starting" | "ready" | "stopping" | "ended" | null;
+}
+```
+
+`source()` returns what the page knows of one notebook at that moment.
+`snapshot().cells` lists the cells of all of them under the names their hosts
+use, and `snapshot().connection` is the least live of their connections.
+`connect()` resolves with the page's own notebook, or, where every notebook has
+a name, with the first that answers. The others join later: `source()` reports
+one as `"connecting"` until then, `snapshot().cells` gains its cells, and
+`value()` and `run()` wait for it. `connect()` rejects when none answers. On a page where every notebook has a name, `id`, `name`, and
+`operations` throw `source-required`, and `snapshot().runtime` is `null`.
+
 ## `StudioError` {#studioerror}
 
 ```ts
@@ -144,7 +179,7 @@ interface RequestOptions {
 }
 
 interface NotebookSnapshot {
-  readonly connection: "live" | "reconnecting" | "failed";
+  readonly connection: "connecting" | "live" | "reconnecting" | "failed";
   readonly runtime: "starting" | "ready" | "stopping" | "ended" | null;
   readonly cells: readonly CellResult[];
 }

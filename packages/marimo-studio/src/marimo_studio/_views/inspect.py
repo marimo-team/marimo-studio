@@ -287,7 +287,7 @@ def _projection_diagnostic(
     studio: StudioWorkspace,
 ) -> StudioDiagnostic:
     try:
-        path = diagnostic.source.relative_to(studio.notebook.parent).as_posix()
+        path = diagnostic.source.relative_to(studio.path.parent).as_posix()
     except ValueError:
         path = diagnostic.source.name
     return StudioDiagnostic(
@@ -302,7 +302,7 @@ def _projection_diagnostic(
 
 
 async def inspect_notebook_view(
-    notebook: Path,
+    path: Path,
     view: str,
     *,
     expected_catalog_generation: str | None = None,
@@ -313,13 +313,13 @@ async def inspect_notebook_view(
     from marimo_studio._views.sources import admit_source_owner
 
     try:
-        studio = await asyncio.to_thread(load_studio, notebook)
+        studio = await asyncio.to_thread(load_studio, path)
     except ConfigurationError as workspace_error:
 
         def repair_inspection(
             load_error: ConfigurationError = workspace_error,
         ) -> ViewInspection:
-            definition = load_studio_definition(notebook)
+            definition = load_studio_definition(path)
             try:
                 project = load_view_project(
                     definition.view_root / view,
@@ -328,7 +328,7 @@ async def inspect_notebook_view(
                 provider_registry().validate_project(project)
             except MarimoStudioError as error:
                 admit_source_owner(
-                    notebook,
+                    path,
                     view,
                     expected_catalog_generation=expected_catalog_generation,
                     expected_generation=expected_generation,

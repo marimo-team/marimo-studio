@@ -3,7 +3,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from pathlib import Path, PurePosixPath
 
 import anyio
 
@@ -28,14 +29,17 @@ class PublishedViews:
     def __init__(
         self, studio: StudioWorkspace, leases: Mapping[str, ArtifactLease]
     ) -> None:
-        self._studio = studio
+        self.studio = studio
         self._leases = dict(leases)
         self.feed = Feed()
-        self.notebook = studio.notebook
 
     def served(self, name: str) -> Served | None:
         lease = self._leases.get(name)
         return None if lease is None else Published(lease.artifact)
+
+    def tools(self, source: str | None) -> Path | None:
+        found = self.studio.sources.get(source)
+        return None if found is None else found.notebook
 
     async def lease(self, name: str) -> ArtifactLease | None:
         lease = self._leases.get(name)
@@ -47,10 +51,29 @@ class PublishedViews:
         lease = self._leases.get(name)
         if lease is None:
             return None
-        return view_record(self._studio, name, lease.artifact.artifact_revision)
+        return view_record(self.studio, name, lease.artifact.artifact_revision)
 
 
-def grant_for(artifact: ViewArtifact) -> Grant:
-    """What a page showing `artifact` may do: the operations of its manifest's
-    capability words, and the values its `view.toml` and hosts declare."""
-    return Grant.for_view(artifact.capabilities, artifact.values)
+def grant_for(artifact: ViewArtifact, source: str | None = None) -> Grant:
+    """What the view may do with one notebook it reads."""
+    return Grant.for_view(
+        artifact.sources[source].capabilities, artifact.source_values(source)
+    )
+
+
+def source_root(source: str | None) -> PurePosixPath:
+    """Where a view keeps what belongs to `source`, below its own root."""
+    return PurePosixPath() if source is None else PurePosixPath("sources", source)
+
+
+def page_sources(
+    artifact: ViewArtifact, reach: Callable[[str | None], Mapping[str, str]]
+) -> dict[str | None, dict[str, object]]:
+    """The notebooks the page of `artifact` reads. `reach` gives the `snapshot`
+    or `browser` entry of one, or nothing when it runs behind the gateway."""
+    sources: dict[str | None, dict[str, object]] = {}
+    for name, declared in artifact.sources.items():
+        sources[name] = dict(reach(name))
+        if variables := declared.values.variables:
+            sources[name]["values"] = dict(sorted(variables.items()))
+    return sources

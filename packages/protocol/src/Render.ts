@@ -243,3 +243,28 @@ export type RenderFile = typeof RenderFile.Type;
 export type RenderRegion = typeof RenderRegion.Type;
 export type RenderRead = typeof RenderRead.Type;
 export type RenderBundle = typeof RenderBundle.Type;
+
+/**
+ * The renders made with a page's recordings, `index.json` in
+ * `_studio/renders/` below its root. `sources` names the notebooks a render
+ * reads, with null for the one its view sits beside. An entry's `states` name
+ * one recorded state of each, in the same order, and `record` the position of
+ * their record in `records`.
+ */
+export const RecordedRenders = Schema.Struct({
+  schema: Schema.Literal(1),
+  renders: Schema.Array(
+    Schema.Struct({
+      source: RenderSource,
+      sources: Schema.Array(Schema.NullOr(Schema.String)),
+      entries: Schema.Array(
+        Schema.Struct({ states: Schema.Array(Schema.String), record: Integer }),
+      ),
+    }),
+  ),
+  records: Schema.Array(Render),
+});
+export type RecordedRenders = typeof RecordedRenders.Type;
+
+/** The index's path below the page's root. */
+export const RECORDED_RENDERS = "_studio/renders/index.json";

@@ -12,12 +12,14 @@ import pytest
 from marimo_export.host import HostClient
 
 from marimo_studio import _attach
+from marimo_studio._composition import Assembly
 from marimo_studio._gateway.app import Gateway, ViewSite
 from marimo_studio._gateway.protocol.grants import serves
+from marimo_studio._gateway.record import HostRecordFile
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.values import Values
 
-from ..upstream.support import FakeHost
+from ..upstream.support import Credentials, FakeHost
 
 
 def page_headers(link: str) -> dict[str, str]:
@@ -48,10 +50,17 @@ async def composed_gateway(
     port: int,
     site: ViewSite | None = None,
     lens: bool = False,
+    name: str = "marimo",
 ) -> AsyncGenerator[Gateway]:
     # Keep the fake's protocol responses while binding the production adapters.
-    async with HostClient("http://127.0.0.1:9/api/marimo/v1", token) as client:
+    async with HostClient(
+        "http://127.0.0.1:9/api/marimo/v1",
+        token,
+        name=name,
+        access_token="editor" if upstream.credentials is Credentials.EDITOR else None,
+    ) as client:
         monkeypatch.setattr(_attach, "_client", lambda _upstream: client)
+        monkeypatch.setattr(_attach, "ClientFiles", lambda _client: upstream.files())
         async with _attach.attach_host(upstream, None, lens=lens) as attachment:
             gateway = Gateway(
                 upstream,
@@ -66,3 +75,9 @@ async def composed_gateway(
                 yield gateway
             finally:
                 await gateway.aclose()
+
+
+def published(assembly: Assembly) -> HostRecordFile:
+    """The discovery record of the host API `assembly` serves."""
+    assert assembly.record is not None
+    return assembly.record

@@ -13,7 +13,7 @@ from marimo_studio._views.records import Starter, ViewDocument
 from marimo_studio._workspace.config import discover_studio_definition
 from marimo_studio._workspace.generation import unconfigured_catalog_generation
 from marimo_studio._workspace.locations import default_view_root
-from marimo_studio._workspace.models import StudioWorkspace
+from marimo_studio._workspace.models import StudioDefinition, StudioWorkspace
 from marimo_studio.errors import ConfigurationError, MarimoStudioError
 from marimo_studio.view_providers import (
     ProjectDiagnostic,
@@ -33,42 +33,50 @@ def page_url(name: str) -> str:
 
 
 def workspace_of(
-    notebook: Path, studio: StudioWorkspace | None, editor: str | None
+    path: Path, studio: StudioWorkspace | None, editor: str | None
 ) -> workspace.Workspace:
-    """The workspace of `notebook`, configured as `studio` says or not at all,
-    whose marimo editor `editor` opens."""
+    """The workspace `path` names, configured as `studio` says or without
+    views, whose marimo editor `editor` opens."""
     if studio is not None:
-        return workspace.Workspace(
-            notebook=str(notebook),
-            editor=editor,
-            etag=workspace.Etag(str(studio.catalog_generation)),
-            default_view=workspace.ViewName(str(studio.default_view)),
-            view_root=_relative(notebook, studio.view_root),
+        return _workspace_record(
+            path, studio, studio.catalog_generation, editor, studio.default_view
         )
     try:
-        definition = discover_studio_definition(notebook)
+        definition = discover_studio_definition(path)
     except ConfigurationError:
         definition = None
-    if definition is None:
-        return workspace.Workspace(
-            notebook=str(notebook),
-            editor=editor,
-            etag=workspace.Etag(unconfigured_catalog_generation(notebook)),
-            default_view=None,
-            view_root=_relative(notebook, default_view_root(notebook)),
-        )
+    if definition is not None:
+        return _workspace_record(path, definition, definition.config_generation, editor)
     return workspace.Workspace(
-        notebook=str(notebook),
+        notebook=str(path),
         editor=editor,
-        etag=workspace.Etag(definition.config_generation),
+        etag=workspace.Etag(unconfigured_catalog_generation(path)),
         default_view=None,
-        view_root=_relative(notebook, definition.view_root),
+        view_root=_relative(path, default_view_root(path)),
     )
 
 
-def _relative(notebook: Path, root: Path) -> str:
+def _workspace_record(
+    path: Path,
+    definition: StudioDefinition,
+    etag: str,
+    editor: str | None,
+    default_view: str | None = None,
+) -> workspace.Workspace:
+    return workspace.Workspace(
+        notebook=str(path),
+        editor=editor,
+        etag=workspace.Etag(str(etag)),
+        default_view=None
+        if default_view is None
+        else workspace.ViewName(str(default_view)),
+        view_root=_relative(path, definition.view_root),
+    )
+
+
+def _relative(path: Path, root: Path) -> str:
     try:
-        return Path(os.path.relpath(root, notebook.parent)).as_posix()
+        return Path(os.path.relpath(root, path.parent)).as_posix()
     except ValueError:
         # Windows paths on different drives have no relative form.
         return root.as_posix()

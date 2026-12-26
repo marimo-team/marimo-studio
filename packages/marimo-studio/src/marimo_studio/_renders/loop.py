@@ -31,7 +31,7 @@ import anyio
 
 from marimo_studio._protocol import workspace
 from marimo_studio._renders.capture import Inputs, Unsettled
-from marimo_studio._renders.results import Results
+from marimo_studio._renders.results import Group
 from marimo_studio._views.records import DiagnosticsError
 from marimo_studio._workspace_api.records import diagnostic_record
 from marimo_studio.view_providers import ProjectDiagnostic
@@ -43,13 +43,12 @@ render fails."""
 _NOTHING = object()
 
 
-def unavailable(source: str) -> ProjectDiagnostic:
-    """The diagnostic of a render whose notebook has no runtime."""
+def unavailable(source: str, problem: str) -> ProjectDiagnostic:
+    """The diagnostic of a render with a notebook it cannot read."""
     return ProjectDiagnostic(
         "render-results-unavailable",
         "error",
-        f"The notebook's runtime ended, so Studio has no results to render "
-        f"{source} with.",
+        f"Studio has no results to render {source} with. {problem}",
         "Start the notebook again, for example with marimo-studio open.",
     )
 
@@ -65,7 +64,7 @@ class RenderLoop:
     def __init__(
         self,
         source: str,
-        results: Results,
+        results: Group,
         signature: Callable[[], Hashable],
         capture: Callable[[], Awaitable[Inputs]],
         render: Render,
@@ -74,7 +73,7 @@ class RenderLoop:
         bundle: workspace.RenderBundle | None = None,
     ) -> None:
         self._source = source
-        self._results = results
+        self.results = results
         self._signature = signature
         self._capture = capture
         self._render = render
@@ -85,32 +84,18 @@ class RenderLoop:
             bundle=bundle,
         )
         self._rendered: object = _NOTHING
-        self._waiting = False
-        self._changed = anyio.Event()
-
-    async def idle(self) -> None:
-        """Return once the loop waits for the results to change, having
-        rendered them as they now are: `record` is then the render of the
-        current results."""
-        while not (self._waiting and self._signature() == self._rendered):
-            await self._changed.wait()
-
-    def _wait(self, waiting: bool) -> None:
-        self._waiting = waiting
-        changed, self._changed = self._changed, anyio.Event()
-        changed.set()
 
     async def run(self) -> None:
         replacing = False
         while True:
             rendered = self._rendered
             signature = await self._settle(rendered)
-            epoch = self._results.epoch
+            epoch = self.results.epoch
             try:
                 inputs = await self._capture()
             except Unsettled:
-                if self._results.epoch == epoch:
-                    await self._moved(epoch)
+                if self.results.epoch == epoch:
+                    await self.moved(epoch)
                 continue
             except DiagnosticsError as error:
                 self._fail(error.diagnostics)
@@ -129,33 +114,30 @@ class RenderLoop:
             else:
                 self._fail(outcome)
 
-    async def _moved(self, epoch: int) -> None:
-        """Wait for the notebook to change after a capture that found it
+    async def moved(self, epoch: tuple[int, ...]) -> None:
+        """Wait for a notebook to change after a capture that found it
         unsettled without a run in between, such as a value that kept
         changing."""
-        await self._results.until(lambda: self._results.epoch != epoch)
+        await self.results.until(lambda: self.results.epoch != epoch)
 
     async def _settle(self, rendered: object) -> Hashable:
-        """Wait until the results differ from `rendered` and the notebook has
+        """Wait until the results differ from `rendered` and the notebooks have
         settled, and return what the results then are."""
-        results = self._results
+        results = self.results
         while True:
-            self._wait(True)
-            try:
+            await results.until(
+                lambda: results.problem is not None or self._signature() != rendered
+            )
+            if results.problem is None:
+                if not isinstance(self.record.state, workspace.RenderRendering):
+                    self._show(workspace.RenderRendering(), self.record.bundle)
                 await results.until(
-                    lambda: results.ended or self._signature() != rendered
+                    lambda: results.settled or results.problem is not None
                 )
-            finally:
-                self._wait(False)
-            if results.ended:
-                self._fail((unavailable(self._source),))
-                await results.until(lambda: not results.ended)
-                continue
-            if not isinstance(self.record.state, workspace.RenderRendering):
-                self._show(workspace.RenderRendering(), self.record.bundle)
-            await results.until(lambda: results.settled or results.ended)
-            if not results.ended:
+            if results.problem is None:
                 return self._signature()
+            self._fail((unavailable(self._source, results.problem),))
+            await results.until(lambda: results.problem is None)
 
     async def _render_once(
         self, inputs: Inputs, signature: Hashable, *, cancellable: bool
@@ -174,7 +156,7 @@ class RenderLoop:
                 tasks.cancel_scope.cancel()
 
             async def watch() -> None:
-                await self._results.until(lambda: self._signature() != signature)
+                await self.results.until(lambda: self._signature() != signature)
                 tasks.cancel_scope.cancel()
 
             tasks.start_soon(render)

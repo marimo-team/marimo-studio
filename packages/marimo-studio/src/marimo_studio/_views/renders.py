@@ -35,7 +35,7 @@ from marimo_studio.view_providers import (
     RenderResult,
     Representation,
 )
-from marimo_studio.view_providers._artifact_sites import ArtifactSite
+from marimo_studio.view_providers._artifact_sites import ArtifactSite, literal_targets
 from marimo_studio.view_providers._targets import MAX_RENDER_FILES
 
 # A render may encode a video, so it runs longer than one compile.
@@ -189,7 +189,7 @@ def read_accept(
         target: site.accept
         for site in sites
         if site.kind == kind
-        for target in site.targets or ()
+        for target in literal_targets(site)
     }
 
 

@@ -857,7 +857,7 @@ def _authorization_inputs_match(
 
 
 def read_document(
-    notebook: Path,
+    workspace: Path,
     view: str,
     path: str | PurePosixPath,
     *,
@@ -870,13 +870,13 @@ def read_document(
     if PurePosixPath(name) == VIEW_MANIFEST_PATH:
         if expected_catalog_generation is not None or expected_generation is not None:
             admit_source_owner(
-                notebook,
+                workspace,
                 view,
                 expected_catalog_generation=expected_catalog_generation,
                 expected_generation=expected_generation,
             )
-        return read_view_manifest(load_studio_definition(notebook), view)
-    studio = load_studio(notebook)
+        return read_view_manifest(load_studio_definition(workspace), view)
+    studio = load_studio(workspace)
     require_view_generations(
         studio,
         view,
@@ -887,7 +887,7 @@ def read_document(
 
 
 def read_document_with_owner(
-    notebook: Path,
+    workspace: Path,
     view: str,
     path: str | PurePosixPath,
 ) -> OwnedViewDocument:
@@ -896,14 +896,14 @@ def read_document_with_owner(
     name = str(path)
     if PurePosixPath(name) == VIEW_MANIFEST_PATH:
         return read_view_manifest_with_owner(
-            load_studio_definition(notebook),
+            load_studio_definition(workspace),
             view,
         )
-    return read_source_with_owner(load_studio(notebook), view, name)
+    return read_source_with_owner(load_studio(workspace), view, name)
 
 
 def write_document(
-    notebook: Path,
+    workspace: Path,
     view: str,
     path: str | PurePosixPath,
     content: str,
@@ -917,14 +917,14 @@ def write_document(
     name = str(path)
     if expected_catalog_generation is not None or expected_generation is not None:
         admit_source_owner(
-            notebook,
+            workspace,
             view,
             expected_catalog_generation=expected_catalog_generation,
             expected_generation=expected_generation,
         )
     if PurePosixPath(name) == VIEW_MANIFEST_PATH:
         return write_view_manifest(
-            load_studio_definition(notebook),
+            load_studio_definition(workspace),
             view,
             content,
             expected_revision,
@@ -932,7 +932,7 @@ def write_document(
             expected_generation=expected_generation,
         )
     return write_source(
-        load_studio(notebook),
+        load_studio(workspace),
         view,
         name,
         content,

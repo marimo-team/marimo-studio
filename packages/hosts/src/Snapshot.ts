@@ -32,9 +32,7 @@ import type { HttpClientRequest } from "effect/http";
  * value whose variable the notebook does not bind. The recording's `VALUES`
  * extension names the declared values. Any other name answers `forbidden`,
  * as the gateway answers a value the view does not declare. The media route answers the handles
- * those reads name, one for each recorded read of each loaded state. A
- * state's renders show their files from the recording, as object URLs their
- * records name. The files a
+ * those reads name, one for each recorded read of each loaded state. The files a
  * state's outputs reference, such as `./@file/1024-chart.png`, sit at their
  * paths beside the entry document, where marimo's renderer trusts them. A
  * recording that cannot be read answers `not-found` with the reason, so a
@@ -46,7 +44,7 @@ import type { HttpClientRequest } from "effect/http";
  * when an input is a control. A `set_values`
  * request for the shown state's controls answers `202` with the runtime,
  * and the page switches to the state whose inputs match every value sent so
- * far: the host reads the state, its files, and its renders, then `swap`
+ * far: the host reads the state, then `swap`
  * commits it, and every notebook stream sends `reset` and the new state's
  * snapshot. Values that match no state keep the page on the state it shows
  * and mark it `missing`. Every other mutation answers
@@ -58,7 +56,6 @@ import * as Client from "@marimo-studio/protocol/Client";
 import { parseAccept } from "@marimo-studio/protocol/experimental/ValueNames";
 import * as ValueProblems from "@marimo-studio/protocol/experimental/Values";
 import * as Operations from "@marimo-studio/protocol/Operations";
-import * as RenderRecords from "@marimo-studio/protocol/Render";
 import * as Problems from "@marimo-team/host-protocol/Problems";
 import * as S from "@marimo-team/host-protocol/Schemas";
 import { openRecording, RecordingError, valueKey } from "@marimo-team/marimo-export";
@@ -67,15 +64,13 @@ import { HttpClient, HttpServerResponse } from "effect/http";
 
 import * as Edge from "./internal/edge.ts";
 import { match } from "./internal/routes.ts";
+import { valueQuery } from "./internal/value-query.ts";
 import { widgetSender } from "./internal/widget-sends.ts";
 
 /** A failure to read the recording or a file it names. */
 export class SnapshotError extends Schema.TaggedError<SnapshotError>()("SnapshotError", {
   message: Schema.String,
 }) {}
-
-/** The recording extension that holds the records of a view's renders. */
-export const RENDERS = "org.marimo.studio.renders";
 
 /**
  * The recording extension that names the values the view declares:
@@ -88,6 +83,7 @@ export interface Read {
   readonly name: string;
   /** The media types the page accepts, in order, or undefined for the recorded answer. */
   readonly accept: ReadonlyArray<string> | undefined;
+  readonly revision?: typeof S.Revision.Encoded | undefined;
 }
 
 /** One stream event, as the host sends it. */
@@ -126,8 +122,6 @@ export interface State {
   readonly notebook: ReadonlyArray<Event>;
   /** The recorded widget state, or null. */
   readonly widgets: WidgetState | null;
-  /** The record of each render the view declares. */
-  readonly renders: ReadonlyArray<RenderRecords.Render>;
   /** Each control's object id, by the input name that selects states. */
   readonly controls: ReadonlyMap<string, string>;
   /** The recorded state, which answers its reads. */
@@ -307,8 +301,11 @@ const runtimeOf = (events: ReadonlyArray<Event>): Runtime | null => {
 };
 
 const widgetSends = (source: Source) =>
-  widgetSender((payload) =>
+  widgetSender((payload, _key, runtimeId) =>
     Effect.gen(function* () {
+      if (runtimeId !== undefined && (yield* source.widgets)?.runtime_id !== runtimeId) {
+        return yield* Problems.ConflictProblem.make({ detail: "The notebook runtime changed." });
+      }
       const runtime = payload.kind === "set_values" ? yield* source.send(payload.values) : null;
       if (runtime === null) {
         return yield* Problems.UnsupportedOperationProblem.make({
@@ -320,8 +317,8 @@ const widgetSends = (source: Source) =>
   );
 
 /** The Studio API answered from `source`. */
-export const make = (source: Source): HttpClient.HttpClient => {
-  const send = widgetSends(source);
+export const make = Effect.fnUntraced(function* (source: Source) {
+  const send = yield* widgetSends(source);
   const answer = Effect.fnUntraced(function* (
     request: HttpClientRequest.HttpClientRequest,
     url: URL,
@@ -333,7 +330,7 @@ export const make = (source: Source): HttpClient.HttpClient => {
         matched?.route.operation === Operations.WidgetSend &&
         matched.params.get("notebook_id") === notebookOf(yield* source.catalog)
       ) {
-        return yield* send(request);
+        return yield* send(request, url);
       }
       return yield* Problems.UnsupportedOperationProblem.make({
         detail: "An exported view shows its recorded results and changes nothing.",
@@ -372,13 +369,15 @@ export const make = (source: Source): HttpClient.HttpClient => {
         return Edge.json(request, state);
       }
       case Operations.ValueRead: {
-        const accept = parseAccept(url.searchParams.get("accept") ?? "");
+        const query = yield* valueQuery(url.searchParams);
+        const accept = parseAccept(query.accept ?? "");
         if ("invalid" in accept) {
           return yield* Problems.InvalidRequestProblem.make({ detail: accept.invalid });
         }
         const found = yield* source.read({
           name: params.get("name") ?? "",
           accept: accept.types.length === 0 ? undefined : accept.types,
+          revision: query.revision,
         });
         if (found.kind === "problem") {
           return yield* Edge.Relayed.make({ status: found.problem.status, body: found.problem });
@@ -396,7 +395,7 @@ export const make = (source: Source): HttpClient.HttpClient => {
       ),
     ),
   );
-};
+});
 
 const failure = (cause: unknown) =>
   Schema.is(SnapshotError)(cause) ? cause : SnapshotError.make({ message: String(cause) });
@@ -504,6 +503,13 @@ const readOptions = (
   return signal === undefined ? { accept } : { accept, signal };
 };
 
+const revisionConflict = (): Answer => ({
+  kind: "problem",
+  problem: answered(
+    Problems.ConflictProblem.make({ detail: "The value is no longer at the requested revision." }),
+  ),
+});
+
 /**
  * Answer `read` from `state`: the recorded read's revision and the handle of
  * its bytes, the recorded problem, or `not-acceptable` with the type the
@@ -517,11 +523,13 @@ const answerFrom = async (
   read: Read,
   bytes: Map<string, Promise<MediaValue>>,
   signal: AbortSignal | undefined,
+  isCurrent: () => boolean,
 ): Promise<Answer> => {
   const { recorded, handles } = state;
   const info = recorded.readMeta(read.name);
+  const metadata = info ?? recorded.readProblem(read.name);
   const handle = handles.get(read.name);
-  if (info === undefined && recorded.readProblem(read.name) === undefined) {
+  if (metadata === undefined) {
     const problem = declared.has(read.name)
       ? Problems.NotFoundProblem.make({
           detail: `No variable binds the value ${read.name} in this recorded state.`,
@@ -531,10 +539,22 @@ const answerFrom = async (
         });
     return { kind: "problem", problem: answered(problem) };
   }
+  const { revision } = read;
+  if (
+    revision !== undefined &&
+    (revision.execution_id !== metadata.revision.executionId ||
+      revision.update !== metadata.revision.update)
+  ) {
+    return revisionConflict();
+  }
   let media: MediaValue;
   try {
     media = await recorded.read(read.name, readOptions(read.accept, signal));
   } catch (cause) {
+    signal?.throwIfAborted();
+    if (!isCurrent()) {
+      return revisionConflict();
+    }
     if (cause instanceof RecordingError && cause.problem !== undefined) {
       if (cause.code === "read-problem") {
         return { kind: "problem", problem: cause.problem };
@@ -556,6 +576,10 @@ const answerFrom = async (
       }
     }
     throw cause;
+  }
+  signal?.throwIfAborted();
+  if (!isCurrent()) {
+    return revisionConflict();
   }
   if (info === undefined || handle === undefined) {
     throw SnapshotError.make({ message: `The read ${read.name} has no recorded media.` });
@@ -618,10 +642,6 @@ const decodeValues = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schem
 
 const decodeNames = Schema.decodeUnknownSync(Schema.Struct({ names: Schema.Array(Schema.String) }));
 
-const decodeRenders = Schema.decodeUnknownSync(
-  Schema.Struct({ renders: Schema.Array(RenderRecords.Render) }),
-);
-
 const UNBOUNDED = {
   manifestBytes: Number.MAX_SAFE_INTEGER,
   memberBytes: Number.MAX_SAFE_INTEGER,
@@ -659,8 +679,6 @@ export const open = async (options: Options): Promise<Recorded> => {
       message: `The recording at ${options.recording.href} could not be read: ${String(cause)}`,
     });
   }
-  const objectUrl = (media: MediaValue) =>
-    URL.createObjectURL(new Blob([new Uint8Array(media.bytes)], { type: media.mimetype }));
   // Each loaded state's reads get handles in load order, so a handle names
   // one read of one state.
   const media = new Map<string, { readonly state: RecordedState; readonly name: string }>();
@@ -673,35 +691,8 @@ export const open = async (options: Options): Promise<Recorded> => {
     ...(widgets === null ? [] : [Operations.WidgetRead]),
     ...(widgets !== null && hasControls ? [Operations.WidgetSend] : []),
   ];
-  const shown = async (recorded: RecordedState): Promise<State> => {
+  const shown = (recorded: RecordedState): State => {
     const load = loads++;
-    const extension = recorded.extension(RENDERS);
-    const mediaUrls = new Map(
-      extension === undefined
-        ? []
-        : await Promise.all(
-            extension.mediaNames.map(
-              async (name) => [name, objectUrl(await extension.media(name))] as const,
-            ),
-          ),
-    );
-    const renders =
-      extension === undefined
-        ? []
-        : decodeRenders(extension.data).renders.map((render) =>
-            render.bundle === null
-              ? render
-              : {
-                  ...render,
-                  bundle: {
-                    ...render.bundle,
-                    files: render.bundle.files.map((file) => ({
-                      ...file,
-                      url: mediaUrls.get(file.url) ?? file.url,
-                    })),
-                  },
-                },
-          );
     const handles = new Map(
       recorded.readNames.map((name, index) => {
         const handle = `${load}-${index}`;
@@ -721,7 +712,6 @@ export const open = async (options: Options): Promise<Recorded> => {
     return {
       notebook: snapshot.events.map(listing(operationsFor(widgets))),
       widgets,
-      renders,
       recorded,
       handles,
       controls: new Map(
@@ -757,11 +747,13 @@ export const open = async (options: Options): Promise<Recorded> => {
   // page shows, and the switch it waits on. A switch commits only while it
   // is still the phase, so a later choice supersedes it.
   let phase: Phase = { _tag: "Showing", shown: { id: first, state: initial, missing: false } };
+  let generation = 0;
   const controls = new Set(initial.controls.values());
   let requested = decodeValues(defaultEntry?.inputs ?? {});
   const listeners = new Set<(shown: Shown) => void>();
   const show = (next: Shown) => {
     if (next.state !== phase.shown.state) {
+      generation += 1;
       controls.clear();
       for (const id of next.state.controls.values()) {
         controls.add(id);
@@ -829,10 +821,17 @@ export const open = async (options: Options): Promise<Recorded> => {
         }
       }
     },
-    // A read answers wholly from the state shown when it arrives. A switch
-    // can commit while it awaits the bytes, and the page then drops the
-    // answer by its revision.
-    read: (read, signal) => answerFrom(phase.shown.state, declared, read, bytes, signal),
+    read: (read, signal) => {
+      const started = generation;
+      return answerFrom(
+        phase.shown.state,
+        declared,
+        read,
+        bytes,
+        signal,
+        () => read.revision === undefined || generation === started,
+      );
+    },
     media: async (mediaId) => {
       const handle = media.get(mediaId);
       if (handle === undefined) {
@@ -852,4 +851,4 @@ export const open = async (options: Options): Promise<Recorded> => {
 
 /** The Studio API of an exported view, answered from the recording `recorded` loads. */
 export const layer = (recorded: Promise<Recorded>): Layer.Layer<HttpClient.HttpClient> =>
-  Layer.succeed(HttpClient.HttpClient, make(fromRecorded(recorded)));
+  Layer.effect(HttpClient.HttpClient, make(fromRecorded(recorded)));

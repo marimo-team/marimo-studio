@@ -9,6 +9,7 @@ import {
   targetsFromResult,
 } from "../_deno/analyzers/static-values.ts";
 import {
+  isWildcard,
   projectionAcceptDynamic,
   projectionAttributeDuplicate,
   projectionAttributeMissing,
@@ -37,7 +38,7 @@ type Diagnostic = {
 type Site = {
   readonly path: string;
   readonly kind: ProjectionKind;
-  readonly targets: readonly string[] | null;
+  readonly targets: readonly string[] | string;
   readonly line: number;
   readonly column: number;
   readonly offset: number;
@@ -205,6 +206,7 @@ const reportTarget = (
   attributeName: string,
 ): void => {
   const point = sourcePoint(source, opening);
+  const properties = opening.attributes.properties;
   const accept = acceptOf(opening);
   if (accept === null) {
     diagnostics.push({
@@ -217,12 +219,10 @@ const reportTarget = (
     return;
   }
   const wildcardAttributes = attributes(opening, "data-marimo-allow");
-  const allowsWildcard = wildcardAttributes.length === 1 &&
-    literal(wildcardAttributes[0]) === "*";
-  if (
-    wildcardAttributes.length > 1 ||
-    (wildcardAttributes.length === 1 && !allowsWildcard)
-  ) {
+  const wildcard = wildcardAttributes.length === 1
+    ? literal(wildcardAttributes[0])
+    : null;
+  if (wildcardAttributes.length > 0 && !isWildcard(wildcard)) {
     const diagnostic = projectionWildcardInvalid();
     diagnostics.push({
       code: "projection-wildcard-invalid",
@@ -246,10 +246,9 @@ const reportTarget = (
     return;
   }
   const targetAttribute = matches[0];
-  const properties = opening.attributes.properties;
   const spreadCanProvideTarget = properties.some(ts.isJsxSpreadAttribute);
   if (targetAttribute === undefined && spreadCanProvideTarget) {
-    if (!allowsWildcard) {
+    if (!isWildcard(wildcard)) {
       const diagnostic = projectionTargetUnbounded(kind);
       diagnostics.push({
         code: "projection-target-unbounded",
@@ -263,7 +262,7 @@ const reportTarget = (
     sites.push({
       path,
       kind,
-      targets: null,
+      targets: wildcard,
       ...point,
       offset: openingOffset(source, opening),
       ...(accept === undefined ? {} : { accept }),
@@ -299,7 +298,7 @@ const reportTarget = (
     });
     return;
   }
-  let targets: readonly string[] | null;
+  let targets: readonly string[] | string;
   if (literalTarget !== null) {
     targets = [literalTarget];
   } else if (
@@ -328,7 +327,7 @@ const reportTarget = (
       return;
     }
     if ("status" in result) {
-      if (!allowsWildcard) {
+      if (!isWildcard(wildcard)) {
         const diagnostic = projectionTargetUnbounded(kind);
         diagnostics.push({
           code: "projection-target-unbounded",
@@ -339,12 +338,12 @@ const reportTarget = (
         });
         return;
       }
-      targets = null;
+      targets = wildcard;
     } else {
       targets = result;
     }
   } else {
-    if (!allowsWildcard) {
+    if (!isWildcard(wildcard)) {
       const diagnostic = projectionTargetUnbounded(kind);
       diagnostics.push({
         code: "projection-target-unbounded",
@@ -355,7 +354,7 @@ const reportTarget = (
       });
       return;
     }
-    targets = null;
+    targets = wildcard;
   }
   sites.push({
     path,

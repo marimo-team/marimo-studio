@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 
+from marimo_studio._host.references import WILDCARD, bind
 from marimo_studio._host.values import DATA_ACCEPT, DISPLAY_ACCEPT
 from marimo_studio.view_providers._records import (
     ProjectInspection,
@@ -32,13 +33,14 @@ class ArtifactSite:
     terms: an output in the first of ``accept`` the value supports, drawn at
     ``size`` when the build measured one, and a value as ``JSON_ACCEPT``, with
     tables as rows. A page output site with ``accept`` reads an image, and
-    without it marimo's native output.
+    without it marimo's native output. ``targets`` holds references, or, for a
+    host that selects its target at runtime, the wildcard that bounds it.
     """
 
     id: str
     kind: ProjectionKind
     source: SourceLocation
-    targets: tuple[str, ...] | None
+    targets: tuple[str, ...] | str
     accept: tuple[str, ...] = ()
     size: Size | None = None
     render: PurePosixPath | None = None
@@ -48,7 +50,9 @@ class ArtifactSite:
             "id": self.id,
             "kind": self.kind,
             "source": self.source.to_dict(),
-            "targets": (list(self.targets) if self.targets is not None else None),
+            "targets": (
+                self.targets if isinstance(self.targets, str) else list(self.targets)
+            ),
             "accept": list(self.accept),
             "size": (
                 {"width": self.size.width, "height": self.size.height}
@@ -70,7 +74,7 @@ def artifact_sites(
     """Assign stable IDs to sites in the order the provider reported them.
 
     The identity omits the source position, so a host keeps its ID when it
-    moves inside its file. Hosts sharing a path, kind, and single target are
+    moves inside its file. Hosts sharing a path, kind, and target set are
     numbered by their position in that file.
     """
     ordered = sorted(
@@ -80,25 +84,33 @@ def artifact_sites(
             sites[index].offset,
         ),
     )
-    occurrences: dict[tuple[PurePosixPath, ProjectionKind, str | None], int] = {}
+    occurrences: dict[
+        tuple[PurePosixPath, ProjectionKind, tuple[str, ...] | str], int
+    ] = {}
     identities: dict[int, str] = {}
     for index in ordered:
         site = sites[index]
-        target = (
-            site.targets[0] if site.targets != "*" and len(site.targets) == 1 else None
+        targets = (
+            site.targets
+            if isinstance(site.targets, str)
+            else tuple(sorted(site.targets))
         )
-        key = (site.source.path, site.kind, target)
+        key = (site.source.path, site.kind, targets)
         occurrence = occurrences.get(key, 0)
         occurrences[key] = occurrence + 1
         identities[index] = _site_id(
-            site.source.path.as_posix(), site.kind, target, occurrence
+            "host",
+            site.source.path.as_posix(),
+            site.kind,
+            targets,
+            occurrence,
         )
     return tuple(
         ArtifactSite(
             id=identities[index],
             kind=site.kind,
             source=site.source,
-            targets=None if site.targets == "*" else site.targets,
+            targets=site.targets,
             accept=site.accept,
         )
         for index, site in enumerate(sites)
@@ -118,32 +130,32 @@ def render_sites(
     sites: dict[tuple[PurePosixPath, ProjectionKind, str], ArtifactSite] = {}
 
     def add(
-        render: PurePosixPath,
+        render: Render,
         kind: ProjectionKind,
         target: str,
         source: SourceLocation,
         accept: tuple[str, ...],
         size: Size | None = None,
     ) -> None:
-        if (render, kind, target) not in sites:
-            sites[render, kind, target] = ArtifactSite(
-                id=_site_id("read", render.as_posix(), kind, target),
+        name = render.source
+        if (name, kind, target) not in sites:
+            sites[name, kind, target] = ArtifactSite(
+                id=_site_id("read", name.as_posix(), kind, target),
                 kind=kind,
                 source=source,
                 targets=(target,),
                 accept=accept,
                 size=size,
-                render=render,
+                render=name,
             )
 
     for render in renders:
-        name = render.source
-        sizes = (output_sizes or {}).get(name, {})
+        sizes = (output_sizes or {}).get(render.source, {})
         for value in render.values:
-            add(name, "value", value.target, value.source, JSON_ACCEPT)
+            add(render, "value", value.target, value.source, JSON_ACCEPT)
         for output in render.outputs:
             add(
-                name,
+                render,
                 "output",
                 output.target,
                 output.source,
@@ -151,8 +163,39 @@ def render_sites(
                 sizes.get(output.target),
             )
         for cell in render.cells:
-            add(name, "cell", cell.target, cell.source, cell.accept)
+            add(render, "cell", cell.target, cell.source, cell.accept)
     return tuple(sites.values())
+
+
+def literal_targets(site: ArtifactSite) -> tuple[str, ...]:
+    """The targets the page names, or none when it selects them at runtime."""
+    return () if isinstance(site.targets, str) else site.targets
+
+
+def source_sites(
+    sites: Iterable[ArtifactSite],
+    source: str | None,
+    sources: Collection[str | None],
+) -> tuple[ArtifactSite, ...]:
+    """The sites that read ``source``, with its targets named as it names them.
+
+    ``sources`` holds every source of the view, or ``None`` alone for a view
+    over its own notebook. Code that works on one notebook takes these sites,
+    so it handles local targets and never sees another notebook's.
+    """
+    narrowed: list[ArtifactSite] = []
+    for site in sites:
+        if isinstance(site.targets, str):
+            if bind(site.targets, sources).source == source:
+                narrowed.append(replace(site, targets=WILDCARD))
+            continue
+        bound = (bind(target, sources) for target in site.targets)
+        targets = tuple(
+            dict.fromkeys(item.target for item in bound if item.source == source)
+        )
+        if targets:
+            narrowed.append(replace(site, targets=targets))
+    return tuple(narrowed)
 
 
 def page_sites(sites: Iterable[ArtifactSite]) -> tuple[ArtifactSite, ...]:
@@ -188,7 +231,7 @@ def output_accept(sites: Iterable[ArtifactSite]) -> dict[str, tuple[str, ...]]:
     accept: dict[str, tuple[str, ...]] = {}
     for site in page_sites(sites):
         if site.kind == "output":
-            for target in site.targets or ():
+            for target in literal_targets(site):
                 accept.setdefault(target, site.accept)
     return accept
 

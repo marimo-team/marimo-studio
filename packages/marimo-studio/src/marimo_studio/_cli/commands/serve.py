@@ -10,12 +10,16 @@ import anyio
 import click
 
 from marimo_studio._cli.diagnostics import json_option
-from marimo_studio._cli.options import MarimoCommand, marimo_option
+from marimo_studio._cli.options import (
+    MarimoCommand,
+    attach_option,
+    marimo_option,
+)
 from marimo_studio._cli.output import echo_json, render_readers
 from marimo_studio._cli.signals import until_signal
 from marimo_studio._composition import compose_readers
 from marimo_studio._serving import Server
-from marimo_studio._upstream.port import Launch
+from marimo_studio._upstream.port import Launch, NotebookRef
 
 MAX_READERS = 4
 IDLE_TIMEOUT = 600.0
@@ -42,9 +46,7 @@ def _idle(_context: click.Context, _parameter: click.Parameter, value: float) ->
 
 
 @click.command("serve", cls=MarimoCommand)
-@click.argument(
-    "notebook", type=click.Path(exists=True, dir_okay=False, path_type=Path)
-)
+@click.argument("notebook", type=click.Path(exists=True, path_type=Path))
 @click.option(
     "--host",
     default="127.0.0.1",
@@ -107,6 +109,7 @@ def _idle(_context: click.Context, _parameter: click.Parameter, value: float) ->
         "the filesystem cannot clone files."
     ),
 )
+@attach_option
 @marimo_option
 @json_option
 def serve(
@@ -120,6 +123,7 @@ def serve(
     max_readers: int,
     idle_timeout: float,
     max_copy_size: int,
+    attach: dict[str | None, NotebookRef],
     command: tuple[str, ...],
     marimo_arguments: tuple[str, ...],
     json_output: bool,
@@ -141,6 +145,11 @@ def serve(
     --no-token to serve without signing in. Behind a reverse proxy, set
     --origin to the address readers open, and --base-url when the proxy
     keeps a path prefix. GET /health answers while Studio serves.
+
+    NOTEBOOK can also be a studio.toml, or its folder, whose views read the
+    notebooks it names. Readers share the results of a notebook with
+    delivery = "recorded". --attach records such a notebook from a running
+    marimo in the state it has, without running it.
     """
     if (token_password_file is None) == (not no_token):
         raise click.UsageError(
@@ -168,6 +177,7 @@ def serve(
             limit=max_readers,
             idle=idle_timeout,
             copy_limit=max_copy_size * 1_000_000,
+            attach=attach,
             launch=Launch(command, marimo_arguments),
             json_output=json_output,
         ),
@@ -185,6 +195,7 @@ class _Settings:
     limit: int
     idle: float
     copy_limit: int
+    attach: dict[str | None, NotebookRef]
     launch: Launch
     json_output: bool
 
@@ -203,6 +214,7 @@ async def _serve(notebook: Path, settings: _Settings) -> None:
             limit=settings.limit,
             idle=settings.idle,
             copy_limit=settings.copy_limit,
+            attach=settings.attach,
         ) as assembly,
     ):
         server = Server(assembly.listener.app)

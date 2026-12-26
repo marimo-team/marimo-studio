@@ -1,8 +1,9 @@
-"""Data contracts for one notebook and its named views."""
+"""A Studio workspace: the notebooks it reads and its named views."""
 
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -42,7 +43,7 @@ RESERVED_VIEW_NAMES = frozenset(
     }
 )
 RESERVED_VIEW_ASSET_NAMES = frozenset(
-    {"_marimo-studio", "@file", "public", "public-files-sw.js"}
+    {"_marimo-studio", "_studio", "@file", "public", "public-files-sw.js"}
 )
 
 
@@ -51,7 +52,7 @@ class WorkspaceInitializationError(MarimoStudioError):
 
     code = "workspace-not-initialized"
     status_code = 409
-    public_hint = "Open the notebook in edit mode and create its first view."
+    public_hint = "Create its first view with `marimo-studio view create VIEW`."
 
     def __init__(self, default_view: str) -> None:
         super().__init__(
@@ -68,16 +69,68 @@ class WorkspaceInitializationError(MarimoStudioError):
 
 
 @dataclass(frozen=True)
+class Source:
+    """One notebook a workspace reads.
+
+    `notebook` is its file, or None for a notebook that runs elsewhere, which
+    `--attach` names. Under `serve`,
+    `private` delivery gives each reader a copy, and with `recorded` delivery
+    readers share one recording.
+    """
+
+    notebook: Path | None
+    delivery: Literal["private", "recorded"] = "private"
+
+
+@dataclass(frozen=True)
 class StudioDefinition:
-    root: Path
+    """The configuration of a workspace, before its views load.
+
+    `sources` is keyed by name, with the default notebook under None. A
+    notebook that holds or names its own configuration is the default of its
+    workspace. `order` holds the views the configuration lists, or None when it
+    lists none.
+    """
+
     config_path: Path
-    config_source: Literal["notebook", "pyproject"]
-    notebook: Path
+    config_source: Literal["notebook", "pyproject", "studio"]
+    sources: Mapping[str | None, Source]
     locations: CatalogLocations
+    title: str | None
+    order: tuple[str, ...] | None
     default_view: str
     default_host: str
     hosts: tuple[str, ...]
     config_generation: str
+
+    @property
+    def path(self) -> Path:
+        """The file that names the workspace: the notebook its configuration
+        sits in or names, or its studio.toml."""
+        return self.locations.path
+
+    @property
+    def notebook(self) -> Path | None:
+        """The default notebook, which a name without a source means."""
+        default = self.sources.get(None)
+        return None if default is None else default.notebook
+
+    @property
+    def root(self) -> Path:
+        return self.config_path.parent
+
+    @property
+    def notebooks(self) -> tuple[Path, ...]:
+        """The notebook files the sources read, each once."""
+        files = (source.notebook for source in self.sources.values())
+        return tuple(dict.fromkeys(file for file in files if file is not None))
+
+    def runs_in_browser(self, source: str | None) -> bool:
+        """Whether pages run `source` in a worker of their own. A source
+        without a file has nothing to run there."""
+        return (
+            self.default_host == "browser" and self.sources[source].notebook is not None
+        )
 
     @property
     def uses_notebook_config(self) -> bool:
@@ -94,9 +147,16 @@ class StudioDefinition:
 
 @dataclass(frozen=True)
 class StudioWorkspace(StudioDefinition):
+    """A workspace with its views, in the order pages list them."""
+
     views: dict[str, CatalogProject]
     view_generations: dict[str, str]
     catalog_generation: str
+
+    @property
+    def planned(self) -> tuple[str, ...]:
+        """The views the configuration lists that have no folder yet."""
+        return tuple(name for name in self.order or () if name not in self.views)
 
     def __post_init__(self) -> None:
         if not self.views:

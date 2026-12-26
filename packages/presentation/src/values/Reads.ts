@@ -4,9 +4,7 @@
  * Holders of the same read receive one answer from one request. The answer
  * stays while any holder keeps its scope open, so a host that connects later
  * shows it without reading again. When the last holder lets go of a read
- * still on its way, the read is interrupted. Each retry is a read of its
- * own, so a retry never takes the answer that asked for it, and hosts that
- * retry together share one.
+ * still on its way, the read is interrupted.
  *
  * @module
  */
@@ -25,14 +23,13 @@ import type { Key } from "./Target.ts";
 
 import { describe } from "../problems.ts";
 import { decodeValue, toMedia } from "./Decode.ts";
+import { sameKey } from "./Target.ts";
 
 type Media = OutputRenderer.Media;
 
 /** A read of value `name` in `accept`, of at most `limit` bytes, for the record `key`. */
 export interface Read {
   readonly key: Key;
-  /** The reads of `key` before this one that answered an older revision. */
-  readonly attempt: number;
   readonly name: string;
   readonly accept: ReadonlyArray<string>;
   readonly limit: number;
@@ -59,6 +56,9 @@ export function failureOf(
 ): Problem {
   const error = Option.getOrUndefined(Cause.findErrorOption(cause));
   if (isNotebookError(error)) {
+    if (error.reason === "forbidden") {
+      return { code: "value-unavailable", message: error.message };
+    }
     if (error.reason === "too-large") {
       return {
         code: kind === "value" ? "value-too-large" : "output-too-large",
@@ -68,6 +68,9 @@ export function failureOf(
     if (error.reason === "invalid-response") {
       return { code: "value-size-mismatch", message: error.message };
     }
+    if (error.reason === "revision-mismatch") {
+      return { code: "value-changed", message: error.message };
+    }
   }
   if (isProblem(error)) {
     const detail = error.detail ?? error.title;
@@ -75,7 +78,7 @@ export function failureOf(
       return {
         code: "projection-target-not-allowed",
         message: detail,
-        hint: 'Declare the value in view.toml, or add data-marimo-allow="*" to a host whose target changes at runtime.',
+        hint: "Check whether the notebook allows value reads and the view declares this value.",
       };
     }
     if (error.type === "urn:marimo:problem:not-found") {
@@ -84,12 +87,14 @@ export function failureOf(
     if (error.type === "urn:marimo-studio:problem:too-large") {
       return { code: kind === "value" ? "value-too-large" : "output-too-large", message: detail };
     }
+    if (error.type === "urn:marimo:problem:conflict") {
+      return { code: "value-changed", message: detail };
+    }
     // A recording keeps a 406 without its `path`, so every 406 reads alike
     // live and after export.
     const unrepresented =
       error.type === "urn:marimo-studio:problem:not-acceptable" ||
-      error.type === "urn:marimo-studio:problem:nondeterministic" ||
-      error.type === "urn:marimo:problem:conflict";
+      error.type === "urn:marimo-studio:problem:nondeterministic";
     if (unrepresented) {
       return {
         code: kind === "value" ? "value-unavailable" : "output-media-unavailable",
@@ -104,7 +109,8 @@ export function failureOf(
 export const fingerprintOf = (key: Key, name: string): string =>
   JSON.stringify([key.variableId, key.executionId, key.update, name, DATA_ACCEPT]);
 
-const revisionOf = (value: Notebook.Value) => ({
+const keyOf = (value: Notebook.Value): Key => ({
+  variableId: value.variableId,
   executionId: value.revision.execution_id,
   update: value.revision.update,
 });
@@ -117,7 +123,6 @@ const valueAnswer = (value: Notebook.Value, read: Read): Effect.Effect<Answer<De
       decoded.ok
         ? {
             ok: true,
-            revision: revisionOf(value),
             fingerprint:
               decoded.value.codec === "json-v1"
                 ? decoded.value.text
@@ -138,7 +143,6 @@ const outputAnswer = (value: Notebook.Value): Effect.Effect<Answer<Media>> =>
     const { mimetype, metadata, data } = media.value;
     return {
       ok: true,
-      revision: revisionOf(value),
       fingerprint: `${mimetype}\n${metadata?.width ?? ""}x${metadata?.height ?? ""}\n${data}`,
       mimetype,
       payload: media.value,
@@ -158,14 +162,35 @@ export const layer: Layer.Layer<Service, never, Notebook.Service> = Layer.effect
     ) =>
       RcMap.make({
         lookup: (read: Read) =>
-          notebook.readValue({ name: read.name, accept: read.accept, limit: read.limit }).pipe(
-            Effect.flatMap((value) => answer(value, read)),
-            Effect.catchCause((cause) =>
-              Cause.hasInterruptsOnly(cause)
-                ? Effect.interrupt
-                : Effect.succeed<Answer<P>>({ ok: false, failure: failureOf(cause, kind) }),
+          notebook
+            .readValue({
+              name: read.name,
+              accept: read.accept,
+              limit: read.limit,
+              expected: {
+                variableId: read.key.variableId,
+                revision: { execution_id: read.key.executionId, update: read.key.update },
+              },
+            })
+            .pipe(
+              Effect.flatMap((value) =>
+                sameKey(keyOf(value), read.key)
+                  ? answer(value, read)
+                  : Effect.succeed<Answer<P>>({
+                      ok: false,
+                      failure: {
+                        code: "value-changed",
+                        message:
+                          "The host answered with a different variable or revision than Studio requested.",
+                      },
+                    }),
+              ),
+              Effect.catchCause((cause) =>
+                Cause.hasInterruptsOnly(cause)
+                  ? Effect.interrupt
+                  : Effect.succeed<Answer<P>>({ ok: false, failure: failureOf(cause, kind) }),
+              ),
             ),
-          ),
       });
     const values = yield* shared("value", valueAnswer);
     const outputs = yield* shared("output", outputAnswer);

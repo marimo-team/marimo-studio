@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +15,7 @@ from marimo_studio._cli.environment import (
 from marimo_studio._cli.print import echo, green, light_blue, red, yellow
 from marimo_studio._delivery.export import ExportResult
 from marimo_studio._notebook.records import CellRun, InspectionResult
-from marimo_studio._upstream.port import NotebookRef
+from marimo_studio._upstream.port import NotebookRef, Target
 from marimo_studio._views.overview import StudioOverview
 from marimo_studio._views.records import (
     ViewCatalog,
@@ -64,29 +64,45 @@ def echo_json(value: Any) -> None:
     diagnostics().write_result(json.dumps(value, indent=2, sort_keys=True))
 
 
+def attach_text(source: str | None, reference: NotebookRef) -> str:
+    """What `--attach` takes to name `reference`."""
+    return str(reference) if source is None else f"{source}={reference}"
+
+
 def render_served(
-    api: str,
-    record: Path,
     studio: str | None,
     views: Sequence[tuple[str, str]],
     *,
-    notebook: str | None = None,
-    attach: NotebookRef | None = None,
+    editors: Mapping[str | None, str],
+    attach: Mapping[str | None, NotebookRef],
+    api: str | None,
+    record: Path | None,
 ) -> None:
     """Write the link that opens the Studio shell, the link that opens each
-    view alone, the marimo editor of a host Studio started, what
-    `--attach` takes for the notebook, and where the Studio API answers."""
+    view alone, the marimo editor of each host Studio started, what `--attach`
+    takes for each notebook, and where the Studio API answers."""
     if studio is not None:
         echo(f"{green('Open')} Studio at {studio}")
     for name, url in views:
         echo(f"  {light_blue('view')} {name} {url}")
-    if notebook is not None:
-        echo(f"  {light_blue('notebook')} {notebook}")
-    if attach is not None:
-        echo(f"  {light_blue('attach')} {attach}")
-    echo(f"{green('Serving')} the Studio API at {api}")
-    echo(f"  {light_blue('record')} {record}")
+    for source, url in editors.items():
+        echo(f"  {light_blue('notebook')} {' '.join(filter(None, (source, url)))}")
+    for source, reference in attach.items():
+        echo(f"  {light_blue('attach')} {attach_text(source, reference)}")
+    if api is not None:
+        echo(f"{green('Serving')} the Studio API at {api}")
+        echo(f"  {light_blue('record')} {record}")
     echo("Press Ctrl+C to stop.", err=True)
+
+
+def render_running_notebooks(targets: Sequence[Target]) -> None:
+    """Write running notebooks as `--attach` names them."""
+    if not targets:
+        echo("No running notebooks found. Start a local marimo host and try again.")
+        return
+    for target in targets:
+        location = f" {target.path}" if target.path is not None else ""
+        echo(f"{light_blue(target.name)} {target.ref}{location}")
 
 
 def render_readers(
@@ -118,11 +134,13 @@ def render_readers(
 def render_export(result: ExportResult) -> None:
     """Write where an export is, what it holds, and how to open it."""
     echo(
-        f"{green('Exported')} {result.view} to {result.output} "
+        f"{green('Exported')} {result.view or ', '.join(result.views)} to "
+        f"{result.output} "
         f"({result.files} files, {result.size:,} bytes)"
     )
     for warning in result.warnings:
-        echo(f"  {yellow('warning')} {warning.code}: {warning.message}")
+        place = "".join(f"{name} " for name in (warning.place or {}).values())
+        echo(f"  {yellow('warning')} {place}{warning.code}: {warning.message}")
     echo(
         "Serve the folder over HTTP to open it, for example with "
         f"`python -m http.server --directory {result.output}`."
@@ -195,16 +213,22 @@ def render_view_inspection(result: ViewInspection) -> None:
 
 def render_status(result: StudioOverview) -> None:
     """Write Studio workspace state in human text."""
-    echo(f"{result.notebook} · {result.state}")
+    echo(f"{result.path} · {result.state}")
     if result.config_path is not None:
         source = f" {result.config_source}" if result.config_source is not None else ""
         echo(f"  {light_blue('config')}{source} {result.config_path}")
     echo(f"  {light_blue('views')} {result.view_root}")
     echo(f"  {light_blue('build state')} {result.state_root}")
-    if result.default_host is not None:
+    if len(result.hosts) > 1:
+        hosts = ", ".join(
+            f"{host} (default)" if host == result.default_host else host
+            for host in result.hosts
+        )
+        echo(f"  {light_blue('hosts')} {hosts}")
+    elif result.default_host is not None:
         echo(f"  {light_blue('host')} {result.default_host}")
-    if result.hosts:
-        echo(f"  {light_blue('hosts')} {', '.join(result.hosts)}")
+    for name, source in result.sources.items():
+        echo(f"  {light_blue('notebook')} {name} {source.notebook or 'runs elsewhere'}")
     for view in result.views:
         suffix = " (default)" if view.default else ""
         echo(f"  {light_blue(view.name)}{suffix}\n    {view.path}")
@@ -213,14 +237,14 @@ def render_status(result: StudioOverview) -> None:
         _echo_next_command(
             "create",
             _studio_command(
-                result, ["view", "create", view, "--target", str(result.notebook)]
+                result, ["view", "create", view, "--target", str(result.path)]
             ),
         )
 
 
 def _studio_command(result: StudioOverview, arguments: list[str]) -> str:
     """Return the Studio command for the notebook's pixi workspace or uvx."""
-    project = project_environment(result.notebook)
+    project = project_environment(result.path)
     if project is not None and project.manager == "pixi":
         # Studio refuses to run outside the pixi workspace that owns a notebook.
         return shell_command(pixi_run_command(project, ["marimo-studio", *arguments]))
@@ -255,7 +279,7 @@ def emit_view_catalog(
     if json_output:
         echo_json({**catalog.to_dict(), "view": view})
         return
-    echo(f"{green(verb)} {subject} in {catalog.notebook}")
+    echo(f"{green(verb)} {subject} in {catalog.path}")
     echo(f"  {light_blue('default')} {catalog.default_view}")
     echo(f"  {light_blue('views')} {', '.join(catalog.views)}")
 
@@ -303,6 +327,8 @@ def _render_check(record: object) -> None:
     if not isinstance(name, str) or not isinstance(message, str):
         return
     styles = {"pass": green, "warn": yellow, "fail": red}
+    notebook = record.get("notebook")
+    name = name if notebook is None else f"{notebook} {name}"
     echo(f"{styles[status](f'{status.upper():<4}')} {name}: {message}")
     details = record.get("details")
     if isinstance(details, dict):
@@ -324,7 +350,7 @@ def _render_check(record: object) -> None:
 def render_validation(report: ValidationReport) -> None:
     """Write validation evidence in human text."""
     state = green("READY") if report.ok else red("NEEDS REPAIR")
-    echo(f"{state} {report.notebook}")
+    echo(f"{state} {report.path}")
     echo(f"  {light_blue('level')} {report.level}")
     if report.view is not None:
         echo(f"  {light_blue('view')} {report.view}")
@@ -337,5 +363,6 @@ def render_validation(report: ValidationReport) -> None:
     if report.issues:
         echo(f"\n{light_blue('Repair queue')}")
         for issue in report.issues:
-            target = f" [{issue.view}]" if issue.view else ""
+            place = " ".join(item for item in (issue.notebook, issue.view) if item)
+            target = f" [{place}]" if place else ""
             echo(f"  {issue.severity.upper()} {issue.code}{target}: {issue.advice}")

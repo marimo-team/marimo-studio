@@ -271,11 +271,13 @@ class ProjectionSite:
     inserts the runtime site attribute in the build snapshot. An output site
     with ``accept`` shows the value in the first of those media types it
     supports, such as ``("image/svg+xml",)`` for a crisp figure. Without
-    ``accept``, the site shows marimo's native output.
+    ``accept``, the site shows marimo's native output. ``targets`` holds each
+    reference as the author wrote it, or, for a host whose target page code
+    changes, the text of its ``data-marimo-allow`` attribute.
     """
 
     kind: ProjectionKind
-    targets: tuple[str, ...] | Literal["*"]
+    targets: tuple[str, ...] | str
     source: SourceLocation
     offset: int
     accept: tuple[str, ...] = ()
@@ -283,7 +285,9 @@ class ProjectionSite:
     def to_dict(self) -> dict[str, object]:
         return {
             "kind": self.kind,
-            "targets": self.targets if self.targets == "*" else list(self.targets),
+            "targets": (
+                self.targets if isinstance(self.targets, str) else list(self.targets)
+            ),
             "source": self.source.to_dict(),
             "offset": self.offset,
             "accept": list(self.accept),
@@ -405,7 +409,7 @@ class ProjectInspection:
 
     def to_dict(self) -> dict[str, object]:
         return {
-            "schema": 4,
+            "schema": 6,
             "documents": [item.to_dict() for item in self.documents],
             "inputs": [item.to_dict() for item in self.inputs],
             "sites": [item.to_dict() for item in self.sites],

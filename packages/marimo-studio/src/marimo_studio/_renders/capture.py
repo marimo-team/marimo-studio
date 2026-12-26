@@ -1,4 +1,5 @@
-"""Read the results one render reads, between two runs of its notebook.
+"""Read the results one render reads from a notebook, between two of its runs,
+and combine what it reads from several.
 
 A render reads three kinds of target. A value target, such as
 `summary.rooms` or a value `view.toml` declares, reads as JSON. An output
@@ -14,28 +15,40 @@ still holds the revision its read was stamped with. Otherwise a run started
 in between, and it raises `Unsettled`, so the caller reads again once the
 notebook settles. A target without a current result is absent, and the
 render places its default.
+
+What a capture read is data by the notebook's own names. `combine` gives a
+render its inputs from the captures of every notebook it reads, by the
+references its view writes.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Hashable, Mapping
+from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Literal
+from pathlib import PurePosixPath
+from typing import Any
 
 from marimo_export import ReadSpec
 from marimo_export.recording import MediaValue
 
+from marimo_studio._artifacts.records import ViewArtifact
 from marimo_studio._capabilities.values.port import ValueReader
-from marimo_studio._host.errors import Conflict, NotFound, Rejected, Uncertain
+from marimo_studio._host.errors import Closed, Conflict, NotFound, Rejected, Uncertain
+from marimo_studio._host.references import bind
 from marimo_studio._host.values import NO_VALUES, Values, in_types, selector_read
 from marimo_studio._protocol import protocol, workspace
 from marimo_studio._renders.output_media import MAX_OUTPUT_BYTES, output_representation
 from marimo_studio._renders.results import Results
+from marimo_studio._upstream.port import UpstreamHost
 from marimo_studio._views.records import DiagnosticsError
 from marimo_studio._views.renders import value_not_json, value_read_failure
-from marimo_studio.view_providers import Representation
-from marimo_studio.view_providers._artifact_sites import ArtifactSite
+from marimo_studio.view_providers import ProjectionKind, Representation
+from marimo_studio.view_providers._artifact_sites import (
+    ArtifactSite,
+    literal_targets,
+    read_sites,
+)
 
 
 class Unsettled(Exception):
@@ -64,7 +77,7 @@ class Reads:
     @classmethod
     def of(cls, sites: tuple[ArtifactSite, ...], declared: Values = NO_VALUES) -> Reads:
         def kind(name: str) -> tuple[ArtifactSite, ...]:
-            return tuple(site for site in sites if site.kind == name and site.targets)
+            return tuple(site for site in sites if site.kind == name)
 
         return cls(kind("value"), kind("output"), kind("cell"), declared)
 
@@ -79,9 +92,34 @@ class Reads:
 
 
 @dataclass(frozen=True)
+class RenderSource:
+    """A notebook renders read: its host, the reader of its values, and the
+    host's ID of it."""
+
+    host: UpstreamHost
+    reader: ValueReader
+    notebook_id: protocol.NotebookId
+
+
+ReadKey = tuple[ProjectionKind, str]
+
+
+@dataclass(frozen=True)
+class Captured:
+    """What one capture read from a notebook, by target: values in their JSON
+    form and media. A target without a current result is in none of them.
+    `producers` holds the cell behind each read, as its id and name."""
+
+    values: Mapping[str, Any]
+    outputs: Mapping[str, Representation]
+    cells: Mapping[str, Representation]
+    producers: Mapping[ReadKey, tuple[str, str] | None]
+
+
+@dataclass(frozen=True)
 class Inputs:
-    """What one capture read: values in their JSON form and media by target,
-    the targets without a current result, and each read's producer."""
+    """What one render reads, by reference: values in their JSON form and
+    media, the references without a current result, and each read's producer."""
 
     values: Mapping[str, Any]
     outputs: Mapping[str, Representation]
@@ -90,9 +128,53 @@ class Inputs:
     reads: tuple[workspace.RenderRead, ...]
 
 
+def combine(
+    sites: Iterable[ArtifactSite], captured: Mapping[str | None, Captured]
+) -> Inputs:
+    """The inputs of a render with read `sites`, from the `captured` results of
+    each notebook it reads, by source."""
+    values: dict[str, Any] = {}
+    outputs: dict[str, Representation] = {}
+    cells: dict[str, Representation] = {}
+    absent: list[str] = []
+    reads: list[workspace.RenderRead] = []
+    for site in sites:
+        for target in literal_targets(site):
+            reference = bind(target, captured)
+            part = captured[reference.source]
+            held, into = {
+                "value": (part.values, values),
+                "output": (part.outputs, outputs),
+                "cell": (part.cells, cells),
+            }[site.kind]
+            if reference.target in held:
+                into[target] = held[reference.target]
+            else:
+                absent.append(target)
+            cell = part.producers[site.kind, reference.target]
+            reads.append(
+                workspace.RenderRead(
+                    kind=site.kind,
+                    target=target,
+                    cell_id=None if cell is None else workspace.CellId(cell[0]),
+                    cell_name=None if cell is None else cell[1],
+                )
+            )
+    return Inputs(values, outputs, cells, tuple(sorted(absent)), tuple(reads))
+
+
+def render_reads(
+    artifact: ViewArtifact, render: PurePosixPath, source: str | None
+) -> Reads:
+    """What `render` reads from the notebook of `source`."""
+    return Reads.of(
+        read_sites(artifact.source_sites(source), render),
+        artifact.sources[source].values,
+    )
+
+
 def _target(site: ArtifactSite) -> str:
-    assert site.targets
-    return site.targets[0]
+    return literal_targets(site)[0]
 
 
 def signature(results: Results, reads: Reads) -> Hashable:
@@ -109,8 +191,14 @@ def signature(results: Results, reads: Reads) -> Hashable:
     return tuple(parts)
 
 
-async def capture(results: Results, reader: ValueReader, reads: Reads) -> Inputs:
-    """Read every target of `reads` between two runs.
+async def capture(
+    results: Results,
+    reader: ValueReader,
+    notebook_id: protocol.NotebookId,
+    reads: Reads,
+) -> Captured:
+    """Read every target of `reads` from notebook `notebook_id` between two
+    runs.
 
     Raises `Unsettled` when the notebook is not settled or ran during the
     reads, and `DiagnosticsError` for a value the render cannot read.
@@ -118,26 +206,24 @@ async def capture(results: Results, reader: ValueReader, reads: Reads) -> Inputs
     if not results.settled:
         raise Unsettled
     epoch = results.epoch
-    notebook_id = results.notebook_id
     revisions: dict[str, protocol.Revision] = {}
-    absent: list[str] = []
     values: dict[str, Any] = {}
     outputs: dict[str, Representation] = {}
     cells: dict[str, Representation] = {}
 
     async def read(site: ArtifactSite) -> MediaValue | None:
-        target = _target(site)
         spec = reads.read(site)
         variable = results.variable(spec.variable)
         if variable is None:
-            absent.append(target)
             return None
         try:
             info, value = await reader.read(
-                notebook_id, spec, rules=reads.declared.rules
+                notebook_id,
+                spec,
+                rules=reads.declared.rules,
+                revision=variable.revision,
             )
         except NotFound:
-            absent.append(target)
             return None
         except Rejected as error:
             status = error.problem.status
@@ -146,13 +232,10 @@ async def capture(results: Results, reader: ValueReader, reads: Reads) -> Inputs
             raise _Unrepresented(
                 error.problem.detail or str(error), too_large=status == 413
             ) from error
-        except (Conflict, Uncertain) as error:
-            # A runtime that went away, or a value that kept changing.
+        except (Closed, Conflict, Uncertain) as error:
+            # A host or runtime that went away, or a value that kept changing.
             raise Unsettled from error
-        revisions[info.variable_id] = protocol.Revision(
-            execution_id=protocol.ExecutionId(info.revision.execution_id),
-            update=info.revision.update,
-        )
+        revisions[info.variable_id] = info.revision
         return value
 
     for site in reads.values:
@@ -178,12 +261,10 @@ async def capture(results: Results, reader: ValueReader, reads: Reads) -> Inputs
             value = await read(site)
         except _Unrepresented:
             # An output without an accepted type renders with its default.
-            absent.append(target)
             continue
         if value is None:
             continue
         if not value.bytes or len(value.bytes) > MAX_OUTPUT_BYTES:
-            absent.append(target)
             continue
         outputs[target] = Representation(value.mimetype, value.bytes)
 
@@ -198,9 +279,7 @@ async def capture(results: Results, reader: ValueReader, reads: Reads) -> Inputs
             if shown is None
             else output_representation(shown.mimetype, shown.data, site.accept)
         )
-        if media is None:
-            absent.append(target)
-        else:
+        if media is not None:
             cells[target] = media
 
     if results.epoch != epoch or not results.settled:
@@ -209,34 +288,18 @@ async def capture(results: Results, reader: ValueReader, reads: Reads) -> Inputs
         current = results.variable_by_id(variable_id)
         if current is None or current.revision != revision:
             raise Unsettled
-    return Inputs(
-        values, outputs, cells, tuple(sorted(absent)), _producers(results, reads)
-    )
+    return Captured(values, outputs, cells, _producers(results, reads))
 
 
-def _producers(results: Results, reads: Reads) -> tuple[workspace.RenderRead, ...]:
-    """Each target the render reads and the cell whose result it read."""
-    records: list[workspace.RenderRead] = []
-    kinds: tuple[
-        tuple[Literal["value", "output", "cell"], tuple[ArtifactSite, ...]], ...
-    ]
-    kinds = (("value", reads.values), ("output", reads.outputs), ("cell", reads.cells))
-    for kind, sites in kinds:
-        for site in sites:
-            target = _target(site)
-            if kind == "cell":
-                cell = results.cell(target)
-            else:
-                variable = results.variable(reads.read(site).variable)
-                cell = (
-                    None if variable is None else results.cell_of(variable.execution_id)
-                )
-            records.append(
-                workspace.RenderRead(
-                    kind=kind,
-                    target=target,
-                    cell_id=None if cell is None else workspace.CellId(cell.id),
-                    cell_name=None if cell is None else cell.name,
-                )
-            )
-    return tuple(records)
+def _producers(results: Results, reads: Reads) -> dict[ReadKey, tuple[str, str] | None]:
+    """The cell whose result each read of a render showed."""
+    producers: dict[ReadKey, tuple[str, str] | None] = {}
+    for site in (*reads.values, *reads.outputs, *reads.cells):
+        target = _target(site)
+        if site.kind == "cell":
+            cell = results.cell(target)
+        else:
+            variable = results.variable(reads.read(site).variable)
+            cell = None if variable is None else results.cell_of(variable.execution_id)
+        producers[site.kind, target] = None if cell is None else (cell.id, cell.name)
+    return producers

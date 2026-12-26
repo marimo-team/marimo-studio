@@ -69,21 +69,22 @@ int`), `InspectionContext` (`"selected" | "upstream"`), and `ValidationLevel`
 (`"static" | "runtime"`). Import `BuildProfile` from
 `marimo_studio.view_providers`.
 
-### `open_workspace(notebook)`
+### `open_workspace(target)`
 
 ```python
-def open_workspace(notebook: str | Path) -> Workspace: ...
+def open_workspace(target: str | Path) -> Workspace: ...
 ```
 
-Returns a `Workspace` bound to `notebook`. The notebook need not hold
-`[tool.marimo-studio]` yet (`create_view()` writes it).
+Returns a `Workspace` bound to a notebook, or to the `studio.toml` `target` names.
+The notebook need not hold `[tool.marimo-studio]` yet (`create_view()` writes
+it).
 
 A `Workspace` and the `View` handles it creates remember the catalog and view
 generations observed when opened. Any operation that detects a newer generation
 raises `WorkspaceGenerationConflictError` or `ViewGenerationConflictError`.
 Reopen the workspace handle and retry.
 
-**Errors:** `ConfigurationError` when `notebook` does not exist.
+**Errors:** `ConfigurationError` when `target` does not exist.
 
 ### `Workspace`
 
@@ -95,10 +96,13 @@ Reopen the workspace handle and retry.
 | `view(name)`                                                                                                                                                                                                | `View`                | Returns a handle for one view by non-empty `name`. Raises `ValueError` for an empty string |
 | `await inspect_notebook(*, runtime=False, include_code=False, selectors=(), may_display_output=False, context="selected", limit=None, runtime_timeout=60.0, attach=None, marimo=("marimo",), arguments=())` | `InspectionResult`    | Static cell inventory, plus runtime execution and bound variables when `runtime=True`      |
 | `await validate(*, level="static", view=None, runtime_timeout=60.0, attach=None, marimo=("marimo",), arguments=())`                                                                                         | `ValidationReport`    | Validates every view, or only `view`                                                       |
+| `await export(output, *, force=False, attach=None, marimo=("marimo",), arguments=(), progress=None)`                                                                                                        | `ExportResult`        | Exports every view into one folder                                                         |
 
 `settings` maps starter setting keys to `str` or `bool`. `marimo` is a sequence
 of command arguments, and `arguments` are appended to `marimo edit`.
-`runtime_timeout` is in seconds (`0 < x <= 300.0`).
+`runtime_timeout` is in seconds (`0 < x <= 300.0`). `attach` names a running
+notebook as `"HOST_ID/NOTEBOOK_ID"`, or takes a mapping from each
+[notebook's name](configuration.md#other-notebooks) to one.
 
 ### `View`
 
@@ -140,13 +144,13 @@ Every result record implements `to_dict()` for JSON serialization.
 
 | Record             | Fields                                                                                                                                                                                                                            |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `StudioOverview`   | `notebook`, `state`, `generation`, `config_path`, `config_source`, `view_root`, `state_root`, `default_view`, `default_host`, `hosts`, `views`, `launch_requirements`                                                             |
+| `StudioOverview`   | `path`, `notebook`, `state`, `generation`, `config_path`, `config_source`, `title`, `sources`, `view_root`, `state_root`, `default_view`, `default_host`, `hosts`, `views`, `launch_requirements`                                 |
 | `Starter`          | `id`, `title`, `summary`, `provider`, `documents`, `availability`, `format`, `icon`, `preview`, `homepage`, `requirement`, `settings`                                                                                             |
 | `ViewInspection`   | `view`, `provider`, `documents`, `diagnostics`, `freshness`, `build`, `root`, `generation`, `catalog_generation`, `project_revision`, `published_project_revision`, `latest_build`, `files`, `files_complete`, `publication_hold` |
 | `ViewDocument`     | `path`, `language`, `access`, `content`, `revision`                                                                                                                                                                               |
 | `ViewBuild`        | `view`, `profile`, `revision`, `issues`                                                                                                                                                                                           |
-| `ViewCatalog`      | `notebook`, `default_view`, `views`, `catalog_generation`                                                                                                                                                                         |
-| `ValidationReport` | `notebook`, `view`, `level`, `ok`, `issues`, `evidence`                                                                                                                                                                           |
+| `ViewCatalog`      | `path`, `notebook`, `default_view`, `views`, `catalog_generation`                                                                                                                                                                 |
+| `ValidationReport` | `path`, `notebook`, `view`, `level`, `ok`, `issues`, `evidence`                                                                                                                                                                   |
 | `PublicationHold`  | `token`, `owner`, `generation`, `expires_at`, `released`                                                                                                                                                                          |
 | `InspectionResult` | `notebook`, `cells`, `runtime`                                                                                                                                                                                                    |
 | `ExportResult`     | `notebook`, `view`, `revision`, `output`, `files`, `size`, `warnings`, and property `entrypoint`                                                                                                                                  |
@@ -158,15 +162,18 @@ Every result record implements `to_dict()` for JSON serialization.
 holding `view`, `host`, and `event` (`kind`, plus `completed`, `total`,
 `elapsed_seconds`, and `message` where applicable):
 
-| `event.kind`      | Fires when                                         |
-| ----------------- | -------------------------------------------------- |
-| `build_started`   | Production build starts                            |
-| `build_finished`  | Production build publishes (`message` is revision) |
-| `record_started`  | marimo runs the notebook's cells                   |
-| `state_recorded`  | One state finishes (`completed` of `total`)        |
-| `record_finished` | All states finish recording                        |
-| `bundle_started`  | Output folder assembly starts                      |
-| `bundle_finished` | Output folder completes (`message` counts files)   |
+| `event.kind`      | Fires when                                                                   |
+| ----------------- | ---------------------------------------------------------------------------- |
+| `build_started`   | Production build starts                                                      |
+| `build_finished`  | Production build publishes (`message` is revision)                           |
+| `record_started`  | marimo runs the notebook's cells                                             |
+| `state_recorded`  | One state finishes (`completed` of `total`)                                  |
+| `record_finished` | All states finish recording                                                  |
+| `render_started`  | Studio renders the recorded states                                           |
+| `state_rendered`  | One document finishes for one combination of states (`completed` of `total`) |
+| `render_finished` | All renders finish (`message` counts renders)                                |
+| `bundle_started`  | Output folder assembly starts                                                |
+| `bundle_finished` | Output folder completes (`message` counts files)                             |
 
 ```python
 from pathlib import Path

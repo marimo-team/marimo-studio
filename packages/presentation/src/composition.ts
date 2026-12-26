@@ -1,23 +1,7 @@
 /**
- * The page's composition root: the adapters a view page runs on, the shared
- * notebook connection, host claims, and presentation readiness.
- *
- * A view is served at `/<view>/`, below any path prefix, and its Studio API
- * at `api/marimo/v1` below that root, which the entry document names in
- * `data-marimo-studio-root`. The session layer reaches it with the browser's
- * session cookie. An exported view's entry document names its recording in
- * `data-marimo-studio-snapshot` instead, and the snapshot layer answers the
- * API from it. A view whose notebook runs in the browser names its
- * configuration in `data-marimo-studio-browser`, and the browser layer
- * answers the API from a worker that runs the notebook. Plain text, images,
- * and JSON render with the static renderer, other output with marimo's
- * renderer, which loads on first use. Controls
- * reach the runtime when the view's grant includes both widget operations,
- * and render read-only otherwise. In an exported view of several states,
- * the recorded controls switch the page between states, in one step. While
- * the notebook lists `studio.lens.read`, as it does for an authoring page
- * under `marimo-studio open`, the page mounts the notebook's Lens dock after
- * its content.
+ * The page's composition root. A notebook source owns its connection,
+ * recording, renderer, and host claims. The page combines their readiness
+ * and follows its own view revision stream.
  *
  * @module
  */
@@ -28,100 +12,78 @@ import * as Session from "@marimo-studio/hosts/Session";
 import * as Notebook from "@marimo-studio/notebook/Notebook";
 import * as OutputRenderer from "@marimo-studio/notebook/OutputRenderer";
 import * as Widgets from "@marimo-studio/notebook/Widgets";
-import * as Marimo from "@marimo-studio/outputs/Marimo";
 import * as Routed from "@marimo-studio/outputs/Routed";
 import * as Static from "@marimo-studio/outputs/Static";
 import * as Entry from "@marimo-studio/protocol/Entry";
-import { Effect, Layer, ManagedRuntime, Option, Schema, Stream } from "effect";
+import * as Reference from "@marimo-studio/protocol/Reference";
+import { Effect, Layer, ManagedRuntime, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { AsyncResult, AtomRegistry } from "effect/reactivity";
+import { AtomRegistry } from "effect/reactivity";
 
-import type { Declared } from "./values/Target.ts";
+import type { Source } from "./Sources.ts";
 
 import { Claims } from "./cells/Claims.ts";
 import { Connection } from "./Connection.ts";
 import { Readiness } from "./Readiness.ts";
 import * as RenderRecords from "./renders/Records.ts";
 import * as Revisions from "./Revisions.ts";
+import { ownSource, resolver } from "./Sources.ts";
 import * as ViewStream from "./ViewStream.ts";
 
-/** The view root, `/<view>/`, of a served view's page. */
+/** The page's root: `/<view>/` of a served view, or an exported page's folder. */
 export const viewRoot = (): URL => {
   const root = document.documentElement.getAttribute(Entry.ROOT);
-  if (root === null) {
-    throw new Error("The view's entry document names no view root.");
-  }
-  return new URL(root, location.href);
+  return root === null ? new URL("./", document.baseURI) : new URL(root, location.href);
 };
 
-// The notebook record carries the operations the view's grant allows, so the
-// widgets adapter is chosen once the notebook stream is ready. A notebook that
-// never connects keeps controls read-only.
-const widgets = Layer.unwrap(
-  Effect.gen(function* () {
-    const notebook = yield* Notebook.Service;
-    const registry = yield* AtomRegistry.AtomRegistry;
-    const settled = yield* AtomRegistry.toStream(registry, notebook.state).pipe(
-      Stream.filter(
-        (result) =>
-          AsyncResult.isSuccess(result) || (AsyncResult.isFailure(result) && !result.waiting),
-      ),
-      Stream.runHead,
-    );
-    const record = Option.getOrUndefined(settled);
-    if (record === undefined || !AsyncResult.isSuccess(record) || record.value.notebook === null) {
-      return Widgets.unavailable;
-    }
-    // An exported view sends values to its recorded controls alone.
-    const recording = recordingOf(document);
-    const controls =
-      recording === null
-        ? undefined
-        : yield* Effect.promise(() =>
-            recorded(recording).then(
-              (page) => (page.controls.size > 0 ? page.controls : undefined),
-              // A recording that fails to load leaves the widgets without controls.
-              () => undefined,
-            ),
-          );
-    return Widgets.layer(record.value.notebook, controls);
-  }),
+const widgets = (recorded: Recording | null) =>
+  recorded === null
+    ? Widgets.layer()
+    : Layer.unwrap(
+        Effect.promise(() =>
+          recorded().then(
+            (page) => Widgets.layer(page.controls),
+            () => Widgets.unavailable,
+          ),
+        ),
+      );
+
+const outputs = (recorded: Recording | null, assetBase: URL | undefined) =>
+  Layer.effect(
+    OutputRenderer.Service,
+    Effect.gen(function* () {
+      const Marimo = yield* Effect.promise(() => import("@marimo-studio/outputs/Marimo"));
+      return Routed.make({
+        static: yield* Static.make,
+        marimo: yield* assetBase === undefined
+          ? Marimo.make()
+          : Marimo.make({ isolated: true, assetBase }),
+      });
+    }),
+  ).pipe(Layer.provide(widgets(recorded)));
+
+const ValueNames = Schema.Record(Schema.String, Schema.String);
+const decodeSources = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        snapshot: Schema.optionalKey(Schema.String),
+        browser: Schema.optionalKey(Schema.String),
+        values: Schema.optionalKey(ValueNames),
+      }),
+    ),
+  ),
 );
 
-const outputs = Layer.effect(
-  OutputRenderer.Service,
-  Effect.gen(function* () {
-    return Routed.make({ static: yield* Static.make, marimo: yield* Marimo.make() });
-  }),
-).pipe(Layer.provide(widgets));
-
-const decodeDeclared = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
-);
-
-/**
- * The variable each value the view's `view.toml` declares reads, which the
- * entry document names in `data-marimo-studio-values`.
- */
-const declaredOf = (document: Document): Declared => {
-  const text = document.documentElement.getAttribute(Entry.VALUES);
-  if (text === null) {
-    return new Map();
-  }
-  return new Map(Object.entries(Option.getOrElse(decodeDeclared(text), () => ({}))));
-};
-
-/** The recording an exported view's document names, or null for a served view. */
-const recordingOf = (document: Document): URL | null => {
-  const recording = document.documentElement.getAttribute(Entry.SNAPSHOT);
-  return recording === null ? null : new URL(recording, document.baseURI);
-};
-
-/** The browser host configuration a view's document names, or null. */
-const configurationOf = (document: Document): URL | null => {
-  const configuration = document.documentElement.getAttribute(Entry.BROWSER);
-  return configuration === null ? null : new URL(configuration, document.baseURI);
-};
+/** How the page reaches each notebook it reads, by source, as its document says. */
+const entries = Object.entries(
+  Option.getOrElse(
+    decodeSources(document.documentElement.getAttribute(Entry.SOURCES) ?? Entry.DEFAULT_SOURCES),
+    () => ({}),
+  ),
+).map(([name, entry]) => ({ ...entry, name: name === "" ? null : name }));
+type SourceEntry = (typeof entries)[number];
 
 /** A layer whose module `load` imports when the layer builds. */
 const loaded = <M>(
@@ -141,9 +103,6 @@ const SWAPPING_ATTRIBUTE = "data-marimo-studio-swapping";
  */
 const UNRECORDED_ATTRIBUTE = "data-marimo-studio-unrecorded";
 
-const SWAPPING_STYLE = `html[${SWAPPING_ATTRIBUTE}]::view-transition-group(*),
-html[${SWAPPING_ATTRIBUTE}]::view-transition-old(*),
-html[${SWAPPING_ATTRIBUTE}]::view-transition-new(*) { animation: none; }`;
 let activeSwap: ViewTransition | undefined;
 
 /**
@@ -152,20 +111,19 @@ let activeSwap: ViewTransition | undefined;
  * host shows the new state and the page is ready again. A browser without
  * view transitions commits at once.
  */
-const swap = (apply: () => boolean): Promise<void> => {
-  const change = () => (apply() ? readiness.entered() : Promise.resolve());
+const swap = (source: string | null, apply: () => boolean): Promise<void> => {
+  const change = () => (apply() ? readiness.entered(source) : Promise.resolve());
   const root = document.documentElement;
   if (!("startViewTransition" in document)) {
     return change();
   }
-  if (document.head.querySelector(`style[title="marimo-studio-swapping"]`) === null) {
-    const style = document.createElement("style");
-    style.title = "marimo-studio-swapping";
-    style.textContent = SWAPPING_STYLE;
-    document.head.append(style);
-  }
   root.setAttribute(SWAPPING_ATTRIBUTE, "");
-  const transition = document.startViewTransition(change);
+  const transition = document.startViewTransition(async () => {
+    await change();
+    // The transition overlay intercepts taps even after the results are ready.
+    // Release it before the browser starts its crossfade.
+    transition.skipTransition();
+  });
   activeSwap = transition;
   const finished = () => {
     if (activeSwap !== transition) {
@@ -174,56 +132,137 @@ const swap = (apply: () => boolean): Promise<void> => {
     activeSwap = undefined;
     root.removeAttribute(SWAPPING_ATTRIBUTE);
   };
-  // A transition the browser skips or times out still applied the switch.
-  // A newer swap skips this one, which rejects `ready` with an AbortError.
+  // Skipping the animation rejects `ready` even when the update succeeded.
   transition.ready.catch(() => {});
   return transition.finished.then(finished, finished);
 };
 
-let snapshotPage: Promise<SnapshotHost.Recorded> | null = null;
+type Recording = () => Promise<SnapshotHost.Recorded>;
 
-/** An exported view's recording, loaded once for the page. */
-const recorded = (recording: URL): Promise<SnapshotHost.Recorded> =>
-  (snapshotPage ??= loadSnapshot()
-    .then((Snapshot) => Snapshot.open({ recording, swap }))
-    .then((page) => {
-      page.subscribe((shown) =>
-        document.documentElement.toggleAttribute(UNRECORDED_ATTRIBUTE, shown.missing),
-      );
-      return page;
-    }));
+const missingStates = new Set<string | null>();
+
+/** A recording owns its playback state even when its connection closes. */
+const recordingFor = (source: string | null, recording: URL): Recording => {
+  let opened: Promise<SnapshotHost.Recorded> | undefined;
+  return () =>
+    (opened ??= loadSnapshot()
+      .then((Snapshot) => Snapshot.open({ recording, swap: (apply) => swap(source, apply) }))
+      .then((page) => {
+        page.subscribe(({ missing }) => {
+          if (missing) {
+            missingStates.add(source);
+          } else {
+            missingStates.delete(source);
+          }
+          document.documentElement.toggleAttribute(UNRECORDED_ATTRIBUTE, missingStates.size > 0);
+        });
+        return page;
+      }));
+};
+
+/** The root of a notebook's Studio API and files. */
+const sourceRoot = (name: string | null): URL =>
+  name === null ? viewRoot() : new URL(`sources/${name}/`, viewRoot());
 
 // Most pages run on the server host. Only an exported view loads the
 // snapshot host, and only a page whose notebook runs in it the browser host.
-const transport = () => {
-  const recording = recordingOf(document);
-  if (recording !== null) {
-    return loaded(loadSnapshot, (Snapshot) => Snapshot.layer(recorded(recording)));
+const transport = ({ name, browser }: SourceEntry, recorded: Recording | null) => {
+  if (recorded !== null) {
+    return loaded(loadSnapshot, (Snapshot) => Snapshot.layer(recorded()));
   }
-  const configuration = configurationOf(document);
-  if (configuration !== null) {
+  if (browser !== undefined) {
+    const configuration = new URL(browser, document.baseURI);
     return loaded(
       () => import("@marimo-studio/hosts/Browser"),
       (Browser) => Browser.layer({ configuration }),
     );
   }
-  return Session.layer({ baseUrl: new URL("api/marimo/v1/", viewRoot()) });
+  return Session.layer({ baseUrl: new URL("api/marimo/v1/", sourceRoot(name)) });
 };
 
 export const readiness = new Readiness(document.documentElement);
-export const connection = new Connection({
-  adapters: () =>
-    outputs.pipe(
-      Layer.provideMerge(Notebook.layer),
-      Layer.provide(transport().pipe(Layer.provideMerge(SecureRandom.layerWebCrypto))),
-      Layer.provideMerge(AtomRegistry.layer),
-    ),
-  readiness,
-  dock: document.body,
-});
-export const declared = declaredOf(document);
-export const claims = new Claims();
-export const outputClaims = new Claims();
+const makeSource = (entry: SourceEntry, recorded: Recording | null): Source => {
+  const { name, snapshot, values } = entry;
+  // The renderer of a named notebook keeps its files and styles to itself.
+  const files = snapshot === undefined ? sourceRoot(name) : new URL(snapshot, document.baseURI);
+  const assetBase = name === null ? undefined : files;
+  return {
+    name,
+    declared: new Map(Object.entries(values ?? {})),
+    cellClaims: new Claims(),
+    outputClaims: new Claims(),
+    connection: new Connection({
+      adapters: () =>
+        outputs(recorded, assetBase).pipe(
+          Layer.provideMerge(Notebook.layer),
+          Layer.provide(
+            transport(entry, recorded).pipe(Layer.provideMerge(SecureRandom.layerWebCrypto)),
+          ),
+          Layer.provideMerge(AtomRegistry.layer),
+        ),
+      readiness,
+      source: name,
+      dock: name === null ? document.body : null,
+    }),
+  };
+};
+
+/** The recording of each notebook that has one. */
+const recordings = new Map(
+  entries.flatMap(({ name, snapshot }) =>
+    snapshot === undefined
+      ? []
+      : [[name, recordingFor(name, new URL(snapshot, document.baseURI))] as const],
+  ),
+);
+
+/** The notebooks of the page, by source. */
+export const sources = new Map(
+  entries.map((entry) => [entry.name, makeSource(entry, recordings.get(entry.name) ?? null)]),
+);
+
+export const resolve = resolver(sources);
+
+/** Whether a notebook of the page runs behind the gateway. */
+const served = entries.some(
+  ({ snapshot, browser }) => snapshot === undefined && browser === undefined,
+);
+
+/** The recorded state the page shows of each notebook that has a recording. */
+const shownStates: ViewStream.States = {
+  current: Effect.forEach(
+    recordings,
+    ([source, open]) =>
+      Effect.promise(() =>
+        open().then(
+          (page) => [Reference.format({ source, target: page.shown().id })],
+          () => [],
+        ),
+      ),
+    { concurrency: "unbounded" },
+  ).pipe(Effect.map((states) => states.flat())),
+  changed: Effect.callback<void>((resume) => {
+    const stops: Array<() => void> = [];
+    let waiting = true;
+    for (const open of recordings.values()) {
+      void open().then(
+        (page) => {
+          const { id } = page.shown();
+          if (waiting) {
+            stops.push(page.subscribe((shown) => shown.id !== id && resume(Effect.void)));
+          }
+        },
+        () => {},
+      );
+    }
+    return Effect.sync(() => {
+      waiting = false;
+      for (const stop of stops) {
+        stop();
+      }
+    });
+  }),
+};
 
 let stream: ManagedRuntime.ManagedRuntime<
   ViewStream.Service | AtomRegistry.AtomRegistry,
@@ -237,7 +276,7 @@ let stream: ManagedRuntime.ManagedRuntime<
  */
 const viewStream = () =>
   (stream ??= ManagedRuntime.make(
-    ViewStream.layer.pipe(
+    ViewStream.layer(recordings.size === 0 ? undefined : shownStates).pipe(
       Layer.provide(Session.layer({ baseUrl: viewRoot() })),
       Layer.provideMerge(Layer.succeed(AtomRegistry.AtomRegistry, AtomRegistry.make())),
     ),
@@ -246,22 +285,29 @@ const viewStream = () =>
 let records: RenderRecords.Records | null = null;
 
 /**
- * The records of the view's renders: its view stream, or an exported view's
- * recording. The source opens for the first render host. Null when the page
- * runs its notebook in the browser.
+ * The records of the view's renders, which open for the first render host:
+ * those made with the page's recordings, and those of its view stream while a
+ * notebook runs behind the gateway. Null when every notebook runs in the page.
  */
 export const renders: RenderRecords.Records | null =
-  configurationOf(document) !== null
+  entries.length > 0 && entries.every(({ browser }) => browser !== undefined)
     ? null
     : {
         subscribe: (listener) => {
-          if (records === null) {
-            const recording = recordingOf(document);
-            records =
-              recording === null
-                ? RenderRecords.live(viewRoot(), viewStream())
-                : RenderRecords.recorded(recorded(recording), new URL(document.baseURI));
-          }
+          records ??= RenderRecords.merged(
+            [
+              ...(served ? [RenderRecords.live(viewRoot(), viewStream())] : []),
+              ...(recordings.size > 0
+                ? [
+                    RenderRecords.recorded(
+                      viewRoot(),
+                      new Map(Array.from(recordings, ([name, open]) => [name, open()] as const)),
+                    ),
+                  ]
+                : []),
+            ],
+            viewRoot(),
+          );
           return records.subscribe(listener);
         },
       };
@@ -291,18 +337,14 @@ export function announceView(window: Window): void {
  * position. Only a page that is the window's top document follows its
  * revision: a page in a frame belongs to the page that frames it. A view's
  * policy lets only the Studio shell and the view's own origin frame it, and
- * the shell loads each new revision into its preview frames itself. An
- * exported view, and a view whose notebook runs in the page, keep the
- * revision they loaded.
+ * the shell loads each new revision into its preview frames itself. A page
+ * whose notebooks are all recorded or run in the page keeps the revision it
+ * loaded. The page scrolls back once its own notebook's results show, or the
+ * first of several.
  */
 export function followRevisions(window: Window): void {
   const loaded = window.document.documentElement.dataset.marimoStudioRevision;
-  if (
-    loaded === undefined ||
-    window.top !== window ||
-    recordingOf(window.document) !== null ||
-    configurationOf(window.document) !== null
-  ) {
+  if (loaded === undefined || window.top !== window || !served) {
     return;
   }
   viewStream().runFork(
@@ -315,6 +357,10 @@ export function followRevisions(window: Window): void {
   );
   const scroll = Revisions.takeScroll(window);
   if (scroll !== null) {
-    void readiness.ready().then(() => window.scrollTo(...scroll));
+    const own = ownSource(sources);
+    const settled = own === undefined ? [...sources.keys()] : [own.name];
+    void Promise.race(settled.map((source) => readiness.entered(source))).then(() =>
+      window.scrollTo(...scroll),
+    );
   }
 }

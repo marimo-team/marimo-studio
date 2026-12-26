@@ -53,12 +53,16 @@ def _rename_natively(
     source: str,
     destination_fd: int,
     destination: str,
+    *,
+    exchange: bool = False,
 ) -> bool:
-    """Return whether the filesystem performed one exclusive native rename."""
+    """Return whether the filesystem performed the requested native rename."""
     native = _native_exclusive_rename()
     if native is None:
         return False
     rename, flag = native
+    if exchange:
+        flag = 0x00000002  # RENAME_SWAP on Darwin, RENAME_EXCHANGE on Linux
     if (
         rename(
             source_fd,
@@ -190,6 +194,15 @@ def _rename_exclusive(source: Entry, destination: Entry, fallback: _Fallback) ->
     names = (source.path.name, destination.path.name)
     if not _rename_natively(source.parent, names[0], destination.parent, names[1]):
         fallback(source.parent, names[0], destination.parent, names[1])
+
+
+def exchange_entries(first: Entry, second: Entry) -> bool:
+    """Swap both names atomically when the filesystem supports it."""
+    if first.parent is None or second.parent is None:
+        return False
+    return _rename_natively(
+        first.parent, first.path.name, second.parent, second.path.name, exchange=True
+    )
 
 
 def publish_entry(source: Entry, destination: Entry) -> None:

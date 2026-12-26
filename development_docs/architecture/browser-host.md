@@ -9,7 +9,7 @@ plays the gateway's part. `open` previews such a notebook this way, and
 
 ## Configuration
 
-The entry document's `data-marimo-studio-browser` attribute names a
+The `browser` entry of the notebook in `data-marimo-studio-sources` names a
 configuration (`packages/protocol/src/Browser.ts`, written by
 `_delivery/pages/browser.py`): the notebook source as saved, the Pyodide
 distribution, the marimo wheel, and the view's grant. The grant holds the
@@ -17,7 +17,8 @@ view's operations, its values by name with the source of each transform,
 and the sources of its rules, which the page passes to marimo-export's
 read program. `open` serves it at
 `/<view>/_studio/browser/configuration.json`. An export writes it under
-`_marimo-studio/browser/`.
+`_marimo-studio/browser/`. A notebook the page reads by name has its own
+configuration and worker, at the same paths below `sources/NAME/`.
 
 ## Worker
 

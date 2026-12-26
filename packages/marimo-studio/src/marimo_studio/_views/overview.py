@@ -12,35 +12,31 @@ from marimo_studio._views.project_inspection import inspect_view_project_sync
 from marimo_studio._views.records import StudioOverview, ViewOverview
 from marimo_studio._workspace.config import (
     discover_studio_definition,
-    discover_views,
-)
-from marimo_studio._workspace.generation import (
-    directory_generation,
-    view_generation,
-    workspace_catalog_generation,
+    materialize_studio_workspace,
+    workspace_path,
 )
 from marimo_studio._workspace.locations import CatalogLocations
-from marimo_studio._workspace.view_owners import reconcile_view_owners
-from marimo_studio.errors import ConfigurationError
+from marimo_studio._workspace.models import (
+    StudioWorkspace,
+    WorkspaceInitializationError,
+)
 
 
-def overview(notebook: str | Path) -> StudioOverview:
-    """Return Studio configuration and view state for a saved notebook."""
-    notebook_path = Path(notebook).expanduser().resolve()
-    if not notebook_path.is_file():
-        raise ConfigurationError(f"Notebook does not exist: {notebook_path}")
-    if notebook_path.suffix != ".py":
-        raise ConfigurationError(f"Expected a Python marimo notebook: {notebook_path}")
-
-    definition = discover_studio_definition(notebook_path)
+def overview(target: str | Path) -> StudioOverview:
+    """Return the configuration, sources, and views of a workspace."""
+    path = workspace_path(target)
+    definition = discover_studio_definition(path)
     if definition is None:
-        catalog = CatalogLocations.default(notebook_path)
+        catalog = CatalogLocations.default(path)
         return StudioOverview(
-            notebook=notebook_path,
+            path=path,
+            notebook=path,
             state="unconfigured",
             generation=None,
             config_path=None,
             config_source=None,
+            title=None,
+            sources={},
             view_root=catalog.view_root,
             state_root=catalog.state_root,
             default_view=None,
@@ -49,61 +45,25 @@ def overview(notebook: str | Path) -> StudioOverview:
             views=(),
             launch_requirements=resolve_launch_requirements(()),
         )
-
-    discovered = discover_views(definition.locations)
-    owner_names = reconcile_view_owners(
-        definition.view_root,
-        set(discovered),
-        refresh_names=lambda: set(discover_views(definition.locations)),
-    )
-    if owner_names != set(discovered):
-        discovered = discover_views(definition.locations)
-        if set(discovered) != owner_names:
-            raise ConfigurationError(
-                "The view catalog changed while Studio inspected it. Run again."
-            )
-    if discovered and definition.default_view not in discovered:
-        raise ConfigurationError(
-            f"Default view {definition.default_view!r} does not exist in "
-            f"{definition.view_root}"
-        )
-    view_generations = {
-        name: view_generation(view) for name, view in discovered.items()
-    }
-    generation = (
-        workspace_catalog_generation(
-            definition,
-            discovered,
-            view_generations,
-            directory_generation(definition.view_root),
-        )
-        if discovered
-        else definition.config_generation
-    )
-    view_records: list[ViewOverview] = []
-    for name, view in discovered.items():
-        inspection = inspect_view_project_sync(view)
-        artifact = read_artifact_state(view, "development").artifact
-        view_records.append(
-            ViewOverview(
-                name=name,
-                generation=view_generations[name],
-                path=view.root,
-                default=name == definition.default_view,
-                provider=view.provider,
-                documents=tuple(item.path.as_posix() for item in inspection.documents),
-                artifact_revision=(
-                    artifact.artifact_revision if artifact is not None else None
-                ),
-            )
-        )
-    views = tuple(view_records)
+    try:
+        studio = materialize_studio_workspace(definition)
+    except WorkspaceInitializationError:
+        views, generation = (), definition.config_generation
+    else:
+        views, generation = _views(studio), studio.catalog_generation
     return StudioOverview(
-        notebook=notebook_path,
+        path=definition.path,
+        notebook=definition.notebook,
         state="ready" if views else "needs-view",
         generation=generation,
         config_path=definition.config_path,
         config_source=definition.config_source,
+        title=definition.title,
+        sources={
+            name: source
+            for name, source in definition.sources.items()
+            if name is not None
+        },
         view_root=definition.view_root,
         state_root=definition.state_root,
         default_view=definition.default_view,
@@ -111,6 +71,27 @@ def overview(notebook: str | Path) -> StudioOverview:
         hosts=definition.hosts,
         views=views,
         launch_requirements=resolve_launch_requirements(
-            project.provider for project in discovered.values()
+            view.provider for view in views
         ),
     )
+
+
+def _views(studio: StudioWorkspace) -> tuple[ViewOverview, ...]:
+    records = []
+    for name, view in studio.views.items():
+        inspection = inspect_view_project_sync(view)
+        artifact = read_artifact_state(view, "development").artifact
+        records.append(
+            ViewOverview(
+                name=name,
+                generation=studio.view_generations[name],
+                path=view.root,
+                default=name == studio.default_view,
+                provider=view.provider,
+                documents=tuple(item.path.as_posix() for item in inspection.documents),
+                artifact_revision=(
+                    artifact.artifact_revision if artifact is not None else None
+                ),
+            )
+        )
+    return tuple(records)

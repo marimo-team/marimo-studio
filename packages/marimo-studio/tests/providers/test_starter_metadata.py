@@ -18,8 +18,8 @@ from marimo_studio._providers.host.operations.codec import (
 from marimo_studio._providers.host.starters import (
     resolve_starter_settings,
     validate_starters,
-    validate_view_title,
 )
+from marimo_studio._workspace.project_manifest import validate_view_title
 from marimo_studio.errors import ConfigurationError
 from marimo_studio.view_providers import (
     ProviderStarter,

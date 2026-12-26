@@ -236,8 +236,8 @@ async def test_opening_a_running_notebook_runs_nothing_uninvited(
     async with compose_host(
         machine.notebook, machine.launch, serve=serving
     ) as assembly:
-        assert assembly.opened is None
-        assert assembly.lacking == "results"
+        assert assembly.opened == {}
+        assert assembly.lacking == {None: "results"}
         snapshot = await host.notebook(host.notebook_id)
 
     assert snapshot.messages("runtime", protocol.RuntimeMessage) == ()
@@ -253,7 +253,7 @@ async def test_opening_a_running_notebook_shows_the_results_it_has(
     async with compose_host(
         machine.notebook, machine.launch, serve=serving
     ) as assembly:
-        assert (assembly.opened, assembly.lacking) == (None, None)
+        assert (assembly.opened, assembly.lacking) == ({}, {})
 
     assert host.runs == 0
 
@@ -268,7 +268,7 @@ async def test_opening_says_that_an_ended_runtime_left_saved_outputs_alone(
     async with compose_host(
         machine.notebook, machine.launch, serve=serving
     ) as assembly:
-        assert (assembly.opened, assembly.lacking) == (None, "runtime")
+        assert (assembly.opened, assembly.lacking) == ({}, {None: "runtime"})
 
     assert host.runs == 0
 
@@ -282,9 +282,9 @@ async def test_opening_reads_the_running_notebook_an_id_names(
         machine.notebook,
         machine.launch,
         serve=serving,
-        reference=NotebookRef("b", host.notebook_id),
+        attach={None: NotebookRef("b", host.notebook_id)},
     ) as assembly:
-        assert (assembly.opened, assembly.lacking) == (None, "results")
+        assert (assembly.opened, assembly.lacking) == ({}, {None: "results"})
 
     assert (host.runs, other.runs) == (0, 0)
 
@@ -295,8 +295,7 @@ async def test_opening_runs_the_cells_on_a_host_studio_started(
     async with compose_host(
         machine.notebook, machine.launch, serve=serving
     ) as assembly:
-        assert assembly.opened is not None
-        assert isinstance(await assembly.opened.wait(), Ran)
+        assert isinstance(await assembly.opened[None].wait(), Ran)
 
     ((host, _private),) = machine.started
     assert host.runs == 1
@@ -354,7 +353,7 @@ async def test_a_runtime_check_reads_the_notebook_an_id_names(
     other, host = machine.runs("a"), machine.runs("b")
     await host.ran()
     named = create_notebook_runner(
-        machine.launch, reference=NotebookRef("b", host.notebook_id)
+        machine.launch, attach={None: NotebookRef("b", host.notebook_id)}
     )
 
     run = await named(machine.notebook)
@@ -368,7 +367,7 @@ async def test_a_runtime_check_never_runs_beside_the_notebook_an_id_names(
 ) -> None:
     host = machine.runs("a")
     named = create_notebook_runner(
-        machine.launch, reference=NotebookRef("a", host.notebook_id)
+        machine.launch, attach={None: NotebookRef("a", host.notebook_id)}
     )
 
     with pytest.raises(ConfigurationError, match="leave out --attach"):

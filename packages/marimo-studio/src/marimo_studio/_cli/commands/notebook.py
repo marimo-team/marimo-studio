@@ -1,4 +1,4 @@
-"""Inspect notebook cells."""
+"""Inspect notebook cells, and list running notebooks."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 import click
 
 from marimo_studio._cli.diagnostics import json_option
-from marimo_studio._cli.help import ColoredGroup
+from marimo_studio._cli.help import ColoredCommand, ColoredGroup
 from marimo_studio._cli.options import (
     MarimoCommand,
     attach_option,
@@ -16,9 +16,13 @@ from marimo_studio._cli.options import (
     runtime_timeout_option,
     target_option,
 )
-from marimo_studio._cli.output import echo_json, render_inspection
+from marimo_studio._cli.output import (
+    echo_json,
+    render_inspection,
+    render_running_notebooks,
+)
 from marimo_studio._cli.targets import resolve_notebook
-from marimo_studio._composition import create_notebook_runner
+from marimo_studio._composition import create_notebook_runner, running_notebooks
 from marimo_studio._notebook.inspection import inspect_notebook_result
 from marimo_studio._notebook.records import CellSelector, InspectionContext
 from marimo_studio._notebook.runtime_inspection import inspect_runtime
@@ -28,7 +32,7 @@ from marimo_studio.errors import ConfigurationError
 
 @click.group("notebook", cls=ColoredGroup)
 def notebook() -> None:
-    """Inspect saved cells and name results for views."""
+    """Inspect a notebook's cells, or list the notebooks that run."""
 
 
 @click.command("inspect", cls=MarimoCommand)
@@ -71,7 +75,7 @@ def inspect(
     cell_selectors: tuple[str, ...],
     context: InspectionContext,
     runtime_timeout: float,
-    attach: NotebookRef | None,
+    attach: dict[str | None, NotebookRef],
     command: tuple[str, ...],
     json_output: bool,
     marimo_arguments: tuple[str, ...],
@@ -86,8 +90,12 @@ def inspect(
     running hosts serve it, --attach selects one. Studio starts marimo with
     the --marimo command, `marimo edit`, and the arguments after `--`.
     """
-    if attach is not None and not runtime:
+    if attach and not runtime:
         raise click.UsageError("--attach needs --runtime.")
+    if any(name is not None for name in attach):
+        raise click.UsageError(
+            "Pass the notebook as --target, and --attach HOST_ID/NOTEBOOK_ID."
+        )
     notebook_path = resolve_notebook(target)
     if not notebook_path.is_file():
         raise ConfigurationError(f"Notebook does not exist: {notebook_path}")
@@ -106,8 +114,7 @@ def inspect(
                 limit=limit,
                 runtime_timeout=runtime_timeout,
                 run_notebook=create_notebook_runner(
-                    Launch(command, marimo_arguments),
-                    reference=attach,
+                    Launch(command, marimo_arguments), attach=attach
                 ),
             )
         )
@@ -126,4 +133,28 @@ def inspect(
     render_inspection(result)
 
 
+@click.command("list", cls=ColoredCommand)
+@json_option
+def list_(json_output: bool) -> None:
+    """List the running notebooks --attach can name."""
+    found = asyncio.run(running_notebooks())
+    if json_output:
+        echo_json(
+            {
+                "schema": 1,
+                "notebooks": [
+                    {
+                        "attach": str(target.ref),
+                        "name": target.name,
+                        "path": None if target.path is None else str(target.path),
+                    }
+                    for target in found
+                ],
+            }
+        )
+        return
+    render_running_notebooks(found)
+
+
 notebook.add_command(inspect)
+notebook.add_command(list_)

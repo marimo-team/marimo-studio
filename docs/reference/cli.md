@@ -18,6 +18,7 @@ marimo-studio [--version] [-h] COMMAND [ARGS]...
 | [`validate`](#validate)                 | Validate every view or one view                                    |
 | [`doctor`](#doctor)                     | Check view providers or a notebook's dependencies                  |
 | [`notebook inspect`](#notebook-inspect) | List a notebook's cells                                            |
+| [`notebook list`](#notebook-list)       | List the running notebooks `--attach` can name                     |
 | [`view create`](#view-create)           | Create a view                                                      |
 | [`view build`](#view-build)             | Build a view                                                       |
 | [`view inspect`](#view-inspect)         | Show a view's documents, diagnostics, and build state              |
@@ -28,25 +29,30 @@ marimo-studio [--version] [-h] COMMAND [ARGS]...
 | [`view default`](#view-default)         | Serve a view at the notebook's main route                          |
 | [`view rename`](#view-rename)           | Rename a view                                                      |
 | [`view remove`](#view-remove)           | Remove a view and its files                                        |
-| [`view export`](#view-export)           | Export a view as static files                                      |
+| [`view export`](#view-export)           | Export one view, or every view, as static files                    |
 
 ## Shared options
 
 Pass the notebook path as `NOTEBOOK` to `open` and `serve`. For commands
 that list `--target`, use that option to select the Studio configuration.
 
-| Option          | Default         | Behavior                                                                                                                                                                                                  |
-| --------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--target PATH` | Auto-discovered | Selects a notebook, project directory, or `pyproject.toml`. Without it, Studio searches the current directory and parents as [Configuration](configuration.md#where-studio-finds-configuration) describes |
-| `--json`        | Off             | Writes the result to stdout as one JSON document and diagnostics to stderr as JSON Lines. [Errors and JSON](errors-and-json.md) defines both                                                              |
-| `--marimo TEXT` | `marimo`        | Shell-style command string that starts marimo, such as `"uv run --no-project --with marimo==0.26.0 marimo"`. Accepted by `open`, `serve`, `validate`, `notebook inspect`, and `view export`               |
-| `-h`, `--help`  |                 | Prints command help and exits with status 0                                                                                                                                                               |
+| Option          | Default         | Behavior                                                                                                                                                                                                              |
+| --------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--target PATH` | Auto-discovered | Selects a notebook, its folder, a `pyproject.toml`, or a `studio.toml`. Without it, Studio searches the current directory and parents as [Configuration](configuration.md#where-studio-finds-configuration) describes |
+| `--json`        | Off             | Writes the result to stdout as one JSON document and diagnostics to stderr as JSON Lines. [Errors and JSON](errors-and-json.md) defines both                                                                          |
+| `--marimo TEXT` | `marimo`        | Shell-style command string that starts marimo, such as `"uv run --no-project --with marimo==0.26.0 marimo"`. Accepted by `open`, `serve`, `validate`, `notebook inspect`, and `view export`                           |
+| `-h`, `--help`  |                 | Prints command help and exits with status 0                                                                                                                                                                           |
 
 When Studio starts a marimo host with `--marimo`, it appends
 `edit NOTEBOOK --headless --skip-update-check` followed by any arguments after
 `--`, and runs the command in the notebook's directory. Give paths inside
 `--marimo` as absolute paths. Studio assigns a loopback address, port, and
 access token to each host it starts.
+
+`--attach HOST_ID/NOTEBOOK_ID` selects a notebook that already runs, as
+[`notebook list`](#notebook-list) prints it. Write
+`--attach NAME=HOST_ID/NOTEBOOK_ID` for a notebook
+[the configuration names](configuration.md#other-notebooks).
 
 `status`, `validate`, `view create`, `view build`, `view inspect`, `view read`,
 `view write`, and `view export` rerun through [uv](https://docs.astral.sh/uv/)
@@ -67,7 +73,7 @@ ports until interrupted with <kbd>Ctrl</kbd>+<kbd>C</kbd>.
 | Argument / Option              | Type / Default | Behavior                                                           |
 | ------------------------------ | -------------- | ------------------------------------------------------------------ |
 | `NOTEBOOK`                     | Required path  | Existing notebook file or directory                                |
-| `--attach HOST_ID/NOTEBOOK_ID` | Optional       | Shows the results of this running notebook                         |
+| `--attach HOST_ID/NOTEBOOK_ID` | Repeatable     | Shows the results of this running notebook                         |
 | `--marimo TEXT`                | `marimo`       | Command that starts marimo when no running host serves `NOTEBOOK`  |
 | `--json`                       | Flag           | Prints origins, launch URLs, API URL, and host record path as JSON |
 
@@ -76,9 +82,10 @@ Studio attaches to a running [marimo host](glossary.md#marimo-host) serving
 On a host it started, Studio runs every cell once. On a host that was already
 running, views show the results the notebook has, and you run it in marimo.
 When that notebook has no results, `open` prints a warning
-(`notebook-without-results` on stderr with `--json`). When its runtime has ended,
-pages show its saved cell outputs while values, renders, and controls cannot
-work, and `open` warns with `notebook-without-runtime`.
+(`notebook-without-results` on stderr with `--json`). When its runtime has
+ended, pages show its saved cell outputs while values, renders, and controls
+cannot work, and `open` warns with `notebook-without-runtime`. Views fill in as
+marimo runs the cells.
 
 When several running hosts serve `NOTEBOOK`, `open` exits with
 `configuration-error` and lists an `--attach HOST_ID/NOTEBOOK_ID` for each.
@@ -89,6 +96,10 @@ passed over unless `--attach` names it.
 `--attach` is refused when the host lists that notebook at another file of this
 machine. A path this machine does not have, such as one inside a container, is
 accepted.
+
+`NOTEBOOK` can also be a `studio.toml` or its folder. `open` then reads each
+notebook the views use, and a notebook file that a `studio.toml` lists opens that
+workspace. [Read several notebooks](../guide/several-notebooks.md) describes it.
 
 Studio opens loopback ports chosen by the operating system:
 
@@ -105,8 +116,8 @@ runs the notebook in [Pyodide](https://pyodide.org/) from the saved source when
 the page loads.
 
 When `NOTEBOOK` is a directory, `open` starts a marimo host for it and serves
-only the host API, with `studio` set to `null` and no views. `--attach`
-needs a notebook file.
+only the host API, with `studio` set to `null` and no views. `--attach` needs a
+notebook file.
 
 **Example:**
 
@@ -118,7 +129,7 @@ marimo-studio open analysis.py --marimo "uv run --no-project --with marimo==0.26
 Open Studio at http://127.0.0.1:54197/open#key=...
   view dashboard http://127.0.0.1:54198/_studio/open?view=dashboard#key=...
   notebook http://127.0.0.1:54195/?access_token=...
-  attach 3f0d7a52-61c8-4b0e-9d6e-2c1f5a7b9e44 nb-tzrx0a93kr9ctcpb
+  attach 3f0d7a52-61c8-4b0e-9d6e-2c1f5a7b9e44/nb-tzrx0a93kr9ctcpb
 Serving the Studio API at http://127.0.0.1:54196/api/marimo/v1
   record /home/you/.local/state/marimo/hosts-v1/9c6f6591-2568-4f7c-bd84-edb06d05aee6.json
 Press Ctrl+C to stop.
@@ -130,8 +141,12 @@ session with every view and matching the shell's Notebook pane. It is omitted
 from human output and `null` in JSON when Studio attached to an existing marimo
 host.
 
-The `attach` line holds what `--attach` takes for this notebook, for example in
-[`view export`](#view-export). It is `null` in JSON for a directory.
+The `attach` line holds what `--attach` takes for this notebook, for example to
+`view export` the results it shows.
+
+A notebook [the configuration names](configuration.md#other-notebooks) has a
+`notebook` and an `attach` line of its own, each with its name. In JSON, both are
+under its name in `sources`.
 
 With `--json`:
 
@@ -167,25 +182,30 @@ serves every view of `NOTEBOOK` on one origin with a separate marimo host
 process per reader until interrupted. [Serve views to readers](../guide/serve.md)
 covers deployment.
 
-| Argument / Option            | Type / Default    | Behavior                                                                                  |
-| ---------------------------- | ----------------- | ----------------------------------------------------------------------------------------- |
-| `NOTEBOOK`                   | Required file     | Existing notebook `.py` file                                                              |
-| `--host TEXT`                | `127.0.0.1`       | Listen address. `0.0.0.0`, `::`, or empty requires `--origin`                             |
-| `--port INTEGER`             | `0` (`0..65535`)  | Listen port. `0` lets the operating system choose one                                     |
-| `--origin TEXT`              | Listening address | Public `http` or `https` origin readers open, such as `https://notebooks.example.com`     |
-| `--base-url TEXT`            | `/`               | Path prefix kept by a reverse proxy, such as `/occupancy`                                 |
-| `--token-password-file FILE` | Optional file     | File holding the password readers enter once to sign in                                   |
-| `--no-token`                 | Flag              | Serve without reader sign-in                                                              |
-| `--max-readers INTEGER`      | `4` (`>= 1`)      | Maximum concurrent reader marimo processes                                                |
-| `--idle-timeout FLOAT`       | `600.0` (`> 0`)   | Seconds a reader's process stays running with no page open                                |
-| `--max-copy-size INTEGER`    | `1000` (`>= 0`)   | Megabyte budget for files copied into each reader's private folder when cloning is absent |
-| `--marimo TEXT`              | `marimo`          | Command that starts each reader's marimo host                                             |
-| `--json`                     | Flag              | Prints listening address, public URLs, and reader settings as JSON                        |
+| Argument / Option              | Type / Default    | Behavior                                                                                  |
+| ------------------------------ | ----------------- | ----------------------------------------------------------------------------------------- |
+| `NOTEBOOK`                     | Required path     | Notebook `.py` file, or a `studio.toml` or its folder                                     |
+| `--host TEXT`                  | `127.0.0.1`       | Listen address. `0.0.0.0`, `::`, or empty requires `--origin`                             |
+| `--port INTEGER`               | `0` (`0..65535`)  | Listen port. `0` lets the operating system choose one                                     |
+| `--origin TEXT`                | Listening address | Public `http` or `https` origin readers open, such as `https://notebooks.example.com`     |
+| `--base-url TEXT`              | `/`               | Path prefix kept by a reverse proxy, such as `/occupancy`                                 |
+| `--token-password-file FILE`   | Optional file     | File holding the password readers enter once to sign in                                   |
+| `--no-token`                   | Flag              | Serve without reader sign-in                                                              |
+| `--max-readers INTEGER`        | `4` (`>= 1`)      | Maximum concurrent reader marimo processes                                                |
+| `--idle-timeout FLOAT`         | `600.0` (`> 0`)   | Seconds a reader's process stays running with no page open                                |
+| `--max-copy-size INTEGER`      | `1000` (`>= 0`)   | Megabyte budget for files copied into each reader's private folder when cloning is absent |
+| `--attach HOST_ID/NOTEBOOK_ID` | Repeatable        | Records the results of this running notebook, for a notebook readers share                |
+| `--marimo TEXT`                | `marimo`          | Command that starts each reader's marimo host                                             |
+| `--json`                       | Flag              | Prints listening address, public URLs, and reader settings as JSON                        |
 
 Pass exactly one of `--token-password-file` and `--no-token`. A notebook with
 `host = "browser"` requires [`view export`](#view-export) instead of `serve`.
 Before listening, `serve` checks that files requiring a copy fit within
 `--max-copy-size`. `GET <base-url>/health` returns `{"status":"healthy"}`.
+
+With `delivery = "recorded"` in the configuration, readers share the results of a
+notebook, which Studio records before it listens. `--attach` records them from a
+running notebook in the state it has, without running its cells.
 
 **Example:**
 
@@ -240,7 +260,6 @@ marimo-studio status --target analysis.py
   views /home/you/studio/analysis
   build state /home/you/__marimo__/studio/analysis
   host server
-  hosts server
   dashboard (default)
     /home/you/studio/analysis/dashboard
 ```
@@ -288,10 +307,10 @@ Validates every configured view of the target notebook, or only `VIEW`.
 | Argument / Option              | Type / Default            | Behavior                                                            |
 | ------------------------------ | ------------------------- | ------------------------------------------------------------------- |
 | `VIEW`                         | Optional view name        | Restrict validation to one view                                     |
-| `--target PATH`                | Auto-discovered           | Notebook, project directory, or `pyproject.toml`                    |
+| `--target PATH`                | Auto-discovered           | Notebook, folder, `pyproject.toml`, or `studio.toml`                |
 | `--level static\|runtime`      | `static`                  | Check saved source, or also check every host against a notebook run |
 | `--runtime-timeout FLOAT`      | `60.0` (`0 < x <= 300.0`) | Seconds the notebook run and its value reads may take               |
-| `--attach HOST_ID/NOTEBOOK_ID` | Optional                  | Check the results of this running notebook. Needs `--level runtime` |
+| `--attach HOST_ID/NOTEBOOK_ID` | Repeatable                | Check the results of this running notebook. Needs `--level runtime` |
 | `--marimo TEXT`                | `marimo`                  | Command that starts marimo for `--level runtime`                    |
 | `--json`                       | Flag                      | Writes the validation report to stdout and issues to stderr         |
 
@@ -366,7 +385,7 @@ otherwise. With `--json`, each cell carries the same answer as
 
 | Option                         | Type / Default            | Behavior                                                           |
 | ------------------------------ | ------------------------- | ------------------------------------------------------------------ |
-| `--target PATH`                | Auto-discovered           | Notebook, project directory, or `pyproject.toml`                   |
+| `--target PATH`                | Auto-discovered           | Notebook, folder, `pyproject.toml`, or `studio.toml`               |
 | `--cell TEXT`                  | Repeatable                | Select a cell by reference, name, or zero-based index              |
 | `--context selected\|upstream` | `selected`                | Return selected cells only, or include every cell they depend on   |
 | `--include-code`               | Flag                      | Include complete cell source                                       |
@@ -374,7 +393,7 @@ otherwise. With `--json`, each cell carries the same answer as
 | `--limit INTEGER`              | `>= 1`                    | Return at most this many cells                                     |
 | `--runtime`                    | Flag                      | Add latest execution status and bound variables from a marimo host |
 | `--runtime-timeout FLOAT`      | `60.0` (`0 < x <= 300.0`) | Seconds the runtime inspection may take                            |
-| `--attach HOST_ID/NOTEBOOK_ID` | Optional                  | Read the results of this running notebook. Needs `--runtime`       |
+| `--attach HOST_ID/NOTEBOOK_ID` | Repeatable                | Read the results of this running notebook. Needs `--runtime`       |
 | `--marimo TEXT`                | `marimo`                  | Command that starts marimo when `--runtime` needs a host           |
 | `--json`                       | Flag                      | Writes the `InspectionResult` document to stdout                   |
 
@@ -390,6 +409,14 @@ marimo-studio notebook inspect --target analysis.py --may-display-output
 **Errors:** `invalid-inspection-request` (exit 2), `configuration-error`,
 `notebook-source-error`, `runtime-timeout`, `no-host-record`.
 
+## `notebook list` {#notebook-list}
+
+```console
+marimo-studio notebook list [--json]
+```
+
+Lists each notebook the running marimo hosts serve, as `--attach` takes it.
+
 ## `view create` {#view-create}
 
 ```console
@@ -403,7 +430,7 @@ notebook when absent. The first view becomes the default view. View names match
 | Argument / Option     | Type / Default                  | Behavior                                                               |
 | --------------------- | ------------------------------- | ---------------------------------------------------------------------- |
 | `VIEW`                | Required view name              | Name of the new view and its directory                                 |
-| `--target PATH`       | Auto-discovered                 | Notebook, project directory, or `pyproject.toml`                       |
+| `--target PATH`       | Auto-discovered                 | Notebook, folder, `pyproject.toml`, or `studio.toml`                   |
 | `--starter ID`        | `marimo-studio/vanilla:default` | Starter ID, such as `marimo-studio/react:reveal`                       |
 | `--title TEXT`        | Derived from `VIEW`             | Title written by the starter                                           |
 | `--setting KEY=VALUE` | Repeatable                      | Starter setting override. Write `true` or `false` for boolean switches |
@@ -442,7 +469,7 @@ Builds `VIEW` and publishes the result as a new revision.
 | ----------------------------------- | ------------------ | ----------------------------------------------------------- |
 | `VIEW`                              | Required view name | View to build                                               |
 | `--profile development\|production` | `development`      | Build profile. `serve` and `view export` build `production` |
-| `--target PATH`                     | Auto-discovered    | Notebook, project directory, or `pyproject.toml`            |
+| `--target PATH`                     | Auto-discovered    | Notebook, folder, `pyproject.toml`, or `studio.toml`        |
 | `--json`                            | Flag               | Writes the `ViewBuild` result to stdout                     |
 
 **Example:**
@@ -539,7 +566,7 @@ document revision, catalog generation, and view generation still match.
 | `--catalog-generation GENERATION` | Required | 64-character lowercase hex catalog generation from `view read --json` |
 | `--view-generation GENERATION`    | Required | 64-character lowercase hex view generation from `view read --json`    |
 | `--from FILE\|-`                  | Required | Replacement UTF-8 file path, or `-` to read from standard input       |
-| `--target PATH`                   | Optional | Notebook, project directory, or `pyproject.toml`                      |
+| `--target PATH`                   | Optional | Notebook, folder, `pyproject.toml`, or `studio.toml`                  |
 | `--json`                          | Flag     | Writes the updated document record to stdout                          |
 
 **Example:**
@@ -571,13 +598,13 @@ Holds the published revision of `VIEW` while source files change. Builds fail
 with `publication-held` until the hold is released with
 [`view release`](#view-release) or expires.
 
-| Argument / Option | Type / Default              | Behavior                                           |
-| ----------------- | --------------------------- | -------------------------------------------------- |
-| `VIEW`            | Required view name          | View to hold                                       |
-| `--owner TEXT`    | Required (1..256 chars)     | Non-blank label identifying the holder             |
-| `--ttl FLOAT`     | `300.0` (`0 < x <= 3600.0`) | Seconds before the hold expires automatically      |
-| `--target PATH`   | Auto-discovered             | Notebook, project directory, or `pyproject.toml`   |
-| `--json`          | Flag                        | Writes the hold record and release token to stdout |
+| Argument / Option | Type / Default              | Behavior                                             |
+| ----------------- | --------------------------- | ---------------------------------------------------- |
+| `VIEW`            | Required view name          | View to hold                                         |
+| `--owner TEXT`    | Required (1..256 chars)     | Non-blank label identifying the holder               |
+| `--ttl FLOAT`     | `300.0` (`0 < x <= 3600.0`) | Seconds before the hold expires automatically        |
+| `--target PATH`   | Auto-discovered             | Notebook, folder, `pyproject.toml`, or `studio.toml` |
+| `--json`          | Flag                        | Writes the hold record and release token to stdout   |
 
 **Example:**
 
@@ -668,22 +695,23 @@ marimo-studio view remove draft --yes --target analysis.py
 ## `view export` {#view-export}
 
 ```console
-marimo-studio view export VIEW --output DIRECTORY [OPTIONS] [-- MARIMO_ARGS]...
+marimo-studio view export [VIEW] --output DIRECTORY [OPTIONS] [-- MARIMO_ARGS]...
 ```
 
 Builds `VIEW` for `production` and writes a folder of static files to
-`DIRECTORY`. [Export a view](../guide/export.md) covers `snapshot` and
+`DIRECTORY`. Without `VIEW`, the folder holds every view below its name and opens
+on the default one. [Export a view](../guide/export.md) covers `snapshot` and
 `browser` exports.
 
 | Argument / Option              | Type / Default  | Behavior                                                                |
 | ------------------------------ | --------------- | ----------------------------------------------------------------------- |
-| `VIEW`                         | Required        | View to export                                                          |
+| `VIEW`                         | Every view      | View to export                                                          |
 | `-o`, `--output DIRECTORY`     | Required        | Destination directory. Must be empty unless `--force` is set            |
 | `--force`                      | Flag            | Replace an existing non-empty output directory once the export succeeds |
 | `--record-timeout SECONDS`     | `30.0` (`> 0`)  | Fail when recording one state exceeds this duration                     |
-| `--attach HOST_ID/NOTEBOOK_ID` | Optional        | Record the state this running notebook has, and run none of its cells   |
+| `--attach HOST_ID/NOTEBOOK_ID` | Repeatable      | Record the state this running notebook has, and run none of its cells   |
 | `--marimo TEXT`                | `marimo`        | Command that starts marimo for recording                                |
-| `--target PATH`                | Auto-discovered | Notebook, project directory, or `pyproject.toml`                        |
+| `--target PATH`                | Auto-discovered | Notebook, folder, `pyproject.toml`, or `studio.toml`                    |
 | `--json`                       | Flag            | Writes the export summary to stdout and progress events to stderr       |
 
 For a `snapshot` export, Studio starts a private marimo host on a copy of the

@@ -179,7 +179,7 @@ def test_failed_validation_reports_exit_status_and_error_diagnostic(
     ("failure", "expected_code"),
     [
         ("notebook", "notebook-source-error"),
-        ("project", "view-project-error"),
+        ("project", "entry-document-invalid"),
     ],
 )
 def test_validation_preserves_repair_diagnostics(
@@ -230,7 +230,7 @@ def test_validation_preserves_repair_diagnostics(
     assert failed["code"] == expected_code
     assert failed["details"]["hint"]
     expected_source = (
-        notebook_path if failure == "notebook" else setup.root / "view.toml"
+        notebook_path if failure == "notebook" else setup.root / "index.html"
     )
     assert failed["details"]["source"]["path"] == str(expected_source)
     if failure == "notebook":

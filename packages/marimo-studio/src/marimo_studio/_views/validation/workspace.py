@@ -16,8 +16,8 @@ from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.view_owners import require_view_generations
 
 
-async def validate_notebook(
-    notebook: Path,
+async def validate_workspace(
+    path: Path,
     *,
     level: ValidationLevel = "static",
     view: str | None = None,
@@ -26,13 +26,14 @@ async def validate_notebook(
     expected_catalog_generation: str | None = None,
     expected_generation: str | None = None,
 ) -> ValidationReport:
-    """Validate saved views and run the notebook for runtime checks."""
+    """Validate the views of the workspace `path` names, and run its notebooks
+    for runtime checks."""
     if level not in {"static", "runtime"}:
         raise ValueError("level must be static or runtime")
     if level == "runtime" and run_notebook is None:
         raise ValueError("runtime validation requires a notebook runner")
     check_runtime_timeout(runtime_timeout)
-    studio = await asyncio.to_thread(load_studio, notebook)
+    studio = await asyncio.to_thread(load_studio, path)
     require_view_generations(
         studio,
         view,
@@ -55,7 +56,7 @@ async def validate_notebook(
         runtime_timeout=runtime_timeout,
     )
     if revalidate_owner:
-        current = await asyncio.to_thread(load_studio, notebook)
+        current = await asyncio.to_thread(load_studio, path)
         require_view_generations(
             current,
             view,

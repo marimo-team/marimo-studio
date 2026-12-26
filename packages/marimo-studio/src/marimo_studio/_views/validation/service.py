@@ -20,10 +20,9 @@ from marimo_studio._notebook.ports import RUNTIME_TIMEOUT, LiveNotebookRunner
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._processes.supervisor import raise_process_cleanup
 from marimo_studio._views.revisions import (
-    PreparedViewProject,
     SourceRevisionSnapshot,
-    capture_presentations,
     capture_source_snapshot,
+    publication_failures,
 )
 from marimo_studio._views.validation.records import (
     CheckReport,
@@ -56,22 +55,6 @@ def _views(studio: StudioWorkspace, view_name: str | None) -> tuple[str, ...]:
     return (view_name,)
 
 
-def _presentation_build_failures(
-    studio: StudioWorkspace,
-    views: tuple[str, ...],
-    expected_generations: Mapping[str, str] | None = None,
-    *,
-    prepared: Mapping[str, PreparedViewProject] | None = None,
-) -> dict[str, MarimoStudioError]:
-    with capture_presentations(
-        studio,
-        views,
-        prepared=prepared,
-        expected_generations=expected_generations,
-    ) as snapshot:
-        return dict(snapshot.build_failures)
-
-
 def _page_unavailable(studio: StudioWorkspace, message: str) -> CheckResult:
     return CheckResult(
         "validation-page-revision",
@@ -79,7 +62,7 @@ def _page_unavailable(studio: StudioWorkspace, message: str) -> CheckResult:
         message,
         code="validation-page-unavailable",
         details={
-            "source": {"path": str(studio.notebook)},
+            "source": {"path": str(studio.path)},
             "hint": (
                 "Fix the view build diagnostics, publish it, then rerun validation."
             ),
@@ -124,7 +107,7 @@ def source_revision_check(
         message,
         code=code,
         details={
-            "source": {"path": str(studio.notebook)},
+            "source": {"path": str(studio.path)},
             "hint": hint,
         },
     )
@@ -157,10 +140,10 @@ def _prepare_validation(
         _published_sites=sites,
     )
     try:
-        build_failures = _presentation_build_failures(
+        build_failures = publication_failures(
             studio,
             selected,
-            expected_generations,
+            expected_generations=expected_generations,
             prepared=snapshot.projects if snapshot is not None else None,
         )
     except (KeyError, OSError, MarimoStudioError) as error:

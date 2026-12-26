@@ -14,7 +14,7 @@ from marimo_studio._artifacts.records import (
     ViewBuildState,
 )
 from marimo_studio._views.publication_hold import PublicationHold
-from marimo_studio._workspace.models import StudioWorkspace
+from marimo_studio._workspace.models import Source, StudioWorkspace
 from marimo_studio.view_providers import (
     BuildProfile,
     DocumentAccess,
@@ -25,6 +25,10 @@ from marimo_studio.view_providers import (
 )
 
 OverviewState = Literal["unconfigured", "needs-view", "ready"]
+
+
+def _text(path: Path | None) -> str | None:
+    return None if path is None else str(path)
 
 
 class DiagnosticsError(Exception):
@@ -60,7 +64,9 @@ class ViewSetupResult:
     """Describe one created or repaired view project."""
 
     workspace: StudioWorkspace | None
-    notebook: Path
+    path: Path
+    """The file that names the workspace: a notebook, or a studio.toml."""
+    notebook: Path | None
     config_path: Path
     name: str
     root: Path
@@ -74,7 +80,7 @@ class ViewSetupResult:
     def to_dict(self) -> dict[str, Any]:
         return {
             "schema": 1,
-            "notebook": str(self.notebook),
+            "notebook": _text(self.notebook),
             "config": str(self.config_path),
             "view": self.name,
             "root": str(self.root),
@@ -113,13 +119,19 @@ class ViewOverview:
 
 @dataclass(frozen=True)
 class StudioOverview:
-    """Describe configuration and views for one saved notebook."""
+    """Describe the configuration and views of one workspace."""
 
-    notebook: Path
+    path: Path
+    """The file that names the workspace: a notebook, or a studio.toml."""
+    notebook: Path | None
+    """The default notebook, or None in a workspace without one."""
     state: OverviewState
     generation: str | None
     config_path: Path | None
-    config_source: Literal["notebook", "pyproject"] | None
+    config_source: Literal["notebook", "pyproject", "studio"] | None
+    title: str | None
+    sources: Mapping[str, Source]
+    """The notebooks the workspace names beside its default one."""
     view_root: Path
     """Authored view projects, one directory per view."""
     state_root: Path
@@ -131,13 +143,22 @@ class StudioOverview:
     launch_requirements: tuple[str, ...]
 
     def to_dict(self) -> dict[str, object]:
+        sources = {
+            name: {
+                "notebook": _text(source.notebook),
+                "delivery": source.delivery,
+            }
+            for name, source in self.sources.items()
+        }
         return {
             "schema": 1,
-            "notebook": str(self.notebook),
+            "notebook": _text(self.notebook),
             "state": self.state,
             "generation": self.generation,
-            "config": str(self.config_path) if self.config_path is not None else None,
+            "config": _text(self.config_path),
             "config_source": self.config_source,
+            **({} if self.title is None else {"title": self.title}),
+            **({"sources": sources} if sources else {}),
             "view_root": str(self.view_root),
             "state_root": str(self.state_root),
             "default_view": self.default_view,
@@ -379,9 +400,10 @@ class ViewSourceChanges:
 
 @dataclass(frozen=True)
 class ViewCatalog:
-    """The named views of a notebook after a catalog change."""
+    """The named views of a workspace after a catalog change."""
 
-    notebook: Path
+    path: Path
+    notebook: Path | None
     default_view: str
     views: Mapping[str, str]
     catalog_generation: str
@@ -390,16 +412,17 @@ class ViewCatalog:
     def of(cls, studio: StudioWorkspace) -> ViewCatalog:
         """Capture the committed catalog of one loaded workspace."""
         return cls(
+            path=studio.path,
             notebook=studio.notebook,
             default_view=studio.default_view,
-            views=dict(studio.view_generations),
+            views={name: studio.view_generations[name] for name in studio.views},
             catalog_generation=studio.catalog_generation,
         )
 
     def to_dict(self) -> dict[str, object]:
         return {
             "schema": 1,
-            "notebook": str(self.notebook),
+            "notebook": _text(self.notebook),
             "default_view": self.default_view,
             "views": [
                 {"name": name, "generation": generation}

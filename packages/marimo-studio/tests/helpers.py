@@ -7,7 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from marimo_studio._workspace.locations import CatalogLocations
-from marimo_studio._workspace.project_manifest import CatalogProject, load_view_project
+from marimo_studio._workspace.project_manifest import (
+    CatalogProject,
+    ViewSource,
+    load_view_project,
+)
 from marimo_studio.view_providers import ViewProject
 
 
@@ -172,5 +176,6 @@ def catalog_project(project: ViewProject) -> CatalogProject:
         locations=CatalogLocations.inside_views(
             project.root.parent / "notebook.py", project.root.parent
         ),
-        capabilities=(),
+        sources={None: ViewSource(())},
+        title=project.name,
     )

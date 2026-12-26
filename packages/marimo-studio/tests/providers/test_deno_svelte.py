@@ -37,8 +37,8 @@ def test_svelte_output_hosts_read_string_literal_accept_expressions(
 ) -> None:
     root, project = _project(tmp_path, svelte_provider, "marimo-studio/svelte")
     (root / "src" / "App.svelte").write_text(
-        """<marimo-output value="chart" accept={"image/png"}></marimo-output>
-<marimo-output value="table" accept={`image/svg+xml`}></marimo-output>
+        """<marimo-output value="lab:chart" accept={"image/png"} />
+<marimo-output value={"theory:table"} accept={`image/svg+xml`} />
 """,
         encoding="utf-8",
     )
@@ -46,6 +46,10 @@ def test_svelte_output_hosts_read_string_literal_accept_expressions(
     inspection = _inspect(svelte_provider, project)
 
     assert inspection.diagnostics == ()
+    assert [site.targets for site in inspection.sites] == [
+        ("lab:chart",),
+        ("theory:table",),
+    ]
     assert [site.accept for site in inspection.sites] == [
         ("image/png",),
         ("image/svg+xml",),

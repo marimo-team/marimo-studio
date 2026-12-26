@@ -41,6 +41,27 @@ Usage examples live in [Place results on a page](../guide/view-pages.md).
 `render` cannot appear with `value`, `accept`, or `data-marimo-allow`. A host
 cannot be nested inside another host.
 
+## Results of several notebooks {#several-notebooks}
+
+A page that reads several notebooks puts a notebook's name and a colon in
+front of each cell name and value name:
+
+```html
+<marimo-cell name="lab:controls"></marimo-cell>
+<marimo-output value="theory:chart"></marimo-output>
+<strong mo-value="lab:summary.total"></strong>
+<span mo-value="lab:summary" data-marimo-allow="lab:*"></span>
+```
+
+`lab` and `theory` are the names under `[sources]` in `view.toml`. A page with
+one source leaves the name out. The same text names the result in page code,
+Typst and LaTeX commands, Quarto shortcodes, events, and diagnostics. Values
+in `[sources.lab.values.NAME]` keep their plain names there.
+
+A name without a source on a page with several reports `source-required`, whose
+hint lists the names to write, such as `lab:total or theory:total`. A source
+the view does not declare reports `unknown-source`.
+
 ## Value names {#value-names}
 
 A value host or output host names either a
@@ -183,12 +204,12 @@ author-defined `data-marimo-lens-*` attributes.
 
 `<html data-marimo-studio-state>` summarizes the whole page:
 
-| Value        | Condition                                                                       |
-| ------------ | ------------------------------------------------------------------------------- |
-| `connecting` | Before the notebook's first state arrives                                       |
-| `loading`    | While reconnecting, or while any host is `connecting`, `loading`, or `updating` |
-| `ready`      | Every host is `ready`, `missing`, or `error`                                    |
-| `error`      | The connection failed permanently                                               |
+| Value        | Condition                                                                                            |
+| ------------ | ---------------------------------------------------------------------------------------------------- |
+| `connecting` | Before a notebook's first state arrives                                                              |
+| `loading`    | While a notebook connects or reconnects, or while any host is `connecting`, `loading`, or `updating` |
+| `ready`      | Every host is `ready`, `missing`, or `error`                                                         |
+| `error`      | Every notebook's connection failed permanently                                                       |
 
 `globalThis.marimoStudio.ready()` resolves when `<html data-marimo-studio-state>`
 is `ready`. `globalThis.marimoStudio.diagnostics()` returns up to 200 current
@@ -253,6 +274,7 @@ details. The [Page API](page-api.md) rejects `StudioError` with the same codes.
 | `value-changed`                                                                           | Variable revision kept changing across read retries                                                                               |
 | `render-host-invalid`                                                                     | Render host also sets `value`                                                                                                     |
 | `render-unknown`                                                                          | View declares no render for that source path                                                                                      |
+| `source-required`, `unknown-source`                                                       | A page that reads several notebooks got a name without its source, or a source its view does not declare                          |
 | `render-results-unavailable`                                                              | Page runs the notebook in the browser, where server-side renders have no results                                                  |
 | `render-file-unavailable`                                                                 | Rendered file fetch failed. Reload the page                                                                                       |
 | `render-host-unavailable`                                                                 | Page could not load its render host module, as after a redeploy. Reload the page                                                  |

@@ -28,7 +28,7 @@ from marimo_studio._cli.output import (
     render_view_document,
     render_view_inspection,
 )
-from marimo_studio._cli.targets import resolve_environment_target, resolve_notebook
+from marimo_studio._cli.targets import resolve_environment_target, resolve_workspace
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._views.inspect import inspect_notebook_view
 from marimo_studio._views.sources import (
@@ -50,8 +50,8 @@ def _bootstrap_provider_environment(environment: EnvironmentTarget) -> None:
         raise click.exceptions.Exit(run_in_environment(environment, sys.argv[1:]))
 
 
-def _manifest_unreadable(notebook: Path, view_name: str) -> bool:
-    definition = load_studio_definition(notebook)
+def _manifest_unreadable(path: Path, view_name: str) -> bool:
+    definition = load_studio_definition(path)
     try:
         load_view_project(
             definition.view_root / view_name, locations=definition.locations
@@ -77,16 +77,16 @@ def inspect(
     packages before provider code loads. Reviewed provider code then runs with
     the current user's filesystem, environment, and network authority.
     """
-    notebook = resolve_notebook(target)
-    environment = resolve_environment_target(target, notebook)
+    workspace = resolve_workspace(target)
+    environment = resolve_environment_target(target, workspace)
     try:
         _bootstrap_provider_environment(environment)
     except ConfigurationError:
         # A view.toml that fails to load names no provider to install, and
         # inspection reports it as a repair record from this environment.
-        if not _manifest_unreadable(notebook, view_name):
+        if not _manifest_unreadable(workspace, view_name):
             raise
-    result = asyncio.run(inspect_notebook_view(notebook, view_name))
+    result = asyncio.run(inspect_notebook_view(workspace, view_name))
     if json_output:
         echo_json(result.to_dict())
         return
@@ -114,12 +114,12 @@ def read(
     the current user's filesystem, environment, and network authority. The
     view.toml repair path stays in the current Studio environment.
     """
-    notebook = resolve_notebook(target)
+    workspace = resolve_workspace(target)
     document_path = source_path(path)
-    environment = resolve_environment_target(target, notebook)
+    environment = resolve_environment_target(target, workspace)
     if document_path != VIEW_MANIFEST_PATH:
         _bootstrap_provider_environment(environment)
-    operation = partial(read_document_with_owner, notebook, view_name, document_path)
+    operation = partial(read_document_with_owner, workspace, view_name, document_path)
     snapshot = asyncio.run(run_provider_operation(operation))
     if json_output:
         echo_json({"schema": 1, **snapshot.to_dict()})
@@ -178,11 +178,11 @@ def write(
     the current user's filesystem, environment, and network authority. The
     view.toml repair path stays in the current Studio environment.
     """
-    notebook = resolve_notebook(target)
+    workspace = resolve_workspace(target)
     document_path = source_path(path)
-    environment = resolve_environment_target(target, notebook)
+    environment = resolve_environment_target(target, workspace)
     admit_source_owner(
-        notebook,
+        workspace,
         view_name,
         expected_catalog_generation=catalog_generation,
         expected_generation=view_generation,
@@ -191,7 +191,7 @@ def write(
         _bootstrap_provider_environment(environment)
     operation = partial(
         write_document,
-        notebook,
+        workspace,
         view_name,
         document_path,
         read_source_input(source),

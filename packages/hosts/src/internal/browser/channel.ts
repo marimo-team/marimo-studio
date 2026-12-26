@@ -12,7 +12,7 @@ import type { Frame } from "./records.ts";
 import { decodeFrame, Json } from "./records.ts";
 
 /** The worker failed to start or stopped, so it answers nothing more. */
-export class WorkerError extends Schema.TaggedError<WorkerError>()("WorkerError", {
+export class WorkerError extends Schema.TaggedError<WorkerError>()("Browser.WorkerError", {
   message: Schema.String,
 }) {}
 
@@ -27,6 +27,9 @@ export type Reply = typeof Reply.Type;
 const decodeReply = Schema.decodeUnknownOption(Schema.fromJsonString(Reply));
 
 export interface Channel {
+  readonly check: Effect.Effect<void, WorkerError>;
+  /** Post a best-effort operation whose reply the caller will never consume. */
+  readonly notify: (call: Messages.OperationCall) => Effect.Effect<void>;
   readonly call: (call: Messages.OperationCall) => Effect.Effect<Reply, WorkerError>;
   readonly command: (command: Messages.KernelCommand) => Effect.Effect<Reply, WorkerError>;
   /**
@@ -92,9 +95,8 @@ export const make = Effect.fnUntraced(function* (port: Messages.Port) {
       }
       case "reply": {
         const reply = replies.get(message.id);
-        replies.delete(message.id);
-        const decoded = decodeReply(message.reply);
         if (reply !== undefined) {
+          const decoded = decodeReply(message.reply);
           Deferred.doneUnsafe(
             reply,
             Effect.fromOption(decoded, () =>
@@ -116,27 +118,39 @@ export const make = Effect.fnUntraced(function* (port: Messages.Port) {
     }),
   );
 
+  const check = Effect.suspend(() =>
+    Deferred.isDoneUnsafe(failure) ? Deferred.await(failure) : Effect.void,
+  );
+
   const request = (message: (id: string) => Messages.Call | Messages.Command) =>
-    Effect.suspend(() => {
-      if (Deferred.isDoneUnsafe(failure)) {
-        return Deferred.await(failure);
-      }
-      const reply = Deferred.makeUnsafe<Reply, WorkerError>();
+    Effect.gen(function* () {
+      yield* check;
       const sent = message(id());
-      replies.set(sent.id, reply);
-      port.postMessage(sent);
-      return Deferred.await(reply);
+      const reply = Deferred.makeUnsafe<Reply, WorkerError>();
+      return yield* Effect.acquireUseRelease(
+        Effect.sync(() => replies.set(sent.id, reply)),
+        () => {
+          port.postMessage(sent);
+          return Deferred.await(reply);
+        },
+        () => Effect.sync(() => replies.delete(sent.id)),
+      );
     });
 
   const channel: Channel = {
+    check,
+    notify: (call) =>
+      Effect.sync(() => {
+        if (!Deferred.isDoneUnsafe(failure)) {
+          port.postMessage({ kind: "call", id: id(), call });
+        }
+      }),
     call: (call) => request((id) => ({ kind: "call", id, call })),
     command: (command) => request((id) => ({ kind: "command", id, command })),
     subscribe: (stream, cursor, kinds, runId = null) =>
       Stream.callback<Item, WorkerError>((queue) =>
         Effect.gen(function* () {
-          if (Deferred.isDoneUnsafe(failure)) {
-            return yield* Deferred.await(failure);
-          }
+          yield* check;
           const subscription = id();
           subscriptions.set(subscription, queue);
           port.postMessage({ kind: "subscribe", id: subscription, stream, cursor, kinds, runId });

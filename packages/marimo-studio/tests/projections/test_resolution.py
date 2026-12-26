@@ -29,7 +29,7 @@ from marimo_studio.view_providers._artifact_sites import ArtifactSite
 def _site(
     site_id: str,
     kind: ProjectionKind,
-    targets: tuple[str, ...] | None,
+    targets: tuple[str, ...] | str,
 ) -> ArtifactSite:
     return ArtifactSite(
         id=site_id,
@@ -66,7 +66,7 @@ def test_bounded_and_wildcard_mounts_share_one_resolver(
     dynamic = _site(
         "site-dynamic",
         "output",
-        None,
+        "*",
     )
     sites = (literal, bounded, dynamic)
 
@@ -91,7 +91,7 @@ def test_an_output_target_resolves_in_the_media_types_its_literal_hosts_accept(
     literal = replace(
         _site("site-literal", "output", ("x",)), accept=("image/svg+xml",)
     )
-    dynamic = _site("site-dynamic", "output", None)
+    dynamic = _site("site-dynamic", "output", "*")
     sites = (literal, dynamic)
 
     assert resolve_projection(graph, sites, _request(dynamic, "x")).accept == (
@@ -156,7 +156,7 @@ def test_repeated_literal_sites_resolve_without_static_owner_rejection(
             "projection-target-not-allowed",
         ),
         (
-            None,
+            "*",
             "missing",
             "projection-cell-not-found",
         ),
@@ -164,7 +164,7 @@ def test_repeated_literal_sites_resolve_without_static_owner_rejection(
 )
 def test_resolution_rejects_targets_outside_the_site_or_graph(
     notebook_path: Path,
-    targets: tuple[str, ...] | None,
+    targets: tuple[str, ...] | str,
     target: str,
     code: str,
 ) -> None:
@@ -186,7 +186,7 @@ def test_selector_bounds_are_published_as_projection_policy(
     site = _site(
         "site-value",
         "value",
-        None,
+        "*",
     )
     policy = projection_policy()
     steps = policy["maxPathSteps"]
@@ -224,7 +224,7 @@ def test_empty_projection_targets_resolve_as_source_site_failures(
     site = _site(
         "site-dynamic-value",
         "value",
-        None,
+        "*",
     )
 
     with pytest.raises(ProjectionResolutionError) as captured:
@@ -249,7 +249,7 @@ def test_wildcard_projection_targets_require_canonical_text(
 ) -> None:
     notebook = inspect_notebook(notebook_path)
     graph = build_notebook_symbol_graph(notebook)
-    site = _site(f"site-{kind}", kind, None)
+    site = _site(f"site-{kind}", kind, "*")
 
     with pytest.raises(ProjectionResolutionError) as captured:
         resolve_projection(graph, (site,), _request(site, " summary "))
@@ -299,7 +299,7 @@ def test_projection_selectors_reject_escaped_unpaired_surrogates(
     site = _site(
         "site-value",
         "value",
-        None,
+        "*",
     )
 
     with pytest.raises(ProjectionResolutionError) as captured:

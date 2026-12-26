@@ -11,14 +11,15 @@
  * const stop = notebook.follow("metrics.total", (state) => console.log(state.status, state.value));
  * ```
  *
- * `connect()` shares the page's one notebook connection with its
- * `<marimo-cell>` hosts and resolves once the notebook's state arrived.
+ * `connect()` shares the page's connection with its hosts and resolves once
+ * the notebook's state arrives. On a page that reads several notebooks, a
+ * name takes its source in front, as in `lab:metrics.total`.
  * Every value it hands out is plain data. Failures reject with a
  * `StudioError`, and an aborted call rejects with its signal's reason.
  *
  * @module
  */
-import { connection, declared } from "./composition.ts";
+import { sources } from "./composition.ts";
 import { open } from "./page.ts";
 
 /** Output as the notebook rendered it. */
@@ -45,6 +46,7 @@ export type Freshness =
 
 /** One named cell's latest result. */
 export interface CellResult {
+  /** The name a host shows the cell by, such as `summary` or `lab:summary`. */
   readonly name: string;
   readonly id: string;
   readonly status: CellStatus;
@@ -56,13 +58,31 @@ export interface CellResult {
   readonly error: { readonly name: string | null; readonly message: string } | null;
 }
 
-/** The notebook's named cells and its runtime at one moment. */
+/**
+ * A reconnecting or failed stream keeps its last cells. A failed stream has
+ * stopped. An added notebook is `connecting` until its first state arrives.
+ */
+export type ConnectionStatus = "connecting" | "live" | "reconnecting" | "failed";
+
+/** A runtime's status, or null for a notebook that has none. */
+export type RuntimeStatus = "starting" | "ready" | "stopping" | "ended" | null;
+
+/** The page's named cells at one moment, and its notebook's runtime. */
 export interface NotebookSnapshot {
-  /** A reconnecting or failed stream keeps its last cells. A failed stream has stopped. */
-  readonly connection: "live" | "reconnecting" | "failed";
-  /** The runtime's status, or null when the notebook has none. */
-  readonly runtime: "starting" | "ready" | "stopping" | "ended" | null;
+  /** The connection behind `cells`: with several notebooks, the least live one. */
+  readonly connection: ConnectionStatus;
+  readonly runtime: RuntimeStatus;
   readonly cells: ReadonlyArray<CellResult>;
+}
+
+/** What the page knows of one notebook it reads. */
+export interface NotebookSource {
+  readonly id: string;
+  readonly name: string;
+  /** The operations this view may call, such as `runtime.run`. */
+  readonly operations: ReadonlyArray<string>;
+  readonly connection: ConnectionStatus;
+  readonly runtime: RuntimeStatus;
 }
 
 export interface RequestOptions {
@@ -178,12 +198,20 @@ export type ValueState<Value = MarimoValue> =
       readonly freshness?: undefined;
     };
 
-/** The page's notebook. */
+/**
+ * The page's notebook, and any others its view adds by name. `id`, `name`,
+ * `operations`, and the snapshot's `runtime` describe the page's own notebook.
+ */
 export interface Notebook {
   readonly id: string;
   readonly name: string;
   /** The operations this view may call, such as `runtime.run`. */
   readonly operations: ReadonlyArray<string>;
+  /**
+   * One notebook of the page by the name `view.toml` gives it, as it is now.
+   * Throws a `StudioError` for a name the view does not declare.
+   */
+  source(name: string): NotebookSource;
   snapshot(): NotebookSnapshot;
   /** Call `listener` with each new snapshot. Returns the unsubscribe function. */
   subscribe(listener: (snapshot: NotebookSnapshot) => void): () => void;
@@ -233,11 +261,13 @@ export class StudioError extends Error {
   }
 }
 
-/** Connect to the page's notebook. Resolves once its state arrived. */
+/**
+ * Connect to the page's notebook. Resolves once its state arrives, or, on a
+ * page where every notebook has a name, the first one's. The others join later.
+ */
 export function connect(options: RequestOptions = {}): Promise<Notebook> {
   return open(
-    connection,
-    declared,
+    sources,
     options,
     (problem) => new StudioError(problem.code, problem.message, problem.hint),
   );

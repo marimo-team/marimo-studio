@@ -1,9 +1,9 @@
 """Create the first or an additional view as one recoverable transaction.
 
-View setup combines provider-owned starter files with Studio-owned notebook
+View setup combines provider-owned starter files with Studio-owned workspace
 configuration, provider requirements, workspace ignore rules, and
 ``view.toml``. The provider chooses the frontend project shape while Studio
-chooses the durable manifest and notebook-to-workspace relationship.
+chooses the durable manifest and the workspace's configuration.
 
 Planning and provider work happen before the final workspace mutation. View
 creation applies the notebook and complete view plan through one recoverable
@@ -14,13 +14,16 @@ without changing files.
 
 from __future__ import annotations
 
+import hashlib
 from contextlib import ExitStack, nullcontext
+from dataclasses import replace
 from pathlib import Path
 
 from marimo_studio._artifacts.retention import artifact_exclusion_guard
 from marimo_studio._artifacts.store import remove_artifact_state
 from marimo_studio._filesystem.files import FileTree, Version
 from marimo_studio._notebook.inspection import inspect_notebook
+from marimo_studio._notebook.records import NotebookSpec
 from marimo_studio._providers.host.requirements import (
     resolve_launch_requirements,
 )
@@ -31,11 +34,12 @@ from marimo_studio._views.creation_plan import (
     ValidatedViewCreation,
     ViewCreationPlan,
     build_view_creation_plan,
+    configured_notebook,
+    new_view_sources,
     prepare_existing_view,
     prepare_starter,
     select_starter,
     workspace_provider_ids,
-    workspace_provider_requirements,
 )
 from marimo_studio._views.records import (
     DEFAULT_VIEW_CHOICES,
@@ -48,6 +52,7 @@ from marimo_studio._workspace.config import (
     discover_views,
     load_studio,
     validate_view_name,
+    workspace_path,
 )
 from marimo_studio._workspace.config_snapshot import (
     WorkspaceConfigSnapshot,
@@ -55,7 +60,6 @@ from marimo_studio._workspace.config_snapshot import (
 )
 from marimo_studio._workspace.generation import unconfigured_catalog_generation
 from marimo_studio._workspace.locations import CatalogLocations
-from marimo_studio._workspace.metadata import configured_notebook_source
 from marimo_studio._workspace.models import (
     DEFAULT_VIEW_NAME,
     StudioDefinition,
@@ -87,11 +91,11 @@ def _text_snapshot(path: Path) -> tuple[str, Version]:
 
 
 def _studio_snapshot(
-    notebook: Path,
+    path: Path,
 ) -> WorkspaceConfigSnapshot[StudioDefinition] | None:
-    initial = discover_studio_definition(notebook)
+    initial = discover_studio_definition(path)
     if initial is None:
-        if discover_studio_definition(notebook) is not None:
+        if discover_studio_definition(path) is not None:
             raise ConfigurationError(
                 "Studio configuration changed during discovery. "
                 "Run the operation again."
@@ -99,7 +103,7 @@ def _studio_snapshot(
         return None
 
     def reload_studio(_path: Path) -> StudioDefinition:
-        current = discover_studio_definition(notebook)
+        current = discover_studio_definition(path)
         if current is None:
             raise ConfigurationError(
                 "Studio configuration changed during discovery. "
@@ -125,10 +129,35 @@ def _require_notebook_config_identity(
         )
 
 
-def _saved_notebook(path: Path) -> SavedNotebook:
-    source, identity = _text_snapshot(path)
-    notebook = inspect_notebook(path, include_code=True, source=source)
-    return SavedNotebook(notebook, source, identity)
+def _saved_notebook(path: Path, studio: StudioDefinition | None) -> SavedNotebook:
+    """The notebook a starter reads its cells from: the default one, or in a
+    workspace without one the first with a file. Its cells and variables carry
+    its name when the new view reads several notebooks."""
+    if studio is None:
+        name, file = None, path
+    else:
+        granted = new_view_sources(studio.locations)
+        files = ((name, studio.sources[name].notebook) for name in granted)
+        name, file = next((item for item in files if item[1] is not None), (None, None))
+        name = name if len(granted) > 1 else None
+    if file is None:
+        revision = hashlib.sha256(path.read_bytes()).hexdigest()
+        return SavedNotebook(None, NotebookSpec(path, revision, (), {}), "", None)
+    source, identity = _text_snapshot(file)
+    notebook = inspect_notebook(file, include_code=True, source=source)
+    if name is not None:
+        notebook = replace(
+            notebook,
+            cells=tuple(
+                replace(
+                    cell,
+                    name=None if cell.name is None else f"{name}:{cell.name}",
+                    definitions=tuple(f"{name}:{item}" for item in cell.definitions),
+                )
+                for cell in notebook.cells
+            ),
+        )
+    return SavedNotebook(file, notebook, source, identity)
 
 
 def _reject_manifestless_view_directories(
@@ -146,20 +175,17 @@ def _reject_manifestless_view_directories(
 
 
 def _validate_view_creation(
-    notebook: str | Path,
+    target: str | Path,
     name: str | None = None,
     *,
     fail_if_exists: bool = False,
     make_default: bool = False,
 ) -> ValidatedViewCreation:
-    notebook_path = Path(notebook).expanduser().resolve()
-    if not notebook_path.is_file():
-        raise ConfigurationError(f"Notebook does not exist: {notebook_path}")
-    if notebook_path.suffix != ".py":
-        raise ConfigurationError(f"Expected a Python marimo notebook: {notebook_path}")
-    saved_notebook = _saved_notebook(notebook_path)
-    config_snapshot = _studio_snapshot(notebook_path)
+    path = workspace_path(target)
+    config_snapshot = _studio_snapshot(path)
     studio = config_snapshot.studio if config_snapshot is not None else None
+    path = studio.path if studio is not None else path
+    saved_notebook = _saved_notebook(path, studio)
     config_identity = (
         config_snapshot.config_identity if config_snapshot is not None else None
     )
@@ -173,9 +199,7 @@ def _validate_view_creation(
     )
     validate_view_name(selected)
     locations = (
-        studio.locations
-        if studio is not None
-        else CatalogLocations.default(notebook_path)
+        studio.locations if studio is not None else CatalogLocations.default(path)
     )
     view_root = locations.view_root
     if fail_if_exists and (view_root / selected / "view.toml").is_file():
@@ -183,7 +207,7 @@ def _validate_view_creation(
     default_view = (
         studio.default_view if studio is not None and not make_default else selected
     )
-    workspace_root = studio.root if studio is not None else notebook_path.parent
+    workspace_root = studio.root if studio is not None else path.parent
     # stat refuses a view root reached through a link before plain path checks.
     FileTree(workspace_root).stat(view_root)
     view_names = tuple(dict.fromkeys((default_view, selected)))
@@ -194,7 +218,7 @@ def _validate_view_creation(
         if not (view_root / view_name / "view.toml").is_file()
     )
     return ValidatedViewCreation(
-        notebook_path=notebook_path,
+        path=path,
         saved_notebook=saved_notebook,
         config_snapshot=config_snapshot,
         studio=studio,
@@ -218,8 +242,8 @@ def _commit_view_creation_plan(plan: ViewCreationPlan) -> StudioWorkspace:
         if plan.writes
         else nullcontext()
     )
-    with notebook_write_lock(plan.notebook, plan.writes), transaction:
-        return load_studio(plan.notebook)
+    with notebook_write_lock(plan.config_path, plan.writes), transaction:
+        return load_studio(plan.config_path)
 
 
 def _discard_leftover_state(project: CatalogProject) -> None:
@@ -238,6 +262,7 @@ def _view_setup_result(
 ) -> ViewSetupResult:
     return ViewSetupResult(
         workspace=workspace,
+        path=plan.path,
         notebook=plan.notebook,
         config_path=plan.config_path,
         name=plan.name,
@@ -252,7 +277,7 @@ def _view_setup_result(
 
 
 def prepare_view(
-    notebook: str | Path,
+    target: str | Path,
     name: str | None = None,
     *,
     starter: str | Starter | None = None,
@@ -264,10 +289,12 @@ def prepare_view(
 ) -> ViewSetupResult:
     """Configure a notebook when needed and create a named view.
 
+    ``target`` is a notebook or the file that configures a workspace.
+
     ``make_default`` selects the view as the default in the same commit.
     """
     validated = _validate_view_creation(
-        notebook,
+        target,
         name,
         fail_if_exists=fail_if_exists,
         make_default=make_default,
@@ -280,7 +307,7 @@ def prepare_view(
             dry_run=True,
         )
         return _view_setup_result(plan, workspace=None, dry_run=True)
-    notebook_path = validated.notebook_path
+    path = validated.path
     saved_notebook = validated.saved_notebook
     studio = validated.studio
     config_identity = validated.config_identity
@@ -294,10 +321,10 @@ def prepare_view(
     pending_starter: Starter | None = None
     if missing:
         pending_starter, provider, provider_starter = select_starter(
-            starter, notebook_path
+            starter, locations.tools(new_view_sources(locations))
         )
         preplanned = prepare_starter(
-            notebook_path,
+            path,
             saved_notebook,
             studio,
             config_identity,
@@ -314,23 +341,26 @@ def prepare_view(
     if selected in current_views and selected not in missing:
         prepared_existing = prepare_existing_view(current_views[selected])
     if studio is None or studio.uses_notebook_config:
-        configured_notebook_source(
-            notebook_path,
+        configured_notebook(
+            path,
+            studio,
+            locations,
             default_view,
-            workspace_provider_requirements(locations, pending_starter),
-            source=saved_notebook.source,
+            missing,
+            pending_starter,
+            saved_notebook.source,
         )
     prevalidated_launch_requirements = resolve_launch_requirements(
         workspace_provider_ids(locations, pending_starter)
     )
     with workspace_catalog_lock(view_root):
-        locked_studio = discover_studio_definition(notebook_path)
+        locked_studio = discover_studio_definition(path)
         if expected_catalog_generation is not None:
             if locked_studio is None:
-                current_generation = unconfigured_catalog_generation(notebook_path)
+                current_generation = unconfigured_catalog_generation(path)
             else:
                 try:
-                    current_generation = load_studio(notebook_path).catalog_generation
+                    current_generation = load_studio(path).catalog_generation
                 except WorkspaceInitializationError:
                     current_generation = locked_studio.config_generation
             if current_generation != expected_catalog_generation:
@@ -358,7 +388,7 @@ def prepare_view(
             for view_name in sorted({locked_default, locked_selected}):
                 locks.enter_context(view_mutation_lock(view_root, view_name))
             locked = _validate_view_creation(
-                notebook_path,
+                path,
                 name,
                 fail_if_exists=fail_if_exists,
                 make_default=make_default,
@@ -386,7 +416,7 @@ def prepare_view(
 
 
 def create_view(
-    notebook: str | Path,
+    target: str | Path,
     name: str | None = None,
     *,
     starter: str | Starter | None = None,
@@ -397,11 +427,11 @@ def create_view(
 ) -> ViewSetupResult:
     """Create one new view and reject an existing name.
 
-    ``make_default`` also serves the new view at the notebook's main route,
-    in the same commit. The first view of a notebook always becomes its default.
+    ``make_default`` also opens the workspace on the new view, in the same
+    commit. The first view always becomes the default.
     """
     return prepare_view(
-        notebook,
+        target,
         name,
         starter=starter,
         choices=choices,

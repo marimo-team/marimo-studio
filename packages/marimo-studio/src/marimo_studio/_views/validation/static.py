@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import marimo_studio._delivery.pages.assets as _assets
-from marimo_studio._views.project_inspection import resolve_studio
+from marimo_studio._views.project_inspection import ViewInspectionError, resolve_studio
 from marimo_studio._views.validation.check_results import (
     error_result,
     projection_results,
     selected_views,
+    source_location,
 )
 from marimo_studio._views.validation.records import CheckReport, CheckResult
 from marimo_studio._workspace.models import StudioWorkspace
@@ -23,7 +24,7 @@ def check_studio(
     view_name: str | None = None,
     _published_sites: Mapping[str, tuple[ArtifactSite, ...]] | None = None,
 ) -> CheckReport:
-    """Validate the notebook, view projects, and projections."""
+    """Validate the notebooks, view projects, and projections."""
     try:
         resolved = resolve_studio(
             studio,
@@ -33,14 +34,49 @@ def check_studio(
         selected = selected_views(resolved, view_name)
     except MarimoStudioError as error:
         return CheckReport(
-            studio.notebook, view_name, (error_result("configuration", error, studio),)
+            studio.path,
+            studio.notebook,
+            view_name,
+            tuple(
+                error_result("configuration", item, studio)
+                for item in (
+                    error.each if isinstance(error, ViewInspectionError) else (error,)
+                )
+            ),
         )
     results = [
         CheckResult(
             "notebook",
             "pass",
-            f"Parsed {len(resolved.notebook.cells)} cells from {studio.notebook}",
-        ),
+            f"Parsed {len(notebook.cells)} cells from {notebook.path}",
+            notebook=name,
+        )
+        for name, notebook in resolved.notebooks.items()
+    ]
+    results += [
+        CheckResult(
+            "notebook",
+            "pass",
+            f"{name} names no file, so the runtime level checks what it shows",
+            notebook=name,
+        )
+        for name in studio.sources
+        if name not in resolved.notebooks
+    ]
+    results += [
+        CheckResult(
+            f"view:{name}",
+            "warn",
+            f"{studio.config_path} lists view {name!r}, and "
+            f"{studio.view_root / name} holds no view.toml",
+            code="listed-view-missing",
+            details={
+                "source": source_location(studio.config_path),
+                "hint": f"Run `marimo-studio view create {name}`, or remove it "
+                "from views.",
+            },
+        )
+        for name in (studio.planned if view_name is None else ())
     ]
     for name in selected:
         view = resolved.views[name]
@@ -75,4 +111,4 @@ def check_studio(
             ),
         )
     )
-    return CheckReport(studio.notebook, view_name, tuple(results))
+    return CheckReport(studio.path, studio.notebook, view_name, tuple(results))

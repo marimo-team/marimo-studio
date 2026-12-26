@@ -10,7 +10,6 @@ from __future__ import annotations
 from collections.abc import AsyncIterable, AsyncIterator, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
-from enum import Enum
 from pathlib import Path
 from typing import NewType, Protocol, TypeVar
 
@@ -76,16 +75,19 @@ class PrivateCopy:
     share_cache: bool = True
 
 
-class Credentials(Enum):
-    """Which secrets a connection holds, and so which routes it reaches."""
+@dataclass(frozen=True)
+class Target:
+    """A notebook a running host lists, as an author picks one.
 
-    BEARER = "bearer"
-    """The host token from the discovery record. It opens the host API only."""
+    `path` is the notebook's file, or None when the catalog gives no file for
+    it, such as an unsaved notebook. `relayed` marks a notebook of a Studio
+    gateway, which another host runs.
+    """
 
-    EDITOR = "editor"
-    """The host token and the access token of a host Studio started.
-    The access token also opens marimo's editor routes, such as `/sse`,
-    `/api/kernel/*`, and `/@file/`."""
+    ref: NotebookRef
+    name: str
+    path: Path | None
+    relayed: bool = False
 
 
 @dataclass(frozen=True)
@@ -298,9 +300,6 @@ class UpstreamHost(Protocol):
     A connection never reconnects a stream on its own.
     """
 
-    @property
-    def credentials(self) -> Credentials: ...
-
     async def operations(self) -> frozenset[str]:
         """The operations the host advertises in its `host` record."""
         ...
@@ -310,26 +309,6 @@ class UpstreamHost(Protocol):
 
         Any status is a reply, including problems. Only transport failures,
         deadlines, and closing raise.
-        """
-        ...
-
-    async def read_output_file(
-        self, name: str, *, max_bytes: int
-    ) -> tuple[str, bytes] | None:
-        """Return the Content-Type and bytes of a virtual file by name.
-
-        Return None when the host cannot supply the file at the length encoded
-        in its name. Raises `FileTooLarge` above `max_bytes`. Requires editor access.
-        """
-        ...
-
-    async def read_public_file(
-        self, notebook_id: protocol.NotebookId, path: str, *, max_bytes: int
-    ) -> tuple[str, bytes] | None:
-        """Return the Content-Type and bytes of a file in a notebook's public directory.
-
-        The path starts with `public/`. Return None for unavailable files.
-        Raises `FileTooLarge` above `max_bytes`. Requires editor access.
         """
         ...
 
@@ -422,12 +401,12 @@ class ReaderNotebooks(Protocol[T_co]):
     holds a claim.
     """
 
-    async def start(self, reader: ReaderId) -> None:
+    async def start(self, reader: ReaderId, /) -> None:
         """Start the reader's runtime unless it has one, without waiting for
         it to be ready."""
         ...
 
-    def claim(self, reader: ReaderId) -> AbstractAsyncContextManager[T_co]:
+    def claim(self, reader: ReaderId, /) -> AbstractAsyncContextManager[T_co]:
         """Hold the reader's runtime while the context is open, starting it
         if needed. Entering waits until the runtime is ready and raises what
         its start raised, or `Closed` when it was reclaimed while starting.

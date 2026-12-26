@@ -32,7 +32,7 @@ class StaticViews:
         notebook: Path = Path("notebook.py"),
     ) -> None:
         self._views = dict(views)
-        self.notebook = notebook
+        self._notebook = notebook
         self.feed = Feed()
 
     def served(self, name: str) -> Served | None:
@@ -46,6 +46,10 @@ class StaticViews:
         record = self.view(name)
         assert record is not None
         self.feed.publish([record])
+
+    def tools(self, source: str | None) -> Path:
+        del source
+        return self._notebook
 
     async def lease(self, name: str) -> ArtifactLease | None:
         view = self._views.get(name)

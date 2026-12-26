@@ -14,7 +14,7 @@ import { AtomRegistry } from "effect/reactivity";
 import type { Key, Target } from "./Target.ts";
 
 import * as Lifecycle from "./Lifecycle.ts";
-import { observe } from "./Target.ts";
+import { observe, sameKey } from "./Target.ts";
 
 /** The effects a host performs itself: everything but reads. */
 export type Visible<P> = Exclude<Lifecycle.Effect<P>, { readonly _tag: "Read" | "Cancel" }>;
@@ -23,11 +23,8 @@ export type Visible<P> = Exclude<Lifecycle.Effect<P>, { readonly _tag: "Read" | 
 export interface Host<P> {
   /** Fold `message` into the host's state, and return the step's effects. */
   readonly fold: (message: Lifecycle.Message<P>) => ReadonlyArray<Lifecycle.Effect<P>>;
-  /** Hold the answer to the read of `key` at `attempt` until the scope closes. */
-  readonly read: (
-    key: Key,
-    attempt: number,
-  ) => Effect.Effect<Lifecycle.Answer<P>, never, Scope.Scope>;
+  /** Hold the answer to the read of `key` until the scope closes. */
+  readonly read: (key: Key) => Effect.Effect<Lifecycle.Answer<P>, never, Scope.Scope>;
   /** Perform a step's effects other than reads. */
   readonly perform: (effects: ReadonlyArray<Visible<P>>) => Effect.Effect<void>;
 }
@@ -52,12 +49,12 @@ export const drive = Effect.fnUntraced(function* <P>(
     const effects = host.fold(yield* Queue.take(inbox));
     for (const effect of effects) {
       if (effect._tag === "Read") {
-        const { key, attempt } = effect;
+        const { read } = effect;
         yield* FiberHandle.run(
           reading,
-          host.read(key, attempt).pipe(
+          host.read(read.key).pipe(
             Effect.flatMap((answer) =>
-              Queue.offer(inbox, Lifecycle.Message.Answered({ key, attempt, answer })),
+              Queue.offer(inbox, Lifecycle.Message.Answered({ read, answer })),
             ),
             Effect.andThen(Effect.never),
             Effect.scoped,
@@ -90,12 +87,12 @@ export const follow = Effect.fnUntraced(function* <P>(
   const notebook = yield* Notebook.Service;
   const registry = yield* AtomRegistry.AtomRegistry;
   const inbox = yield* Queue.unbounded<Lifecycle.Message<P>>();
-  const observed = () => {
+  const current = () => {
     const target = observe(registry.get(notebook.state), options.root);
-    Queue.offerUnsafe(
-      inbox,
-      Lifecycle.Message.Observed({ target: options.override?.(target) ?? target }),
-    );
+    return options.override?.(target) ?? target;
+  };
+  const observed = () => {
+    Queue.offerUnsafe(inbox, Lifecycle.Message.Observed({ target: current() }));
   };
   yield* Effect.acquireRelease(
     Effect.sync(() => registry.subscribe(notebook.state, observed, { immediate: true })),
@@ -108,5 +105,16 @@ export const follow = Effect.fnUntraced(function* <P>(
       (stop) => Effect.sync(stop),
     );
   }
-  return yield* drive(inbox, options);
+  return yield* drive(inbox, {
+    ...options,
+    fold: (message) => {
+      if (message._tag === "Answered") {
+        const target = current();
+        if (target.kind !== "bound" || !sameKey(target.key, message.read.key)) {
+          return [];
+        }
+      }
+      return options.fold(message);
+    },
+  });
 }, Effect.scoped);

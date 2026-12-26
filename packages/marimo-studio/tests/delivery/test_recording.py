@@ -72,7 +72,7 @@ def report(tmp_path: Path) -> Iterator[ArtifactLease]:
 def test_each_selector_a_page_shows_reads_by_its_name_in_its_hosts_types(
     report: ArtifactLease,
 ) -> None:
-    reads = reads_of(report.artifact.sites, report.artifact.declared)
+    reads = reads_of(report.artifact.sites, report.artifact.sources[None].values)
 
     assert {name: entry.read for name, entry in reads.declared.items()} == {
         "chart@image/png": ReadSpec("chart", accept=("image/png",)),
@@ -91,7 +91,7 @@ def test_a_data_host_and_a_display_host_of_one_selector_record_two_reads(
         '<marimo-output value="summary"></marimo-output></main></body></html>'
     )
     with publish(tmp_path, "both", ("values",), document) as lease:
-        reads = reads_of(lease.artifact.sites, lease.artifact.declared)
+        reads = reads_of(lease.artifact.sites, lease.artifact.sources[None].values)
 
     assert {name: entry.read for name, entry in reads.declared.items()} == {
         "summary": ReadSpec("summary", accept=VALUE_HOST),
@@ -101,7 +101,7 @@ def test_a_data_host_and_a_display_host_of_one_selector_record_two_reads(
 
 def test_each_value_view_toml_declares_reads_by_its_name(tmp_path: Path) -> None:
     with publish(tmp_path, "declared", ("values",), DOCUMENT, VALUES) as lease:
-        reads = reads_of(lease.artifact.sites, lease.artifact.declared)
+        reads = reads_of(lease.artifact.sites, lease.artifact.sources[None].values)
 
     assert reads.declared["order-counts"].read == ReadSpec(
         "orders",
@@ -123,7 +123,7 @@ def test_a_host_that_picks_its_target_at_runtime_is_refused(tmp_path: Path) -> N
         publish(tmp_path, "dynamic", ("values",), document) as lease,
         pytest.raises(ExportError, match="data-marimo-allow"),
     ):
-        reads_of(lease.artifact.sites, lease.artifact.declared)
+        reads_of(lease.artifact.sites, lease.artifact.sources[None].values)
 
 
 def test_the_recorded_outputs_are_those_of_the_cells_the_page_shows(

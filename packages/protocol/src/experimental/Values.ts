@@ -8,7 +8,7 @@
 import { defineFeature } from "@marimo-team/host-protocol/experimental";
 import * as Problems from "@marimo-team/host-protocol/Problems";
 import * as S from "@marimo-team/host-protocol/Schemas";
-import { Schema } from "effect";
+import { Schema, SchemaTransformation } from "effect";
 import { HttpApiEndpoint, HttpApiError, HttpApiSchema, OpenApi } from "effect/http-api";
 
 import * as P from "../internal/parameters.ts";
@@ -168,6 +168,41 @@ export class ReadFailedProblem extends HttpApiError.Problem<ReadFailedProblem>()
   },
 ) {}
 
+export const ReadQuery = Schema.Struct({
+  accept: Schema.optionalKey(
+    Schema.String.annotateKey({
+      description:
+        "The media types the client can use, as a comma-separated list in\norder of preference, such as `application/json,image/png`. `*/*`\naccepts the runtime's own rendering at its place in the list.\nOmitted means the types the value declares.\n",
+    }),
+  ),
+  executionId: Schema.optionalKey(
+    Schema.String.check(Schema.isMinCodePoints(1)).annotateKey({
+      description: "The revision's opaque execution ID. Send together with `update`.",
+    }),
+  ),
+  update: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^(0|[1-9][0-9]*)$/))
+      .pipe(
+        Schema.decodeTo(
+          Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+          SchemaTransformation.numberFromString,
+        ),
+      )
+      .annotateKey({
+        description:
+          "The revision's update as a canonical decimal integer between 0 and 9007199254740991. Send together with `execution_id`.",
+      }),
+  ),
+})
+  .check(
+    Schema.makeFilter(({ executionId, update }) =>
+      (executionId === undefined) === (update === undefined)
+        ? undefined
+        : "Send both execution_id and update, or omit both.",
+    ),
+  )
+  .pipe(Schema.encodeKeys({ accept: "accept", executionId: "execution_id", update: "update" }));
+
 export const Read = HttpApiEndpoint.get(
   "readValue",
   "/notebooks/:notebook_id/studio/values/:name",
@@ -176,14 +211,7 @@ export const Read = HttpApiEndpoint.get(
       notebookId: P.NotebookId,
       name: ValueName.annotateKey({ description: "The declared value to read." }),
     }).pipe(Schema.encodeKeys({ notebookId: "notebook_id", name: "name" })),
-    query: Schema.Struct({
-      accept: Schema.optionalKey(
-        Schema.String.annotateKey({
-          description:
-            "The media types the client can use, as a comma-separated list in\norder of preference, such as `application/json,image/png`. `*/*`\naccepts the runtime's own rendering at its place in the list.\nOmitted means the types the value declares.\n",
-        }),
-      ),
-    }).pipe(Schema.encodeKeys({ accept: "accept" })),
+    query: ReadQuery,
     success: [
       ValueAnswer.pipe(HttpApiSchema.status(200)).annotateKey({
         description:
@@ -206,7 +234,7 @@ export const Read = HttpApiEndpoint.get(
   .annotate(OpenApi.Summary, "Read a declared value")
   .annotate(
     OpenApi.Description,
-    "Returns the value `name` declares, rendered as `accept` asks. The\nhost resolves the name to the variable, pointer, and transform the\nview declares, and represents the result with the view's rules. The\nread changes no notebook state that the host owns, publishes no\nevents, and takes no `Idempotency-Key`.\n\nA name the view does not declare is `forbidden`, and a transform or\nrules source that does not load is `invalid-request`. An unbound\nvariable or a pointer that selects nothing is `not-found`, and a value\nthat kept changing while it was read is `conflict`. The value read\nproblems describe their own conditions.\n",
+    "Returns the value `name` declares, rendered as `accept` asks. The\nhost resolves the name to the variable, pointer, and transform the\nview declares, and represents the result with the view's rules. The\nread changes no notebook state that the host owns, publishes no\nevents, and takes no `Idempotency-Key`.\n\nSend `execution_id` and `update` together to read at a specific\nrevision. A malformed or incomplete pair is `invalid-request`. If\nthe named value is at a different revision, the host answers `conflict`.\nOmit both parameters to read the current value by name.\n\nA name the view does not declare is `forbidden`, and a transform or\nrules source that does not load is `invalid-request`. An unbound\nvariable or a pointer that selects nothing is `not-found`, and a value\nthat kept changing while it was read is `conflict`. The value read\nproblems describe their own conditions.\n",
   );
 
 export const ReadMedia = HttpApiEndpoint.get(

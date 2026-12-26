@@ -1,11 +1,63 @@
 # Views and builds
 
-A view is a project folder beside the notebook with a `view.toml` and source
-that a view provider builds into an artifact. Studio owns the workspace
-configuration, view projects, provider discovery, builds, publications, the
-workspace API the shell uses, and the development loop that rebuilds views
-while `open` serves them. None of it needs a running marimo host: notebook
-structure comes from the saved file.
+A view is a project folder with a `view.toml` and source that a view provider
+builds into an artifact. Studio owns the workspace configuration, view
+projects, provider discovery, builds, publications, the workspace API the
+shell uses, and the development loop that rebuilds views while `open` serves
+them. None of it needs a running marimo host: notebook structure comes from
+saved files.
+
+## The workspace
+
+`StudioWorkspace` (`_workspace/models.py`) is the one model behind every
+command, the Python API, the shell, and the dock: sources, views, and a default
+view. A `Source` is a notebook file, or a name a running notebook is attached
+to, with its `delivery` setting. `sources` is keyed by name, and
+the default notebook's key is `None`. Code that loops over sources serves one
+notebook and several alike, and nothing a person writes for one notebook names
+a source.
+
+`load_studio` in `_workspace/config.py` is the only loader. `path` is the file
+that names the workspace, which every command accepts as its target:
+
+| Configuration                              | `path`        | Default notebook       | Views in         |
+| ------------------------------------------ | ------------- | ---------------------- | ---------------- |
+| `[tool.marimo-studio]` in a script header  | The notebook  | The notebook           | `studio/<stem>/` |
+| `[tool.marimo-studio]` in `pyproject.toml` | The notebook  | `notebook`             | `studio/<stem>/` |
+| `studio.toml`                              | `studio.toml` | `notebook`, when given | `views/`         |
+
+The three hold the same keys otherwise, and `[sources.NAME]` adds a notebook in
+any of them. A notebook target selects its own configuration, then the nearest
+`pyproject.toml` or `studio.toml` at or above its folder that lists it. The dock
+follows the same rule, so marimo's editor opens the workspace its notebook
+belongs to.
+
+These rules follow from the data:
+
+- The view folders are the catalog. `views`, when the configuration has it, puts
+  them in order. Creating, renaming, and removing a view keep that list and
+  `default` current in one transaction.
+- `title` in `view.toml` names a view, and defaults to one made from its folder. `title`
+  in the configuration names the workspace, and gives its pages a navigation
+  bar.
+- The top level of `view.toml` holds the default notebook's grant, and
+  `[sources.NAME]` holds the same keys for another. A name without a prefix
+  means the default notebook, so adding or removing a named source changes no
+  existing file. A view that grants a source its workspace does not declare
+  fails to load.
+- A workspace without a default notebook has none for its views either. A view
+  that reads one source needs no prefix, and a view that reads several writes
+  one on each name.
+- `states.yaml` beside `view.toml` plans the default notebook's recording, and
+  `states.NAME.yaml` the recording of a named one.
+- `host = "browser"` runs each source that has a file in a worker of its own.
+- A page reaches the default notebook at the view's root, and another below
+  `sources/NAME/`.
+
+Two operations need a default notebook. Studio's own host API relays one marimo
+host, so `open` serves it for the default notebook alone. A command about one
+notebook's cells, such as `notebook inspect`, asks for a file when there is no
+default.
 
 ## Files on disk
 
@@ -23,20 +75,19 @@ unless `view_root` names another folder, and build state in
 `state_dir`, select a state directory with one folder per notebook path
 hash.
 
-The workspace configuration is a `[tool.marimo-studio]` table in the
-notebook's [PEP 723](https://peps.python.org/pep-0723/) metadata or in
-`pyproject.toml`, never both (`_workspace/config.py`). It accepts `default`,
-`host`, `hosts`, `state_dir`, and `view_root`, with `provider_dependencies`
-in script metadata and `notebook` in `pyproject.toml`. `host` is `server` or
-`browser` and defaults to `server`. `hosts` lists the hosts a notebook
-offers, from `server`, `browser`, and `snapshot`, and must contain `host`.
+The configuration (`_workspace/config.py`) accepts `default`, `title`,
+`views`, `host`, `hosts`, `state_dir`, `view_root`, `delivery`, and
+`sources`, with `provider_dependencies` in script metadata and `notebook` in
+`pyproject.toml` and `studio.toml`. `host` is `server` or `browser` and defaults to
+`server`. `hosts` lists the hosts the views offer, from `server`, `browser`, and
+`snapshot`, and must contain `host`.
 
-`view.toml` (`_workspace/project_manifest.py`) accepts `schema = 2`,
-`provider`, `capabilities`, `options`, `values`, and `rules`. `capabilities`
-is required and lists the words the [gateway](gateway.md#grants) grants. An
-empty list makes a read-only view. `values` and `rules` declare the named
-values and representation rules the view reads
-(`protocols/studio/values/spec.md`).
+`view.toml` (`_workspace/project_manifest.py`) accepts `schema = 2`, `provider`,
+`title`, `options`, `sources`, and the source keys `capabilities`, `values`, and
+`rules`. `capabilities` lists the words the
+[gateway](gateway.md#grants) grants. An empty list makes a read-only view.
+`values` and `rules` declare the named values and representation rules the view
+reads (`protocols/studio/values/spec.md`).
 
 ## Providers
 

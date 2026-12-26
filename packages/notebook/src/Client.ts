@@ -355,9 +355,11 @@ export interface Following<S, A, E, OpenError, B extends Event> {
     restart: () => void,
   ) => Effect.Effect<Stream.Stream<B, E>, OpenError>;
   /** Hears each event after it applies, with whether its connection has passed `ready`. */
-  readonly applied?: ((event: B, ready: boolean) => void) | undefined;
+  readonly applied?: ((event: B, ready: boolean, records: S) => void) | undefined;
   /** Hears each connection without a cursor, which starts the records over from `initial`. */
   readonly restarted?: (() => void) | undefined;
+  /** Hears a terminal stream failure after it replaces the last successful state. */
+  readonly failed?: (() => void) | undefined;
 }
 
 /**
@@ -421,11 +423,11 @@ export const follow = Effect.fnUntraced(function* <S, A, E, OpenError, B extends
           if (ready) {
             publish(AsyncResult.success(options.value(state)));
           }
-          options.applied?.(event, ready);
+          options.applied?.(event, ready, state);
         },
         catch: (cause) => ClientError.make({ reason: "invalid-state", message: String(cause) }),
       }),
-    disconnected: (failure, terminal) =>
+    disconnected: (failure, terminal) => {
       publish(
         failure === null
           ? AsyncResult.waiting(registry.get(current))
@@ -433,7 +435,11 @@ export const follow = Effect.fnUntraced(function* <S, A, E, OpenError, B extends
               previous: Option.some(registry.get(current)),
               waiting: !terminal,
             }),
-      ),
+      );
+      if (terminal) {
+        options.failed?.();
+      }
+    },
   });
   return Atom.readable((get) => {
     if (get.registry !== registry) {

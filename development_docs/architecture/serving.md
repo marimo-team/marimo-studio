@@ -1,8 +1,8 @@
 # Reader serving
 
-`marimo-studio serve NOTEBOOK` serves a notebook's views to readers on one
-address. Each reader gets a marimo host of their own, so their controls and
-results stay theirs, and no reader can edit or save the notebook.
+`marimo-studio serve NOTEBOOK` serves a workspace's views to readers on one
+address. Each reader gets marimo hosts of their own, so their controls and
+results stay theirs, and no reader can edit or save a notebook.
 
 ```console
 marimo-studio serve analysis.py --token-password-file password.txt
@@ -19,13 +19,32 @@ seconds) bound the reader processes.
 `compose_readers` in `_composition.py` refuses a wildcard address without
 `--origin` and a notebook whose host is `browser`, builds each view for
 production unless its publication is current, then assembles
-`ProcessPerReader` and `ServingGateway`. Reader hosts get a private
+`RuntimePool` and `ServingGateway`. Reader hosts get a private
 `XDG_STATE_HOME`, so their discovery records stay out of the user's. Serving
 publishes no discovery record of its own.
 
+## Delivery
+
+`delivery` decides how readers get a source. The default, `private`, gives each
+reader a copy, which needs the notebook's file, so `--attach` for one is a
+`ConfigurationError`.
+
+`compose_readers` records a source with `delivery = "recorded"` once under each
+view's grant, before it admits readers. A file runs on a private copy. A
+notebook `--attach` names is recorded in the state it has, and Studio runs
+nothing there. `SharedRecordings` holds the folders, keyed by view and source, in a
+private temporary folder. Their files require a reader session.
+
+`RuntimePool` keys readers, and each reader holds a second pool that
+`_notebooks` keys by source. A request claims both, so a kernel ends at its own
+idle timeout while its reader keeps others. Page HTML and shared recordings
+claim no kernel. A page's stream holds the kernels its renders read, and none
+on a page without live renders. A reader's first page starts the sources every
+view reads.
+
 ## Reader hosts
 
-`ProcessPerReader` in `_upstream/process_per_reader.py` implements the
+`RuntimePool` in `_upstream/process_per_reader.py` implements the
 `ReaderNotebooks` port. The composition attaches each reader to a host of
 their own on a private copy of the notebook's folder. Cells read the same
 files through the same relative paths, and writes to copied files stay with
@@ -53,7 +72,7 @@ page of its reader open for `--idle-timeout` seconds is reclaimed.
 
 `ServingGateway` in `_gateway/serving.py` serves the view pages and each
 reader's view surface through `ViewOrigin` with an operation set that
-leaves out `edit`. Readers sign in once at `/_studio/login` with the password
+excludes `edit` and `execute`. Readers sign in once at `/_studio/login` with the password
 from `--token-password-file`. An address that sends `LOGIN_ATTEMPTS` (10)
 wrong passwords within `LOGIN_WINDOW` (60 s) gets `429 too-many-attempts`
 with `Retry-After` until the oldest of them is that old. The reader cookie is

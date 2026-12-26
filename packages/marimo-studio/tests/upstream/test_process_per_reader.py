@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from functools import partial
 from pathlib import Path
 
 import anyio
@@ -12,7 +11,7 @@ import pytest
 
 from marimo_studio._host.errors import Closed, Full, Unreachable
 from marimo_studio._upstream.port import ReaderId
-from marimo_studio._upstream.process_per_reader import ProcessPerReader
+from marimo_studio._upstream.process_per_reader import RuntimePool
 
 from ..upstream.support import FakeHost, FakeLocator, ManualClock
 
@@ -46,9 +45,9 @@ async def readers(
     clock: ManualClock,
     *,
     limit: int = 2,
-) -> AsyncGenerator[ProcessPerReader[FakeHost]]:
-    async with ProcessPerReader(
-        partial(locator.locate, notebook),
+) -> AsyncGenerator[RuntimePool[FakeHost]]:
+    async with RuntimePool(
+        lambda _: locator.locate(notebook),
         limit=limit,
         idle=IDLE,
         clock=clock,

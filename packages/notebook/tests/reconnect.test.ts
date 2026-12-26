@@ -1,5 +1,4 @@
 import { it } from "@effect/vitest";
-import * as S from "@marimo-team/host-protocol/Schemas";
 import { Effect, Layer, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { HttpClient, HttpClientRequest, HttpServerResponse } from "effect/http";
@@ -13,7 +12,10 @@ import * as Notebook from "../src/Notebook.ts";
 import { notebook } from "../src/testing/Contract.ts";
 import * as Widgets from "../src/Widgets.ts";
 
-const record = (id: string) => ({ event: "notebook", data: { notebook: { ...notebook, id } } });
+const record = (id: string) => ({
+  event: "notebook",
+  data: { notebook: { ...notebook, id, operations: ["studio.widget.send", "studio.widget.read"] } },
+});
 const ready = (id: string) => ({ event: "ready", id, data: {} });
 const sse = (...events: ReadonlyArray<WireEvent>) =>
   HttpServerResponse.text(
@@ -84,14 +86,11 @@ const follow = (replies: Array<HttpServerResponse.HttpServerResponse>) =>
         : Effect.succeed(HttpServerResponse.toClientResponse(reply, { request }));
     }).pipe(HttpClient.mapRequestInput(HttpClientRequest.prependUrl("http://reader.test/")));
     const synced: Array<Widgets.Event> = [];
-    const widgets = Widgets.layer({
-      id: S.NotebookId.make(notebook.id),
-      operations: ["studio.widget.send", "studio.widget.read"],
-    });
     return yield* Effect.gen(function* () {
       const port = yield* Notebook.Service;
       const registry = yield* AtomRegistry.AtomRegistry;
       yield* (yield* Widgets.Service).messages.pipe(
+        Stream.filter((event) => event._tag === "Synced"),
         Stream.runForEach((event) =>
           Effect.sync(() => {
             synced.push(event);
@@ -105,7 +104,7 @@ const follow = (replies: Array<HttpServerResponse.HttpServerResponse>) =>
       return { state: registry.get(port.state), requests, synced };
     }).pipe(
       Effect.provide(
-        widgets.pipe(
+        Widgets.layer().pipe(
           Layer.provideMerge(Notebook.layer),
           Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
           Layer.provideMerge(Layer.merge(AtomRegistry.layer, SecureRandom.layerWebCrypto)),

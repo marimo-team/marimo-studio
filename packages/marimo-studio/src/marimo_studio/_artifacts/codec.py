@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Collection, Mapping
 from pathlib import Path, PurePosixPath
+from types import MappingProxyType
 from typing import Literal, NoReturn, cast
 
 from marimo_export import ReadSpec, Rules, Transform
@@ -16,15 +18,17 @@ from marimo_studio._artifacts.records import (
     ArtifactManifest,
     ArtifactProfileState,
     ArtifactPublication,
+    ArtifactSource,
     ArtifactTemplate,
     ViewBuildPhase,
     ViewBuildState,
+    source_records,
 )
 from marimo_studio._filesystem.budgets import ARTIFACT_OUTPUT_BUDGET
-from marimo_studio._host.grant import ViewCapability, parse_view_capabilities
+from marimo_studio._host.grant import parse_view_capabilities
+from marimo_studio._host.references import SourceError, bind, source_name
 from marimo_studio._host.values import (
     MAX_VALUES,
-    NO_VALUES,
     Declared,
     Values,
     is_value_name,
@@ -103,11 +107,11 @@ def _require_schema(value: object, schema: int, label: str) -> None:
         )
 
 
-def _object(value: object, fields: set[str], label: str) -> dict[str, object]:
+def _object(value: object, fields: Collection[str], label: str) -> dict[str, object]:
     if not isinstance(value, dict) or not all(isinstance(key, str) for key in value):
         _invalid(f"{label} must be a JSON object")
     data = cast(dict[str, object], value)
-    if set(data) != fields:
+    if set(data) != set(fields):
         _invalid(f"{label} has invalid fields")
     return data
 
@@ -198,13 +202,15 @@ def _size(value: object, label: str) -> Size | None:
 
 def _artifact_site(value: object, label: str) -> ArtifactSite:
     data = _object(
-        value, {"id", "kind", "source", "targets", "accept", "size", "render"}, label
+        value,
+        {"id", "kind", "source", "targets", "accept", "size", "render"},
+        label,
     )
     kind = _string(data["kind"], f"{label} kind")
     raw_targets = data["targets"]
     targets = (
-        None
-        if raw_targets is None
+        raw_targets
+        if isinstance(raw_targets, str)
         else _string_array(
             raw_targets,
             f"{label} targets",
@@ -285,49 +291,22 @@ def _file_records(files: tuple[ArtifactFile, ...]) -> list[dict[str, object]]:
     ]
 
 
-_MANIFEST_SCHEMA = 6
-
-
-def _source_record(source: Transform | Rules) -> dict[str, object]:
-    record: dict[str, object] = {
-        "language": source.language,
-        "source": source.source,
-        "filename": source.filename,
-    }
-    if isinstance(source, Transform):
-        record["call"] = source.call
-    return record
-
-
-def _value_record(declared: Declared) -> dict[str, object]:
-    read = declared.read
-    return {
-        "variable": read.variable,
-        "pointer": read.pointer,
-        "transform": None if read.transform is None else _source_record(read.transform),
-        "accept": list(read.accept) if declared.fixed_accept else None,
-    }
+_MANIFEST_SCHEMA = 8
 
 
 def _artifact_identity(
     document: str,
     files: tuple[ArtifactFile, ...],
     sites: tuple[ArtifactSite, ...],
-    capabilities: tuple[ViewCapability, ...],
+    sources: Mapping[str | None, ArtifactSource],
     template: ArtifactTemplate | None = None,
-    declared: Values = NO_VALUES,
 ) -> dict[str, object]:
     identity: dict[str, object] = {
         "schema": _MANIFEST_SCHEMA,
         "document": document,
         "files": _file_records(files),
         "sites": [item.to_dict() for item in sites],
-        "capabilities": list(capabilities),
-        "values": {
-            name: _value_record(entry)
-            for name, entry in sorted(declared.declared.items())
-        },
-        "rules": [_source_record(source) for source in declared.rules],
+        **source_records(sources),
     }
     if template is not None:
         identity["template"] = {
@@ -342,12 +321,11 @@ def artifact_revision(
     document: str,
     files: tuple[ArtifactFile, ...],
     sites: tuple[ArtifactSite, ...],
-    capabilities: tuple[ViewCapability, ...],
+    sources: Mapping[str | None, ArtifactSource],
     template: ArtifactTemplate | None = None,
-    declared: Values = NO_VALUES,
 ) -> str:
     encoded = json.dumps(
-        _artifact_identity(document, files, sites, capabilities, template, declared),
+        _artifact_identity(document, files, sites, sources, template),
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
@@ -359,9 +337,8 @@ def artifact_manifest(
     document: object,
     files: tuple[ArtifactFile, ...],
     sites: tuple[ArtifactSite, ...],
-    capabilities: tuple[ViewCapability, ...],
+    sources: Mapping[str | None, ArtifactSource],
     template: ArtifactTemplate | None = None,
-    declared: Values = NO_VALUES,
 ) -> ArtifactManifest:
     path = normalized_artifact_path(document, "Artifact document path")
     if path not in {item.path for item in files}:
@@ -380,6 +357,24 @@ def artifact_manifest(
         _invalid("Artifact file manifest contains case-equivalent paths")
     if len({site.id for site in sites}) != len(sites):
         _invalid("Artifact projection sites must have unique IDs")
+    if not sources:
+        _invalid("Artifact manifest must grant a notebook source")
+    if set(sources) != {None}:
+        if any(item.path.parts[0].casefold() == "sources" for item in files):
+            _invalid("Pages that read a named source reserve sources/ for its requests")
+        for name in sources:
+            if name is not None:
+                try:
+                    source_name(name)
+                except ValueError as error:
+                    _invalid(f"Artifact manifest: {error}")
+    for site in sites:
+        targets = (site.targets,) if isinstance(site.targets, str) else site.targets
+        for target in targets:
+            try:
+                bind(target, sources)
+            except SourceError as error:
+                _invalid(f"Artifact projection site: {error}")
     renders = set(template.renders) if template is not None else set()
     if template is not None and (len(renders) != len(template.renders) or not renders):
         _invalid("Artifact template must name each render source once")
@@ -387,11 +382,14 @@ def artifact_manifest(
         _invalid("Artifact template must contain each render source")
     if any(site.render is not None and site.render not in renders for site in sites):
         _invalid("Artifact render read names a render the artifact does not publish")
-    revision = artifact_revision(
-        path.as_posix(), files, sites, capabilities, template, declared
-    )
+    revision = artifact_revision(path.as_posix(), files, sites, sources, template)
     return ArtifactManifest(
-        revision, path, files, sites, capabilities, template, declared
+        revision,
+        path,
+        files,
+        sites,
+        MappingProxyType(dict(sorted(sources.items(), key=lambda item: item[0] or ""))),
+        template,
     )
 
 
@@ -401,9 +399,8 @@ def artifact_manifest_dict(manifest: ArtifactManifest) -> dict[str, object]:
             manifest.document.as_posix(),
             manifest.files,
             manifest.sites,
-            manifest.capabilities,
+            manifest.sources,
             manifest.template,
-            manifest.declared,
         ),
         "artifact_revision": manifest.artifact_revision,
     }
@@ -429,12 +426,11 @@ def decode_artifact_manifest(value: object) -> ArtifactManifest:
         "document",
         "files",
         "sites",
-        "capabilities",
-        "values",
-        "rules",
     }
-    if isinstance(value, dict) and "template" in value:
-        fields.add("template")
+    if isinstance(value, dict):
+        fields |= value.keys() & {"template", "sources"}
+        if "capabilities" in value:
+            fields |= _SOURCE_FIELDS
     data = _object(value, fields, "Artifact manifest")
     if type(data["schema"]) is not int:
         _invalid("Artifact manifest schema is invalid")
@@ -460,17 +456,8 @@ def decode_artifact_manifest(value: object) -> ArtifactManifest:
                 )
             ),
         )
-    try:
-        capabilities = parse_view_capabilities(data["capabilities"])
-    except ValueError as error:
-        _invalid(f"Artifact manifest {error}")
     manifest = artifact_manifest(
-        data["document"],
-        files,
-        sites,
-        capabilities,
-        template,
-        _declared(data["values"], data["rules"]),
+        data["document"], files, sites, _sources(data), template
     )
     if (
         _revision(data["artifact_revision"], "Artifact revision")
@@ -539,6 +526,32 @@ def _declared(values: object, rules: object) -> Values:
             for item in _array(rules, "Artifact rules", maximum=MAX_VALUES)
         ),
     )
+
+
+_SOURCE_FIELDS = {"capabilities", "values", "rules"}
+
+
+def _source(data: Mapping[str, object], label: str) -> ArtifactSource:
+    try:
+        capabilities = parse_view_capabilities(data["capabilities"])
+    except ValueError as error:
+        _invalid(f"{label} {error}")
+    return ArtifactSource(capabilities, _declared(data["values"], data["rules"]))
+
+
+def _sources(data: Mapping[str, object]) -> dict[str | None, ArtifactSource]:
+    sources: dict[str | None, ArtifactSource] = {}
+    if "capabilities" in data:
+        sources[None] = _source(data, "Artifact manifest")
+    named = data.get("sources", {})
+    if not isinstance(named, dict):
+        _invalid("Artifact sources must be an object")
+    for name, item in named.items():
+        label = f"Artifact source {name!r}"
+        sources[_string(name, label)] = _source(
+            _object(item, _SOURCE_FIELDS, label), label
+        )
+    return sources
 
 
 def _publication(value: object) -> ArtifactPublication:

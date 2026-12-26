@@ -5,20 +5,18 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 
 import anyio
 import pytest
 
 from marimo_studio._protocol import workspace
-from marimo_studio._renders.capture import capture, signature
 from marimo_studio._renders.loop import RenderLoop
 from marimo_studio._renders.results import Results
 
 from ..capabilities.values_support import FakeValueReader
 from ..upstream.support import FakeHost
-from .support import DEADLINE, READS, SOURCE, Notebook, Provider, Records, bundle
+from .support import DEADLINE, SOURCE, Notebook, Provider, Records, bundle, render_loop
 
 pytestmark = pytest.mark.anyio
 
@@ -37,7 +35,7 @@ class Harness:
         The fake reader binds the value at once, as the run's stream will."""
         variable = await self.notebook.produce(total)
         with anyio.fail_after(DEADLINE):
-            await self.results.until(
+            await self.results.changes.until(
                 lambda: self.results.variable("report") == variable
             )
 
@@ -46,17 +44,10 @@ class Harness:
 async def harness(tmp_path: Path) -> AsyncIterator[Harness]:
     async with FakeHost(tmp_path) as host:
         notebook = Notebook(host, FakeValueReader())
-        results = Results(host, notebook.id)
+        results = Results()
         provider = Provider()
         records = Records()
-        loop = RenderLoop(
-            SOURCE,
-            results,
-            partial(signature, results, READS),
-            partial(capture, results, notebook.reader, READS),
-            provider,
-            records,
-        )
+        loop = render_loop(results, notebook.reader, notebook.id, provider, records)
         scope = anyio.CancelScope()
 
         async def run() -> None:
@@ -64,7 +55,7 @@ async def harness(tmp_path: Path) -> AsyncIterator[Harness]:
                 await loop.run()
 
         async with anyio.create_task_group() as tasks:
-            tasks.start_soon(results.follow)
+            tasks.start_soon(results.follow, host, notebook.id)
             tasks.start_soon(run)
             yield Harness(notebook, results, provider, records, loop, scope)
             tasks.cancel_scope.cancel()

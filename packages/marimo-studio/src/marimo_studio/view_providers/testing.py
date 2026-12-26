@@ -25,7 +25,7 @@ import contextvars
 import hashlib
 import sys
 import tempfile
-from collections.abc import Coroutine, Iterable, Mapping
+from collections.abc import Collection, Coroutine, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import dataclass, field
@@ -59,7 +59,9 @@ from marimo_studio._views.renders import (
     run_render,
 )
 from marimo_studio._workspace.config import load_studio
+from marimo_studio._workspace.metadata import updated_notebook_config_source
 from marimo_studio._workspace.project_manifest import (
+    ViewSource,
     encode_view_manifest,
 )
 from marimo_studio.authoring import View, open_workspace
@@ -73,7 +75,7 @@ from marimo_studio.view_providers import (
     ViewProvider,
 )
 from marimo_studio.view_providers import __all__ as sdk
-from marimo_studio.view_providers._artifact_sites import read_sites
+from marimo_studio.view_providers._artifact_sites import literal_targets, read_sites
 
 _Input = TypeVar("_Input")
 
@@ -245,6 +247,8 @@ async def _check(
     outputs: Mapping[str, Representation],
     cells: Mapping[str, Representation],
     options: Mapping[str, JsonValue],
+    sources: Collection[str],
+    files: Mapping[str, str],
 ) -> tuple[CheckedView, ...]:
     workspace = open_workspace(notebook)
     starters = [item for item in await workspace.starters() if item.provider == key]
@@ -259,13 +263,34 @@ async def _check(
                 f"{key} is unavailable: {availability.reason}{action}"
             )
         view = await workspace.create_view(f"check-{index}", starter=starter)
-        project = load_studio(notebook).view(view.name)
-        root = project.root
-        if options:
-            (root / "view.toml").write_text(
-                encode_view_manifest(key, project.capabilities, dict(options)),
+        if sources:
+            # The workspace names the other notebooks before a view reads them.
+            notebook.write_text(
+                updated_notebook_config_source(
+                    notebook,
+                    notebook.read_text("utf-8"),
+                    lambda config: config.update(
+                        sources={name: {} for name in sources}
+                    ),
+                ),
                 encoding="utf-8",
             )
+            workspace = open_workspace(notebook)
+            view = workspace.view(view.name)
+        project = load_studio(notebook).view(view.name)
+        root = project.root
+        if options or sources:
+            (root / "view.toml").write_text(
+                encode_view_manifest(
+                    key,
+                    project.sources[None].capabilities,
+                    dict(options),
+                    sources={name: ViewSource(()) for name in sources},
+                ),
+                encoding="utf-8",
+            )
+        for path, text in files.items():
+            (root / path).write_text(text, encoding="utf-8")
         before = _tree_digest(root)
         first = await _inspection(view, starter.id)
         second = await _inspection(view, starter.id)
@@ -356,7 +381,7 @@ def _render(
             target
             for site in sites
             if site.kind == kind
-            for target in site.targets or ()
+            for target in literal_targets(site)
         }
         return {target: item for target, item in supplied.items() if target in targets}
 
@@ -405,6 +430,8 @@ def check_provider(
     outputs: Mapping[str, Representation] | None = None,
     cells: Mapping[str, Representation] | None = None,
     options: Mapping[str, JsonValue] | None = None,
+    sources: Collection[str] = (),
+    files: Mapping[str, str] | None = None,
 ) -> tuple[CheckedView, ...]:
     """Create, inspect, build, and publish every starter of ``provider``.
 
@@ -414,6 +441,23 @@ def check_provider(
     ``view.toml``. ``values``, plus ``outputs`` and ``cells`` as
     ``Representation`` records in an accepted media type, feed every render the
     view declares, and ``CheckedView.renders`` holds the files each produced.
+    ``files`` replace files of each view by path, such as ``main.typ``, before
+    it is inspected.
+
+    ``sources`` names other notebooks the view reads beside its own. A file
+    reads their results with the name in front, as in ``lab:report``, and
+    ``values``, ``outputs``, and ``cells`` supply them under the same
+    references:
+
+    ```python
+    check_provider(
+        "acme-views/report",
+        sources=["lab"],
+        files={"main.typ": template},
+        values={"report": {"total": 1}, "lab:report": {"total": 2}},
+    )
+    ```
+
     Raises ``ProviderCheckError`` for the first problem found.
     """
     if (
@@ -450,6 +494,8 @@ def check_provider(
                         outputs or {},
                         cells or {},
                         options or {},
+                        sources,
+                        files or {},
                     )
                 )
             except MarimoStudioError as error:

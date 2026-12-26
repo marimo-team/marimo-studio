@@ -17,8 +17,9 @@ marimo-studio view export dashboard --target analysis.py --output dist/dashboard
 dist/dashboard/
   recording.json          recording manifest: states and catalog
   states/<sha256>.json    one recorded state
-  media/<sha256>          recorded values and rendered files, keyed by SHA-256
+  media/<sha256>          recorded values, keyed by SHA-256
   index.html              view entry document
+  _studio/renders/        rendered files, such as PDFs, and their index
   _marimo-studio/assets/  page runtime and marimo's output renderer
   @file/...               files referenced by recorded outputs
 ```
@@ -80,6 +81,9 @@ Recording constraints:
 - **Declared reads only.** Views containing a `data-marimo-allow="*"` host fail
   export with `export-error`. Only outputs of cells placed by `<marimo-cell>`
   hosts are recorded.
+- **Failed cells.** The page shows a failed cell's exception and traceback, so
+  the recording holds them. It leaves out variable previews and the app's
+  configuration.
 - **Per-state problems.** An unbound variable emits a `value-missing` warning,
   for a page host and for a value a PDF reads. A missing pointer, unacceptable
   media type, or oversized value records as `404`, `406`, or `413` and emits
@@ -160,7 +164,8 @@ A browser export requires:
 - Python packages supported by Pyodide
 
 Server-side renders such as Typst and LaTeX PDFs cannot run against a browser
-kernel and display `render-results-unavailable`.
+kernel and display `render-results-unavailable`. The export warns with the same
+code for each document.
 
 ## External scripts and network access
 
@@ -190,7 +195,8 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-Pass `attach="HOST_ID/NOTEBOOK_ID"` to record a running notebook.
+Pass `attach="HOST_ID/NOTEBOOK_ID"` to record a running notebook, and call
+`export()` on the workspace to export every view.
 
 See [Python API](../reference/python-api.md) for `ExportResult` and progress
 callbacks.

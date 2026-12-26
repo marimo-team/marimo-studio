@@ -82,7 +82,7 @@ def rename_view(
             moved = False
             try:
                 with (
-                    notebook_write_lock(current.notebook, writes),
+                    notebook_write_lock(current.config_path, writes),
                     workspace_transaction(
                         "View rename",
                         current.root,

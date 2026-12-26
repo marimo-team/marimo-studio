@@ -1,11 +1,10 @@
 """`ClientWidgets`: drive widgets through marimo-export's `HostClient`.
 
-Each call picks a widget channel from the notebook's grants. A host that
-offers `studio.widget.send` or `studio.widget.read` answers through
-`StudioWidgetChannel`, which refuses an operation the notebook does not
-permit. Otherwise `MarimoWidgetChannel` drives marimo's editor routes with
-the access token of a host Studio started. Either channel answers a retry of
-an `Idempotency-Key` with the first answer.
+Each operation the host offers goes through `StudioWidgetChannel`, which
+enforces the notebook's permissions. For an operation the host lacks,
+`MarimoWidgetChannel` drives marimo's editor routes with the access token
+of a host Studio started. Either channel answers a retry of an
+`Idempotency-Key` with the first answer.
 """
 
 from __future__ import annotations
@@ -49,19 +48,28 @@ class ClientWidgets:
         notebook_id: protocol.NotebookId,
         request: protocol.WidgetRequest,
         key: RequestKey,
+        *,
+        runtime_id: protocol.RuntimeId | None = None,
     ) -> protocol.Runtime:
         try:
-            channel = await self._channel(notebook_id)
+            channel = await self._channel(notebook_id, operations.WIDGET_SEND)
             runtime = await channel.send(
-                notebook_id, msgspec.to_builtins(request), key=key
+                notebook_id,
+                msgspec.to_builtins(request),
+                key=key,
+                runtime_id=runtime_id,
             )
         except ClientError as error:
             raise _error(error) from error
-        return _convert(runtime, protocol.Runtime)
+        answer = _convert(runtime, protocol.Runtime)
+        if runtime_id is not None and answer.id != runtime_id:
+            raise Conflict("The widget request belongs to a different runtime.")
+        return answer
 
     async def read(self, notebook_id: protocol.NotebookId) -> protocol.WidgetState:
         try:
-            state = await (await self._channel(notebook_id)).read(notebook_id)
+            channel = await self._channel(notebook_id, operations.WIDGET_READ)
+            state = await channel.read(notebook_id)
         except ClientError as error:
             raise _error(error) from error
         return _convert(
@@ -73,10 +81,12 @@ class ClientWidgets:
             protocol.WidgetState,
         )
 
-    async def _channel(self, notebook_id: protocol.NotebookId) -> WidgetChannel:
+    async def _channel(
+        self, notebook_id: protocol.NotebookId, operation: operations.Operation
+    ) -> WidgetChannel:
         client = self._client
         grants = await client.capabilities(notebook_id)
-        if {operations.WIDGET_READ, operations.WIDGET_SEND} & grants.offered:
+        if operation in grants.offered:
             return StudioWidgetChannel(client, grants)
         if client.editor_access:
             return MarimoWidgetChannel(client)
@@ -98,7 +108,7 @@ def _error(error: ClientError) -> HostError:
             return NotFound(message)
         case "no-runtime":
             return NoRuntime(message)
-        case "conflict" | "busy":
+        case "conflict" | "busy" | "runtime-changed":
             return Conflict(message)
         case "forbidden":
             return Forbidden(message)
@@ -110,6 +120,6 @@ def _error(error: ClientError) -> HostError:
             return TimedOut(message)
         case "closed":
             return Closed(message)
-        case "uncertain" | "runtime-changed":
+        case "uncertain":
             return Uncertain(message)
     return Unreachable(message)

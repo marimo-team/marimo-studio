@@ -20,6 +20,7 @@ from marimo_studio._cli.environment import (
     environment_command,
     run_in_notebook_environment,
 )
+from marimo_studio._cli.targets import NotebookTarget
 from marimo_studio._providers.builtin import _deno
 from marimo_studio._providers.builtin.deno_react import (
     provider as react_provider,
@@ -102,8 +103,8 @@ default = "dashboard"
     monkeypatch.setattr(subprocess, "Popen", Process)
 
     result = run_in_notebook_environment(
-        studio,
-        ["validate", str(studio.notebook), "--json"],
+        NotebookTarget(studio.root, studio.path),
+        ["validate", str(studio.path), "--json"],
         capture_result=True,
         diagnostic_stream=lambda output: lines.append(output.read()),
         process_stream=lambda output: process_lines.append(output.read()),
@@ -193,7 +194,9 @@ default = "dashboard"
     install_registry(monkeypatch, ProviderRegistry(()))
     monkeypatch.setattr(environment_module.shutil, "which", lambda _: "/usr/bin/uv")
 
-    command = environment_command(load_studio(notebook_path), ["python", "-V"])
+    command = environment_command(
+        NotebookTarget(notebook_path.parent, notebook_path), ["python", "-V"]
+    )
 
     pairs = [list(pair) for pair in pairwise(command)]
     assert ["--with", f"marimo-studio[deno]=={version('marimo-studio')}"] in pairs
@@ -229,7 +232,9 @@ def test_installed_wheel_reentry_installs_the_invoking_wheel(
         lambda name: InvokingDistribution(name, "0.2.2", url=export.as_uri()),
     )
 
-    command = environment_command(load_studio(notebook_path), ["python", "-V"])
+    command = environment_command(
+        NotebookTarget(notebook_path.parent, notebook_path), ["python", "-V"]
+    )
 
     assert ["--with", f"marimo-studio @ {wheel.as_uri()}"] in [
         list(pair) for pair in pairwise(command)

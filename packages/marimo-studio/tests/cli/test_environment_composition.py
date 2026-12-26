@@ -28,7 +28,6 @@ from marimo_studio._providers.host.identity import (
 )
 from marimo_studio._providers.host.registry import ProviderRegistry
 from marimo_studio._views.create import prepare_view
-from marimo_studio._workspace.config import load_studio
 from marimo_studio.errors import ConfigurationError, DependencyError
 from marimo_studio.view_providers import ProviderAvailability
 
@@ -129,7 +128,7 @@ example-suite = { path = "./example-suite" }
     )
     install_registry(monkeypatch, ProviderRegistry(()))
     command = environment_command(
-        load_studio(notebook_path),
+        _Target(notebook_path.parent, notebook_path),
         [
             "python",
             "-c",
@@ -328,7 +327,7 @@ project-demo = { path = "./project-demo" }
     assert studio is not None
 
     command = environment_command(
-        studio,
+        _Target(studio.root, studio.path),
         [
             "python",
             "-c",

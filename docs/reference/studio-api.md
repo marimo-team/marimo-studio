@@ -218,21 +218,40 @@ removes views, streams build updates, and issues Preview launch URLs via
 
 Each view page also subscribes to `/<view>/_studio/events`, which streams the
 view's published revision and render records so standalone pages reload when a
-new revision publishes.
+new revision publishes. `?state=<source>:<state>` names the recorded state a page
+shows of a recorded notebook, which renders read beside the running ones.
 
 ## Exported view recordings
 
 An exported view contains a
 [marimo-export recording](https://github.com/marimo-team/marimo-export/tree/main/protocols/recording):
 `recording.json`, one document per recorded state, and media files addressed by
-their SHA-256 digest. Studio adds two extensions:
+their SHA-256 digest. Studio adds the manifest extension
+`org.marimo.studio.values`: `{"names": [...]}` listing every value name the
+view declares. Missing bindings in a state replay as `404 not-found`, and
+undeclared names replay as `403 forbidden`.
 
-- Manifest extension `org.marimo.studio.values`: `{"names": [...]}` listing
-  every value name the view declares. Missing bindings in a state replay as
-  `404 not-found`, and undeclared names replay as `403 forbidden`.
-- State extension `org.marimo.studio.renders`: `{"renders": [Render, ...]}`
-  holding rendered file records, with each file's `url` referencing its bytes
-  in the extension's `media`.
+Rendered files sit beside the recording in
+`_studio/renders/<bundle id>/<path>`. `_studio/renders/index.json` lists each
+render, the notebooks it reads, and one entry for each combination of their
+recorded states, with the position of its `Render` record in `records`:
+
+```json
+{
+  "schema": 1,
+  "renders": [
+    {
+      "source": "main.typ",
+      "sources": [null],
+      "entries": [{ "states": ["default"], "record": 0 }]
+    }
+  ],
+  "records": []
+}
+```
+
+`null` is the notebook the view belongs to. A file's `url` is relative to the
+page.
 
 ## Problems
 

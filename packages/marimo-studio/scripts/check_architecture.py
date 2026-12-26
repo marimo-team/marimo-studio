@@ -113,6 +113,7 @@ OWNER_DEPENDENCIES = {
         ERRORS,
     ),
     PROJECTIONS: (
+        f"{HOST}.references",
         f"{HOST}.values",
         f"{NOTEBOOK}.records",
         f"{NOTEBOOK}.ports",
@@ -148,6 +149,7 @@ OWNER_DEPENDENCIES = {
     VIEW_PROVIDER_PACKAGE: (
         FILESYSTEM,
         f"{HOST}.grant",
+        f"{HOST}.references",
         f"{NOTEBOOK}.records",
         PROCESSES,
         ERRORS,
@@ -158,8 +160,12 @@ OWNER_DEPENDENCIES = {
         f"{NOTEBOOK}.records",
         f"{PROCESSES}.operation",
     ),
-    f"{VIEW_PROVIDER_PACKAGE}._artifact_sites": (PROVIDER_RECORDS, f"{HOST}.values"),
-    f"{VIEW_PROVIDER_PACKAGE}._targets": (f"{HOST}.values",),
+    f"{VIEW_PROVIDER_PACKAGE}._artifact_sites": (
+        PROVIDER_RECORDS,
+        f"{HOST}.references",
+        f"{HOST}.values",
+    ),
+    f"{VIEW_PROVIDER_PACKAGE}._targets": (f"{HOST}.references", f"{HOST}.values"),
     PROVIDER_HOST: (
         FILESYSTEM,
         PROCESSES,
@@ -170,6 +176,7 @@ OWNER_DEPENDENCIES = {
     ),
     f"{PROVIDER_HOST}.identity": (),
     f"{PROVIDERS}.regions": (
+        f"{HOST}.references",
         f"{VIEW_PROVIDER_PACKAGE}._artifact_sites",
         PROVIDER_RECORDS,
     ),
@@ -233,6 +240,7 @@ OWNED_LIBRARIES = {
         f"{UPSTREAM}.discovery",
         f"{UPSTREAM}.marimo",
         f"{CAPABILITIES}.lens.client",
+        f"{CAPABILITIES}.media.client",
         f"{CAPABILITIES}.values.client",
         f"{CAPABILITIES}.widgets.client",
         f"{DELIVERY}.recording",

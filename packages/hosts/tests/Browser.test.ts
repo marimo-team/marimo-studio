@@ -1,7 +1,8 @@
 import { layer } from "@effect/vitest";
-import { Effect, Fiber, Layer, Schema, Stream } from "effect";
+import { Effect, Exit, Fiber, Layer, Schema, Scope, Stream } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { HttpBody, HttpClient, HttpClientRequest } from "effect/http";
+import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect } from "vite-plus/test";
@@ -200,7 +201,7 @@ const answerRead = (
   worker: FakeWorker.Interface,
   tracker: string,
   envelope: (request: { readonly start: number }) => Record<string, Schema.Json>,
-  rerun?: { readonly execution: string },
+  rerun?: { readonly execution: string; readonly afterStart?: boolean },
 ) =>
   Effect.gen(function* () {
     const call = yield* worker.call;
@@ -211,15 +212,23 @@ const answerRead = (
       event: "run",
       data: { run: { id: "run-9", state: { status } }, request_id: key },
     });
-    if (rerun !== undefined) {
-      const rerunVariable = {
-        ...variable.data.variable,
-        revision: { execution_id: rerun.execution, update: 0 },
-      };
-      yield* worker.emit(tracker, { event: "variable", data: { variable: rerunVariable } });
-    }
+    const changed =
+      rerun === undefined
+        ? []
+        : [
+            {
+              event: "variable",
+              data: {
+                variable: {
+                  ...variable.data.variable,
+                  revision: { execution_id: rerun.execution, update: 0 },
+                },
+              },
+            },
+          ];
     yield* worker.emit(
       tracker,
+      ...(rerun?.afterStart ? [] : changed),
       runEvent("running"),
       {
         event: "execution",
@@ -239,6 +248,7 @@ const answerRead = (
           request_id: key,
         },
       },
+      ...(rerun?.afterStart ? changed : []),
       runEvent("completed"),
     );
     return { call: call.request, code, request };
@@ -430,6 +440,18 @@ layer(Layer.merge(SecureRandom.layerWebCrypto, Digest.layerWebCrypto))("Browser.
       }),
   );
 
+  it.effect("refuses a control edit for a different runtime before dispatch", () =>
+    Effect.gen(function* () {
+      const { http } = yield* started({ operations: ["studio.widget.send"] });
+      const response = yield* http.post(`${API}/runtime/studio/widgets/send`, {
+        urlParams: { runtime_id: "previous" },
+        headers: { "idempotency-key": "edit" },
+        body: HttpBody.jsonUnsafe({ kind: "set_values", values: { "Xref-0": 12 } }),
+      });
+      expect(response.status).toBe(409);
+    }),
+  );
+
   it.effect("sends control values as one kernel command and answers a retry from its receipt", () =>
     Effect.gen(function* () {
       const { worker, http } = yield* started({ operations: ["studio.widget.send"] });
@@ -454,6 +476,51 @@ layer(Layer.merge(SecureRandom.layerWebCrypto, Digest.layerWebCrypto))("Browser.
         runtime: { id: "rt-1" },
         following: { token: "k2" },
       });
+    }),
+  );
+
+  it.effect("orders kernel updates and later client edits across widget reads", () =>
+    Effect.gen(function* () {
+      const { worker, http, tracker } = yield* started({
+        operations: ["studio.widget.read", "studio.widget.send"],
+      });
+      const update = {
+        event: "marimo",
+        data: {
+          marimo: {
+            op: "send-ui-element-message",
+            ui_element: "Xref-0",
+            message: { type: "marimo-ui-value-update", value: 65 },
+          },
+        },
+      };
+      const read = Effect.fnUntraced(function* (clientValue: number) {
+        const response = yield* Effect.forkChild(http.get(`${API}/runtime/studio/widgets`));
+        const replay = yield* worker.subscribed;
+        yield* worker.emit(
+          replay.id,
+          runtime,
+          { event: "ready", id: "c-2", data: {} },
+          {
+            event: "marimo",
+            data: {
+              marimo: {
+                op: "kernel-ready",
+                ui_values: { "Xref-0": clientValue },
+              },
+            },
+          },
+          update,
+        );
+        yield* worker.ready(replay.id);
+        return yield* json(yield* Fiber.join(response));
+      });
+      yield* worker.emit(tracker, update);
+      expect(yield* read(55)).toMatchObject({ values: { "Xref-0": 65 } });
+      const edit = yield* Effect.forkChild(send(http, "k1", { "Xref-0": 75 }));
+      yield* (yield* worker.command).reply(202, null);
+      yield* Fiber.join(edit);
+      expect(yield* read(75)).toMatchObject({ values: { "Xref-0": 75 } });
     }),
   );
 
@@ -499,7 +566,7 @@ layer(Layer.merge(SecureRandom.layerWebCrypto, Digest.layerWebCrypto))("Browser.
       const one = new TextEncoder().encode("1");
       const response = yield* Effect.forkChild(
         http.get(`${API}/studio/values/${encodeURIComponent("metrics.rows[0]")}`, {
-          urlParams: { accept: "application/json" },
+          urlParams: { accept: "application/json", execution_id: "e1", update: "0" },
         }),
       );
       const read = yield* answerRead(worker, tracker, () => sliceOf("application/json", one));
@@ -519,6 +586,43 @@ layer(Layer.merge(SecureRandom.layerWebCrypto, Digest.layerWebCrypto))("Browser.
         accepted: "application/json",
         value: { kind: "media", media: { mimetype: "application/json", data: "1" } },
       });
+    }),
+  );
+
+  it.effect("rejects malformed and stale revision queries before executing a read", () =>
+    Effect.gen(function* () {
+      const { http } = yield* started();
+      for (const query of [
+        "execution_id=e1",
+        "update=0",
+        "execution_id=e1&update=01",
+        "execution_id=e1&update=0&update=0",
+      ]) {
+        const reply = yield* http.get(`${API}/studio/values/metrics?${query}`);
+        expect(reply.status).toBe(400);
+        expect(yield* json(reply)).toMatchObject({ type: "urn:marimo:problem:invalid-request" });
+      }
+      const stale = yield* http.get(`${API}/studio/values/metrics?execution_id=e1&update=1`);
+      expect(stale.status).toBe(409);
+      expect(yield* json(stale)).toMatchObject({ type: "urn:marimo:problem:conflict" });
+    }),
+  );
+
+  it.effect("rejects a pinned read when its revision changes during the scratch run", () =>
+    Effect.gen(function* () {
+      const { worker, http, tracker } = yield* started();
+      const response = yield* Effect.forkChild(
+        http.get(`${API}/studio/values/metrics`, {
+          urlParams: { accept: ARROW, execution_id: "e1", update: "0" },
+        }),
+      );
+      yield* answerRead(worker, tracker, () => sliceOf(ARROW, Uint8Array.of(1)), {
+        execution: "e2",
+        afterStart: true,
+      });
+      const reply = yield* Fiber.join(response);
+      expect(reply.status).toBe(409);
+      expect(yield* json(reply)).toMatchObject({ type: "urn:marimo:problem:conflict" });
     }),
   );
 
@@ -739,6 +843,33 @@ layer(Layer.merge(SecureRandom.layerWebCrypto, Digest.layerWebCrypto))("Browser.
     }),
   );
 
+  it.effect("rejects a pinned read when its revision changes before a later slice starts", () =>
+    Effect.gen(function* () {
+      const { worker, http, tracker } = yield* started();
+      const bytes = pattern(SLICE + 3, 251);
+      const response = yield* Effect.forkChild(
+        http.get(`${API}/studio/values/metrics`, {
+          urlParams: { accept: ARROW, execution_id: "e1", update: "0" },
+        }),
+      );
+      yield* answerRead(worker, tracker, ({ start }) =>
+        sliceOf(ARROW, bytes, { start, slice: SLICE }),
+      );
+      yield* answerRead(
+        worker,
+        tracker,
+        ({ start }) => sliceOf(ARROW, bytes, { start, slice: SLICE }),
+        { execution: "e2" },
+      );
+      const cancel = yield* worker.call;
+      expect(cancel.request.operation).toBe("runtime.cancel");
+      yield* cancel.reply(202, {});
+      const reply = yield* Fiber.join(response);
+      expect(reply.status).toBe(409);
+      expect(yield* json(reply)).toMatchObject({ type: "urn:marimo:problem:conflict" });
+    }),
+  );
+
   it.effect(
     "answers a read promptly once the worker closes the notebook stream the page host follows",
     () =>
@@ -916,6 +1047,69 @@ layer(Layer.merge(SecureRandom.layerWebCrypto, Digest.layerWebCrypto))("Browser.
           detail: expect.stringContaining("pyodide.mjs could not be fetched"),
         },
       });
+    }),
+  );
+
+  it.effect("reports a fatal worker failure when a ready page reconnects", () =>
+    Effect.gen(function* () {
+      const { worker, http } = yield* started();
+      expect((yield* http.get(`${API}/events`)).status).toBe(200);
+      yield* worker.fail("Kernel worker stopped");
+      for (const path of [`${API}/events`, "events"]) {
+        const response = yield* http.get(path);
+        expect(response.status).toBe(409);
+        expect(yield* json(response)).toMatchObject({
+          type: "urn:marimo:problem:no-runtime",
+          detail: expect.stringContaining("Kernel worker stopped"),
+        });
+      }
+    }),
+  );
+
+  it.effect("finishes a timed out read even when the worker never acknowledges cancellation", () =>
+    Effect.gen(function* () {
+      const { worker, http } = yield* started();
+      const request = yield* Effect.forkChild(http.get(`${API}/studio/values/metrics`));
+      const run = yield* worker.call;
+      yield* run.reply(202, { id: "run-9" });
+      yield* TestClock.adjust("5 minutes");
+      const cancel = yield* worker.call;
+      expect(cancel.request).toMatchObject({
+        operation: "runtime.cancel",
+        params: { notebook_id: "nb-1", run_id: "run-9" },
+      });
+      const response = yield* Fiber.join(request);
+      expect(response.status).toBe(500);
+      expect(yield* json(response)).toMatchObject({
+        detail: expect.stringContaining("300 seconds"),
+      });
+    }),
+  );
+
+  it.effect("retries a detached widget send against the original dispatch", () =>
+    Effect.gen(function* () {
+      const { worker, http } = yield* started({ operations: ["studio.widget.send"] });
+      const post = send(http, "click", { slider: 42 });
+      const first = yield* Effect.forkChild(post);
+      const command = yield* worker.command;
+      yield* Fiber.interrupt(first);
+      const retry = yield* Effect.forkChild(post);
+      yield* command.reply(202, null);
+      expect((yield* Fiber.join(retry)).status).toBe(202);
+    }),
+  );
+
+  it.effect("terminates a worker with an unanswered widget command", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const { worker, http } = yield* started({ operations: ["studio.widget.send"] }).pipe(
+        Scope.provide(scope),
+      );
+      const pending = yield* Effect.forkChild(send(http, "click", { slider: 42 }));
+      yield* worker.command;
+      yield* Scope.close(scope, Exit.void);
+      expect(yield* worker.terminated).toBe(true);
+      expect(Exit.isFailure(yield* Fiber.await(pending))).toBe(true);
     }),
   );
 

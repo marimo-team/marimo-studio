@@ -184,9 +184,13 @@ class FakeWidgetChannel:
         notebook_id: protocol.NotebookId,
         request: protocol.WidgetRequest,
         key: RequestKey,
+        *,
+        runtime_id: protocol.RuntimeId | None = None,
     ) -> protocol.Runtime:
         async def perform() -> protocol.Runtime:
             widgets = self._widgets(notebook_id)
+            if runtime_id is not None and runtime_id != widgets.runtime.id:
+                raise Conflict("The notebook runtime changed.")
             self.sent.append((notebook_id, request, key))
             match request:
                 case protocol.SetValues(values=values):
@@ -202,7 +206,9 @@ class FakeWidgetChannel:
             return widgets.runtime
 
         return await self._receipts.once(
-            key, fingerprint(operations.WIDGET_SEND, notebook_id, request), perform
+            key,
+            fingerprint(operations.WIDGET_SEND, notebook_id, (runtime_id, request)),
+            perform,
         )
 
     async def read(self, notebook_id: protocol.NotebookId) -> protocol.WidgetState:
@@ -254,6 +260,19 @@ class WidgetChannelContract:
 
         assert runtime.notebook_id == kit.notebook_id
         assert isinstance(runtime.state, protocol.RuntimeReady)
+
+    async def test_a_stale_widget_edit_is_refused_before_submission(
+        self, channel: WidgetChannel, kit: WidgetKit
+    ) -> None:
+        before = await channel.read(kit.notebook_id)
+        with pytest.raises(Conflict):
+            await channel.send(
+                kit.notebook_id,
+                protocol.SetValues(values={kit.slider: 91}),
+                new_key(),
+                runtime_id=protocol.RuntimeId("other-runtime"),
+            )
+        assert (await channel.read(kit.notebook_id)).values == before.values
 
     async def test_a_read_belongs_to_the_runtime_a_send_reaches(
         self, channel: WidgetChannel, kit: WidgetKit

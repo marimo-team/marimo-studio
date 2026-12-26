@@ -848,7 +848,8 @@ def test_report_provider() -> None:
 
 Pass the provider object while you develop it, or the installed key, such as
 `check_provider("acme-views/report")`, to load it the way Studio does. Pass
-`options={"entrypoint": "page.html"}` to check a provider option.
+`options={"entrypoint": "page.html"}` to check a provider option, and
+`sources=["lab"]` with `files` to check a view that reads a second notebook.
 [`check_provider()`](../reference/provider-api.md#check-provider) lists every
 check.
 

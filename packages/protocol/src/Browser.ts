@@ -4,7 +4,7 @@
  * A view whose notebook sets `host = "browser"` runs that notebook in the
  * reader's browser, in [Pyodide](https://pyodide.org/), the CPython
  * interpreter compiled to WebAssembly. The entry document names its
- * `Configuration` in `Entry.BROWSER`. The page starts a worker that loads
+ * `Configuration` in `Entry.SOURCES`. The page starts a worker that loads
  * Pyodide from `pyodide`, installs the marimo wheel at `wheel`, and runs the
  * notebook source in `notebook`. The page's Studio API is answered inside
  * the page under `grant`.

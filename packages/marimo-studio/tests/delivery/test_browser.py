@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+from functools import partial
+from html import unescape
 from pathlib import Path
 
+import anyio
 import msgspec
 import pytest
 
-from marimo_studio._composition import export_view
+from marimo_studio._composition import export_views
 from marimo_studio._delivery.pages.assets import browser_assets_path
 from marimo_studio._delivery.pages.browser import MAX_BYTES, BrowserWheel, configuration
 from marimo_studio._host.grant import Grant
 from marimo_studio._protocol import browser
+from marimo_studio._providers.builtin import typst
 from marimo_studio._upstream.port import Launch
+from marimo_studio._views.create import prepare_view
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 from marimo_studio.authoring import open_workspace
 from marimo_studio.errors import BrowserConfigurationTooLargeError, ExportError
@@ -59,8 +64,8 @@ async def test_an_export_holds_the_notebook_source_grant_and_wheel(
     notebook: Path, tmp_path: Path
 ) -> None:
     # The command fails if it runs: the reader's browser runs the notebook.
-    result = await export_view(
-        notebook, "report", tmp_path / "site", Launch(("false",)), force=False
+    result = await export_views(
+        notebook, tmp_path / "site", Launch(("false",)), view="report", force=False
     )
 
     folder = result.output
@@ -105,8 +110,8 @@ async def test_a_browser_export_carries_the_sources_of_its_transforms_and_rules(
     (view / "transforms.py").write_text(TRANSFORMS, encoding="utf-8")
     (view / "rules.py").write_text(RULES, encoding="utf-8")
 
-    result = await export_view(
-        notebook, "report", tmp_path / "site", Launch(("false",)), force=False
+    result = await export_views(
+        notebook, tmp_path / "site", Launch(("false",)), view="report", force=False
     )
 
     loaded = msgspec.json.decode(
@@ -132,15 +137,33 @@ async def test_a_browser_export_carries_the_sources_of_its_transforms_and_rules(
 async def test_the_entry_document_selects_the_browser_host(
     notebook: Path, tmp_path: Path
 ) -> None:
-    result = await export_view(
-        notebook, "report", tmp_path / "site", Launch(("false",)), force=False
+    result = await export_views(
+        notebook, tmp_path / "site", Launch(("false",)), view="report", force=False
     )
 
-    text = result.entrypoint.read_text(encoding="utf-8")
-    assert (
-        'data-marimo-studio-browser="_marimo-studio/browser/configuration.json"' in text
-    )
+    text = unescape(result.entrypoint.read_text(encoding="utf-8"))
+    assert '{"":{"browser":"_marimo-studio/browser/configuration.json"' in text
     assert '"marimo-studio":"./_marimo-studio/assets/runtime.js"' in text
+
+
+@pytest.mark.skipif(
+    not typst.provider.availability().available,
+    reason="marimo-studio[typst] is unavailable",
+)
+async def test_an_export_says_which_document_its_page_cannot_show(
+    notebook: Path, tmp_path: Path
+) -> None:
+    await anyio.to_thread.run_sync(
+        partial(prepare_view, notebook, "paper", starter="marimo-studio/typst:default")
+    )
+
+    result = await export_views(
+        notebook, tmp_path / "site", Launch(("false",)), force=False
+    )
+
+    (warning,) = result.warnings
+    assert (warning.code, warning.view) == ("render-results-unavailable", "paper")
+    assert "no file for main.typ, because the notebook runs in" in warning.message
 
 
 def test_a_configuration_above_its_limit_is_refused(notebook: Path) -> None:

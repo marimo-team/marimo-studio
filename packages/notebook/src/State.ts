@@ -10,11 +10,13 @@
  * @module
  */
 import type { NotebookEvent } from "@marimo-studio/protocol/Client";
+import type { Schemas as Experimental } from "@marimo-team/host-protocol/experimental";
 import type * as S from "@marimo-team/host-protocol/Schemas";
 
 import * as Assembly from "./internal/document.ts";
 
 type Cell = typeof S.Cell.Type;
+type Analysis = typeof Experimental.Analysis.Type;
 type Execution = typeof S.Execution.Type;
 type Output = typeof S.Output.Type;
 type Console = typeof S.Console.Type;
@@ -31,6 +33,8 @@ export interface State {
   readonly notebook: typeof S.Notebook.Type | null;
   /** The latest complete document, or null before the first one. */
   readonly document: Document | null;
+  /** Analysis for the current document revision, when the host provides it. */
+  readonly analysis: Analysis | null;
   /** The runtime, or null when the notebook has none. */
   readonly runtime: typeof S.Runtime.Type | null;
   readonly runs: Readonly<Record<string, typeof S.Run.Type>>;
@@ -59,6 +63,7 @@ export function initial(): Records {
     phase: "snapshot",
     assembly: Assembly.initial,
     notebook: null,
+    analysis: null,
     runtime: null,
     runs: {},
     executions: {},
@@ -87,6 +92,10 @@ function withoutExecution<T extends { readonly execution_id: string }>(
   return Object.fromEntries(Object.entries(records).filter(([, item]) => item.execution_id !== id));
 }
 
+function describes(analysis: Analysis, document: typeof S.Document.Type | undefined): boolean {
+  return analysis.notebook_id === document?.notebook_id && analysis.document_etag === document.etag;
+}
+
 /** Apply one event. Throws when the stream breaks the document's invariants. */
 export function reduce(records: Records, event: NotebookEvent): Records {
   if ("_tag" in event) {
@@ -109,6 +118,17 @@ export function reduce(records: Records, event: NotebookEvent): Records {
       return { ...records, phase: "live" };
     case "notebook":
       return { ...records, notebook: event.data.notebook };
+    case "document":
+      return records.analysis !== null && !describes(records.analysis, event.data.document)
+        ? { ...records, analysis: null }
+        : records;
+    case "analysis": {
+      const { analysis } = event.data;
+      const revision = assembly.pending?.revision ?? assembly.current?.revision;
+      return analysis.notebook_id === records.notebook?.id && describes(analysis, revision)
+        ? { ...records, analysis }
+        : records;
+    }
     case "runtime":
       return { ...records, runtime: event.data.runtime };
     case "runtime.removed":
@@ -166,7 +186,7 @@ const documents = new WeakMap<Assembly.Assembly, Document | null>();
 
 /** The state `records` describe. Equal assemblies share one `document`. */
 export function view(records: Records): State {
-  const { phase: _phase, assembly, ...rest } = records;
+  const { phase: _phase, assembly, analysis, ...rest } = records;
   let document = documents.get(assembly);
   if (document === undefined) {
     const confirmed = assembly.current;
@@ -185,7 +205,16 @@ export function view(records: Records): State {
           };
     documents.set(assembly, document);
   }
-  return { ...rest, document };
+  return {
+    ...rest,
+    document,
+    analysis:
+      analysis !== null &&
+      analysis.notebook_id === rest.notebook?.id &&
+      describes(analysis, assembly.current?.revision)
+        ? analysis
+        : null,
+  };
 }
 
 /** The cell named `name`. Anonymous cells, named `_`, have no name to select. */
@@ -251,7 +280,22 @@ export function console(state: State, executionId: string): ReadonlyArray<Consol
     .sort((a, b) => a.seq - b.seq);
 }
 
-/** The variable bound under `name`. */
+/** The variable bound under `name`, preferring a cell that currently defines it. */
 export function variable(state: State, name: string): Variable | undefined {
-  return Object.values(state.variables).find((item) => item.name === name);
+  let first: Variable | undefined;
+  for (const item of Object.values(state.variables)) {
+    if (item.name !== name) {
+      continue;
+    }
+    if (state.analysis === null) {
+      return item;
+    }
+    const cellId = state.executions[item.execution_id]?.cell_id;
+    const { cells } = state.analysis;
+    if (cellId && Object.hasOwn(cells, cellId) && cells[cellId].defs.includes(name)) {
+      return item;
+    }
+    first ??= item;
+  }
+  return first;
 }

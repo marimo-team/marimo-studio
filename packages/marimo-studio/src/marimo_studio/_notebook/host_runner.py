@@ -26,6 +26,7 @@ from marimo_studio._notebook.ports import RUNTIME_TIMEOUT
 from marimo_studio._notebook.records import (
     CellRef,
     CellRun,
+    ListedCell,
     NotebookRun,
     RuntimeVariable,
     ValueAnswer,
@@ -49,9 +50,10 @@ class Opened:
     run: Callable[[], Awaitable[None]] | None = None
 
 
-Connect = Callable[[Path], AbstractAsyncContextManager[Opened]]
-"""Open the host that answers for a notebook file. Leaving the context
-releases the connection and whatever was started for it."""
+Connect = Callable[[Path | None, str | None], AbstractAsyncContextManager[Opened]]
+"""Open the host that answers for a notebook file, or for a source of the
+workspace by name. Leaving the context releases the connection and whatever was
+started for it."""
 
 
 class HostNotebookRunner:
@@ -65,13 +67,14 @@ class HostNotebookRunner:
 
     async def __call__(
         self,
-        path: Path,
+        path: Path | None,
         *,
+        source: str | None = None,
         values: Collection[ValueRequest] = (),
         timeout: float = RUNTIME_TIMEOUT,
     ) -> NotebookRun:
         try:
-            async with self._connect(path) as opened:
+            async with self._connect(path, source) as opened:
                 with anyio.move_on_after(timeout):
                     return await _read_run(opened, tuple(dict.fromkeys(values)))
         except (HostError, msgspec.MsgspecError) as error:
@@ -100,7 +103,7 @@ async def _read_run(opened: Opened, requests: tuple[ValueRequest, ...]) -> Noteb
             variables.get(request.read.variable),
             request,
         )
-    return NotebookRun(_cells(snapshot), values)
+    return NotebookRun(_cells(snapshot), values, _listed(snapshot))
 
 
 async def _settled(host: UpstreamHost, notebook_id: protocol.NotebookId) -> Snapshot:
@@ -128,6 +131,15 @@ def _ordered(snapshot: Snapshot) -> tuple[protocol.Cell, ...]:
     if not documents:
         raise ProtocolError("The marimo host sent a notebook without its document")
     return tuple(cells[cell_id] for cell_id in documents[-1].document.order)
+
+
+def _listed(snapshot: Snapshot) -> tuple[ListedCell, ...]:
+    """The notebook's cells as its host lists them, in document order."""
+    return tuple(
+        (cell.name, cell.code, msgspec.to_builtins(cell.config))
+        for cell in _ordered(snapshot)
+        if cell.code is not None
+    )
 
 
 def _cells(snapshot: Snapshot) -> dict[CellRef, CellRun]:
@@ -198,7 +210,9 @@ async def _read(
             f"The running notebook binds no variable {request.read.variable!r}",
         )
     try:
-        _info, value = await reader.read(notebook_id, request.read, rules=request.rules)
+        _info, value = await reader.read(
+            notebook_id, request.read, rules=request.rules, revision=variable.revision
+        )
     except NotFound as error:
         return ValueFailure("not-found", str(error))
     except ValueUnavailable as error:

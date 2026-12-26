@@ -1,27 +1,27 @@
-"""`ValueReader`: read one value of a notebook for a client.
-
-A read is a marimo-export `ReadSpec`: a variable by name, an RFC 6901
-pointer into its value, an optional transform, and the media types it
-accepts. The reader applies the client's rules ahead of the default rules
-and answers as a recording answers a named read: how the read selected its
-value, with the revision and the accept entry that produced it, and the
-value's bytes.
-"""
+"""Read the bytes of a value at a notebook variable's revision."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
 from marimo_export import ReadSpec, Rules
-from marimo_export.recording import MediaValue, ReadInfo
+from marimo_export.recording import MediaValue
 
 from marimo_studio._host.errors import Conflict
 from marimo_studio._protocol import protocol
 
 
+@dataclass(frozen=True)
+class ReadInfo:
+    variable_id: protocol.ItemId
+    revision: protocol.Revision
+    accepted: str
+
+
 class ValueUnavailable(Conflict):
-    """The value kept changing while it was read."""
+    """The variable no longer matches the requested revision."""
 
 
 class ValueReader(Protocol):
@@ -31,7 +31,7 @@ class ValueReader(Protocol):
     concurrent calls. Raises `NotFound` for a variable the notebook does not
     bind and a pointer that selects nothing, `Invalid` for a transform or
     rules source that does not load, `NoRuntime`, `ValueUnavailable` for a
-    value that kept changing while it was read, `Rejected` with the host's
+    revision mismatch, `Rejected` with the host's
     problem for a value with no representation in an accepted type
     (`not-acceptable` 406), one beyond the read limit in each (`too-large`
     413), or a transform or rules that gave different bytes for one revision
@@ -48,6 +48,7 @@ class ValueReader(Protocol):
         spec: ReadSpec,
         *,
         rules: Sequence[Rules] = (),
+        revision: protocol.Revision | None = None,
     ) -> tuple[ReadInfo, MediaValue]:
         """Read the value `spec` selects, represented with `rules` first."""
         ...

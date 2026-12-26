@@ -11,6 +11,7 @@ from marimo_export.values import MAX_ACCEPTED_MEDIA_TYPES, normalize_accept
 from marimo_studio._filesystem.paths import (
     validate_relative_path,
 )
+from marimo_studio._host.references import Reference, bind
 from marimo_studio.view_providers._artifact_sites import ArtifactSite
 from marimo_studio.view_providers._records import (
     ProjectDiagnostic,
@@ -25,7 +26,8 @@ from marimo_studio.view_providers._records import (
 from marimo_studio.view_providers._targets import (
     MAX_CELL_TARGETS,
     MAX_VALUE_TARGETS,
-    validate_projection_target,
+    validate_reference,
+    validate_wildcard,
 )
 
 MAX_PROVIDER_TEXT_BYTES = 64 * 1024
@@ -94,15 +96,19 @@ def _validate_source_location(
 
 
 def _validate_targets(kind: str, value: object, source: SourceLocation) -> None:
-    if value == "*":
+    if isinstance(value, str):
+        try:
+            validate_wildcard(value)
+        except ValueError as error:
+            raise InvalidTargetError(str(error), source) from error
         return
     if not isinstance(value, tuple) or not value:
-        raise ValueError('Projection site targets must be a non-empty tuple or "*"')
+        raise ValueError("Projection site targets must be a non-empty tuple or text")
     maximum = MAX_CELL_TARGETS if kind == "cell" else MAX_VALUE_TARGETS
     if len(value) > maximum:
         raise ValueError(f"Projection site targets exceed the {maximum}-target limit")
     try:
-        targets = tuple(validate_projection_target(kind, target) for target in value)
+        targets = tuple(validate_reference(kind, target) for target in value)
     except ValueError as error:
         raise InvalidTargetError(str(error), source) from error
     if len(set(targets)) != len(targets):
@@ -217,7 +223,7 @@ def validate_render_value(
     if not isinstance(value, RenderValue):
         _validate_accept(kind, value.accept, optional=False, kinds=("output", "cell"))
     try:
-        validate_projection_target(kind, value.target)
+        validate_reference(kind, value.target)
     except ValueError as error:
         raise InvalidTargetError(str(error), source) from error
     return value
@@ -226,13 +232,12 @@ def validate_render_value(
 def accept_diagnostics(
     sites: Collection[ProjectionSite],
     renders: Iterable[Render],
+    sources: Collection[str | None],
 ) -> tuple[ProjectDiagnostic, ...]:
     """Report output and cell reads whose media types the view cannot resolve.
 
-    A page reads each output target once, so every page host of one target
-    accepts the same media types, and a host that selects its target at
-    runtime reads it in the types its literal hosts declare. Each render reads
-    its targets on its own, so its reads of one target agree with each other.
+    Page hosts of the same result agree on media types. Each render checks its
+    reads separately. Every reference binds to one of ``sources``.
     """
     conflicts = [
         ProjectDiagnostic(
@@ -243,10 +248,11 @@ def accept_diagnostics(
             site.source,
         )
         for site in sites
-        if site.kind == "output" and site.targets == "*" and site.accept
+        if site.kind == "output" and isinstance(site.targets, str) and site.accept
     ]
     first: dict[
-        tuple[PurePosixPath | None, str, str], tuple[tuple[str, ...], SourceLocation]
+        tuple[PurePosixPath | None, str, Reference],
+        tuple[tuple[str, ...], SourceLocation],
     ] = {}
 
     def check(
@@ -260,7 +266,7 @@ def accept_diagnostics(
         # site and read counts.
         for target in targets:
             expected, location = first.setdefault(
-                (scope, kind, target), (accept, source)
+                (scope, kind, bind(target, sources)), (accept, source)
             )
             if accept != expected:
                 conflicts.append(
@@ -279,7 +285,7 @@ def accept_diagnostics(
                 return
 
     for site in sites:
-        if site.kind == "output" and site.targets != "*":
+        if site.kind == "output" and not isinstance(site.targets, str):
             check(None, "output", site.targets, site.accept, site.source)
     for render in renders:
         for read in (*render.outputs, *render.cells):
@@ -304,11 +310,7 @@ def validate_artifact_site(value: object) -> ArtifactSite:
     if value.kind not in {"cell", "output", "value"}:
         raise ValueError("Projection site kind is invalid")
     _validate_source_location(value.source, None, label="Projection source")
-    _validate_targets(
-        value.kind,
-        "*" if value.targets is None else value.targets,
-        value.source,
-    )
+    _validate_targets(value.kind, value.targets, value.source)
     if value.render is None:
         if value.kind == "value" and value.accept:
             raise ValueError("A page value site reads its target as JSON or Arrow")
@@ -321,7 +323,7 @@ def validate_artifact_site(value: object) -> ArtifactSite:
         value.render
     ):
         raise ValueError("Projection site render must be a canonical project path")
-    if value.targets is None or len(value.targets) != 1:
+    if isinstance(value.targets, str) or len(value.targets) != 1:
         raise ValueError("A render read names exactly one target")
     if value.kind == "value":
         if value.accept != ("application/json",):

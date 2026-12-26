@@ -256,12 +256,11 @@ def artifact_from_publication(
         document=manifest.document,
         files=manifest.files,
         sites=manifest.sites,
-        capabilities=manifest.capabilities,
+        sources=manifest.sources,
         project_revision=publication.project_revision,
         artifact_revision=manifest.artifact_revision,
         provider=publication.provider,
         template=manifest.template,
-        declared=manifest.declared,
     )
 
 

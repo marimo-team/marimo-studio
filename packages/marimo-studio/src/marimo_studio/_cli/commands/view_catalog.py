@@ -1,4 +1,4 @@
-"""Create, rename, select, and remove the named views of a notebook."""
+"""Create, rename, select, and remove the named views of a workspace."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from marimo_studio._cli.output import (
     emit_view_catalog,
     render_view_setup,
 )
-from marimo_studio._cli.targets import resolve_environment_target, resolve_notebook
+from marimo_studio._cli.targets import resolve_environment_target, resolve_workspace
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._providers.host.identity import DEFAULT_STARTER_ID
 from marimo_studio._views.catalog import starter_settings
@@ -99,10 +99,7 @@ def _setting_values(
 @click.option(
     "--title",
     default=None,
-    help=(
-        "Set the title the starter writes into the view. Defaults to one made "
-        "from its name."
-    ),
+    help=("Set the view's title. Defaults to one made from its name."),
 )
 @click.option(
     "--setting",
@@ -138,8 +135,8 @@ def create(
     packages before provider code loads. Reviewed provider code then runs with
     the current user's filesystem, environment, and network authority.
     """
-    notebook = resolve_notebook(target)
-    environment = resolve_environment_target(target, notebook)
+    path = resolve_workspace(target)
+    environment = resolve_environment_target(target, path)
     provider_id = _starter_provider_id(starter)
     if provider_id is not None:
         environment = include_provider_ids(environment, (provider_id,))
@@ -147,7 +144,7 @@ def create(
         raise click.exceptions.Exit(run_in_environment(environment, sys.argv[1:]))
     operation = partial(
         create_view,
-        notebook,
+        path,
         view_name,
         starter=starter,
         choices=ViewChoices(title=title, settings=_setting_values(settings, starter)),
@@ -183,9 +180,9 @@ def remove(
         err=True,
     ):
         raise click.exceptions.Exit(0)
-    notebook = resolve_notebook(target)
+    path = resolve_workspace(target)
     studio = asyncio.run(
-        run_provider_operation(lambda: delete_view(load_studio(notebook), view_name))
+        run_provider_operation(lambda: delete_view(load_studio(path), view_name))
     )
     emit_view_catalog(
         ViewCatalog.of(studio),
@@ -208,10 +205,10 @@ def rename(
     json_output: bool,
 ) -> None:
     """Move one view and its project files to a new name."""
-    notebook = resolve_notebook(target)
+    path = resolve_workspace(target)
     studio = asyncio.run(
         run_provider_operation(
-            lambda: rename_view(load_studio(notebook), view_name, new_name)
+            lambda: rename_view(load_studio(path), view_name, new_name)
         )
     )
     emit_view_catalog(
@@ -229,10 +226,10 @@ def rename(
 @json_option
 def default(view_name: str, target: Path | None, json_output: bool) -> None:
     """Serve one view at the notebook's main route."""
-    notebook = resolve_notebook(target)
+    path = resolve_workspace(target)
     studio = asyncio.run(
         run_provider_operation(
-            lambda: set_default_view(load_studio_definition(notebook), view_name)
+            lambda: set_default_view(load_studio_definition(path), view_name)
         )
     )
     emit_view_catalog(

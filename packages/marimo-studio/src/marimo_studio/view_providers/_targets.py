@@ -3,7 +3,7 @@
 Value and output targets name values: a value ``view.toml`` declares, such
 as ``order-counts``, or a marimo-export value selector, such as
 ``metrics.total`` or ``report.rows[0]["label"]``. Cell targets name a notebook
-cell.
+cell. An author writes each as a reference, ``[source:]target``.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import re
 
 from marimo_export.values import MAX_SELECTOR_BYTES, ValueSelector
 
+from marimo_studio._host.references import WILDCARD, Reference, source_name
 from marimo_studio._host.values import is_value_name
 
 _CELL_ALIAS = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
@@ -79,3 +80,26 @@ def validate_projection_target(kind: str, target: object) -> str:
             return target
         return ValueSelector(target).source
     raise ValueError("Projection site kind is invalid")
+
+
+def validate_reference(kind: str, text: object) -> str:
+    """Return one canonical reference to a result of its projection kind."""
+    if not isinstance(text, str):
+        raise ValueError("Targets must be non-empty with no surrounding whitespace")
+    reference = Reference.parse(text)
+    # A colon inside a selector follows a bracket, so one before any bracket
+    # ends a word that was meant as a source name.
+    prefix, colon, _ = reference.target.partition(":")
+    if colon and "[" not in prefix:
+        source_name(prefix)
+    target = validate_projection_target(kind, reference.target)
+    return str(Reference(reference.source, target))
+
+
+def validate_wildcard(text: str) -> None:
+    """Check the scope of a host whose target page code changes."""
+    if Reference.parse(text).target != WILDCARD:
+        raise ValueError(
+            'data-marimo-allow must be "*", with the source first in a view over '
+            'several notebooks, such as "lab:*"'
+        )

@@ -14,6 +14,7 @@ from marimo_studio._composition import Attached, compose_attached
 from marimo_studio._host.keys import RequestKey
 from marimo_studio._protocol import protocol
 from marimo_studio._serving import serving
+from marimo_studio._views.create import create_view
 
 from ..live_support import SMALL
 from ..upstream.support import FakeHost
@@ -71,3 +72,37 @@ async def test_opening_the_panel_leaves_cells_that_have_not_run_to_the_author(
             snapshot = await fake.notebook(notebook_id)
 
     assert snapshot.messages("run", protocol.RunMessage) == ()
+
+
+async def test_the_dock_opens_the_studio_toml_that_names_the_notebook(
+    tmp_path: Path,
+) -> None:
+    for name in ("lab", "theory"):
+        (tmp_path / f"{name}.py").write_text(SMALL, encoding="utf-8")
+    config = tmp_path / "studio.toml"
+    config.write_text(
+        'default = "compare"\nnotebook = "lab.py"\n'
+        '[sources.theory]\nnotebook = "theory.py"\n'
+    )
+    create_view(config, "compare")
+    manifest = tmp_path / "views" / "compare" / "view.toml"
+    manifest.write_text(
+        manifest.read_text() + "\n[sources.theory]\ncapabilities = []\n"
+    )
+    async with FakeHost(tmp_path) as fake:
+        fake.add_notebook("lab.py", ("answer",))
+        # No host serves `theory`, and the panel opens all the same.
+        async with compose_attached(
+            tmp_path / "lab.py", fake, serve=serving, framed_by=2718
+        ) as attached:
+            link = attached.launch("127.0.0.1")
+            parts = urlsplit(link)
+            origin = f"{parts.scheme}://{parts.netloc}"
+            async with httpx.AsyncClient(base_url=origin) as http:
+                await redeem(http, link)
+                headers = {"Origin": origin, "Sec-Fetch-Site": "same-origin"}
+                workspace = await http.get("/api/workspace", headers=headers)
+                views = await http.get("/api/views", headers=headers)
+
+    assert workspace.json()["notebook"] == str(config)
+    assert [view["name"] for view in views.json()["views"]] == ["compare"]

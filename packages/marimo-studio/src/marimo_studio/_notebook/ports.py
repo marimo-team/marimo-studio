@@ -29,9 +29,11 @@ def check_runtime_timeout(timeout: float) -> None:
 
 
 class LiveNotebookRunner(Protocol):
-    """Report one saved notebook's results on a marimo host.
+    """Report one notebook's results on a marimo host.
 
-    The results of a running host that serves ``path`` are read as they are.
+    ``path`` is the saved notebook, or None for a notebook that only a running
+    host has. ``source`` is its name in its workspace. The results of a
+    running host that serves ``path`` are read as they are.
     When no cell has run in its live runtime, or no host serves ``path``, the
     runner starts a host and runs every cell once there. It releases everything
     it started before it returns. It reads each of ``values`` from the results,
@@ -45,8 +47,9 @@ class LiveNotebookRunner(Protocol):
 
     async def __call__(
         self,
-        path: Path,
+        path: Path | None,
         *,
+        source: str | None = None,
         values: Collection[ValueRequest] = (),
         timeout: float = RUNTIME_TIMEOUT,
     ) -> NotebookRun: ...

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypeAlias
 
 from marimo_export import ReadSpec, Rules
 
@@ -305,16 +305,22 @@ class ValueFailure:
     message: str
 
 
+ListedCell: TypeAlias = tuple[str, str, Mapping[str, object]]
+"""A cell a marimo host lists: its name, its code, and its config."""
+
+
 @dataclass(frozen=True)
 class NotebookRun:
     """What one notebook run on a marimo host produced.
 
     ``cells`` holds every cell the host holds, by the ref its source has.
-    ``values`` answers each requested read.
+    ``values`` answers each requested read. ``listed`` holds the cells as the
+    host lists them, in order.
     """
 
     cells: Mapping[CellRef, CellRun]
     values: Mapping[ValueRequest, ValueAnswer | ValueFailure]
+    listed: tuple[ListedCell, ...] = ()
 
 
 @dataclass(frozen=True)

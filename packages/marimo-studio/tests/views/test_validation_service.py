@@ -22,7 +22,7 @@ def _check_report(
     studio: StudioWorkspace,
     *checks: CheckResult,
 ) -> CheckReport:
-    return CheckReport(studio.notebook, None, checks)
+    return CheckReport(studio.path, studio.notebook, None, checks)
 
 
 def _passing_checks(
@@ -60,7 +60,7 @@ def test_validation_issues_preserve_projection_repair_context(
     )
 
     (action,) = ValidationReport.from_checks(
-        CheckReport(notebook_path, None, (check,))
+        CheckReport(notebook_path, notebook_path, None, (check,))
     ).issues
 
     assert action.code == "missing-variable"
@@ -184,4 +184,4 @@ def test_missing_view_source_becomes_a_static_repair_action(
     report = asyncio.run(validate_studio(studio, view_name="dashboard"))
 
     assert not report.ok
-    assert "view-project-error" in {action.code for action in report.issues}
+    assert "entry-document-invalid" in {action.code for action in report.issues}

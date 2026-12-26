@@ -501,13 +501,13 @@ an ordinary element returns `None`.
 A provider whose analyzer resolves targets itself, such as a conditional
 expression with two literal targets, builds the records directly:
 
-| Field     | Contract                                                                                                          |
-| --------- | ----------------------------------------------------------------------------------------------------------------- |
-| `kind`    | `cell` for `marimo-cell`, `output` for `marimo-output`, and `value` for an element with `mo-value`                |
-| `targets` | The targets the host may show, or `"*"` for a host with `data-marimo-allow="*"` whose page script sets its target |
-| `source`  | One-based line and column of the host in a Source document                                                        |
-| `offset`  | UTF-8 byte offset inside the host start tag, usually just before `>`, in the file as stored                       |
-| `accept`  | The image types an output host lists in its `accept` attribute, read with `parse_accept()`                        |
+| Field     | Contract                                                                                                                                 |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`    | `cell` for `marimo-cell`, `output` for `marimo-output`, and `value` for an element with `mo-value`                                       |
+| `targets` | The targets the host may show, as the author wrote them, or the text of `data-marimo-allow` for a host whose page script sets its target |
+| `source`  | One-based line and column of the host in a Source document                                                                               |
+| `offset`  | UTF-8 byte offset inside the host start tag, usually just before `>`, in the file as stored                                              |
+| `accept`  | The image types an output host lists in its `accept` attribute, read with `parse_accept()`                                               |
 
 The file that contains a site must be a build input, and each offset must be
 unique within its file. The byte at `offset` must be whitespace, `/`, or `>`
@@ -659,10 +659,15 @@ value: a dataframe arrives as a list of row objects, a date as ISO 8601 text,
 and a step through `None` as `null`. A target without a current result is
 absent. Give `null` the same default as an absent target.
 
+Report each target exactly as the author wrote it. Studio checks it, finds the
+notebook it names, and supplies its result under the same text in `values`,
+`outputs`, and `cells`. A target may start with a source name and a colon, as
+in `lab:summary.total`, when the view reads several notebooks.
+
 Each render reads its targets on its own, so a page host and a render, or two
 renders, can read one figure in different media types and sizes. Studio
-captures a render's reads between two notebook runs, so one render never
-mixes results from different runs.
+captures what a render reads from a notebook between two of its runs, so one
+render never mixes results from different runs of a notebook.
 
 ### Locate parts of rendered files
 
@@ -1006,8 +1011,8 @@ SourceLocation(path: PurePosixPath, line: int, column: int)
 `SourceDocument.path` is a contained, project-relative POSIX path, `language`
 is the editor language ID, and `label` is an optional tab name. A directory
 `BuildInput` covers every file beneath it, within Studio's input limits.
-`ProjectionSite.targets` must be non-empty and unique, and `"*"` permits any
-valid target of `kind`. `Render.source` is a project-relative POSIX path
+`ProjectionSite.targets` must be non-empty and unique, and text that ends in
+`*` permits any valid target of `kind`. `Render.source` is a project-relative POSIX path
 covered by the build inputs, such as `main.typ`, and a view declares each
 source once. A `RenderCell` target is a cell name. Several reads
 of one kind in a render may share a target. `SourceLocation` lines and columns
@@ -1330,7 +1335,7 @@ valid `<marimo-output render="...">` host. A host that breaks a rule returns a
 | `projection-render-invalid`   | A render host that also sets `value`, `accept`, or `data-marimo-allow`, or names a path outside the project |
 | `projection-target-missing`   | A host whose `name`, `value`, or `mo-value` is absent or blank                                              |
 | `projection-target-invalid`   | A cell name or selector that does not parse                                                                 |
-| `projection-wildcard-invalid` | A `data-marimo-allow` other than `"*"`                                                                      |
+| `projection-wildcard-invalid` | A `data-marimo-allow` other than `"*"`, or a source and `*` such as `"lab:*"`                               |
 | `projection-accept-invalid`   | An `accept` that `parse_accept()` rejects                                                                   |
 
 `parse_accept()` reads a host's `accept` attribute text, such as
@@ -1366,6 +1371,8 @@ check_provider(
     outputs: Mapping[str, Representation] | None = None,
     cells: Mapping[str, Representation] | None = None,
     options: Mapping[str, JsonValue] | None = None,
+    sources: Collection[str] = (),
+    files: Mapping[str, str] | None = None,
 ) -> tuple[CheckedView, ...]
 
 CheckedView(
@@ -1411,6 +1418,21 @@ regions Studio kept and the render's warnings. Each output
 and cell is a `Representation` in one of the media types the render accepts.
 `CheckedView.starter` is the starter ID, `documents` lists the view's Source
 documents, and `warnings` lists the build's warning diagnostics.
+
+`files` replaces files of each view by path before the check inspects it, and
+`sources` names other notebooks the view reads beside its own. Give both
+notebooks a result of the same name to check that the provider keeps targets
+as written:
+
+```python
+def test_report_reads_two_notebooks() -> None:
+    (view,) = check_provider(
+        provider,
+        sources=["lab"],
+        files={"report.txt": "{{ report.total }} {{ lab:report.total }}"},
+        values={"report.total": 7, "lab:report.total": 8},
+    )
+```
 
 It raises `ProviderCheckError`, an `AssertionError`, with the message, hint,
 and location Studio would show for the first problem found. It blocks until

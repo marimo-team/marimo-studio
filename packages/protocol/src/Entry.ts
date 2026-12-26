@@ -1,6 +1,6 @@
 /**
- * The attributes on a view's entry document, on `<html>`, that select the
- * host its page runs on. A document with neither runs on the server host.
+ * The attributes on a view's entry document, on `<html>`, that say which
+ * notebooks its page reads and where each one answers.
  *
  * The page reads them before it loads a host, so this module holds no
  * schema: importing one would put it in every page's first load.
@@ -9,30 +9,30 @@
  */
 
 /**
- * Selects the `snapshot` host. Its value is the URL of the directory that
- * holds the view's marimo-export recording, relative to the document.
- */
-export const SNAPSHOT = "data-marimo-studio-snapshot";
-
-/**
- * Selects the `browser` host. Its value is the URL of the `Browser` module's
- * `Configuration`, relative to the document.
- */
-export const BROWSER = "data-marimo-studio-browser";
-
-/**
  * On a served view's entry document, the view's root, `/<view>/`, relative
  * to the document. The view's Studio API and its event stream answer below it.
  */
 export const ROOT = "data-marimo-studio-root";
 
 /**
- * The variable each value the view's `view.toml` declares reads, as a JSON
- * object by value name, such as `{"order-counts":"orders"}`. Absent when the
- * view declares no values. A page host that shows a declared value follows
- * that variable's record.
+ * The notebooks the page reads, as a JSON object by source name, with the
+ * empty name for the notebook the view sits beside. Each entry may hold:
+ *
+ * - `values`: the variable each value `view.toml` declares reads, by value
+ *   name, such as `{"order-counts":"orders"}`. A page host that shows a
+ *   declared value follows that variable's record.
+ * - `snapshot`: the URL of the notebook's marimo-export recording, relative to
+ *   the document, which the `snapshot` host answers from.
+ * - `browser`: the URL of the `Browser` module's `Configuration`, relative to
+ *   the document, which the `browser` host runs the notebook from.
+ *
+ * A notebook with neither runs behind the gateway, and a named one answers
+ * below `sources/<name>/` at the view's root.
  */
-export const VALUES = "data-marimo-studio-values";
+export const SOURCES = "data-marimo-studio-sources";
+
+/** The entries of `SOURCES`, for a document that has no such attribute. */
+export const DEFAULT_SOURCES = '{"":{}}';
 
 /**
  * The `type` of the message a served view's page in a frame posts to the

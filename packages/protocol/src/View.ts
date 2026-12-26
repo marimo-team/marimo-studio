@@ -100,7 +100,9 @@ export type ClientViewStreamEvent = typeof ClientViewStreamEvent.Type;
 /**
  * A view page's stream on the view's origin, at `_studio/events` below the
  * view's root, as the page's client reads it. The view session the page
- * holds admits it.
+ * holds admits it. `state` names the recorded state the page shows of each
+ * notebook that has a recording, as `<source>:<state>`, for renders that read
+ * it beside a running notebook.
  */
 export const ViewEventsApi = HttpApi.make("ViewEvents").add(
   HttpApiGroup.make("View").add(
@@ -108,6 +110,9 @@ export const ViewEventsApi = HttpApi.make("ViewEvents").add(
       headers: Schema.Struct({ cursor: Schema.optionalKey(P.LastEventId) }).pipe(
         Schema.encodeKeys({ cursor: "last-event-id" }),
       ),
+      query: Schema.Struct({
+        state: Schema.optionalKey(Schema.Array(Schema.String)),
+      }),
       success: [
         HttpApiSchema.StreamSse({ events: sseEvents(ClientViewStreamEvent) }).pipe(
           HttpApiSchema.status(200),

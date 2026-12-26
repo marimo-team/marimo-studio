@@ -27,7 +27,7 @@ from marimo_export.host.experimental import (
 
 from marimo_studio._delivery import view_host
 from marimo_studio._delivery.published import grant_for
-from marimo_studio._delivery.view_host import ViewHost, view_drivers
+from marimo_studio._delivery.view_host import Shown, ViewHost, view_drivers
 from marimo_studio._gateway.app import Gateway, ViewSite
 from marimo_studio._gateway.protocol.api import Upstream
 from marimo_studio._gateway.protocol.grants import serves
@@ -170,10 +170,11 @@ class Channel:
 
     def __init__(self) -> None:
         self.calls: list[str] = []
+        self.models: tuple[dict[str, Any], ...] = ()
 
     async def read(self, notebook_id: str) -> WidgetState:
         self.calls.append("read")
-        return WidgetState("rt-1", {}, ())
+        return WidgetState("rt-1", {}, self.models)
 
     async def send(
         self, notebook_id: str, request: dict[str, Any], **_: object
@@ -258,6 +259,53 @@ async def test_an_export_of_a_read_only_view_sends_nothing_to_widgets(
         await inputs.channel.send("nb-1", {}, key="k-1")
     assert raised.value.code == "forbidden"
     assert channel.calls == []
+
+
+@pytest.mark.parametrize(
+    ("cells", "models"),
+    [(("cell-summary",), ["m-child", "m-shown"]), ((), [])],
+    ids=["shown", "not shown"],
+)
+async def test_an_export_reads_the_models_its_page_shows(
+    tmp_path: Path, channel: Channel, cells: tuple[str, ...], models: list[str]
+) -> None:
+    def model(model_id: str, **state: str) -> dict[str, Any]:
+        return {"model_id": model_id, "message": {"state": state}}
+
+    channel.models = (
+        model("m-child"),
+        model("m-hidden", parent="IPY_MODEL_m-shown"),
+        model("m-shown", layout="IPY_MODEL_m-child"),
+    )
+    async with FakeHost(tmp_path) as host:
+        notebook = host.add_notebook("report.py", ("summary",))
+        host.script_cell(
+            notebook,
+            "summary",
+            media=protocol.Media(
+                data='<marimo-anywidget data-model-id="m-shown">', mimetype="text/html"
+            ),
+        )
+        await host.start_runtime(
+            notebook, protocol.StartRuntimeRequest(), RequestKey("author-start")
+        )
+        await host.run(
+            notebook,
+            protocol.RunRequest(
+                cells=(protocol.RequestedCell(id=protocol.CellId("cell-summary")),)
+            ),
+            RequestKey("author-run"),
+        )
+        async with ViewHost(host, lambda frame: frame) as recorded:
+            grant = Grant.for_view(("controls",))
+            inputs = (
+                await view_drivers(recorded, notebook, grant, Shown(cells))
+            ).inputs
+            assert isinstance(inputs, MarimoWidgetDriver)
+            state = await inputs.channel.read(notebook)
+
+    shown = [model for model in channel.models if model["model_id"] in models]
+    assert list(state.models) == shown
 
 
 @pytest.mark.usefixtures("channel")

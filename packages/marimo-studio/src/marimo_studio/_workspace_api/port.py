@@ -60,10 +60,9 @@ class Views(Protocol):
     @property
     def feed(self) -> Feed: ...
 
-    @property
-    def notebook(self) -> Path:
-        """The notebook file, whose environment supplies the tools renders
-        run."""
+    def tools(self, source: str | None) -> Path | None:
+        """The notebook whose environment supplies the tools that renders of
+        `source` run, or None for a source without a file here."""
         ...
 
     def served(self, name: str) -> Served | None:

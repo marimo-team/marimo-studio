@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
 
+from marimo_studio._views.build import publish_view
 from marimo_studio._views.plan import PlanError, load_plan
+from marimo_studio._workspace.config import load_studio
+from marimo_studio.errors import ViewProjectError
 
 
 def test_a_view_without_states_yaml_has_no_plan(tmp_path: Path) -> None:
@@ -77,3 +81,64 @@ def test_a_plan_that_names_rules_points_to_the_view_s_rules(
         'rules = ["rules.py"], which the page\'s reads and its recording share'
     )
     assert diagnostic.source is not None and diagnostic.source.line == 4
+
+
+def test_each_notebook_has_a_plan_of_its_own(tmp_path: Path) -> None:
+    (tmp_path / "states.lab.yaml").write_text(
+        "default_state: fair\nstates:\n  fair: {probability: 50}\n"
+        "  biased: {probability: 75}\n"
+    )
+    plan = load_plan(tmp_path, source="lab")
+    assert plan is not None and plan.states is not None
+    assert plan.states.states["biased"]["probability"] == 75
+    assert load_plan(tmp_path, source="theory") is None
+
+
+def test_the_plan_of_a_named_notebook_cannot_publish_its_code(tmp_path: Path) -> None:
+    (tmp_path / "states.lab.yaml").write_text("include_code: true\n")
+    plan = re.escape(str(tmp_path / "states.lab.yaml"))
+    with pytest.raises(PlanError, match=plan):
+        load_plan(tmp_path, source="lab")
+
+
+@pytest.mark.parametrize(
+    ("manifest", "stray", "plans"),
+    [
+        (
+            'capabilities = []\n[sources.rates]\ncapabilities = ["values"]\n',
+            "states.rate.yaml",
+            "states.rates.yaml or states.yaml",
+        ),
+        ("[sources.rates]\ncapabilities = []\n", "states.yaml", "states.rates.yaml"),
+        ("capabilities = []\n", "states.rates.yaml", "states.yaml"),
+    ],
+    ids=["misnamed", "no-default", "one-notebook"],
+)
+def test_a_plan_for_no_notebook_of_the_view_is_refused(
+    tmp_path: Path, manifest: str, stray: str, plans: str
+) -> None:
+    config = tmp_path / "studio.toml"
+    default = 'notebook = "lab.py"\n' if manifest.startswith("cap") else ""
+    config.write_text(f'default = "page"\n{default}[sources.rates]\n')
+    (tmp_path / "lab.py").write_text("import marimo\n\napp = marimo.App()\n")
+    page = tmp_path / "views" / "page"
+    page.mkdir(parents=True)
+    (page / "view.toml").write_text(
+        f'schema = 2\nprovider = "marimo-studio/vanilla"\n{manifest}'
+    )
+    (page / "index.html").write_text(
+        "<html><head><title>Page</title></head><body>"
+        '<main id="app-shell"></main></body></html>'
+    )
+    (page / stray).write_text("default_state: a\nstates: {a: {}}\n")
+
+    with (
+        pytest.raises(ViewProjectError, match=re.escape(stray)) as refused,
+        publish_view(load_studio(config).view("page"), "production"),
+    ):
+        pytest.fail("Published a view whose plan would be passed over")
+    assert plans in refused.value.public_hint
+
+    (page / stray).unlink()
+    with publish_view(load_studio(config).view("page"), "production"):
+        pass

@@ -17,6 +17,7 @@ import re
 from collections.abc import Mapping
 from urllib.parse import unquote
 
+from marimo_studio._capabilities.media.port import NotebookFiles
 from marimo_studio._host.capability import (
     PUBLIC_FILES,
     VIRTUAL_FILES,
@@ -72,7 +73,7 @@ def handles(media: MediaStore, upstream: UpstreamHost) -> Mapping[Route, Handler
     return {MEDIA: fetch}
 
 
-def output_files(upstream: UpstreamHost) -> Mapping[str, Handler]:
+def output_files(files: NotebookFiles) -> Mapping[str, Handler]:
     """The view paths of files served by the notebook's host."""
 
     async def fetch(
@@ -82,7 +83,7 @@ def output_files(upstream: UpstreamHost) -> Mapping[str, Handler]:
         matched = _FILE.fullmatch(path)
         if matched is None:
             raise NotFound(f"No file {path}")
-        output = await upstream.read_output_file(matched[1], max_bytes=FILE_LIMIT)
+        output = await files.read_output_file(matched[1], max_bytes=FILE_LIMIT)
         if output is None:
             raise NotFound(f"No file {path}")
         mimetype, body = output
@@ -96,7 +97,7 @@ def output_files(upstream: UpstreamHost) -> Mapping[str, Handler]:
         if notebook is None:
             raise NotFound(f"No file {path}")
         decoded = unquote(path.removeprefix("/"))
-        output = await upstream.read_public_file(
+        output = await files.read_public_file(
             protocol.NotebookId(notebook), decoded, max_bytes=FILE_LIMIT
         )
         if output is None:

@@ -84,21 +84,32 @@ marimo_option = click.option(
 
 
 def _attached(
-    _context: click.Context, _parameter: click.Parameter, value: str | None
-) -> NotebookRef | None:
-    if value is None:
-        return None
-    try:
-        return NotebookRef.parse(value)
-    except ValueError as error:
-        raise click.BadParameter(str(error)) from None
+    _context: click.Context, _parameter: click.Parameter, values: tuple[str, ...]
+) -> dict[str | None, NotebookRef]:
+    """The running notebook each source reads, by its name, or None for the
+    default notebook."""
+    attached: dict[str | None, NotebookRef] = {}
+    for value in values:
+        name, separator, text = value.rpartition("=")
+        source = name if separator else None
+        if source in attached:
+            raise click.BadParameter(f"{value} selects a second notebook")
+        try:
+            attached[source] = NotebookRef.parse(text)
+        except ValueError as error:
+            raise click.BadParameter(str(error)) from None
+    return attached
 
 
 attach_option = click.option(
     "--attach",
+    multiple=True,
     callback=_attached,
     metavar="HOST_ID/NOTEBOOK_ID",
-    help="Read this running notebook.",
+    help=(
+        "Read this running notebook. Write NAME=HOST_ID/NOTEBOOK_ID for a notebook "
+        "the workspace names."
+    ),
 )
 
 
@@ -126,7 +137,7 @@ target_option = click.option(
     "--target",
     type=click.Path(path_type=Path),
     help=(
-        "Select a notebook, project directory, or pyproject.toml. "
+        "Select a notebook, its folder, a pyproject.toml, or a studio.toml. "
         "Defaults to the current Studio configuration."
     ),
 )

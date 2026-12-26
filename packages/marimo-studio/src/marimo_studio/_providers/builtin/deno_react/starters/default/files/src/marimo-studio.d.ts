@@ -11,7 +11,7 @@ type _MarimoHostAttributes = _DetailedHTMLProps<
 
 declare module "react" {
   interface HTMLAttributes<T> {
-    "data-marimo-allow"?: "*";
+    "data-marimo-allow"?: string;
     "mo-value"?: string;
   }
 

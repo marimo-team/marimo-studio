@@ -8,7 +8,7 @@
  */
 import { Effect, Schema } from "effect";
 
-import type * as Bundle from "./bundle.ts";
+import * as Bundle from "./bundle.ts";
 
 // marimo's plugins copy the document's stylesheets whose title starts with
 // "marimo" into their own shadow roots, and its menus and tooltips render in
@@ -22,44 +22,66 @@ export class LoadError extends Schema.TaggedError<LoadError>()("LoadError", {
   message: Schema.String,
 }) {}
 
-const stylesheet = (href: string) =>
-  new Promise<HTMLLinkElement>((resolve, reject) => {
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.title = TITLE;
-    link.href = href;
-    link.addEventListener("load", () => resolve(link), { once: true });
-    link.addEventListener(
-      "error",
-      () => {
-        link.remove();
-        reject(new Error(`Could not load ${href}.`));
-      },
-      { once: true },
-    );
-    document.head.append(link);
-  });
-
 /** The bundle and a copy of its stylesheet to adopt, until the scope closes. */
-export const load = Effect.gen(function* () {
+export const loadIn = Effect.fnUntraced(function* (page: Document, isolated: boolean) {
   const base = new URL("renderer/", import.meta.resolve("marimo-studio"));
   const css = new URL("renderer.css", base).href;
   const link = yield* Effect.acquireRelease(
-    Effect.tryPromise({
-      try: () => stylesheet(css),
-      catch: (cause) => LoadError.make({ url: css, message: String(cause) }),
+    Effect.sync(() => {
+      const link = page.createElement("link");
+      link.rel = "stylesheet";
+      link.title = TITLE;
+      link.href = css;
+      return link;
     }),
     (link) => Effect.sync(() => link.remove()),
   );
-  const sheet = new CSSStyleSheet({ baseURL: link.href });
+  yield* Effect.callback<void, LoadError>((resume, signal) => {
+    link.addEventListener("load", () => resume(Effect.void), { once: true, signal });
+    link.addEventListener(
+      "error",
+      () => resume(Effect.fail(LoadError.make({ url: css, message: `Could not load ${css}.` }))),
+      { once: true, signal },
+    );
+    page.head.append(link);
+  });
+  const sheet = new (page.defaultView ?? window).CSSStyleSheet({ baseURL: link.href });
   sheet.replaceSync([...(link.sheet?.cssRules ?? [])].map((rule) => rule.cssText).join("\n"));
   const js = new URL("renderer.js", base).href;
-  const module = yield* Effect.tryPromise({
-    try: () =>
-      // SAFETY: `renderer.js` is the bundle this package builds, which exports `bundle`.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      import(/* @vite-ignore */ js) as Promise<{ readonly bundle: Bundle.Bundle }>,
-    catch: (cause) => LoadError.make({ url: js, message: String(cause) }),
-  });
-  return { bundle: module.bundle, sheet } satisfies Bundle.Loaded;
+  const bundle = isolated
+    ? yield* Effect.callback<Bundle.Bundle, LoadError>((resume, signal) => {
+        const script = page.createElement("script");
+        script.type = "module";
+        script.src = js;
+        script.setAttribute(Bundle.ENTRY_ATTRIBUTE, "");
+        const failed = () =>
+          resume(Effect.fail(LoadError.make({ url: js, message: `Could not load ${js}.` })));
+        script.addEventListener("error", failed, { once: true, signal });
+        script.addEventListener("load", failed, { once: true, signal });
+        script.addEventListener(
+          Bundle.READY,
+          (event) => {
+            // SAFETY: The renderer entry sends its bundle in this same-realm event.
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+            resume(Effect.succeed((event as CustomEvent<Bundle.Bundle>).detail));
+          },
+          { once: true, signal },
+        );
+        page.head.append(script);
+        return Effect.sync(() => script.remove());
+      })
+    : yield* Effect.tryPromise({
+        try: async () => {
+          // SAFETY: `renderer.js` is the bundle this package builds, which exports `bundle`.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+          const module = (await import(/* @vite-ignore */ js)) as {
+            readonly bundle: Bundle.Bundle;
+          };
+          return module.bundle;
+        },
+        catch: (cause) => LoadError.make({ url: js, message: String(cause) }),
+      });
+  return { bundle, sheet } satisfies Bundle.Loaded;
 });
+
+export const load = Effect.suspend(() => loadIn(document, false));

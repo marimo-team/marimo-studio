@@ -62,8 +62,9 @@ followed by `Hint: <hint>`.
 ### Progress events {#progress-events}
 
 Long-running commands emit `heartbeat` diagnostics every 5 seconds with `phase`
-and `elapsed_seconds` in `details`. `view export` emits one `progress` event
-per step:
+and `elapsed_seconds` in `details`. `view export` emits one
+`progress` event per step. `view` is `null` while Studio writes a folder of every
+view:
 
 ```json
 {
@@ -157,24 +158,25 @@ notebook in marimo.
 `validate` emits each issue on stderr with `status` set to `"fail"` or
 `"warn"`:
 
-| Code                                                                                                                   | Condition                                                        |
-| ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `runtime-assets`                                                                                                       | Studio browser assets are missing from the installation          |
-| `validation-page-unavailable`                                                                                          | View page could not be built for validation                      |
-| `validation-source-changed`, `validation-source-unavailable`                                                           | Source changed or disappeared during validation                  |
-| `projection-cell-not-found`, `projection-cell-ambiguous`                                                               | `<marimo-cell>` name matches zero cells or multiple cells        |
-| `projection-output-variable-not-found`, `projection-output-variable-ambiguous`                                         | Zero or multiple cells define an output host's variable          |
-| `projection-value-variable-not-found`, `projection-value-variable-ambiguous`                                           | Zero or multiple cells define a value host's variable            |
-| `projection-target-empty`, `projection-target-invalid`, `projection-target-too-large`, `projection-unpaired-surrogate` | Selector breaks the [selector grammar](projections.md#selectors) |
-| `projection-site-invalid`                                                                                              | Host targets are empty, duplicated, or exceed limits             |
-| `cell-disabled`                                                                                                        | Placed cell or an upstream dependency is disabled                |
-| `cell-runtime-incomplete`                                                                                              | Placed cell did not finish running                               |
-| `cell-execution-error`                                                                                                 | Placed cell or variable-defining cell raised an exception        |
-| `projected-cell-empty`                                                                                                 | Placed cell displayed no output                                  |
-| `missing-variable`, `value-path-unavailable`                                                                           | Value or output host variable or path has no runtime value       |
-| `value-too-large`, `not-json-serializable`                                                                             | Value exceeds 1,000,000 bytes or has no JSON representation      |
-| `output-too-large`, `output-format-error`                                                                              | Output exceeds 5,000,000 bytes or failed rendering               |
-| `runtime-check-failed`                                                                                                 | Runtime validation check itself failed                           |
+| Code                                                                                                                   | Condition                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `runtime-assets`                                                                                                       | Studio browser assets are missing from the installation                   |
+| `listed-view-missing`                                                                                                  | Warning: `views` in the configuration lists a view that has no folder yet |
+| `validation-page-unavailable`                                                                                          | View page could not be built for validation                               |
+| `validation-source-changed`, `validation-source-unavailable`                                                           | Source changed or disappeared during validation                           |
+| `projection-cell-not-found`, `projection-cell-ambiguous`                                                               | `<marimo-cell>` name matches zero cells or multiple cells                 |
+| `projection-output-variable-not-found`, `projection-output-variable-ambiguous`                                         | Zero or multiple cells define an output host's variable                   |
+| `projection-value-variable-not-found`, `projection-value-variable-ambiguous`                                           | Zero or multiple cells define a value host's variable                     |
+| `projection-target-empty`, `projection-target-invalid`, `projection-target-too-large`, `projection-unpaired-surrogate` | Selector breaks the [selector grammar](projections.md#selectors)          |
+| `projection-site-invalid`                                                                                              | Host targets are empty, duplicated, or exceed limits                      |
+| `cell-disabled`                                                                                                        | Placed cell or an upstream dependency is disabled                         |
+| `cell-runtime-incomplete`                                                                                              | Placed cell did not finish running                                        |
+| `cell-execution-error`                                                                                                 | Placed cell or variable-defining cell raised an exception                 |
+| `projected-cell-empty`                                                                                                 | Placed cell displayed no output                                           |
+| `missing-variable`, `value-path-unavailable`                                                                           | Value or output host variable or path has no runtime value                |
+| `value-too-large`, `not-json-serializable`                                                                             | Value exceeds 1,000,000 bytes or has no JSON representation               |
+| `output-too-large`, `output-format-error`                                                                              | Output exceeds 5,000,000 bytes or failed rendering                        |
+| `runtime-check-failed`                                                                                                 | Runtime validation check itself failed                                    |
 
 `doctor --dependencies` emits `missing-distribution`, `version-mismatch`,
 `unverified-source`, `unknown-extra`, `invalid-dependency`, `missing-import`,
@@ -187,41 +189,42 @@ Builds record diagnostics shown in `view inspect` and the Studio shell's Source
 pane. A failed `view build` exits with `view-project-error` carrying the first
 error diagnostic.
 
-| Code                                                                                                                    | Condition                                                                   |
-| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `provider-unavailable`                                                                                                  | Provider is missing a required tool or not installed                        |
-| `provider-inspection-failed`, `provider-snapshot-inspection-failed`, `source-inspection-failed`                         | Project inspection failed                                                   |
-| `provider-build-failed`                                                                                                 | Provider build failed                                                       |
-| `provider-options-invalid`                                                                                              | `[options]` in `view.toml` holds an undeclared or invalid option            |
-| `provider-error`                                                                                                        | Provider raised `ProviderError` with default code                           |
-| `view-manifest-invalid`                                                                                                 | `view.toml` violates schema 2                                               |
-| `view-build-failed`, `view-unbuilt`                                                                                     | View has no successful published build                                      |
-| `build-input-invalid`, `build-input-missing`                                                                            | Declared build input is invalid or missing                                  |
-| `source-document-invalid`                                                                                               | Source document breaks format rules                                         |
-| `project-changed-during-build`, `project-snapshot-changed`, `project-stability-check-failed`, `project-snapshot-failed` | View project changed while Studio snapshotted it. Save again                |
-| `publication-held`                                                                                                      | Active publication hold blocks replacement publication                      |
-| `build-cancelled`, `build-interrupted`                                                                                  | Build cancelled by a newer build or shutdown                                |
-| `artifact-document-missing`, `artifact-validation-failed`, `artifact-publication-failed`                                | Built page failed publication validation                                    |
-| `build-diagnostics-truncated`                                                                                           | Warning: build kept the first 512 diagnostics                               |
-| `projection-site-reserved`                                                                                              | Authored source sets reserved `data-marimo-studio-site`                     |
-| `projection-kind-conflict`                                                                                              | Single element declares two host kinds                                      |
-| `projection-host-nested`                                                                                                | Host nested inside another host                                             |
-| `projection-render-invalid`                                                                                             | Render host sets `value`, `accept`, or `data-marimo-allow`, or invalid path |
-| `projection-target-missing`                                                                                             | Host omits or blanks its target attribute                                   |
-| `projection-wildcard-invalid`                                                                                           | `data-marimo-allow` holds a value other than `*`                            |
-| `projection-accept-invalid`, `output-accept-conflict`                                                                   | Invalid `accept` list, or conflicting lists on one output target            |
-| `projection-site-missing`                                                                                               | Warning: site declared during inspection is missing from built HTML         |
-| `projection-host-inline`                                                                                                | Quarto `cell` or `output` shortcode placed inside a paragraph               |
-| `prepared-states-invalid`                                                                                               | `states.yaml` is invalid or sets view-owned keys                            |
-| `view-values-invalid`                                                                                                   | `view.toml` declares invalid values, transforms, or rules                   |
-| `value-undeclared`                                                                                                      | Host or render names a value neither declared nor a valid selector          |
-| `value-not-acceptable`                                                                                                  | Host or render accept list shares no entry with a declared value's `accept` |
-| `pixi-environment-unavailable`                                                                                          | Notebook pixi script environment could not be installed                     |
-| `render-unknown`, `renderer-missing`                                                                                    | Render host names no declared render, or provider lacks `render()`          |
-| `render-input-unavailable`, `render-value-not-json`, `render-target-not-allowed`                                        | Render read an unavailable or disallowed result                             |
-| `render-values-too-large`, `render-outputs-too-large`, `render-too-large`                                               | Render inputs or output files exceed budgets                                |
-| `render-failed`, `render-results-unavailable`                                                                           | Render failed or ran without notebook results                               |
-| `render-regions-invalid`, `render-regions-limited`                                                                      | Render regions broke validation rules or exceeded 4,096 regions             |
+| Code                                                                                                                    | Condition                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `provider-unavailable`                                                                                                  | Provider is missing a required tool or not installed                                            |
+| `provider-inspection-failed`, `provider-snapshot-inspection-failed`, `source-inspection-failed`                         | Project inspection failed                                                                       |
+| `provider-build-failed`                                                                                                 | Provider build failed                                                                           |
+| `provider-options-invalid`                                                                                              | `[options]` in `view.toml` holds an undeclared or invalid option                                |
+| `provider-error`                                                                                                        | Provider raised `ProviderError` with default code                                               |
+| `view-manifest-invalid`                                                                                                 | `view.toml` violates schema 2                                                                   |
+| `view-build-failed`, `view-unbuilt`                                                                                     | View has no successful published build                                                          |
+| `build-input-invalid`, `build-input-missing`                                                                            | Declared build input is invalid or missing                                                      |
+| `source-document-invalid`                                                                                               | Source document breaks format rules                                                             |
+| `project-changed-during-build`, `project-snapshot-changed`, `project-stability-check-failed`, `project-snapshot-failed` | View project changed while Studio snapshotted it. Save again                                    |
+| `publication-held`                                                                                                      | Active publication hold blocks replacement publication                                          |
+| `build-cancelled`, `build-interrupted`                                                                                  | Build cancelled by a newer build or shutdown                                                    |
+| `artifact-document-missing`, `artifact-validation-failed`, `artifact-publication-failed`                                | Built page failed publication validation                                                        |
+| `build-diagnostics-truncated`                                                                                           | Warning: build kept the first 512 diagnostics                                                   |
+| `projection-site-reserved`                                                                                              | Authored source sets reserved `data-marimo-studio-site`                                         |
+| `projection-kind-conflict`                                                                                              | Single element declares two host kinds                                                          |
+| `projection-host-nested`                                                                                                | Host nested inside another host                                                                 |
+| `projection-render-invalid`                                                                                             | Render host sets `value`, `accept`, or `data-marimo-allow`, or invalid path                     |
+| `projection-target-missing`                                                                                             | Host omits or blanks its target attribute                                                       |
+| `projection-wildcard-invalid`                                                                                           | `data-marimo-allow` is not `*`, or a source and `*` such as `lab:*`                             |
+| `source-required`, `unknown-source`                                                                                     | Host or render names no notebook of a view that reads several, or one the view does not declare |
+| `projection-accept-invalid`, `output-accept-conflict`                                                                   | Invalid `accept` list, or conflicting lists on one output target                                |
+| `projection-site-missing`                                                                                               | Warning: site declared during inspection is missing from built HTML                             |
+| `projection-host-inline`                                                                                                | Quarto `cell` or `output` shortcode placed inside a paragraph                                   |
+| `prepared-states-invalid`                                                                                               | `states.yaml` is invalid or sets view-owned keys                                                |
+| `view-values-invalid`                                                                                                   | `view.toml` declares invalid values, transforms, or rules                                       |
+| `value-undeclared`                                                                                                      | Host or render names a value neither declared nor a valid selector                              |
+| `value-not-acceptable`                                                                                                  | Host or render accept list shares no entry with a declared value's `accept`                     |
+| `pixi-environment-unavailable`                                                                                          | Notebook pixi script environment could not be installed                                         |
+| `render-unknown`, `renderer-missing`                                                                                    | Render host names no declared render, or provider lacks `render()`                              |
+| `render-input-unavailable`, `render-value-not-json`, `render-target-not-allowed`                                        | Render read an unavailable or disallowed result                                                 |
+| `render-values-too-large`, `render-outputs-too-large`, `render-too-large`                                               | Render inputs or output files exceed budgets                                                    |
+| `render-failed`, `render-results-unavailable`                                                                           | Render failed or ran without notebook results                                                   |
+| `render-regions-invalid`, `render-regions-limited`                                                                      | Render regions broke validation rules or exceeded 4,096 regions                                 |
 
 Built-in provider codes:
 
@@ -239,27 +242,30 @@ Built-in provider codes:
 
 `export-error` sets `details.code` to one of:
 
-| `details.code`               | Condition                                                                  |
-| ---------------------------- | -------------------------------------------------------------------------- |
-| `record-timeout`             | Recording one state exceeded `--record-timeout`                            |
-| `unsupported-operation`      | View capabilities omit an operation required by the page or recording plan |
-| `not-found`                  | Host or plan names a variable the notebook does not define                 |
-| `invalid-control`            | Plan names a non-control variable or a value rejected by the control       |
-| `value-rejected`             | Control did not settle at the value given in the plan                      |
-| `too-large`                  | Recorded member exceeds `limits` in `states.yaml`                          |
-| `invalid-request`            | View transform or rules failed to load                                     |
-| `nondeterministic`           | Transform, rules, or representation produced differing bytes for one value |
-| `read-failed`                | Transform, rule, or value code raised an exception                         |
-| `render-results-unavailable` | View declares renders without readable notebook results                    |
-| Render diagnostic code       | Provider render failed during recording                                    |
+| `details.code`                 | Condition                                                                  |
+| ------------------------------ | -------------------------------------------------------------------------- |
+| `record-timeout`               | Recording one state exceeded `--record-timeout`                            |
+| `unsupported-operation`        | View capabilities omit an operation required by the page or recording plan |
+| `not-found`                    | Host or plan names a variable the notebook does not define                 |
+| `invalid-control`              | Plan names a non-control variable or a value rejected by the control       |
+| `value-rejected`               | Control did not settle at the value given in the plan                      |
+| `too-large`                    | Recorded member exceeds `limits` in `states.yaml`                          |
+| `invalid-request`              | View transform or rules failed to load                                     |
+| `nondeterministic`             | Transform, rules, or representation produced differing bytes for one value |
+| `read-failed`                  | Transform, rule, or value code raised an exception                         |
+| `render-results-unavailable`   | View declares renders without readable notebook results                    |
+| `render-combinations-too-many` | A page's renders over its recorded states would exceed 10,000 files        |
+| Render diagnostic code         | Provider render failed during recording                                    |
 
 marimo-export's recorder emits `unsupported-operation` through `read-failed`
 plus host error codes such as `conflict` when the notebook changes during
 recording.
 
 Export warnings appear in `warnings` and on stderr: `prepared-state-failed`,
-`prepared-states-skip-control-values`, `value-missing` (unbound variable), and
-`value-unavailable` (`404`, `406`, or `413` state read problem).
+`prepared-states-skip-control-values`, `value-missing` (unbound variable),
+`value-unavailable` (`404`, `406`, or `413` state read problem), and
+`render-results-unavailable` (a document that reads a notebook which runs in the
+page).
 
 ## HTTP problems {#http-problems}
 

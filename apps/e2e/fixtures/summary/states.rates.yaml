@@ -1,0 +1,5 @@
+default_state: default
+states:
+  default: {}
+matrix:
+  slider: [1, 2]

@@ -1,13 +1,9 @@
-"""Capture notebook source and published artifacts for validation.
+"""Identify the source a validation reads, and publish the views it checks.
 
-Capture hashes the saved notebook, Studio configuration, and cell bindings,
-then pairs each selected view with a leased immutable artifact and an explicit
-revision. Consumers compare those revisions when later evidence
-must still belong to the source they observed.
-
-The snapshot holds its artifact leases until it closes. When a build fails,
-capture retains the existing publication, which gives validation a precise
-last-working fallback.
+Capture hashes the workspace's configuration and saved notebooks, then pairs
+each selected view with its inspection and an explicit revision. Consumers
+compare those revisions when later evidence must still belong to the source
+they observed.
 """
 
 from __future__ import annotations
@@ -15,12 +11,11 @@ from __future__ import annotations
 import hashlib
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass, field
-from types import TracebackType
+from dataclasses import dataclass
+from pathlib import Path
 
 from marimo_studio._artifacts.inputs import project_revision_snapshot
-from marimo_studio._artifacts.records import ViewArtifact
-from marimo_studio._artifacts.retention import ArtifactLease, lease_published_artifact
+from marimo_studio._artifacts.retention import lease_published_artifact
 from marimo_studio._filesystem.files import FileTree
 from marimo_studio._filesystem.settle import while_unchanged
 from marimo_studio._processes.supervisor import raise_process_cleanup
@@ -39,25 +34,14 @@ from marimo_studio.errors import (
 from marimo_studio.view_providers import BuildProfile, ProjectInspection
 
 
-def _close_leases(
-    leases: tuple[ArtifactLease, ...],
-    failure: BaseException | None = None,
-) -> None:
-    for lease in leases:
-        try:
-            lease.close()
-        except BaseException as error:
-            if failure is None:
-                failure = error
-    if failure is not None:
-        raise failure
-
-
 def _configuration_identity(studio: StudioWorkspace) -> tuple[object, ...]:
     return (
         str(studio.config_path),
         studio.config_source,
-        str(studio.notebook),
+        tuple(
+            (name, str(source.notebook), source.delivery)
+            for name, source in studio.sources.items()
+        ),
         str(studio.view_root),
         studio.default_view,
         studio.default_host,
@@ -86,23 +70,28 @@ def _selected_views(
     return selected
 
 
-def _presentation_source(studio: StudioWorkspace) -> tuple[str, tuple[object, ...]]:
-    paths = tuple(dict.fromkeys((studio.config_path, studio.notebook)))
+def _source_files(studio: StudioWorkspace) -> tuple[Path, ...]:
+    return tuple(dict.fromkeys((studio.config_path, *studio.notebooks)))
 
-    def read() -> tuple[str, tuple[object, ...]]:
-        contents = {path: FileTree(path.parent).read(path).content for path in paths}
-        try:
-            notebook_source = contents[studio.notebook].decode("utf-8")
-        except UnicodeDecodeError as error:
-            raise ConfigurationError(
-                f"Notebook is not UTF-8 text: {studio.notebook}"
-            ) from error
-        source_identity = tuple(
-            (str(path), hashlib.sha256(contents[path]).hexdigest()) for path in paths
+
+def _source_identity(studio: StudioWorkspace) -> tuple[object, ...]:
+    """The saved configuration and notebooks of a workspace."""
+
+    def read() -> tuple[object, ...]:
+        return (
+            _configuration_identity(studio),
+            tuple(
+                (
+                    str(path),
+                    hashlib.sha256(
+                        FileTree(path.parent).read(path).content
+                    ).hexdigest(),
+                )
+                for path in _source_files(studio)
+            ),
         )
-        return notebook_source, (_configuration_identity(studio), source_identity)
 
-    return while_unchanged(studio.notebook, read)
+    return while_unchanged(studio.path, read)
 
 
 @dataclass(frozen=True)
@@ -119,9 +108,9 @@ def capture_source_snapshot(
 ) -> SourceRevisionSnapshot:
     """Capture selected source identities and their inspected project contracts."""
     selected = _selected_views(studio, view_names)
-    source_paths = tuple(dict.fromkeys((studio.config_path, studio.notebook)))
+    source_paths = _source_files(studio)
     before = tuple(_source_file_state(path) for path in source_paths)
-    _notebook_source, base_identity = _presentation_source(studio)
+    base_identity = _source_identity(studio)
     after = tuple(_source_file_state(path) for path in source_paths)
     if before != after:
         raise ConfigurationError(
@@ -166,59 +155,6 @@ def _source_file_state(path: os.PathLike[str]) -> tuple[int, int, int, int, int,
     )
 
 
-@dataclass
-class PresentationSourceSnapshot:
-    """Leased artifacts and notebook source captured for presentation."""
-
-    leases: dict[str, ArtifactLease]
-    notebook_source: str
-    base_identity: tuple[object, ...]
-    build_failures: dict[str, MarimoStudioError] = field(default_factory=dict)
-
-    @property
-    def source_revision(self) -> str:
-        """Identify the saved notebook and Studio configuration snapshot."""
-        return hashlib.sha256(repr(self.base_identity).encode()).hexdigest()
-
-    def revision(self, view_name: str) -> str:
-        artifact = self.leases[view_name].artifact
-        identity = (
-            view_name,
-            self.base_identity,
-            artifact.profile,
-            artifact.artifact_revision,
-        )
-        return hashlib.sha256(repr(identity).encode()).hexdigest()
-
-    @property
-    def revisions(self) -> dict[str, str]:
-        return {name: self.revision(name) for name in self.leases}
-
-    @property
-    def artifacts(self) -> dict[str, ViewArtifact]:
-        return {name: lease.artifact for name, lease in self.leases.items()}
-
-    def close(self) -> None:
-        leases = tuple(self.leases.values())
-        self.leases.clear()
-        _close_leases(leases)
-
-    def __enter__(self) -> PresentationSourceSnapshot:
-        return self
-
-    def __exit__(
-        self,
-        _exception_type: type[BaseException] | None,
-        _exception: BaseException | None,
-        _traceback: TracebackType | None,
-    ) -> None:
-        try:
-            self.close()
-        except BaseException:
-            if _exception is None:
-                raise
-
-
 @dataclass(frozen=True)
 class PreparedViewProject:
     """One watcher-generation inspection and its complete input identity."""
@@ -227,64 +163,36 @@ class PreparedViewProject:
     input_id: str
 
 
-def capture_presentations(
+def publication_failures(
     studio: StudioWorkspace,
-    view_names: tuple[str, ...] | None = None,
+    view_names: tuple[str, ...],
     *,
     profile: BuildProfile = "development",
     prepared: Mapping[str, PreparedViewProject] | None = None,
     expected_generations: Mapping[str, str] | None = None,
-) -> PresentationSourceSnapshot:
-    """Publish selected artifacts and capture shared notebook source."""
-    selected = _selected_views(studio, view_names)
-    notebook_source, base_identity = _presentation_source(studio)
-    leases: dict[str, ArtifactLease] = {}
-    build_failures: dict[str, MarimoStudioError] = {}
-    try:
-        for name in selected:
-            project = studio.views[name]
-            try:
-                snapshot = prepared.get(name) if prepared is not None else None
-                leases[name] = (
-                    publish_view(
-                        project,
-                        profile,
-                        expected_generation=(
-                            expected_generations.get(name)
-                            if expected_generations is not None
-                            else None
-                        ),
-                    )
-                    if snapshot is None
-                    else publish_view(
-                        project,
-                        profile,
-                        inspection=snapshot.inspection,
-                        input_id=snapshot.input_id,
-                        expected_generation=(
-                            expected_generations.get(name)
-                            if expected_generations is not None
-                            else None
-                        ),
-                    )
-                )
-            except ViewGenerationConflictError:
+) -> dict[str, MarimoStudioError]:
+    """Publish the selected views, and return the error of each whose build
+    failed and left its last publication in place."""
+    failures: dict[str, MarimoStudioError] = {}
+    for name in _selected_views(studio, view_names):
+        project = studio.views[name]
+        snapshot = prepared.get(name) if prepared is not None else None
+        generation = (expected_generations or {}).get(name)
+        try:
+            publish_view(
+                project,
+                profile,
+                inspection=None if snapshot is None else snapshot.inspection,
+                input_id=None if snapshot is None else snapshot.input_id,
+                expected_generation=generation,
+            ).close()
+        except ViewGenerationConflictError:
+            raise
+        except MarimoStudioError as error:
+            raise_process_cleanup(error)
+            retained = lease_published_artifact(project, profile)
+            if retained is None:
                 raise
-            except MarimoStudioError as error:
-                raise_process_cleanup(error)
-                retained = lease_published_artifact(project, profile)
-                if retained is None:
-                    raise
-                leases[name] = retained
-                build_failures[name] = error
-        return PresentationSourceSnapshot(
-            leases=leases,
-            notebook_source=notebook_source,
-            base_identity=base_identity,
-            build_failures=build_failures,
-        )
-    except BaseException as error:
-        retained = tuple(leases.values())
-        leases.clear()
-        _close_leases(retained, error)
-        raise error
+            retained.close()
+            failures[name] = error
+    return failures

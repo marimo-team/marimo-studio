@@ -1,0 +1,118 @@
+{
+  "description": "How a reference to a notebook result splits into a source and a target, and what it names in a view. `parse` cases hold for any view. `bind` cases resolve a reference against a view's `sources`, where null is the notebook the view sits beside, and hold either the bound source and target or the problem. Reference and bind in marimo_studio._host.references and in the page's Reference module follow these cases.",
+  "parse": [
+    { "reference": "total", "source": null, "target": "total" },
+    { "reference": "lab:total", "source": "lab", "target": "total" },
+    { "reference": "lab-2:order-counts", "source": "lab-2", "target": "order-counts" },
+    {
+      "reference": "lab:report.rows[0][\"label\"]",
+      "source": "lab",
+      "target": "report.rows[0][\"label\"]"
+    },
+    { "reference": "rows[\"a:b\"]", "source": null, "target": "rows[\"a:b\"]" },
+    { "reference": "lab:rows[\"a:b\"]", "source": "lab", "target": "rows[\"a:b\"]" },
+    {
+      "reference": "rows[\"lab:total\"].name",
+      "source": null,
+      "target": "rows[\"lab:total\"].name"
+    },
+    { "reference": "total@display", "source": null, "target": "total@display" },
+    {
+      "reference": "lab:rows[\"a:b\"]@image/svg+xml,image/png",
+      "source": "lab",
+      "target": "rows[\"a:b\"]@image/svg+xml,image/png"
+    },
+    { "reference": "*", "source": null, "target": "*" },
+    { "reference": "lab:*", "source": "lab", "target": "*" },
+    { "reference": "Lab:total", "source": null, "target": "Lab:total" },
+    { "reference": "my_lab:total", "source": null, "target": "my_lab:total" },
+    { "reference": "2lab:total", "source": null, "target": "2lab:total" },
+    { "reference": "lab:", "source": "lab", "target": "" },
+    { "reference": "lab:theory:total", "source": "lab", "target": "theory:total" },
+    { "reference": "", "source": null, "target": "" }
+  ],
+  "bind": [
+    {
+      "name": "one notebook",
+      "sources": [null],
+      "reference": "total",
+      "source": null,
+      "target": "total"
+    },
+    {
+      "name": "the view's notebook beside an added one",
+      "sources": [null, "lab"],
+      "reference": "total",
+      "source": null,
+      "target": "total"
+    },
+    {
+      "name": "an added notebook",
+      "sources": [null, "lab"],
+      "reference": "lab:total",
+      "source": "lab",
+      "target": "total"
+    },
+    {
+      "name": "the only source of a page",
+      "sources": ["theory"],
+      "reference": "total",
+      "source": "theory",
+      "target": "total"
+    },
+    {
+      "name": "the only source by its name",
+      "sources": ["theory"],
+      "reference": "theory:total",
+      "source": "theory",
+      "target": "total"
+    },
+    {
+      "name": "a source of several",
+      "sources": ["lab", "theory"],
+      "reference": "theory:total",
+      "source": "theory",
+      "target": "total"
+    },
+    {
+      "name": "no default",
+      "sources": ["theory", "lab"],
+      "reference": "total",
+      "code": "source-required",
+      "message": "total does not say which notebook it reads.",
+      "hint": "Write lab:total or theory:total."
+    },
+    {
+      "name": "an undeclared source of a page",
+      "sources": ["theory", "lab"],
+      "reference": "field:total",
+      "code": "unknown-source",
+      "message": "field:total names the notebook \"field\", which this view does not declare.",
+      "hint": "Declare [sources.field] in view.toml, or write lab:total or theory:total."
+    },
+    {
+      "name": "an undeclared source beside one notebook",
+      "sources": [null],
+      "reference": "lab:total",
+      "code": "unknown-source",
+      "message": "lab:total names the notebook \"lab\", which this view does not declare.",
+      "hint": "Declare [sources.lab] in view.toml, or write total."
+    },
+    {
+      "name": "an undeclared source where another was added",
+      "sources": [null, "lab"],
+      "reference": "field:total",
+      "code": "unknown-source",
+      "message": "field:total names the notebook \"field\", which this view does not declare.",
+      "hint": "Declare [sources.field] in view.toml, or write total or lab:total."
+    },
+    {
+      "name": "an undeclared source on a page with one",
+      "sources": ["theory"],
+      "reference": "lab:*",
+      "code": "unknown-source",
+      "message": "lab:* names the notebook \"lab\", which this view does not declare.",
+      "hint": "Declare [sources.lab] in view.toml, or write *."
+    }
+  ]
+}
