@@ -74,9 +74,9 @@ return (
 );
 ```
 
-Keep every host in authored TSX so Studio can inspect and authorize its target.
-Treat `MarimoTable` as immutable. Read a column with `getChild()`, and call
-`toArray()` when a component needs row objects.
+Keep every element in authored TSX so Studio can inspect and authorize its
+target. Treat `MarimoTable` as immutable. Read a column with `getChild()`, and
+call `toArray()` when a component needs row objects.
 
 ## Add dependencies
 
@@ -100,7 +100,7 @@ files after an intentional dependency update.
 
 Reveal scales each slide as one canvas. Notebook Markdown follows the deck's
 text size through `--marimo-cell-font-size` in `src/style.css`. Native controls
-and rich outputs keep their page size, so set CSS `zoom` on their host when a
+and rich outputs keep their page size, so set CSS `zoom` on their element when a
 slide needs them larger:
 
 ```css
@@ -129,8 +129,8 @@ view's CSS.
 
 ## Link custom results to notebook inputs
 
-Keep hosts explicit in authored source. Custom regions need every kernel input,
-a readable label, and a rendering-source reference such as
+Keep elements explicit in authored source. Custom regions need every kernel
+input, a readable label, and a rendering-source reference such as
 `{"path":"src/App.tsx"}`. Keep these attributes on authored elements outside
 native output subtrees. Follow the installed Studio skill's
 `references/projections.md` for the shared contract:

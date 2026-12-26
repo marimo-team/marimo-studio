@@ -1,5 +1,5 @@
 /**
- * `<marimo-cell name="...">`: a host that shows one notebook cell's result.
+ * `<marimo-cell name="...">`: an element that shows one notebook cell's result.
  *
  * The element follows the page's notebook connection while it is in the
  * document. Its behavior is `Lifecycle.transition`: the element observes its
@@ -38,7 +38,7 @@ export interface Dependencies {
 
 type Media = typeof S.Media.Type;
 
-/** The parts of a host's light DOM, each mounted for the life of one work scope. */
+/** The parts of an element's light DOM, each mounted for the life of one work scope. */
 const makeParts = Effect.fnUntraced(function* (host: HTMLElement) {
   const renderer = yield* OutputRenderer.Service;
   const owner = yield* Effect.scope;
@@ -134,7 +134,7 @@ const makeParts = Effect.fnUntraced(function* (host: HTMLElement) {
     }
   };
 
-  // Remove only these parts: the host may already show the parts of the
+  // Remove only these parts: the element may already show the parts of the
   // next work scope when an element returns to the document at once.
   const clear = Effect.gen(function* () {
     yield* Effect.all([close(outputMount?.scope ?? null), close(consoleScope), close(errorScope)], {
@@ -181,7 +181,7 @@ const follow = Effect.fnUntraced(function* (options: {
 }) {
   const { host, name, reference, grant } = options;
   // The runtime can be built already and run this synchronously. Yield so
-  // that no event fires before the code that inserted the host returns.
+  // that no event fires before the code that inserted the element returns.
   yield* Effect.yieldNow;
   const notebook = yield* Notebook.Service;
   const registry = yield* AtomRegistry.AtomRegistry;
@@ -290,7 +290,7 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
 
     /**
      * Fold `message` into the host's state and perform its effects. Without
-     * `parts`, which belong to a running work scope, renders empty the host.
+     * `parts`, which belong to a running work scope, renders empty the element.
      */
     #apply(message: Lifecycle.Message, parts: Parts | null): Effect.Effect<void> {
       const { state, effects } = Lifecycle.transition(this.#state, message);

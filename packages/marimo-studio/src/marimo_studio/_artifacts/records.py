@@ -135,13 +135,13 @@ def source_records(
 
 
 def view_values(declared: Values, sites: Iterable[ArtifactSite]) -> Values:
-    """The declared values of one notebook and those its page hosts read.
+    """The declared values of one notebook and those its page elements read.
 
-    `sites` are the notebook's own, as `source_sites` gives them. A host reads
-    in the types `read_accept` gives it. A host that shows a declared value
-    reads that value in its types, unless the declaration lists `accept`. A
-    host whose selector the page picks at runtime lets the page read any
-    selector. A host that names an undeclared value that is not a selector
+    `sites` are the notebook's own, as `source_sites` gives them. An element reads
+    in the types `read_accept` gives it. An element that shows a declared value
+    reads that value in its types, unless the declaration lists `accept`. An
+    element whose selector the page picks at runtime lets the page read any
+    selector. An element that names an undeclared value that is not a selector
     adds nothing, and reading it is forbidden.
     """
     hosts: dict[str, tuple[str, tuple[str, ...]]] = {}
@@ -170,7 +170,7 @@ def view_cells(
     declared: Iterable[str], sites: Iterable[ArtifactSite]
 ) -> frozenset[str] | None:
     """The names of the cells a page shows of one notebook: those `view.toml`
-    lists and those its hosts show. None when a host picks its cell at runtime.
+    lists and those its elements show. None when an element picks its cell at runtime.
     `sites` are the notebook's own, as `source_sites` gives them."""
     names = set(declared)
     for site in page_sites(sites):

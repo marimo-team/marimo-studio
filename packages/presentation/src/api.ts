@@ -47,12 +47,12 @@ export type Freshness =
 
 /** One named cell's latest result. */
 export interface CellResult {
-  /** The name a host shows the cell by, such as `summary` or `lab:summary`. */
+  /** The name an element shows the cell by, such as `summary` or `lab:summary`. */
   readonly name: string;
   readonly id: string;
   /**
    * Whether the page shows this cell's results. False for a cell that no
-   * `<marimo-cell>` host names and `cells` in `view.toml` does not list. Its
+   * `<marimo-cell>` element names and `cells` in `view.toml` does not list. Its
    * `output` is then null and its error's `message` empty, whatever it produced.
    */
   readonly shown: boolean;
@@ -158,7 +158,7 @@ export interface MarimoTable<Row extends object = MarimoRow> extends Iterable<Ro
   toArray(): Array<Row>;
 }
 
-/** A decoded value, as a `mo-value` host's `marimoValue` holds it. */
+/** A decoded value, as a `mo-value` element's `marimoValue` holds it. */
 export type MarimoValue = JsonValue | MarimoTable;
 
 /** A value and the revision of the variable it was read at. */
@@ -249,7 +249,7 @@ export interface Notebook {
    * Read the current value `name` names, once its cell has bound it: a value
    * the view's `view.toml` declares, such as `order-counts`, or a selector
    * such as `metrics.total`. Requires the view's `values` capability and a
-   * name the view declares. Rejects with the code a `mo-value` host
+   * name the view declares. Rejects with the code a `mo-value` element
    * reports, such as `projection-target-not-allowed` or `value-missing`.
    */
   value(name: string, options?: ValueOptions): Promise<NotebookValue<MarimoValue>>;
@@ -265,7 +265,7 @@ export interface Notebook {
     listener: (state: ValueState<Value>) => void,
     options?: ValueOptions,
   ): () => void;
-  /** Stop following the notebook. The page's hosts keep their connection. */
+  /** Stop following the notebook. The page's elements keep their connection. */
   close(): void;
 }
 
@@ -342,7 +342,7 @@ export interface RenderFileRecord {
 }
 
 /**
- * The files a `<marimo-output render>` host shows, as `host.marimoRender`
+ * The files a `<marimo-output render>` element shows, as `element.marimoRender`
  * and its `marimo-output-ready` and `marimo-output-updated` events carry
  * them. `bundle` is the files' content identity, `main` and `preview` name
  * files in `files`, `absent` lists the targets the render read without a
@@ -360,7 +360,7 @@ export interface RenderRecord {
   readonly regions: ReadonlyArray<RenderRegion>;
 }
 
-/** The detail of a render host's `marimo-output-error` event. */
+/** The detail of a render element's `marimo-output-error` event. */
 export interface RenderErrorDetail {
   readonly render: string;
   readonly code: string;

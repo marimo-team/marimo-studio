@@ -183,7 +183,7 @@ def _projection_hint(error: ProjectionResolutionError) -> str:
     if error.code == "projection-target-not-allowed":
         return (
             "Use a target declared by this source site, or add "
-            'data-marimo-allow="*" to a host whose target changes at runtime.'
+            'data-marimo-allow="*" to an element whose target changes at runtime.'
         )
     return "Fix the provider projection site, then build the view again."
 

@@ -1,16 +1,16 @@
 /**
- * `<marimo-output value="...">`: a host that renders one notebook value, a
+ * `<marimo-output value="...">`: an element that renders one notebook value, a
  * value the view's `view.toml` declares or a selector, through the page's
  * output renderer. It reads the value by its host name for its media types.
  *
- * Without `accept` the host renders the value as marimo displays it. With
+ * Without `accept` the element renders the value as marimo displays it. With
  * `accept`, such as `accept="image/svg+xml image/png"`, it renders the first
  * listed image type the value has. The element reads `accept` once, when it
- * first connects. A page mounts each output target once: a second host for
+ * first connects. A page mounts each output target once: a second element for
  * it shows `duplicate-output-host`, or `output-accept-conflict` when it lists
- * other media types. `<marimo-output render="main.typ">` is a render host,
- * which `renders/Host.ts` runs, and `host.marimoRender` holds its files. A
- * value host renders into its own light DOM:
+ * other media types. `<marimo-output render="main.typ">` is a render element,
+ * which `renders/Host.ts` runs, and `element.marimoRender` holds its files. A
+ * value element renders into its own light DOM:
  *
  * ```html
  * <marimo-output value="chart" data-state="ready">
@@ -62,7 +62,7 @@ type Accept =
   | { readonly ok: true; readonly types: ReadonlyArray<string> }
   | { readonly ok: false; readonly failure: Problem };
 
-/** The media types an `accept` attribute lists, or why the host cannot use it. */
+/** The media types an `accept` attribute lists, or why the element cannot use it. */
 function parseAccept(text: string | null, dynamic: boolean): Accept {
   if (text === null) {
     return { ok: true, types: DISPLAY_ACCEPT };
@@ -76,7 +76,9 @@ function parseAccept(text: string | null, dynamic: boolean): Accept {
     },
   });
   if (dynamic) {
-    return invalid("A host with data-marimo-allow shows each target as its literal hosts do.");
+    return invalid(
+      "An element with data-marimo-allow shows each target as the elements that name it do.",
+    );
   }
   const types = [
     ...new Set(
@@ -101,7 +103,7 @@ const fail = (code: string, message: string, hint?: string): Target => ({
   failure: hint === undefined ? { code, message } : { code, message, hint },
 });
 
-/** The content part of a host, mounted for the life of one work scope. */
+/** The content part of an element, mounted for the life of one work scope. */
 const makeContent = Effect.fnUntraced(function* (host: HTMLElement) {
   const renderer = yield* OutputRenderer.Service;
   const owner = yield* Effect.scope;
@@ -141,7 +143,7 @@ type Content = Effect.Success<ReturnType<typeof makeContent>>;
 const boundCell = (state: Lifecycle.State) =>
   state.target.kind === "bound" ? state.target.cellId : null;
 
-/** The accept list of each output host, as it first read it. */
+/** The accept list of each output element, as it first read it. */
 const accepted = new WeakMap<Element, Accept>();
 
 const sameTypes = (a: Accept | undefined, b: Accept | undefined) =>
@@ -161,7 +163,7 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
     #source: string | null = null;
     /** Whether the element is connected, past its `connectedCallback`. */
     #connected = false;
-    /** Whether the element is a value host, rather than a render host. */
+    /** Whether the element is a value element, rather than a render element. */
     #active = false;
 
     connectedCallback(): void {
@@ -191,7 +193,7 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
       this.#start();
     }
 
-    /** The files a render host shows, once its first render is ready. */
+    /** The files a render element shows, once its first render is ready. */
     get marimoRender(): RenderRecord | undefined {
       return this.#render?.current;
     }
@@ -263,12 +265,12 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
                 ? fail(
                     "duplicate-output-host",
                     `Another <marimo-output> on this page already shows ${this.#selector}.`,
-                    "Show each output in one host.",
+                    "Show each output in one element.",
                   )
                 : fail(
                     "output-accept-conflict",
                     `Another <marimo-output> shows ${this.#selector} as other media types.`,
-                    "List the same media types on every host of an output.",
+                    "List the same media types on every element of an output.",
                   );
             },
             fold: (message) => this.#fold(message),
@@ -282,7 +284,7 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
     }
 
     /**
-     * Run a render host, whose module loads on first use: pages without
+     * Run a render element, whose module loads on first use: pages without
      * renders never load it.
      */
     #startRender(source: string): void {
@@ -312,11 +314,11 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
       );
     }
 
-    /** Report that the render host's module failed to load, as after a redeploy. */
+    /** Report that the render element's module failed to load, as after a redeploy. */
     #unloaded(source: string, cause: unknown): void {
       const failure = {
         code: "render-host-unavailable",
-        message: `The page could not load its render host: ${cause instanceof Error ? cause.message : String(cause)}`,
+        message: `The page could not load its viewer for rendered files: ${cause instanceof Error ? cause.message : String(cause)}`,
         hint: "Reload the page.",
       };
       readiness.report(this, { phase: "error", failure, scope: "output", target: source });

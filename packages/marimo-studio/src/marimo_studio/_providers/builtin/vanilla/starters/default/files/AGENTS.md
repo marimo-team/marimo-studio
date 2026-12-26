@@ -13,15 +13,15 @@ agents.
 
 ## Use the supplied Studio integration
 
-`index.html` starts with one `<marimo-cell>` host for each enabled notebook cell
+`index.html` starts with one `<marimo-cell>` element for each enabled notebook cell
 that may display output, including literal Markdown. Keep, reorder, group, or
-replace those hosts as the page design develops. Their generated names remain
+replace those elements as the page design develops. Their generated names remain
 stable Studio targets for the notebook cells.
 
 When page JavaScript consumes a notebook value or eager dataframe, follow it with
 the `marimo-studio` module. `follow` calls its listener with the value's state
-now and after each change. Keep a `mo-value` host for the value in authored HTML
-so Studio can inspect and authorize its selector. The host and the listener
+now and after each change. Keep a `mo-value` element for the value in authored HTML
+so Studio can inspect and authorize its selector. The element and the listener
 share one read. Group hosts that only feed page code in a hidden container.
 
 ```html
@@ -102,7 +102,7 @@ prefer versioned imports when the same source must rebuild consistently.
 
 ## Work within the HTML project
 
-- Keep the document structure and hosts in `index.html`.
+- Keep the document structure and elements in `index.html`.
 - Keep styles and browser behavior inline for a compact page, or reference CSS
   through `<link rel="stylesheet">` and JavaScript through `<script src>`
   directly from `index.html`. Studio copies these exact `.css`, `.js`, and
@@ -111,7 +111,7 @@ prefer versioned imports when the same source must rebuild consistently.
   `@import` dependencies and local JavaScript imports or re-exports. Explicit
   HTTPS, data, and fragment references remain available.
 - Leave `<base href>` out of the entry document. HTTP and HTTPS dependency URLs
-  need `//` and a host.
+  need `//` and an element.
 - Choose a provider that builds the JavaScript module graph for import maps,
   computed imports, and source-phase imports.
 - Keep direct JavaScript within the pinned parser's accepted grammar. Inspection
@@ -123,7 +123,7 @@ prefer versioned imports when the same source must rebuild consistently.
   the remote module with its attributes, then use
   `export { value as default }` to preserve a default re-export. Enumerate named
   exports or choose a graph-building provider for a wildcard re-export.
-- Keep hosts inside `#app-shell`.
+- Keep elements inside `#app-shell`.
 - Inline project-owned images and fonts with the document. External HTTP URLs
   and `data:` URLs remain available.
 - Use browser APIs for focused interaction. Choose the React or Svelte starter
@@ -136,7 +136,7 @@ acceptance boundary for the page.
 
 ## Link custom results to notebook inputs
 
-Keep hosts explicit in authored source. Custom regions need every
+Keep elements explicit in authored source. Custom regions need every
 kernel input, a readable label, and a rendering-source reference such as
 `{"path":"index.html"}`. Keep these attributes on authored elements outside
 native output subtrees. Follow the installed Studio skill's

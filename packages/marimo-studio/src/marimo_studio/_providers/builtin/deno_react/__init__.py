@@ -1,7 +1,7 @@
 """Provide React projects as editable Studio views.
 
 The React provider creates a complete TypeScript starter, shows its project
-files in Source, identifies cell, output, and value hosts in JSX, and builds
+files in Source, identifies cell, output, and value elements in JSX, and builds
 browser files with the installed Deno toolchain for Studio to validate and
 publish.
 

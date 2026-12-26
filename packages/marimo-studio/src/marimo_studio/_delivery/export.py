@@ -1,7 +1,7 @@
 """Write views as a folder of static files.
 
-`write_export` lays out the folder an export commits. A `snapshot` host
-answers the page from the marimo-export recording at the folder's root:
+`write_export` lays out the folder an export commits. The page reads the
+marimo-export recording at the folder's root:
 
 ```text
 recording.json                      the recording's manifest

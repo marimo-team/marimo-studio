@@ -3,7 +3,7 @@ import { readable } from "svelte/store";
 
 const notebook = connect();
 
-/** A store of the notebook value `name`, which a `mo-value` host or `view.toml` declares. */
+/** A store of the notebook value `name`, which a `mo-value` element or `view.toml` declares. */
 export const notebookValue = <Value>(name: string) =>
   readable<ValueState<Value>>({ status: "connecting" }, (set) => {
     const controller = new AbortController();

@@ -237,7 +237,9 @@ def _validate_entry_contract(
     path: PurePosixPath,
 ) -> None:
     if parser.projection_outside_shell:
-        raise ValueError(f"{path}: hosts must be inside #app-shell")
+        raise ValueError(
+            f"{path}: elements that show results must be inside #app-shell"
+        )
     if parser.has_reserved_runtime_markup:
         raise ValueError(f"{path}: source contains reserved runtime markup")
     _reject_parser_site(

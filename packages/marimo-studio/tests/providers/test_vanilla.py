@@ -158,7 +158,7 @@ def test_vanilla_projection_diagnostics_locate_authored_sources(
             '<marimo-cell name="summary"><marimo-output render="main.typ">'
             "</marimo-output></marimo-cell>",
             "projection-host-nested",
-            "A host cannot contain another host",
+            "An element cannot contain another element",
         ),
     ),
     ids=("with-value", "parent", "absolute", "empty", "backslash", "nested"),

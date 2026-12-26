@@ -188,11 +188,11 @@ def test_build_diagnostics_point_at_authored_columns(
 @pytest.mark.parametrize(
     ("offset", "message"),
     (
-        ("counted-in-characters", "outside its host start tag"),
-        ("before-the-host", "precedes its host"),
+        ("counted-in-characters", "outside its element's start tag"),
+        ("before-the-element", "precedes its element"),
     ),
 )
-def test_invalid_site_offsets_fail_the_build_at_the_host(
+def test_invalid_site_offsets_fail_the_build_at_the_element(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     offset: str,
@@ -203,7 +203,7 @@ def test_invalid_site_offsets_fail_the_build_at_the_host(
     (site,), _ = html_sites(ENTRY, page)
     offsets = {
         "counted-in-characters": site.offset - len("📈".encode()) + 1,
-        "before-the-host": page.index(b"<main") + len(b"<main"),
+        "before-the-element": page.index(b"<main") + len(b"<main"),
     }
     provider.sites = (replace(site, offset=offsets[offset]),)
 
@@ -223,7 +223,7 @@ def test_invalid_site_offsets_fail_the_build_at_the_host(
         ("<marimo-cell></marimo-cell>", "requires a non-empty name"),
         (
             '<marimo-cell name="a"><span mo-value="b"></span></marimo-cell>',
-            "cannot contain another host",
+            "cannot contain another element",
         ),
         (
             '<marimo-output render="../main.typ"></marimo-output>',
@@ -393,7 +393,7 @@ def test_only_output_hosts_accept_media_types() -> None:
 
     assert sites == ()
     assert diagnostic.code == "projection-accept-invalid"
-    assert "only <marimo-output> hosts accept media types" in diagnostic.message
+    assert "only <marimo-output> elements accept media types" in diagnostic.message
 
 
 def test_an_output_host_that_selects_its_target_at_runtime_declares_no_accept(

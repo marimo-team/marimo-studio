@@ -18,12 +18,12 @@ accept = ["application/json"]
 `FILE:FUNCTION`, or is one Python expression that evaluates to a callable.
 `rules` lists Python files whose `register(rules)` adds data and media rules.
 
-A page's hosts also declare values, one per target and accept list, under the
-name `host_name` gives it. A `mo-value` host reads `summary.total` as data
+A page's elements also declare values, one per target and accept list, under the
+name `host_name` gives it. A `mo-value` element reads `summary.total` as data
 under that name, which reads `summary` at the pointer `/total`. An output
-host reads it under `summary.total@display`, or `summary.total@image/png` for
+element reads it under `summary.total@display`, or `summary.total@image/png` for
 its `accept` list. `@` cannot appear in a `[values.NAME]` name or end a
-selector, so a host's name never collides with a declared one.
+selector, so an element's name never collides with a declared one.
 """
 
 from __future__ import annotations
@@ -39,11 +39,11 @@ from marimo_export import ReadSpec, Rules, Transform
 from marimo_export.values import ValueSelector, normalize_accept
 
 DATA_ACCEPT = ("application/vnd.apache.arrow.stream", "application/json")
-"""What a `mo-value` host reads a value in, in order: Arrow for a table,
+"""What a `mo-value` element reads a value in, in order: Arrow for a table,
 JSON otherwise."""
 
 DISPLAY_ACCEPT = ("*/*",)
-"""What an output host without `accept` reads: the runtime's rendering."""
+"""What an output element without `accept` reads: the runtime's rendering."""
 
 _DISPLAY = "display"
 _VALUE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,127}")
@@ -75,10 +75,10 @@ def selector_read(selector: str, accept: Iterable[str] = ()) -> ReadSpec:
 
 
 def host_name(target: str, accept: tuple[str, ...]) -> str:
-    """The name a page host that reads `target` in `accept` reads it under.
+    """The name a page element that reads `target` in `accept` reads it under.
 
-    A data host, which reads `DATA_ACCEPT`, reads `target` itself. Any other
-    host reads `target@display` for `DISPLAY_ACCEPT`, or `target@` and its
+    A data element, which reads `DATA_ACCEPT`, reads `target` itself. Any other
+    element reads `target@display` for `DISPLAY_ACCEPT`, or `target@` and its
     accept list joined by commas, such as `chart@image/svg+xml,image/png`.
     """
     if accept == DATA_ACCEPT:
@@ -89,7 +89,7 @@ def host_name(target: str, accept: tuple[str, ...]) -> str:
 
 def host_target(name: str) -> tuple[str, tuple[str, ...]]:
     """The target and accept list of a name `host_name` gave, the inverse of
-    `host_name`. A name without a host suffix is a data host's."""
+    `host_name`. A name without an element suffix is a data element's."""
     target, at, suffix = name.rpartition("@")
     if not at or not target or "]" in suffix or '"' in suffix:
         return name, DATA_ACCEPT
@@ -119,9 +119,9 @@ class Declared:
 
 
 def shared_types(declared: Declared, accept: tuple[str, ...]) -> tuple[str, ...]:
-    """The types a host that reads `accept` reads `declared` in: `accept`
+    """The types an element that reads `accept` reads `declared` in: `accept`
     itself, or for a declaration that lists `accept`, each type both lists
-    hold, in the host's order. Entries match by equality, so `*/*`, the
+    hold, in the element's order. Entries match by equality, so `*/*`, the
     runtime's display form, matches only `*/*`. Empty when the two lists
     share none."""
     if not declared.fixed_accept:
@@ -130,7 +130,7 @@ def shared_types(declared: Declared, accept: tuple[str, ...]) -> tuple[str, ...]
 
 
 def in_types(declared: Declared, accept: tuple[str, ...]) -> Declared:
-    """`declared` as a host that reads `accept` reads it, in `shared_types`.
+    """`declared` as an element that reads `accept` reads it, in `shared_types`.
     A declaration that shares no type with the host keeps its own list, so
     a read of it answers `not-acceptable`."""
     shared = shared_types(declared, accept)
@@ -145,7 +145,7 @@ class Values:
 
     `declared` maps each declared name to its read. With `any_selector`, a
     name that is a selector and no declared name reads what the selector
-    names, as for a host whose selector the page picks at runtime.
+    names, as for an element whose selector the page picks at runtime.
     """
 
     declared: Mapping[str, Declared] = field(default_factory=dict)
@@ -168,8 +168,8 @@ class Values:
         """The read `name` names for this client, or None when the client may
         not read it.
 
-        A name `declared` holds reads its value. A host's name of a declared
-        value, such as `order-counts@display`, reads that value in the host's
+        A name `declared` holds reads its value. An element's name of a declared
+        value, such as `order-counts@display`, reads that value in the element's
         types, as `in_types` gives them.
         """
         declared = self.declared.get(name)
@@ -191,12 +191,12 @@ VALUES_INVALID = "view-values-invalid"
 """The diagnostic code of `view.toml` values or rules a read cannot use."""
 
 VALUE_UNDECLARED = "value-undeclared"
-"""The diagnostic code of a host or render that names a value `view.toml`
+"""The diagnostic code of an element or render that names a value `view.toml`
 does not declare and that is not a selector."""
 
 
 VALUE_NOT_ACCEPTABLE = "value-not-acceptable"
-"""The diagnostic code of a page host that reads a declared value in types
+"""The diagnostic code of a page element that reads a declared value in types
 its declaration's `accept` leaves out."""
 
 

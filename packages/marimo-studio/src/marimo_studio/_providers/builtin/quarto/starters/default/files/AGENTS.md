@@ -35,14 +35,14 @@ Revenue reached {{< marimo value="metrics.total" >}} this quarter.
 - Raw HTML hosts work too. Use them when the host needs its own element or
   attributes, such as `<strong mo-value="metrics.total"></strong>` or
   `<marimo-cell name="summary"></marimo-cell>` on its own line.
-- Shortcodes and hosts inside code blocks, inline code, math, and front matter
+- Shortcodes and elements inside code blocks, inline code, math, and front matter
   stay unbound. Put them in the document body.
 
 ## Split the document
 
 Move sections into `.qmd` or `.md` files and pull them in with
-`{{< include _section.qmd >}}` on its own line. Hosts in included files bind
-like hosts in `index.qmd`. Quarto resolves an include path from the directory
+`{{< include _section.qmd >}}` on its own line. Elements in included files bind
+like elements in `index.qmd`. Quarto resolves an include path from the directory
 of `index.qmd`, and a path that starts with `/` from the folder that holds
 `_quarto.yml`.
 

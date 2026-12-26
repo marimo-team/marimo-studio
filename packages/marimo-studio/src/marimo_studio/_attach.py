@@ -75,9 +75,9 @@ class Attachment(Upstream):
     """A host with what Studio composes in front of it.
 
     `notebook` is the host's ID of the notebook, or None for a folder.
-    `started` tells a host Studio started from one it found, whose cells Studio
-    runs only when the user asks. `alive` reports whether the host's process
-    runs, as far as this machine can tell. `reference` names the notebook for
+    Studio runs the notebook's cells once, only on a host it started, which
+    `started` tells. `alive` reports whether the host's process runs, as far as
+    this machine can tell. `reference` names the notebook for
     `--attach`, or is None for a folder and a host without a discovery record.
     `reader` reads the notebook's values, or is None on a host that offers no
     way to.

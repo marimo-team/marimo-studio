@@ -1,14 +1,14 @@
 /**
- * The lifecycle of one `<marimo-cell>` host, as pure data.
+ * The lifecycle of one `<marimo-cell>` element, as pure data.
  *
- * `observe` reads what the host's target looks like in the notebook's state,
+ * `observe` reads what the element's target looks like in the notebook's state,
  * and `transition` folds that observation into the host's state and returns
  * the effects the element performs: what to render and which events to
  * dispatch. Neither touches the DOM.
  *
- * A host keeps the result it shows until its cell's next execution sets an
+ * An element keeps the result it shows until its cell's next execution sets an
  * output, so a rerun shows `updating` over the previous result rather than
- * an empty host.
+ * an empty element.
  *
  * @module
  */
@@ -33,13 +33,13 @@ import { pending } from "../values/Target.ts";
 type Media = typeof S.Media.Type;
 type Console = typeof S.Console.Type;
 
-/** Why a host shows an error instead of a result. */
+/** Why an element shows an error instead of a result. */
 export interface Failure extends Problem {
   /** The traceback the runtime rendered, when the cell raised. */
   readonly traceback: Media | null;
 }
 
-/** A result as the host shows it. */
+/** A result as the element shows it. */
 export interface Shown {
   /** The cell whose execution this is, or null for a failure the host reports itself. */
   readonly cellId: string | null;
@@ -49,11 +49,11 @@ export interface Shown {
   readonly failure: Failure | null;
 }
 
-/** What the host's target looks like in the notebook's current state. */
+/** What the element's target looks like in the notebook's current state. */
 export type Observation = Data.TaggedEnum<{
   /** The notebook has not reached its first `ready`. */
   Connecting: {};
-  /** The host cannot show its target. */
+  /** The element cannot show its target. */
   Unavailable: { readonly failure: Failure };
   /**
    * The target has no cell, or the cell has no result and nothing runs. `ran`
@@ -73,7 +73,7 @@ export type Observation = Data.TaggedEnum<{
 }>;
 export const Observation = Data.taggedEnum<Observation>();
 
-/** The host's lifecycle phase, as `data-state` reports it. */
+/** The element's lifecycle phase, as `data-state` reports it. */
 export type HostState = Data.TaggedEnum<{
   Connecting: { readonly readied: boolean };
   Loading: { readonly readied: boolean };
@@ -104,21 +104,21 @@ const phases = {
 
 export const phase = (state: HostState): Phase => phases[state._tag];
 
-/** Whether the result the host shows is outdated, or null without one to compare. */
+/** Whether the result the element shows is outdated, or null without one to compare. */
 export const freshness = (state: HostState): Freshness | null =>
   "freshness" in state ? state.freshness : null;
 
 export type Message = Data.TaggedEnum<{
   /** The target was observed in a new notebook state. */
   Observed: { readonly observation: Observation };
-  /** The host's `name` changed, so it starts over with its new target. */
+  /** The element's `name` changed, so it starts over with its new target. */
   Retargeted: {};
-  /** The host left the document, which emptied it. */
+  /** The element left the document, which emptied it. */
   Released: {};
 }>;
 export const Message = Data.taggedEnum<Message>();
 
-/** The fields of a host event, before the element adds the host's `name`. */
+/** The fields of an element event, before the element adds the element's `name`. */
 export interface Detail {
   readonly cellId?: string | undefined;
   readonly runtimeId?: string | undefined;
@@ -129,9 +129,9 @@ export interface Detail {
 }
 
 export type Effect = Data.TaggedEnum<{
-  /** Show this result in place of what the host shows. */
+  /** Show this result in place of what the element shows. */
   Render: { readonly shown: Shown };
-  /** Empty the host. */
+  /** Empty the element. */
   Clear: {};
   Dispatch: {
     readonly type: "marimo-cell-ready" | "marimo-cell-updated" | "marimo-cell-error";
@@ -140,7 +140,7 @@ export type Effect = Data.TaggedEnum<{
 }>;
 export const Effect = Data.taggedEnum<Effect>();
 
-/** A host's next state and the effects that take it there. */
+/** An element's next state and the effects that take it there. */
 export interface Step {
   readonly state: HostState;
   readonly effects: ReadonlyArray<Effect>;
@@ -160,7 +160,7 @@ const shownOf = (state: HostState): Shown | null => {
   }
 };
 
-/** The cell whose output the host shows, as Lens names it, or null while it shows none. */
+/** The cell whose output the element shows, as Lens names it, or null while it shows none. */
 export const source = (state: HostState): Source | null => {
   const cellId = shownOf(state)?.cellId ?? null;
   return cellId === null ? null : { cellId, selector: null, output: true };
@@ -342,11 +342,11 @@ const outcomeFailure = (state: State.State, cellId: string, outcome: Outcome): F
   }
 };
 
-/** What a host for `name` shows, given the notebook's state. */
+/** What an element for `name` shows, given the notebook's state. */
 export function observe(input: {
   readonly result: AsyncResult.AsyncResult<State.State, Notebook.StreamError>;
   readonly name: string | null;
-  /** The name as the host writes it, such as `lab:summary`. */
+  /** The name as the element writes it, such as `lab:summary`. */
   readonly reference: string;
   /** What of the notebook the page shows. */
   readonly grant: Grant;

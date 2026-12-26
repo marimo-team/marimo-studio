@@ -3,12 +3,12 @@
  * view's `view.toml` declares or a selector, read by its host name in
  * `DATA_ACCEPT`.
  *
- * The host writes the decoded value into its text content: a scalar as
+ * The element writes the decoded value into its text content: a scalar as
  * text, `null` as an empty string, an array or object as compact JSON, and
  * a table as its size. Its non-enumerable, read-only `marimoValue` property
- * holds the decoded value, a JSON value or a Flechette table, and each host
+ * holds the decoded value, a JSON value or a Flechette table, and each element
  * receives its own copy of a JSON value. `marimo-value-updated` fires when
- * the value changes and `marimo-value-error` when the host enters an error,
+ * the value changes and `marimo-value-error` when the element enters an error,
  * which clears `marimoValue`. Changing `mo-value` retargets the element.
  *
  * @module
@@ -218,7 +218,7 @@ const visit = (node: Node, callback: (element: HTMLElement) => void) => {
 };
 
 /**
- * Follow every `mo-value` host in `root`'s document until the returned
+ * Follow every `mo-value` element in `root`'s document until the returned
  * function stops it.
  */
 export function start(root: HTMLElement, dependencies: Dependencies): () => void {

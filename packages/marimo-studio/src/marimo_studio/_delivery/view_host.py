@@ -236,7 +236,7 @@ class ViewWidgets:
     """A `WidgetChannel` over `channel` for a client with `grant`.
 
     `shown` cuts the widget models to those the page shows, once `display` has
-    read the values its hosts display. Anyone who opens an export can read it,
+    read the values its elements display. Anyone who opens an export can read it,
     so the state of a widget the page does not show stays out. The recorder
     keeps the values of the controls the page shows and of those its plan sets.
     """

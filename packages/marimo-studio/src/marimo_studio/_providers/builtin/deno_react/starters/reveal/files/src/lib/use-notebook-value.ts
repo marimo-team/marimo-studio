@@ -6,7 +6,7 @@ import { connect, type ValueState } from "marimo-studio";
 
 const notebook = connect();
 
-/** Follow the notebook value `name`, which a `mo-value` host or `view.toml` declares. */
+/** Follow the notebook value `name`, which a `mo-value` element or `view.toml` declares. */
 export const useNotebookValue = <Value>(name: string) => {
   const [state, setState] = useState<ValueState<Value>>({
     status: "connecting",

@@ -3,7 +3,7 @@
  * code imports as `marimo-studio`.
  *
  * Loading it defines `<marimo-cell>`, `<marimo-output>`, and
- * `globalThis.marimoStudio`, follows every `mo-value` host in the
+ * `globalThis.marimoStudio`, follows every `mo-value` element in the
  * document, and reloads a page opened on its own when its view publishes
  * another revision. Its exports are the page API in `api.ts`.
  *

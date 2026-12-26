@@ -28,13 +28,13 @@ JSON_ACCEPT = ("application/json",)
 class ArtifactSite:
     """One artifact-local projection site with its Studio-assigned identity.
 
-    A page host's site has no ``render``. A render read's site names the source
+    A page element's site has no ``render``. A render read's site names the source
     of its render, such as ``main.typ``, and reads its one target on its own
     terms: an output in the first of ``accept`` the value supports, drawn at
     ``size`` when the build measured one, and a value as ``JSON_ACCEPT``, with
     tables as rows. A page output site with ``accept`` reads an image, and
-    without it marimo's native output. ``targets`` holds references, or, for a
-    host that selects its target at runtime, the wildcard that bounds it.
+    without it marimo's native output. ``targets`` holds references, or, for an
+    element that selects its target at runtime, the wildcard that bounds it.
     """
 
     id: str
@@ -73,8 +73,8 @@ def artifact_sites(
 ) -> tuple[ArtifactSite, ...]:
     """Assign stable IDs to sites in the order the provider reported them.
 
-    The identity omits the source position, so a host keeps its ID when it
-    moves inside its file. Hosts sharing a path, kind, and target set are
+    The identity omits the source position, so an element keeps its ID when it
+    moves inside its file. Elements sharing a path, kind, and target set are
     numbered by their position in that file.
     """
     ordered = sorted(
@@ -199,7 +199,7 @@ def source_sites(
 
 
 def page_sites(sites: Iterable[ArtifactSite]) -> tuple[ArtifactSite, ...]:
-    """Return the sites of the page's own hosts, without render reads."""
+    """Return the sites of the page's own elements, without render reads."""
     return tuple(site for site in sites if site.render is None)
 
 
@@ -212,7 +212,7 @@ def read_sites(
 
 def read_accept(site: ArtifactSite) -> tuple[str, ...]:
     """The media types ``site`` reads its targets in, in order: a render read
-    its own list, a page value host ``DATA_ACCEPT``, and a page output host
+    its own list, a page value element ``DATA_ACCEPT``, and a page output element
     its ``accept`` or ``DISPLAY_ACCEPT``."""
     if site.render is not None:
         return site.accept
@@ -224,8 +224,8 @@ def read_accept(site: ArtifactSite) -> tuple[str, ...]:
 def output_accept(sites: Iterable[ArtifactSite]) -> dict[str, tuple[str, ...]]:
     """Return the image types a page reads each literal output target in.
 
-    Inspection gives every literal page output host of a target the same list,
-    and a host that selects its target at runtime declares none. An empty list
+    Inspection gives every literal page output element of a target the same list,
+    and an element that selects its target at runtime declares none. An empty list
     reads marimo's native output. Render reads keep their own lists.
     """
     accept: dict[str, tuple[str, ...]] = {}

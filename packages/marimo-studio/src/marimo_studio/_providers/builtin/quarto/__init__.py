@@ -5,10 +5,10 @@ The entry document is any file Quarto's markdown engine renders: ``.qmd``,
 shortcode, such as ``{{< marimo cell="summary" >}}``, or with raw HTML
 ``<marimo-cell>``, ``<marimo-output>``, and ``mo-value`` hosts. Inspection
 follows the entry's ``{{< include >}}`` directives the way Quarto resolves
-them, and finds the hosts in every document that the render reads.
+them, and finds the elements in every document that the render reads.
 
 The build supplies the shortcode as a Quarto extension beside the entry,
-renders the snapshot with the installed Quarto CLI, keeps block hosts out of
+renders the snapshot with the installed Quarto CLI, keeps block elements out of
 paragraphs, and wraps the page body in ``#app-shell``. Studio then binds
 notebook results into the hosts in the browser, as for any HTML view.
 

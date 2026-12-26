@@ -75,8 +75,8 @@ export const projectionKindConflict = (
 });
 
 /**
- * A `<marimo-output render>` host shows a file the view provider renders. This
- * provider renders none, so the host would never show anything.
+ * A `<marimo-output render>` element shows a file the view provider renders. This
+ * provider renders none, so the element would never show anything.
  */
 export const RENDER_HOST_UNAVAILABLE = {
   code: "projection-render-unavailable",

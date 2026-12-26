@@ -3,7 +3,7 @@
  *
  * The stream carries the view's own record and the `Render` record of each
  * render its revision declares. A page holds one connection to it, which the
- * revision follower and the render hosts share: it opens for the first of
+ * revision follower and the render elements share: it opens for the first of
  * them and closes when the last one leaves. The gateway renders the view's
  * renders while the stream is open.
  *

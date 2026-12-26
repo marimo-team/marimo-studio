@@ -39,14 +39,14 @@ export const headersOf = (element: Element): Readonly<Record<string, string>> =>
  * empty name for the notebook the view sits beside. Each entry may hold:
  *
  * - `values`: the variable each value `view.toml` declares reads, by value
- *   name, such as `{"order-counts":"orders"}`. A page host that shows a
+ *   name, such as `{"order-counts":"orders"}`. A page element that shows a
  *   declared value follows that variable's record.
  * - `cells`: the names of the cells whose results the page shows, such as
- *   `["summary"]`: those its hosts show and those `view.toml` lists. Absent
+ *   `["summary"]`: those its elements show and those `view.toml` lists. Absent
  *   when it shows every cell.
  * - `code`: `true` when the page shows tracebacks.
  * - `snapshot`: the URL of the notebook's marimo-export recording, relative to
- *   the document, which the `snapshot` host answers from.
+ *   the document, which an exported page reads.
  * - `browser`: the URL of the `Browser` module's `Configuration`, relative to
  *   the document, which the `browser` host runs the notebook from.
  *

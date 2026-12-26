@@ -6,7 +6,7 @@ the widget state the recording keeps. The recording keeps:
 
 - each value the view declares, `reads_of`, as a named read under the
   value's name, read with the view's rules as the session's rules: the
-  values of `view.toml`, and the selectors the page's hosts show, each in
+  values of `view.toml`, and the selectors the page's elements show, each in
   the media types its hosts read it in
 - the outputs of the cells the view's grant shows, and the structure of
   every cell, with its source when the grant holds `code`
@@ -140,7 +140,7 @@ seconds it took."""
 
 def reads_of(sites: tuple[ArtifactSite, ...], declared: Values) -> Values:
     """The values a view's page reads: those `declared` holds, from its
-    `view.toml`, and the selectors its hosts show, with its rules.
+    `view.toml`, and the selectors its elements show, with its rules.
 
     Raises `ExportError` for a host that selects its target at runtime.
     """
@@ -150,11 +150,11 @@ def reads_of(sites: tuple[ArtifactSite, ...], declared: Values) -> Values:
         if isinstance(site.targets, str):
             location = site.source
             raise ExportError(
-                f"{location.path}:{location.line}:{location.column}: a host with "
+                f"{location.path}:{location.line}:{location.column}: an element with "
                 'data-marimo-allow="*" can read any value, and an export records '
                 "only the values the page declares",
                 hint=(
-                    "Name each value the host shows in its own literal host, "
+                    "Name each value it shows in an element of its own, "
                     'then remove data-marimo-allow="*".'
                 ),
                 details={"source": location.to_dict()},

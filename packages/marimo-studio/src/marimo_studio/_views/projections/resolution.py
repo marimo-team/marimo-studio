@@ -213,7 +213,7 @@ def _site_for(
     if len(matches) != 1:
         raise ProjectionResolutionError(
             "projection-site-not-found",
-            "This host belongs to an earlier build of the view. Reload the page.",
+            "This element belongs to an earlier build of the view. Reload the page.",
         )
     site = matches[0]
     return site
@@ -223,7 +223,7 @@ def _authorize_target(site: ArtifactSite, target: str) -> None:
     if not isinstance(site.targets, str) and target not in site.targets:
         raise ProjectionResolutionError(
             "projection-target-not-allowed",
-            f"Projection target {target!r} is not allowed by the {site.kind} host "
+            f"Projection target {target!r} is not allowed by the {site.kind} element "
             f"at {site.source.path}:{site.source.line}:{site.source.column}.",
         )
 
@@ -243,7 +243,7 @@ def validate_artifact_site(site: ArtifactSite) -> None:
     ):
         raise ProjectionResolutionError(
             "projection-site-invalid",
-            f"The {site.kind} host at "
+            f"The {site.kind} element at "
             f"{site.source.path}:{site.source.line}:{site.source.column} "
             "has invalid targets. "
             "Choose non-empty, distinct targets within the "
@@ -312,7 +312,7 @@ def _accept(
     """Return the media types one site reads ``target`` in.
 
     A render read and a value site read as ``read_accept`` gives. A page
-    output host reads its target in the form the page's literal output hosts
+    output element reads its target in the form the page's literal output elements
     declare.
     """
     if site.kind == "output" and site.render is None:

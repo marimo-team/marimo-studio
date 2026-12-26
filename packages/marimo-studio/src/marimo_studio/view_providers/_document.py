@@ -32,10 +32,10 @@ _VOID_ELEMENTS = {
 
 @dataclass(frozen=True)
 class HTMLHost:
-    """One start tag that declares a host or carries the site attribute.
+    """One start tag that declares an element or carries the site attribute.
 
     ``insertion_offset`` is the UTF-8 byte offset before the tag closes, and
-    ``nested`` marks a tag inside another host element.
+    ``nested`` marks a tag inside another element.
     """
 
     tag: str
@@ -209,7 +209,7 @@ _BYTE_ORDER_MARK = "\ufeff"
 
 
 class HTMLDocumentParser(HTMLParser):
-    """Collect projection hosts and enforce the replaceable shell boundary."""
+    """Collect projection elements and enforce the replaceable shell boundary."""
 
     def __init__(self, *, resources: bool = True) -> None:
         super().__init__()
@@ -531,6 +531,7 @@ def validate_html_document(
             source=source,
             hint=(
                 'Wrap the page content in one element with id="app-shell", such '
-                'as <main id="app-shell">, and keep every host inside it.'
+                'as <main id="app-shell">, and keep every element that shows a '
+                "result inside it."
             ),
         )

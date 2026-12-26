@@ -1,16 +1,16 @@
 /**
- * `<marimo-output render="main.typ">`: a host that shows the files a view
+ * `<marimo-output render="main.typ">`: an element that shows the files a view
  * provider renders from notebook results.
  *
- * The host follows its render's `Render` record through
+ * The element follows its render's `Render` record through
  * `Lifecycle.transition`. It keeps the last files on screen while new ones
  * render and shows a failed render's diagnostics beside them. The main file
  * shows by its media type, with a Download link, the toolbar, and the
- * problems list in the host's shadow root, and boxes over PDF pages, images,
+ * problems list in the element's shadow root, and boxes over PDF pages, images,
  * and videos in its light DOM mark the parts of the files that notebook
- * results produced. Markup inside the host replaces the stock presentation,
- * and the page fills it from `host.marimoRender`. On a page that runs its
- * notebook in the browser, every render host reports
+ * results produced. Markup inside the element replaces the stock presentation,
+ * and the page fills it from `element.marimoRender`. On a page that runs its
+ * notebook in the browser, every render element reports
  * `render-results-unavailable`: Studio renders from the results of a notebook
  * it runs, and this page's results stay in the page.
  *
@@ -62,7 +62,7 @@ const producerOf =
       : { ...producer, label: Reference.format({ source, target: found.cell_name }) };
   };
 
-/** One render host's presentation and lifecycle, while its element is connected. */
+/** One render element's presentation and lifecycle, while its element is connected. */
 export class RenderHost {
   readonly #host: HTMLElement;
   readonly #records: Records | null;
@@ -81,7 +81,7 @@ export class RenderHost {
     this.#state = Lifecycle.initial(source);
   }
 
-  /** The files the host shows, as `host.marimoRender` holds them. */
+  /** The files the element shows, as `element.marimoRender` holds them. */
   get current(): RenderRecord | undefined {
     return this.#state.shown?.record;
   }

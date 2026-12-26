@@ -283,14 +283,14 @@ class ProviderError(Exception):
 
 @dataclass(frozen=True)
 class ProjectionSite:
-    """One projection site: the source location of a projection host.
+    """One projection site: the source location of a projection element.
 
-    ``offset`` is the UTF-8 byte offset inside the host's start tag where Studio
+    ``offset`` is the UTF-8 byte offset inside the element's start tag where Studio
     inserts the runtime site attribute in the build snapshot. An output site
     with ``accept`` shows the value in the first of those media types it
     supports, such as ``("image/svg+xml",)`` for a crisp figure. Without
     ``accept``, the site shows marimo's native output. ``targets`` holds each
-    reference as the author wrote it, or, for a host whose target page code
+    reference as the author wrote it, or, for an element whose target page code
     changes, the text of its ``data-marimo-allow`` attribute.
     """
 
@@ -375,7 +375,7 @@ class Render:
     ``main.typ``, and a page shows the render with
     ``<marimo-output render="main.typ">``. ``values``, ``outputs``, and
     ``cells`` name the notebook results the render reads. Each render reads its
-    targets on its own, so two renders, or a render and a page host, can read
+    targets on its own, so two renders, or a render and a page element, can read
     one figure in different media types and sizes.
     """
 

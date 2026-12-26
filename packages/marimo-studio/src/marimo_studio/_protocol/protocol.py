@@ -1083,7 +1083,7 @@ else:
         Annotated[
             str,
             Meta(
-                description="A value the client's view declares: the name of a `[values.NAME]`\nentry in its `view.toml`, or a selector such as `summary.total`\nthat one of its page's hosts shows.\n",
+                description="A value the client's view declares: the name of a `[values.NAME]`\nentry in its `view.toml`, or a selector such as `summary.total`\nthat one of its page's elements shows.\n",
                 examples=["order-counts", "summary.total"],
                 min_length=1,
             ),

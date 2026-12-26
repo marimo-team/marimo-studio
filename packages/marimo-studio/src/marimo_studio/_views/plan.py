@@ -63,11 +63,11 @@ class PlanError(ViewProjectError):
 _VIEW_OWNED = {
     "ordinary": "Replace ordinary overrides with marimo controls in the notebook, "
     "then name those controls in states or matrix.",
-    "reads": "a view's plan names no reads: Studio records the values its hosts show",
+    "reads": "a view's plan names no reads: Studio records the values its page shows",
     "rules": "a view's plan names no rules: list them in view.toml as "
     'rules = ["rules.py"], which the page\'s reads and its recording share',
     "outputs": "a view's plan names no outputs: Studio records the cells its "
-    "hosts show",
+    "page shows",
     "include_code": 'a view\'s plan names no include_code: add "code" to '
     "capabilities in view.toml, which the page's streams and its recording "
     "share",

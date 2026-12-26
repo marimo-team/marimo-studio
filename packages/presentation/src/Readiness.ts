@@ -1,11 +1,11 @@
 /**
  * Presentation readiness: one state for the page's notebook connection and
- * every mounted host, written to `<html data-marimo-studio-state>`.
+ * every mounted element, written to `<html data-marimo-studio-state>`.
  *
  * The page is `connecting` until a notebook's first `ready`, `loading` while
- * a host waits for a result, or while one of several notebooks connects or a
+ * an element waits for a result, or while one of several notebooks connects or a
  * connection just dropped, `reconnecting` while a connection stays down,
- * `ready` once every host shows its result, an error, or a missing target,
+ * `ready` once every element shows its result, an error, or a missing target,
  * and `error` when every connection is lost or failed for good.
  * `marimo-studio:runtime-ready` fires on the document each time the
  * connection becomes live, and `marimo-studio:idle` each time the page
@@ -22,7 +22,7 @@ import type { Problem } from "./problems.ts";
 
 import * as Lens from "./Lens.ts";
 
-/** A host's lifecycle phase, as its `data-state` reports it. */
+/** An element's lifecycle phase, as its `data-state` reports it. */
 export type Phase = "connecting" | "loading" | "updating" | "ready" | "missing" | "error";
 
 export type PageState = "connecting" | "loading" | "reconnecting" | "ready" | "error";
@@ -51,12 +51,12 @@ export interface Diagnostic extends Entry.PageDiagnostic {
   readonly severity: "error" | "warning";
   /**
    * `runtime` for the notebook connection, `page` for an error the page's
-   * own scripts raised, or the kind of the host it concerns.
+   * own scripts raised, or the kind of the element it concerns.
    */
   readonly scope: "runtime" | "page" | "cell" | "output" | "value";
   /** The notebook whose connection failed, on a page that names it. */
   readonly source?: string | undefined;
-  /** The cell or value the host shows, as the page names it. */
+  /** The cell or value the element shows, as the page names it. */
   readonly target?: string | undefined;
   /** Where a page script raised the error: the script's URL, line, and column. */
   readonly location?: Location | undefined;
@@ -68,24 +68,24 @@ export interface Location {
   readonly column: number;
 }
 
-/** What a host shows, as `Readiness.report` writes it. */
+/** What an element shows, as `Readiness.report` writes it. */
 export interface HostReport {
   readonly phase: Phase;
-  /** Why the host shows an error, while its phase is `error`. */
+  /** Why the element shows an error, while its phase is `error`. */
   readonly failure: Problem | null;
-  /** Whether the result the host shows is outdated, or null without one to compare. */
+  /** Whether the result the element shows is outdated, or null without one to compare. */
   readonly freshness?: Freshness | null | undefined;
   readonly scope: "cell" | "output" | "value";
-  /** The notebook the host reads, or undefined for a render, which reads any mix. */
+  /** The notebook the element reads, or undefined for a render, which reads any mix. */
   readonly source?: string | null | undefined;
-  /** The host's cell name, value selector, or render source. */
+  /** The element's cell name, value selector, or render source. */
   readonly target?: string | undefined;
   /**
    * False in the `missing` phase of a notebook that has not run a cell. Every
-   * host misses its result then, so none counts as a problem.
+   * element misses its result then, so none counts as a problem.
    */
   readonly ran?: boolean | undefined;
-  /** The notebook source of what the host shows, and the label Lens names it by. */
+  /** The notebook source of what the element shows, and the label Lens names it by. */
   readonly lens?: { readonly source: Source | null; readonly label: string } | undefined;
 }
 
@@ -97,7 +97,7 @@ const BUSY: Readonly<Record<HostReport["scope"], ReadonlySet<Phase>>> = {
   value: new Set(["connecting", "loading", "updating"]),
 };
 
-/** Dispatch a host event that bubbles and crosses shadow boundaries. */
+/** Dispatch an element event that bubbles and crosses shadow boundaries. */
 export function dispatchHost<Detail extends object>(
   host: Element,
   type: string,
@@ -126,7 +126,7 @@ const UNRECORDED: Diagnostic = {
   scope: "runtime",
 };
 
-/** What a host in the `missing` phase tells the author, by its kind. */
+/** What an element in the `missing` phase tells the author, by its kind. */
 const missing = (scope: HostReport["scope"], target: string | undefined): Diagnostic => ({
   code: `${scope}-missing`,
   message:
@@ -193,8 +193,8 @@ export class Readiness {
   #unrecorded = false;
   readonly #listeners = new Set<(diagnostics: ReadonlyArray<Diagnostic>) => void>();
   #reported = "[]";
-  // Pages mount their hosts after the runtime module runs, so the page stays
-  // `connecting` until a host or the connection first reports.
+  // Pages mount their elements after the runtime module runs, so the page stays
+  // `connecting` until an element or the connection first reports.
   #started = false;
   #state: PageState | undefined;
   #scheduled = false;
@@ -242,7 +242,7 @@ export class Readiness {
   }
 
   /**
-   * Write a host's phase to its `data-state` and `aria-busy`, its result's
+   * Write an element's phase to its `data-state` and `aria-busy`, its result's
    * freshness to `data-freshness` and `data-freshness-reason`, its failure's
    * code to `data-marimo-diagnostic-code`, `data-marimo-studio-unrun` while
    * its notebook has not run, and the Lens attributes of what it shows, and count the phase and failure toward the page's state.

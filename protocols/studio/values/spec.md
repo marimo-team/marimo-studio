@@ -42,10 +42,10 @@ accept = ["application/json"]
 view's rules. `summary.total` reads `summary` at the
 [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901) pointer `/total`.
 
-A page host reads its target under a name of its own read types: a
-`mo-value` host reads `summary.total`, an `<marimo-output>` host
+A page element reads its target under a name of its own read types: a
+`mo-value` element reads `summary.total`, an `<marimo-output>` element
 `summary.total@display`, and one with `accept="image/png"`
-`summary.total@image/png`. A host that shows a declared value reads
+`summary.total@image/png`. An element that shows a declared value reads
 `order-counts@display` the same way.
 [`cases/host-names.json`](conformance/cases/host-names.json) lists the rule's
 cases. The host

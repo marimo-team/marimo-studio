@@ -1,8 +1,8 @@
 /**
- * What a value or output host's target looks like in the notebook's state.
+ * What a value or output element's target looks like in the notebook's state.
  *
- * A host's target names a value: one the view's `view.toml` declares, or a
- * selector. The host follows the `variable` record of the variable that value
+ * An element's target names a value: one the view's `view.toml` declares, or a
+ * selector. The element follows the `variable` record of the variable that value
  * reads: the declared value's variable, or the selector's root. The record is
  * bound while it exists. A rerun removes it before the cell binds the name
  * again, so while a run is queued or running the target is pending, and
@@ -36,7 +36,7 @@ export interface Key {
 export type Target =
   /** The notebook has not reached its first `ready`. */
   | { readonly kind: "connecting" }
-  /** The host cannot read its target. */
+  /** The element cannot read its target. */
   | { readonly kind: "unavailable"; readonly failure: Problem }
   /**
    * No record binds the name, and nothing runs. `ran` tells whether any cell
@@ -89,7 +89,7 @@ export const sameKey = (a: Key, b: Key): boolean =>
 export const pending = (state: State.State): boolean =>
   Object.values(state.runs).some((run) => run.state.status !== "completed");
 
-/** The target of a host whose value reads the variable `root`. */
+/** The target of an element whose value reads the variable `root`. */
 export function observe(
   result: AsyncResult.AsyncResult<State.State, Notebook.StreamError>,
   root: string,

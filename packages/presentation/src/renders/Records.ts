@@ -1,11 +1,11 @@
 /**
- * Where a page's render hosts learn the `Render` record of each render its
+ * Where a page's render elements learn the `Render` record of each render its
  * view declares.
  *
  * A served view's page reads them from its view stream, which carries one
  * `render` event per render and a new one on every change. The gateway
- * renders the view's renders while the stream is open, so the hosts hold the
- * page's `ViewStream` from the first host's connection until the last one
+ * renders the view's renders while the stream is open, so the elements hold the
+ * page's `ViewStream` from the first element's connection until the last one
  * leaves. The renders of recorded notebooks were made with the recordings,
  * one for each combination of their states, and the page reads the ones that
  * match the states it shows from their index.
@@ -30,7 +30,7 @@ export interface Snapshot {
   readonly base: URL;
 }
 
-/** A source of render records that hosts subscribe to. */
+/** A source of render records that elements subscribe to. */
 export interface Records {
   /** Call `listener` now and with each new snapshot. Returns the unsubscribe. */
   subscribe(listener: (snapshot: Snapshot) => void): () => void;

@@ -97,7 +97,7 @@ def test_a_page_reads_a_declared_value_by_its_name(notebook_path: Path) -> None:
     assert values.resolve("orders") is None
 
 
-def test_a_host_that_shares_no_type_with_a_declared_value_fails_validation(
+def test_an_element_that_shares_no_type_with_a_declared_value_fails_validation(
     notebook_path: Path,
 ) -> None:
     studio = declare(
@@ -111,7 +111,7 @@ def test_a_host_that_shares_no_type_with_a_declared_value_fails_validation(
     (problem,) = [item for item in inspection.diagnostics if item.severity == "error"]
     assert problem.code == "value-not-acceptable"
     assert problem.message == (
-        "A mo-value host reads order-counts in "
+        "A mo-value element reads order-counts in "
         "application/vnd.apache.arrow.stream, application/json, and "
         "[values.order-counts] in view.toml accepts only text/csv."
     )
@@ -119,7 +119,7 @@ def test_a_host_that_shares_no_type_with_a_declared_value_fails_validation(
     assert "[values.order-counts].accept" in problem.hint
 
 
-def test_an_output_host_of_a_data_value_fails_validation_naming_both_remedies(
+def test_an_output_element_of_a_data_value_fails_validation_naming_both_remedies(
     notebook_path: Path,
 ) -> None:
     studio = declare(
@@ -133,17 +133,17 @@ def test_an_output_host_of_a_data_value_fails_validation_naming_both_remedies(
     (problem,) = [item for item in inspection.diagnostics if item.severity == "error"]
     assert problem.code == "value-not-acceptable"
     assert problem.message == (
-        "A <marimo-output> host reads north-orders in */*, and "
+        "A <marimo-output> element reads north-orders in */*, and "
         "[values.north-orders] in view.toml accepts only application/json."
     )
     assert problem.hint == (
         'Add "*/*" to [values.north-orders].accept in view.toml, or add an image '
-        "type such as image/png to it and list that type in the host's accept "
+        "type such as image/png to it and list that type in the element's accept "
         "attribute."
     )
 
 
-def test_an_output_host_of_an_image_value_names_the_image_types_it_lists(
+def test_an_output_element_of_an_image_value_names_the_image_types_it_lists(
     notebook_path: Path,
 ) -> None:
     studio = declare(
@@ -157,12 +157,12 @@ def test_an_output_host_of_an_image_value_names_the_image_types_it_lists(
 
     (problem,) = [item for item in inspection.diagnostics if item.severity == "error"]
     assert problem.hint == (
-        'Add "*/*" to [values.chart].accept in view.toml, or give the host an '
+        'Add "*/*" to [values.chart].accept in view.toml, or give the element an '
         "accept attribute that lists one of image/svg+xml."
     )
 
 
-def test_an_output_host_of_a_value_that_accepts_its_display_form_builds(
+def test_an_output_element_of_a_value_that_accepts_its_display_form_builds(
     notebook_path: Path,
 ) -> None:
     studio = declare(
@@ -179,7 +179,7 @@ def test_an_output_host_of_a_value_that_accepts_its_display_form_builds(
     assert shown is not None and shown.read.accept == ("*/*",)
 
 
-def test_a_host_reads_a_declared_value_in_the_types_both_list_in_its_order(
+def test_an_element_reads_a_declared_value_in_the_types_both_list_in_its_order(
     notebook_path: Path,
 ) -> None:
     studio = declare(

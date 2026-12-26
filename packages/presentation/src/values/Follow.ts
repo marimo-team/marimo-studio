@@ -1,8 +1,8 @@
 /**
  * Follow one value for page code, as `notebook.follow` does.
  *
- * A follower runs the lifecycle a `mo-value` host runs and reads through the
- * same shared reads, so it reports the states such a host shows in
+ * A follower runs the lifecycle a `mo-value` element runs and reads through the
+ * same shared reads, so it reports the states such an element shows in
  * `data-state`. It holds the page's connection until it is stopped.
  *
  * @module
@@ -22,7 +22,7 @@ import * as Lifecycle from "./Lifecycle.ts";
 import * as Reads from "./Reads.ts";
 import { rootOf } from "./Target.ts";
 
-/** What a read in `codec` asks for: without one, what a `mo-value` host reads. */
+/** What a read in `codec` asks for: without one, what a `mo-value` element reads. */
 const request = (codec: ValueOptions["codec"]): Pick<Reads.Read, "accept" | "limit"> => {
   if (codec === undefined) {
     return { accept: DATA_ACCEPT, limit: ARROW_LIMIT };

@@ -1,5 +1,5 @@
 /**
- * Run a value or output host's lifecycle: follow its target in the
+ * Run a value or output element's lifecycle: follow its target in the
  * notebook's state, hold the read `Lifecycle.transition` asks for until the
  * next one replaces it, and hand every other effect to the host.
  *
@@ -16,10 +16,10 @@ import type { Key, Target } from "./Target.ts";
 import * as Lifecycle from "./Lifecycle.ts";
 import { observe, sameKey } from "./Target.ts";
 
-/** The effects a host performs itself: everything but reads. */
+/** The effects an element performs itself: everything but reads. */
 export type Visible<P> = Exclude<Lifecycle.Effect<P>, { readonly _tag: "Read" | "Cancel" }>;
 
-/** What a host gives its driver. */
+/** What an element gives its driver. */
 export interface Host<P> {
   /** Fold `message` into the host's state, and return the step's effects. */
   readonly fold: (message: Lifecycle.Message<P>) => ReadonlyArray<Lifecycle.Effect<P>>;
@@ -37,7 +37,7 @@ export const visible = <P>(effects: ReadonlyArray<Lifecycle.Effect<P>>): Array<V
 
 /**
  * Fold every message `inbox` delivers through `host`, until interrupted.
- * The host holds one read at a time: a `Read` replaces the one it holds and
+ * The element holds one read at a time: a `Read` replaces the one it holds and
  * a `Cancel` lets it go. A read's answer comes back through `inbox`.
  */
 export const drive = Effect.fnUntraced(function* <P>(
@@ -69,9 +69,9 @@ export const drive = Effect.fnUntraced(function* <P>(
 }, Effect.scoped);
 
 /**
- * Follow the target of a host whose value reads the variable `root`, and
- * drive the host's lifecycle with each observation, until interrupted.
- * `subscribe` adds a source of observations, such as output host ownership,
+ * Follow the target of an element whose value reads the variable `root`, and
+ * drive the element's lifecycle with each observation, until interrupted.
+ * `subscribe` adds a source of observations, such as output element ownership,
  * and `override` replaces the target it observes.
  */
 export const follow = Effect.fnUntraced(function* <P>(
@@ -82,7 +82,7 @@ export const follow = Effect.fnUntraced(function* <P>(
   },
 ) {
   // The runtime can be built already and run this synchronously. Yield so
-  // that no event fires before the code that inserted the host returns.
+  // that no event fires before the code that inserted the element returns.
   yield* Effect.yieldNow;
   const notebook = yield* Notebook.Service;
   const registry = yield* AtomRegistry.AtomRegistry;

@@ -139,7 +139,7 @@ _Read = TypeVar("_Read", RenderValue, RenderOutput, RenderCell)
 _MAX_SITE_BYTES = 1024 * 1024
 _MAX_DIAGNOSTICS = 512
 _MAX_DIAGNOSTIC_BYTES = 1024 * 1024
-_OUTPUT_HOST = "A <marimo-output> host"
+_OUTPUT_HOST = "A <marimo-output> element"
 _UNAVAILABLE_REASON = "The provider reported that it is unavailable."
 _UNAVAILABLE_ACTION = "Repair the provider installation or choose another provider."
 
@@ -255,7 +255,7 @@ def _value_diagnostics(
     source: str | None,
 ) -> tuple[ProjectDiagnostic, ...]:
     """Problems with the values `view.toml` declares for `source`, and with
-    its `sites`' hosts and render reads that name a value it does not declare."""
+    its `sites`' elements and render reads that name a value it does not declare."""
     prefix = "" if source is None else f"sources.{source}."
     try:
         declared = load_declarations(root, declaration).declared
@@ -284,7 +284,7 @@ def _value_diagnostics(
         reader = (
             f"The render of {site.render.as_posix()}"
             if site.render is not None
-            else "A mo-value host"
+            else "A mo-value element"
             if site.kind == "value"
             else _OUTPUT_HOST
         )
@@ -295,22 +295,22 @@ def _value_diagnostics(
             hint = (
                 f"Add one of {wanted} to {field}.accept in view.toml, "
                 "or remove its accept so the value reads in the types each "
-                "host asks for."
+                "element asks for."
             )
         elif accept == DISPLAY_ACCEPT:
             images = [item for item in value.read.accept if item in PAGE_MEDIA_TYPES]
             image = (
-                "give the host an accept attribute that lists one of "
+                "give the element an accept attribute that lists one of "
                 + ", ".join(images)
                 if images
                 else "add an image type such as image/png to it and list that type "
-                "in the host's accept attribute"
+                "in the element's accept attribute"
             )
             hint = f'Add "*/*" to {field}.accept in view.toml, or {image}.'
         else:
             hint = (
                 f"Add one of {wanted} to {field}.accept in view.toml, "
-                f"or list one of {listed} in the host's accept attribute."
+                f"or list one of {listed} in the element's accept attribute."
             )
         diagnostics[f"{target}@{wanted}"] = ProjectDiagnostic(
             VALUE_NOT_ACCEPTABLE,
@@ -599,7 +599,7 @@ class ProviderConformance:
                         else "projection-target-invalid",
                         "error",
                         str(error),
-                        "Set it on a host whose selector page "
+                        "Set it on an element whose selector page "
                         "JavaScript changes at runtime."
                         if dynamic
                         else 'Name a cell, such as "summary".'
