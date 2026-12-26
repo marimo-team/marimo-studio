@@ -67,9 +67,6 @@ from marimo_studio.view_providers._artifact_sites import ArtifactSite, page_site
 VALUES = "org.marimo.studio.values"
 """The recording extension that names the values a view declares."""
 
-FRESH = "Export without --attach to run the notebook fresh on a private copy."
-"""What to do when a running notebook cannot be recorded as it is."""
-
 _RUNNING = frozenset(
     {
         "conflict",

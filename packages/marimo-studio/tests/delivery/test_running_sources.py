@@ -102,6 +102,40 @@ async def test_a_readers_private_copy_of_a_running_notebook_is_refused(
             pytest.fail("Readers got a copy of a running notebook")
 
     assert 'delivery = "recorded" in [sources.lab]' in str(error.value)
+    assert "Leave out its --attach lab=, or set" in str(error.value)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("source", "place"),
+    [("lab", "[sources.lab] of studio.toml"), (None, "studio.toml")],
+)
+async def test_a_notebook_the_configuration_attaches_names_that_setting(
+    tmp_path: Path, source: str | None, place: str
+) -> None:
+    """Nobody passed --attach here, so no message tells them to leave it out."""
+    course = paper_workspace(tmp_path / "course", SMALL, MAIN)
+    config = course / "studio.toml"
+    text = config.read_text(encoding="utf-8")
+    hub = '\n[hosts.hub]\nurl = "https://hub.example/api"\ntoken_env = "HUB_TOKEN"\n'
+    attach = 'attach = "hub/nb-1"\n'
+    if source is None:
+        text = attach + text
+        for view in ("paper", "plain"):
+            manifest = course / "views" / view / "view.toml"
+            manifest.write_text(
+                manifest.read_text(encoding="utf-8").replace("[sources.lab]", "")
+            )
+    else:
+        text = text.replace('notebook = "lab.py"\n', attach)
+    config.write_text(text + hub, encoding="utf-8")
+
+    with pytest.raises(ConfigurationError, match="which needs its file") as error:
+        async with readers(course, Launch(MARIMO)):
+            pytest.fail("Readers got a copy of a running notebook")
+
+    assert f"Replace attach with notebook in {place}, or set" in str(error.value)
+    assert "--attach" not in str(error.value)
 
 
 @pytest.mark.anyio

@@ -55,7 +55,6 @@ from marimo_studio._delivery.published import (
     source_root,
 )
 from marimo_studio._delivery.recording import (
-    FRESH,
     RECORD_TIMEOUT,
     Source,
     record_source,
@@ -585,10 +584,31 @@ class _Attached:
 
 
 def _unnamed_notebook(source: str | None) -> ConfigurationError:
+    named = "" if source is None else f"{source}="
     return ConfigurationError(
-        f"{source} names no notebook file. Pass --attach "
-        f"{source}=NOTEBOOK_ID with one `marimo pair list` prints."
+        f"{source or 'The workspace'} names no notebook file. Pass --attach "
+        f"{named}NOTEBOOK_ID with one `marimo pair list` prints."
     )
+
+
+def _from_file(
+    studio: StudioDefinition, name: str | None, attach: Collection[str | None]
+) -> str:
+    """How to have Studio take source `name` from its file instead of a running
+    notebook, which `attach` names on the command line or the configuration
+    does."""
+    file = studio.config_path.name
+    table = [
+        *([] if studio.config_source == "studio" else ["tool.marimo-studio"]),
+        *([] if name is None else [f"sources.{name}"]),
+    ]
+    place = f"[{'.'.join(table)}] of {file}" if table else file
+    named = "--attach" if name is None else f"its --attach {name}="
+    if studio.sources[name].notebook is not None:
+        return f"Leave out {named}"
+    if name in attach:
+        return f"Set notebook in {place} and leave out {named}"
+    return f"Replace attach with notebook in {place}"
 
 
 def require_sources(
@@ -761,7 +781,7 @@ async def _serve_workspace(
             chosen = select(await locator.listing([reference]), reference)
         except (ValueError, SelectionError) as error:
             raise Conflict(
-                "This notebook stopped running. Refresh the list."
+                refused or "This notebook stopped running. Refresh the list."
             ) from error
         assert chosen is not None
         with anyio.CancelScope(shield=True):
@@ -1103,7 +1123,7 @@ async def compose_readers(
             table = "" if name is None else f" in [sources.{name}]"
             raise ConfigurationError(
                 f"Each reader gets a private copy of {_named(name)}, which needs its "
-                "file. Leave out its --attach, or set "
+                f"file. {_from_file(studio, name, attach or {})}, or set "
                 f'delivery = "recorded"{table} so readers share the results the '
                 "running notebook has."
             )
@@ -1112,7 +1132,8 @@ async def compose_readers(
         for name, reference in references.items()
         if studio.sources[name].delivery == "recorded"
     }
-    plans = await _recording_plans(studio, studio.views, recorded)
+    fresh = partial(_from_file, studio, attach=attach or {})
+    plans = await _recording_plans(studio, studio.views, recorded, fresh)
     for path in copied.values():
         await check_launch(path, launch, private)
     async with AsyncExitStack() as stack:
@@ -1146,6 +1167,7 @@ async def compose_readers(
                 ),
                 await stack.enter_async_context(_temporary("marimo-studio-captures-")),
                 partial(_recording_source, references, running, hidden, private),
+                fresh,
                 report or _to_stderr,
             )
         live = [set(view.sources) - recorded.keys() for view in studio.views.values()]
@@ -1327,6 +1349,7 @@ async def _recording_plans(
     studio: StudioWorkspace,
     views: Collection[str],
     references: Mapping[str | None, Path | NotebookRef],
+    fresh: Fresh,
 ) -> Plans:
     """The recording plan each of `views` has for each of its sources
     `references` holds. Raises `ExportError` for one that sets the controls of a running
@@ -1347,8 +1370,8 @@ async def _recording_plans(
                 raise ExportError(
                     f"{plan_path(name)} of {view.name} records states that set "
                     "controls, which would move the controls of the running notebook",
-                    hint="Remove its states, or export without --attach to run the "
-                    "notebook fresh on a private copy.",
+                    hint=f"Remove its states. {fresh(name)} to run the notebook "
+                    "fresh on a private copy.",
                 )
     return plans
 
@@ -1399,6 +1422,9 @@ async def _recording_source(
     return attachment
 
 
+Fresh: TypeAlias = Callable[[str | None], str]
+"""How to have a source run from its file, by the source."""
+
 Recorder: TypeAlias = Callable[[AsyncExitStack, str | None], Awaitable[Attachment]]
 """Attach a stack to a source's notebook, ready to record."""
 
@@ -1408,6 +1434,7 @@ def _recordings(
     studio: StudioWorkspace,
     leases: Mapping[str, ArtifactLease],
     open_source: Recorder,
+    fresh: Fresh,
 ) -> OpenSource:
     """Open each notebook once, then record it for each view under the grant
     the view has for it."""
@@ -1419,19 +1446,14 @@ def _recordings(
         if name not in opened:
             opened[name] = await open_source(stack, name)
         attachment = opened[name]
-        fresh = ""
+        hint = ""
         if not attachment.started:
-            fresh = (
-                FRESH
-                if studio.sources[name].notebook is not None
-                else f"Set notebook in [sources.{name}] and leave out its --attach to "
-                "run it fresh on a private copy."
-            )
+            hint = f"{fresh(name)} to run it fresh on a private copy."
             await _check_running(
                 attachment,
                 view,
                 renders=any(name in read for read in artifact.renders.values()),
-                hint=fresh,
+                hint=hint,
             )
         assert attachment.notebook is not None and attachment.client is not None
         surface = attachment.surface(f"view:{view}", recorded_grant(artifact, name))
@@ -1443,7 +1465,7 @@ def _recordings(
             partial(surface.rule, attachment.host),
             surface.caller(attachment.host, attachment.notebook).shown,
             attachment.rendering,
-            fresh=fresh,
+            fresh=hint,
         )
 
     return source
@@ -1492,7 +1514,8 @@ async def export_views(
     folder = await anyio.to_thread.run_sync(
         partial(destination, output, studio, force=force)
     )
-    plans = await _recording_plans(studio, views, references)
+    fresh = partial(_from_file, studio, attach=attach or {})
+    plans = await _recording_plans(studio, views, references, fresh)
     async with AsyncExitStack() as stack:
         running = await _attach_running(stack, studio, references, launch)
         leases = await _production_views(stack, studio, views, report)
@@ -1514,6 +1537,7 @@ async def export_views(
                 studio,
                 leases,
                 partial(_recording_source, references, running, launch, PrivateCopy()),
+                fresh,
             ),
             record_timeout=record_timeout,
             progress=report,
@@ -1527,6 +1551,7 @@ async def _record_shared(
     directory: Path,
     captures: Path,
     open_source: Recorder,
+    fresh: Fresh,
     report: Callable[[str], None],
 ) -> SharedRecordings:
     """Record the sources `plans` holds for each view that reads them, and
@@ -1539,7 +1564,7 @@ async def _record_shared(
             view, lease.artifact, planned_states(lease.artifact, plans[view].get)
         )
     async with AsyncExitStack() as recording:
-        source_for = _recordings(recording, studio, leases, open_source)
+        source_for = _recordings(recording, studio, leases, open_source, fresh)
         for view, lease in leases.items():
             root = directory / view
             for name, plan in plans[view].items():

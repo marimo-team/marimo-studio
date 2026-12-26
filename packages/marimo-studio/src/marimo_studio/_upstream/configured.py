@@ -32,6 +32,19 @@ def connect(
 
 
 def _token(name: str, address: HostAddress, environment: Mapping[str, str]) -> str:
+    """The bearer token of host `name`, as HTTP can carry it."""
+    token = _written_token(name, address, environment)
+    if not token.isascii() or not token.isprintable():
+        raise ValueError(
+            f"The token of host {name!r} in {address.token_env or address.token_file} "
+            "must be one line of ASCII characters."
+        )
+    return token
+
+
+def _written_token(
+    name: str, address: HostAddress, environment: Mapping[str, str]
+) -> str:
     if address.token_file is None:
         token = environment.get(address.token_env or "", "").strip()
         if not token:

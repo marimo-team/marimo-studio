@@ -1030,8 +1030,10 @@ async def test_a_named_host_answers_beside_the_ones_of_this_machine(
             {"T": "secret"},
             "must use https",
         ),
+        (HUB, {"HUB_TOKEN": "secrét"}, "host 'hub' in HUB_TOKEN must be one line"),
+        (HUB, {"HUB_TOKEN": "secret\nother"}, "in HUB_TOKEN must be one line"),
     ],
-    ids=["variable", "file", "address", "cleartext"],
+    ids=["variable", "file", "address", "cleartext", "accent", "lines"],
 )
 async def test_a_named_host_studio_cannot_ask_says_why(
     records: Path, address: HostAddress, environment: dict[str, str], message: str
@@ -1051,6 +1053,9 @@ def test_a_token_file_is_read_as_studio_connects(tmp_path: Path) -> None:
     host = connect("hub", HostAddress(HUB.url, token_file=token), {})
 
     assert host.client.api_url == HUB.url
+    token.write_text("first\nsecond\n")
+    with pytest.raises(ValueError, match=f"in {token} must be one line of ASCII"):
+        connect("hub", HostAddress(HUB.url, token_file=token), {})
 
 
 def test_a_host_on_another_machine_is_reached_over_https() -> None:
