@@ -54,9 +54,6 @@ Start with HTML, React, Svelte, Reveal.js, Observable Notebook Kit,
 [view provider](https://marimo-team.github.io/marimo-studio/guide/view-providers)
 in Python.
 
-A page can also show results from
-[another notebook](https://marimo-team.github.io/marimo-studio/guide/several-notebooks).
-
 > [!NOTE]
 > Studio is experimental. In saved projects, specify the versions of
 > `marimo-studio` and third-party view providers you’ve tested.
@@ -71,7 +68,6 @@ these cells compute a solution and draw a plot.
 def solution(q, solve):
     solution = solve(q)
     return (solution,)
-
 
 @app.cell
 def level_curves(bowl, draw_problem, region, solution):

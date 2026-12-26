@@ -16,7 +16,7 @@ agents.
   hold it.
 - The dial, the value curve, and the wall strips all set one browser-side
   direction. They read the notebook's precomputed `sweep`, so dragging needs no
-  Python. Only the native `curvature` control selects a prepared notebook state.
+  Python. Only the native `curvature` control selects a recorded state.
 - The lab follows the notebook's `pull_direction` when it changes, and keeps the
   reader's dial otherwise.
 - D3 supplies scales and line shapes only. The drawing stays in Svelte markup.

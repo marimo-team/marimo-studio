@@ -25,7 +25,7 @@ with `--with`.
 underlying error printed after the message. Run with `--json` to inspect the
 host error code and HTTP status.
 
-**`Studio could not run the notebook's cells: ...`, and hosts stay `missing`.**
+**`Studio could not run the notebook's cells: ...`, and elements stay `missing`.**
 Studio started marimo, but the initial cell run failed. If an import failed, add
 the package with `--with` before `marimo-studio` in the command, or pass
 `--sandbox` when the notebook's script header lists its packages.
@@ -57,7 +57,7 @@ names the cause
 without a runtime. Start it in marimo, or run its cells from a page that has
 the `run` capability.
 
-**A `mo-value` shows nothing.** Open the view in Studio's Preview. The host
+**A `mo-value` shows nothing.** Open the view in Studio's Preview. The element
 names the value and the reason, such as `No notebook value for
 “total_next_halff”` for a misspelled variable or `Variable or pointer is
 missing` for a `[values.NAME]` entry whose `pointer` matches nothing, and
@@ -65,17 +65,16 @@ Preview lists every such problem over the page. Fix the name in the page or
 in `view.toml` and save. `marimoStudio.diagnostics()` lists the same problems
 in the browser's console.
 
-**A host stays `missing`.** For `<marimo-cell>`, check that the cell has run,
+**An element stays `missing`.** For `<marimo-cell>`, check that the cell has run,
 and check its name in **Results** or with
 `uvx marimo-studio results analysis.py`. For `<marimo-output value>` or `mo-value`, check that the variable exists in
 the kernel and the selector points to a field it contains.
 [Check the page](view-pages.md#check-the-page) against a live run.
 
 **`projection-target-not-allowed`.** Page code called `notebook.value()` for a
-name or selector that neither `view.toml` nor any host declares. Declare it in
-`view.toml`, add a hidden `mo-value` host, or add `data-marimo-allow="*"` on a
-host when selectors are chosen dynamically, as shown in
-[Read and transform values](values.md). On a `<marimo-cell>` whose `name` a
+name that neither `view.toml` nor an element on the page has. Add a hidden
+element with that `mo-value`, or see
+[Let a script choose the variable](values.md#dynamic-selectors-with-data-marimo-allow). On a `<marimo-cell>` whose `name` a
 script sets, the page does not receive that cell's results. List the cell in
 `cells` in `view.toml`.
 
@@ -99,15 +98,12 @@ If Studio attached to an existing editor or you started marimo with
 ## A build fails
 
 Preview keeps the last published revision and overlays the build diagnostic
-with its file and line. The page keeps only the capabilities that the
-`view.toml` on disk also names, and none while Studio cannot read that file,
-as [Grants and capabilities](../concepts/grants-and-capabilities.md#how-grants-change-across-modes)
-describes. Inspect builds from the CLI:
+with its file and line. While the build fails, the page has only the
+[capabilities](../concepts/grants-and-capabilities.md#how-grants-change-across-modes)
+that `view.toml` still names. To see the error in a terminal:
 
 ```sh
 uvx marimo-studio view build analysis.py dashboard
-
-uvx marimo-studio view inspect analysis.py dashboard
 ```
 
 **`View provider '...' is unavailable`.** A required extra or external binary
@@ -123,18 +119,18 @@ as in `<marimo-cell name="chart"</marimo-cell>`, so the browser reads the next
 tag as part of it. Add `>` at the end of the start tag on the line the
 diagnostic names.
 
-**`A host cannot contain another host`** (`projection-host-nested`). A host
-such as `<marimo-cell>` lacks its end tag, so the hosts after it sit inside
-it. Close each host with its end tag, such as `</marimo-cell>`, before the next
+**`An element cannot contain another element`** (`projection-host-nested`). An element
+such as `<marimo-cell>` lacks its end tag, so the elements after it sit inside
+it. Close each element with its end tag, such as `</marimo-cell>`, before the next
 one starts.
 
 **`JavaScript syntax error`** (`script-syntax-invalid`). A page script has a
 typo at the line and column the diagnostic names. Click the location to open
 it in Code.
 
-**`value-not-acceptable`.** None of the requested media types match the `accept` list in `view.toml`. `<marimo-output>`
-without `accept` requests `"*/*"`, and entries match by exact equality
-([Read and transform values](values.md#media-types-and-dataframes)).
+**`value-not-acceptable`.** The element asks for none of the types that `accept`
+in `view.toml` lists. Add the type the message names. `<marimo-output>` without
+`accept` asks for `"*/*"` ([`[values.NAME]`](../reference/configuration.md#values-name)).
 
 **`publication-held`.** An active `view hold` freezes the published revision.
 Release it with `marimo-studio view release` using its token or wait for it to
@@ -161,18 +157,16 @@ when the view reads values.
 **`record-timeout`.** Recording a single state exceeded `--record-timeout`
 (30 seconds by default). Raise `--record-timeout` for slow cells.
 
-**`export-error` on a `data-marimo-allow="*"` host.** Exports record only
-statically declared reads. Replace the wildcard host with explicit hosts or
-`[values.NAME]` entries in `view.toml`.
+**`export-error` on a `data-marimo-allow="*"` element.** A recording needs
+to know what to save. Name each value in an element of its own or in `view.toml`.
 
 **This page needs a web server.** Exported folders cannot load over `file://`.
 Serve the output directory over HTTP on `localhost` (for example
 `python -m http.server --directory dist/dashboard`) or over HTTPS.
 
-**Exported page shows `not-found` for its notebook.** Web Crypto requires HTTPS
-or `localhost`, and every file is verified against its SHA-256 hash. Editing
-files inside the export directory invalidates the recording. Re-export into an
-empty directory.
+**Exported page shows `not-found` for its notebook.** The page checks every file it
+reads. Serve it over HTTPS or on `localhost`, and export again when a file in the
+folder has been edited.
 
 **An exported control is disabled or the view stops updating.** Controls
 omitted from `states.yaml` stay disabled. If you move a slider to an unrecorded step,
@@ -181,8 +175,8 @@ the page keeps showing the last recorded data. Look for
 and export again.
 
 **`render-results-unavailable`.** Typst and LaTeX renders require server-side
-results and cannot run under `host = "browser"`. Use `host = "server"` for
-views with renders.
+results and cannot run under `host = "browser"`. Use `host = "server"` for these
+views.
 
 ## Readers cannot reach a served view
 

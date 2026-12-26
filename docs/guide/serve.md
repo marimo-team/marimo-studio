@@ -1,6 +1,6 @@
 ---
 title: Serve views to readers
-description: Serve live views with marimo-studio serve, giving each reader a dedicated marimo host behind a password and an optional reverse proxy.
+description: Serve live views to readers, each with a private copy of the notebook, behind a password.
 ---
 
 # Serve views to readers
@@ -38,43 +38,32 @@ Restarting `serve` signs readers out.
 
 ## How Studio isolates readers {#each-reader-s-notebook}
 
-When a reader opens a view, Studio starts marimo with `--marimo` on a private copy of the notebook's directory and
-runs every cell once. Tabs in the same browser session share the kernel and its variables.
+When a reader opens a view, Studio copies the notebook's folder, starts marimo
+there, and runs every cell once. Tabs in the same browser share that kernel.
 
-- **Isolated working copy.** The copy includes the notebook and project files
-  such as `data/`. Files written inside the copy stay private to that reader
-  and are deleted when their process stops. For a large folder, see
-  [Copy size](../reference/cli.md#copy-size).
-- **Excluded and linked directories.** Each copy gets its own marimo session
-  state and cell cache. Studio skips Studio build artifacts, version-control
-  folders, `node_modules/`, `__pycache__/`, and directories marked by
-  `CACHEDIR.TAG`. It symlinks Python environments (`pyvenv.cfg`) and Conda or
-  Pixi environments (`conda-meta/`) so commands like `--marimo "uv run marimo"`
-  reuse the author's environment.
-- **Paths outside the directory.** Relative paths through `..` stay in the
-  reader's temporary directory. Absolute paths and symlinks pointing outside
-  the directory reach the shared host files.
-- **Capabilities.** Views keep the `values`, `controls`, and `run`
-  [capabilities](../concepts/grants-and-capabilities.md) their `view.toml`
-  grants. `serve` withholds `edit` and `execute` from every reader.
-- **Capacity and sessions.** A reader's process stops after
-  `--session-ttl` seconds (120 by default) with no page open. `--max-readers`
-  (4 by default) caps concurrent readers. A new reader reclaims the
-  longest-idle slot, or receives **Every reader place is taken** (`503` with
-  `Retry-After: 60`) if every slot has an open page. Size `--max-readers` to
-  the memory required by each reader. If your views
-  [use other notebooks](several-notebooks.md#share-the-views), a reader can have
-  one process for each.
+- **Files.** What the notebook writes in its folder stays in the reader's copy,
+  which is deleted when that marimo stops. The copy leaves out `.git/`,
+  `node_modules/`, caches, and build files, and links to a virtual environment in
+  the folder. For a large folder, see [Copy size](../reference/cli.md#copy-size).
+- **Paths outside the folder.** Absolute paths and links that point outside reach
+  the original files. Make those read-only.
+- **Capabilities.** Pages keep the `values`, `controls`, and `run`
+  [capabilities](../concepts/grants-and-capabilities.md) that `view.toml` grants.
+  `serve` withholds `edit` and `execute`.
+- **How many readers.** A reader's marimo stops after `--session-ttl` seconds
+  (120) with no page open. `--max-readers` (4) limits how many run at once. The
+  next reader takes the place that has been idle longest, or sees **Every reader
+  place is taken**. Choose a number your server has memory for. A view that
+  [uses other notebooks](several-notebooks.md#share-the-views) can need one
+  process for each.
 
-`serve` refuses notebooks configured with `host = "browser"`. Export those
-views and host the static files instead
-([The notebook in the browser](export.md#the-notebook-in-the-browser)).
+`serve` refuses a notebook with `host = "browser"`.
+[Export it](export.md#the-notebook-in-the-browser) instead.
 
 ## Behind a reverse proxy
 
-Keep `--host 127.0.0.1` and terminate HTTPS at a reverse proxy. Pass `--proxy`
-with the public scheme, host, and port so Studio accepts requests and sets
-`Secure` cookies:
+Let a reverse proxy on the same machine handle HTTPS, and give Studio the address
+that readers open:
 
 ```sh
 # uvx                    Run Studio with marimo
@@ -88,17 +77,14 @@ uvx --with "marimo>=0.26.0" marimo-studio serve analysis.py \
   --token-password-file ../readers.txt
 ```
 
-Point the reverse proxy at `127.0.0.1:8080`. Studio validates `Host` against
-`--proxy` (or the listening address), requires any `Origin` header to match
-`--proxy`, and ignores `X-Forwarded-*` headers.
-
-Configure the reverse proxy to stream `text/event-stream` responses unbuffered
-so updates reach pages immediately.
+Point the reverse proxy at `127.0.0.1:8080`. Studio refuses a request whose `Host`
+or `Origin` is another address than `--proxy`, and ignores `X-Forwarded-*`
+headers. Let the proxy pass `text/event-stream` responses on without buffering,
+or updates reach pages late.
 
 ### Serve below a path prefix
 
-Studio emits relative URLs, supporting subpaths such as `/occupancy/` in two
-proxy configurations:
+To serve at a path such as `/occupancy/`, choose by what the proxy does with it:
 
 - **Proxy strips the prefix.** Omit `--base-url`. In
   [Caddy](https://caddyserver.com/docs/caddyfile/directives/handle_path),
@@ -146,28 +132,20 @@ curl https://notebooks.example.com/occupancy/health
 
 ## Security
 
-Each reader runs a live Python kernel executing your notebook. Before exposing
-`serve`:
+Each reader runs your notebook on your server. Before you share the address:
 
-- **Terminate HTTPS in front of Studio.** Studio speaks plain HTTP. Binding
-  `--host 0.0.0.0` requires `--proxy`.
-- **Plan for shared password throttling.** After 10 wrong passwords from one
-  peer address within 60 seconds, `serve` answers `429` for up to 60 seconds.
-  Because `serve` ignores forwarded headers, all readers behind one proxy share
-  that rate limit. Add authentication at the reverse proxy when readers need
-  individual accounts.
-- **Keep shared files outside the folder read-only.** Absolute paths, external
-  symlinks, and linked virtual environments point to shared host files.
-- **Know what a reader's page receives.** A reader's notebook stream
-  carries the results of the cells the page shows, and of the cells and values
-  its `view.toml` declares, with cell source only when the view's grant holds `code`.
-  Cell and variable names stay visible. See
+- **Use HTTPS in front of Studio.** Studio speaks plain HTTP.
+- **Run `serve` as a user with few permissions.** Every reader's marimo runs with
+  the permissions of that user.
+- **Trust every script in every view.** All views share the reader's session, so a
+  script in one view can do what any of them may do.
+- **Know what a page receives.** Readers can see the names of all cells and
+  variables, the results the page shows, and cell source when a view grants
+  `code`. See
   [What a page receives](../concepts/grants-and-capabilities.md#what-a-page-receives).
-- **Trust every view on the origin.** All views share the reader's session.
-  A script loaded by any view, including an `https:` script, can call the
-  operations granted to the other views in that session.
-- **Run with least privilege.** Every reader's marimo process inherits the
-  operating-system permissions of the user running `marimo-studio serve`.
+- **Expect one limit for wrong passwords.** After 10 within 60 seconds from one
+  address, `serve` answers `429` for up to 60 seconds. Readers behind one proxy
+  count as one address. For accounts, let the proxy ask who they are.
 
 Press <kbd>Ctrl</kbd>+<kbd>C</kbd> to stop `serve`, shut down all reader
 processes, and remove their temporary copies.

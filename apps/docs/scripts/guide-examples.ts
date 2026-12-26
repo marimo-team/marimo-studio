@@ -33,14 +33,15 @@ const blocks = (markdown: string): Array<Block> =>
 
 /** The `[values.NAME]` tables of `toml`, by name, and the lines before the first table. */
 const tables = (toml: string) => {
-  const [head = "", ...rest] = toml.split(/^(?=\[)/m);
+  const parts = toml.split(/^(?=\[)/m);
   const values = new Map<string, string>();
-  for (const table of rest) {
+  for (const table of parts) {
     const name = /^\[values\.([\w-]+)\]/.exec(table)?.[1];
     if (name !== undefined) {
       values.set(name, table.trimEnd());
     }
   }
+  const [head = ""] = parts;
   return { head: head.startsWith("[") ? "" : head.trimEnd(), values };
 };
 
@@ -104,7 +105,7 @@ if (head === undefined) {
   throw new Error(`${pages[1]} shows no complete view.toml.`);
 }
 const values = new Map(manifests.flatMap((manifest) => [...manifest.values]));
-// A render host needs a render project of its own, which these pages do not build.
+// A rendered file needs a render project of its own, which these pages do not build.
 const examples = all.filter(
   (block) => block.language === "html" && !block.text.includes("render="),
 );

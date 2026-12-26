@@ -109,7 +109,7 @@ src/style.css
 
 `src/App.tsx` contains one `<marimo-cell>` for each eligible cell.
 `useNotebookValue(name)` returns the [state](page-api.md#value-state) of a value
-a `mo-value` host or `view.toml` declares. `src/page-api.d.ts` declares the
+a `mo-value` element or `view.toml` declares. `src/page-api.d.ts` declares the
 parts of the page API the project uses.
 
 ### Reveal.js starter
@@ -155,7 +155,7 @@ vite.config.ts
 
 `src/App.svelte` contains one `<marimo-cell>` for each eligible cell.
 `notebookValue(name)` is a Svelte store of the
-[state](page-api.md#value-state) of a value a `mo-value` host or `view.toml`
+[state](page-api.md#value-state) of a value a `mo-value` element or `view.toml`
 declares. `src/page-api.d.ts` declares the parts of the page API the project
 uses.
 
@@ -205,9 +205,9 @@ All three projection forms work inside HTML cells and the page template:
 </script>
 ```
 
-The `mo-value` host declares the value, and `notebookValue(name)` yields its
+The `mo-value` element declares the value, and `notebookValue(name)` yields its
 current and subsequent values, including Arrow tables, to Observable's reactive
-graph. It stops following the value on invalidation. Keep the host independent
+graph. It stops following the value on invalidation. Keep the element independent
 of the cells that consume its value. An error stops the generator and appears in
 dependent cells. Reload the view after correcting the error.
 
@@ -233,7 +233,7 @@ A selector chosen while the page runs needs `data-marimo-allow="*"`, which
 </script>
 ```
 
-Studio authorizes hosts declared in HTML cells and templates, so keep
+Studio authorizes elements declared in HTML cells and templates, so keep
 projections there and out of JavaScript strings and Markdown. Native
 projections reconnect when Observable replaces an HTML cell.
 
@@ -279,20 +279,20 @@ Rooms in use today: {{< marimo value="summary.rooms" >}}.
 | `{{< marimo value="path" >}}`  | `<span mo-value="path">`, a JSON value           |
 
 Put a `cell` or `output` shortcode alone on its line with a blank line before
-and after it, so the host renders at full width outside a paragraph. Studio
+and after it, so the element renders at full width outside a paragraph. Studio
 reports `projection-host-inline` for one inside running text. A `value`
 shortcode belongs inside a sentence.
 
 An `output` shortcode takes the same
 [`accept`](projections.md#attributes) image list as a `marimo-output`
-host, such as `{{< marimo output="chart" accept="image/svg+xml image/png" >}}`.
+element, such as `{{< marimo output="chart" accept="image/svg+xml image/png" >}}`.
 
 :::
 
-Raw HTML hosts work in the same documents when a host needs its own element or
+Raw HTML works in the same documents when a result needs its own tag or
 attributes, such as `<strong mo-value="summary.rooms"></strong>`. A
 `marimo-cell` or `marimo-output` element on its own line with blank lines
-around it stays an HTML block. Shortcodes and hosts inside front matter, code,
+around it stays an HTML block. Shortcodes and elements inside front matter, code,
 math, and other shortcodes stay unbound.
 
 The default starter creates these provider-owned files:
@@ -311,7 +311,7 @@ index.qmd
 The entry document can be `.qmd`, `.md`, or `.markdown`, and Quarto's
 [`include`](https://quarto.org/docs/authoring/includes.html) shortcode pulls in
 other Markdown files. Studio scans the entry document and every included file
-for hosts and lists them in Code. Like Quarto, it resolves an include path
+for elements and lists them in Code. Like Quarto, it resolves an include path
 from the entry document's directory, and a path that starts with `/` from the
 directory that holds `_quarto.yml`. An include of a missing file reports
 `build-input-missing`, and one that leaves the view project reports

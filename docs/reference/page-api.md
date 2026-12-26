@@ -92,7 +92,7 @@ interface Notebook {
 | `set(controls, options?)`          | `(controls: { [variable: string]: JsonValue }, options?: RequestOptions) => Promise<void>`    | [Sets controls](#set) by the variables that hold them and resolves once the notebook accepted the values. Requires the `controls` capability                             |
 | `value(name, options?)`            | `(name: string, options?: ValueOptions) => Promise<NotebookValue<MarimoValue>>`               | Reads the current value of a [declared value or selector](projections.md#value-names) once bound. Requires `values` and a declared name                                  |
 | `follow(name, listener, options?)` | `(name: string, listener: (state: ValueState) => void, options?: ValueOptions) => () => void` | [Follows a value](#follow) and returns the function that stops it. Returns a no-op after `close()`                                                                       |
-| `close()`                          | `() => void`                                                                                  | Releases this `Notebook` handle, removes its listeners, and stops its followers. Page hosts keep their own connection                                                    |
+| `close()`                          | `() => void`                                                                                  | Releases this `Notebook` handle, removes its listeners, and stops its followers. Page elements keep their own connection                                                 |
 
 **Errors:**
 
@@ -165,7 +165,7 @@ after `follow()` returns and then each time that state changes. `name` is a
 for `value()`.
 
 - **Reads:** Without `options.codec`, a table arrives as Arrow and any other
-  value as JSON, as on a `mo-value` host. A follower and the page's hosts share
+  value as JSON, as on a `mo-value` element. A follower and the page's elements share
   one read of the same value.
 - **Order:** A state never carries a value older than one the listener already
   received.
@@ -204,7 +204,7 @@ interface NotebookSource {
 ```
 
 `source()` returns what the page knows of one notebook at that moment.
-`snapshot().cells` lists the cells of all of them under the names their hosts
+`snapshot().cells` lists the cells of all of them under the names their elements
 use, and `snapshot().connection` is the least live of their connections.
 `connect()` resolves with the page's own notebook, or, where every notebook has
 a name, with the first that answers. The others join later: `source()` reports
@@ -266,7 +266,7 @@ interface Media {
   `"failed"` once the stream stops for good. Both keep the last `cells`.
 - `runtime` is `null` when no kernel is attached to the notebook.
 - `shown` says whether the page shows the cell's results: a `<marimo-cell>`
-  host shows the cell, or `cells` in [`view.toml`](configuration.md#view-toml)
+  element shows the cell, or `cells` in [`view.toml`](configuration.md#view-toml)
   lists it. When it is `false`, `output` is `null` and `error.message` is empty
   whatever the cell produced, while `status` and `freshness` stay current.
 - `status` is `"idle"` before a cell executes. `freshness` is `null` while the
@@ -371,7 +371,7 @@ them, so a listener can destructure every state.
 
 ### Render records {#render-records}
 
-A `<marimo-output render>` host stores its latest files on `host.marimoRender`
+A `<marimo-output render>` element stores its latest files on `element.marimoRender`
 and dispatches them in `marimo-output-ready` and `marimo-output-updated`
 events:
 
@@ -446,11 +446,11 @@ interface SourceLocation {
 | --------------------------------------- | --------------------------------------------------------------------------- |
 | `globalThis.marimoStudio.ready()`       | `Promise<void>` resolving when `<html data-marimo-studio-state>` is `ready` |
 | `globalThis.marimoStudio.diagnostics()` | `readonly Diagnostic[]` with up to 200 current page diagnostics             |
-| `element.marimoValue`                   | Read-only decoded value on a `mo-value` host                                |
-| `host.marimoRender`                     | Current `RenderRecord` on a `<marimo-output render>` host                   |
+| `element.marimoValue`                   | Read-only decoded value on a `mo-value` element                             |
+| `element.marimoRender`                  | Current `RenderRecord` on a `<marimo-output render>` element                |
 
 A `Diagnostic` identifies a problem with the notebook connection, a page
-host, or the page's own scripts. For a host, `target` identifies the cell
+element, or the page's own scripts. For an element, `target` identifies the cell
 name, value selector, or render source when available. `source` names the
 notebook of a page that [uses another one](#several-notebooks).
 
@@ -470,11 +470,11 @@ interface Diagnostic {
 | `scope`                   | Reports                                                                                                                                                                                |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `runtime`                 | A notebook connection that failed, or `state-unrecorded` on an export, which the page's [notice](projections.md#notice) shows                                                          |
-| `cell`, `output`, `value` | A host in `error`, with the host's error code, or a host in `missing` as a `warning` with code `cell-missing`, `output-missing`, or `value-missing`                                    |
+| `cell`, `output`, `value` | An element in `error`, with the element's error code, or an element in `missing` as a `warning` with code `cell-missing`, `output-missing`, or `value-missing`                         |
 | `page`                    | `page-script-error`: an error a page script raised and did not catch, or a promise it left rejected. `location` names the script's URL, line, and column when the browser reports them |
 
 Line numbers in `location` match the view's source file: Studio inserts the
 runtime into a served page without adding lines.
 
-See [Hosts, states, and events](projections.md) for the host elements and DOM
+See [Elements, states, and events](projections.md) for the elements and DOM
 attributes.

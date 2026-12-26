@@ -43,14 +43,12 @@ import marimo
 
 app = marimo.App()
 
-
 @app.cell
 def _():
     import marimo as mo
     import matplotlib.pyplot as plt
     import pandas as pd
     return mo, pd, plt
-
 
 @app.cell
 def _(pd):
@@ -63,7 +61,6 @@ def _(pd):
     )
     return (orders,)
 
-
 @app.cell
 def _(plt):
     def plot_quarters(orders, region):
@@ -74,13 +71,11 @@ def _(plt):
         return figure
     return (plot_quarters,)
 
-
 @app.cell
 def region_control(mo):
     region = mo.ui.dropdown(["North", "South"], value="North", label="Region")
     region
     return (region,)
-
 
 @app.cell
 def quarterly_section(mo, orders, plot_quarters, region):
@@ -88,13 +83,11 @@ def quarterly_section(mo, orders, plot_quarters, region):
     mo.vstack([mo.md("### Orders per quarter"), quarterly_chart])
     return (quarterly_chart,)
 
-
 @app.cell
 def summary(orders, region):
     rows = orders[orders["region"] == region.value]
     summary = {"orders": len(rows), "region": region.value}
     return (summary,)
-
 
 if __name__ == "__main__":
     app.run()
@@ -102,9 +95,9 @@ if __name__ == "__main__":
 
 :::
 
-When the kernel reruns a cell, Studio updates the corresponding [elements](../reference/glossary.md#host)
-in place. Keep them inside the starter’s `<main id="app-shell">` element.
-The HTML provider rejects hosts outside `#app-shell`.
+When the kernel reruns a cell, Studio updates its elements in place. Keep them
+inside the starter’s `<main id="app-shell">`. A page with one outside it does
+not build.
 
 ## Show a cell’s output {#place-a-cell}
 
@@ -130,26 +123,21 @@ the chart, use the Python variable `quarterly_chart` with `<marimo-output>`.
 <marimo-output value="quarterly_chart"></marimo-output>
 ```
 
-Add `accept` to request an image representation instead of marimo's native
-renderer. The host displays the first listed media type the value supports.
-A page reads each value one way, so use this host in place of the one above,
-not beside it:
+Add `accept` to show an image in place of marimo's own rendering. The page shows
+the first listed type the value supports. A page shows each value one way, so
+replace the first element with this one:
 
 ```html
 <marimo-output value="quarterly_chart" accept="image/svg+xml image/png"></marimo-output>
 ```
 
-Supported image types are `image/svg+xml`, `image/png`, `image/jpeg`, and
-`image/gif`. Matplotlib figures and Altair charts served as PNG carry display
-metadata at 2x pixel density for high-DPI displays. SVGs render at their
-intrinsic dimensions, and images with explicit display metadata (such as
-`IPython.display.Image(data, width=300)`) preserve that size and aspect ratio.
+See [Images](../reference/projections.md#images) for the types and sizes.
 
 ## Read a variable in HTML or JavaScript {#place-a-value}
 
 Add `mo-value` to an HTML element to display data from your kernel. Use a
 [selector](../reference/projections.md#selectors) such as `summary.orders`
-or a [value you declared](values.md) in `view.toml`.
+or the name of a [value you transform](values.md).
 
 ```html
 <p>
@@ -158,9 +146,7 @@ or a [value you declared](values.md) in `view.toml`.
 </p>
 ```
 
-Numbers, strings, and booleans render as text, `None` as an empty string, lists
-and dictionaries as JSON, and dataframes as `N rows × M columns`. To consume
-the decoded data in JavaScript, keep the host and
+To use the data in JavaScript, keep the element and
 [follow the value](../reference/page-api.md#follow) by the same name:
 
 ```html
@@ -175,15 +161,6 @@ the decoded data in JavaScript, keep the host and
 </script>
 ```
 
-The host declares the selector, so the view may read it. A `[values.NAME]` entry
-in `view.toml` declares a value without a host.
-
-Dataframes and lists of records normally arrive as [Apache Arrow](https://arrow.apache.org/)
-tables. Studio decodes them into a
-[Flechette](https://github.com/uwdata/flechette) `Table`. Other values arrive
-as JSON. See [Read and transform values](values.md) for selector syntax,
-transforms, conversion rules, and `data-marimo-allow="*"`.
-
 ## Show a rendered file
 
 Use `<marimo-output render="...">` to show a file your view provider generates,
@@ -193,13 +170,9 @@ such as a PDF compiled from `main.typ`.
 <marimo-output render="main.typ"></marimo-output>
 ```
 
-By default, the host renders PDFs page by page and displays images, video,
-audio, or HTML in a sandboxed frame with a toolbar and a **Download** link. A
-PDF also gets an **Open** link, which hands it to the browser's own viewer. On
-a phone the pages fill the width, and on any touch screen both links grow to
-thumb size. Placing child markup inside the host overrides the default viewer
-so page code can render the files from `host.marimoRender`. The built-in
-Typst and LaTeX providers generate a page with this host.
+The page shows a PDF page by page, with **Open** and **Download** links. The
+Typst and LaTeX starters include this element. To draw the file yourself, see
+[Rendered files](../reference/projections.md#rendered-files).
 
 ## Rerun a cell with a button {#read-the-notebook-from-page-code}
 
@@ -225,14 +198,10 @@ reader clicks **Refresh orders**.
 </script>
 ```
 
-`connect()` resolves when the initial notebook state arrives. `run()` resolves
-when marimo accepts the request. The button stays disabled while the cell
-is queued or running. When it finishes, `mo-value` displays the latest count.
-To read a cell's output in a script, show the cell with `<marimo-cell>` or
-list it in [`cells`](../reference/configuration.md#view-toml) in `view.toml`.
-If your view lacks a required capability, the call rejects with
-`StudioError` and the code `forbidden`. See [Page API](../reference/page-api.md)
-for the full list of methods and errors.
+The button stays disabled while the cell is queued or running. To read a cell's
+output in a script, show the cell with `<marimo-cell>` or list it in
+[`cells`](../reference/configuration.md#view-toml) in `view.toml`. See
+[Page API](../reference/page-api.md) for every method and error.
 
 ## Draw your own control {#set-a-control}
 
@@ -264,37 +233,12 @@ count. An exported page shows the state
 [recorded](recorded-states.md) for the value. See
 [`set()`](../reference/page-api.md#set) for the values each control takes.
 
-## Wait until the page is ready
-
-`<html data-marimo-studio-state>` transitions through `connecting`, `loading`,
-`reconnecting`, `ready`, and `error`. Individual hosts carry `data-state`:
-`connecting`, `loading`, `updating` (while a rerun is in flight), `ready`,
-`missing`, or `error`. A host whose cell was edited or whose inputs changed
-since it ran carries `data-freshness="outdated"`. Await full page readiness
-before measuring or screenshotting:
-
-```js
-await globalThis.marimoStudio.ready();
-```
-
-When the notebook's host stops answering, the page keeps its results, says
-so in a notice at the bottom of the viewport, and picks the notebook up
-again when it answers. To place or style that notice, add an element with
-`data-marimo-studio-notice`, as
-[Notice](../reference/projections.md#notice) shows.
-
-See [Hosts, states, and events](../reference/projections.md) for every state,
-attribute, and event.
-
 ## Load external libraries and data
 
-View pages can load scripts, stylesheets, fonts, images, and data from any
-`https:` origin and the view's own origin. Plain `http:` subresources from
-other hosts are blocked. Studio serves pages with a
-[content security policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP)
-that permits `eval` for charting libraries such as Vega. Review
-[Serve views to readers](serve.md#security) before exposing third-party scripts
-on a public deployment.
+A page can load scripts, stylesheets, fonts, images, and data from any `https:`
+address. Plain `http:` addresses are blocked. A script you load can do
+everything the page can, so read [Security](serve.md#security) before you serve
+one to readers.
 
 ## Check the page
 

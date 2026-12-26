@@ -1,6 +1,6 @@
 ---
 title: Use another notebook
-description: Show a result from a second notebook on your page, keep several notebooks in one folder, choose the running notebooks Studio reads, and share the views.
+description: Show a result from a second notebook on your page, or keep several notebooks and their views in one folder.
 ---
 
 # Use another notebook
@@ -13,9 +13,9 @@ You have a view of `analysis.py`, and now you want to show a result that
 <p>Dollars per euro: <span mo-value="rates:usd"></span></p>
 ```
 
-`total` still comes from `analysis.py`, and so does every other name on your
-page. `rates:usd` is the variable `usd` in `rates.py`. Each notebook runs in its
-own kernel, so both can define a variable with the same name.
+`total` still comes from `analysis.py`. `rates:usd` is the variable `usd` in
+`rates.py`. Each notebook runs in its own kernel, so both can define a variable
+with the same name.
 
 ## Add the notebook
 
@@ -32,18 +32,17 @@ own kernel, so both can define a variable with the same name.
 
 4. Click `usd` in **Results** to copy it, and paste it into your page.
 
-Studio saves the name in the script header of `analysis.py`. You can also write
-it yourself:
+Studio saves the name in the
+[script header](../reference/configuration.md#other-notebooks) of `analysis.py`.
 
-```python
-# [tool.marimo-studio.sources.rates]
-# notebook = "rates.py"
-```
-
-The prefix works wherever you name a result: in `<marimo-cell name="rates:chart">`,
-in `notebook.value("rates:usd")`, and in [Quarto, Typst, and LaTeX
-documents](formats.md). A cell output of the second notebook shows in a frame, so
+`rates:usd` is a [reference](../reference/glossary.md#reference). It works
+wherever you name a result: in `<marimo-cell name="rates:chart">`, in
+`notebook.value("rates:usd")`, and in
+[Quarto, Typst, and LaTeX documents](formats.md). A cell output of the second notebook shows in a frame, so
 your page's CSS does not reach inside it.
+
+For a script that reads a cell no element shows, `cells = ["regions"]` in
+`[sources.rates]` allows `notebook.cell("rates:regions")`.
 
 ## Keep notebooks in a folder {#the-coin-lab}
 
@@ -83,8 +82,7 @@ notebook = "theory.py"
 notebook = "lab.py"
 ```
 
-`title` adds a bar that links the pages in the order of `views`. A page that
-reads only one of the notebooks can leave its name out.
+`title` adds a bar that links the pages in the order of `views`.
 
 Give any command the folder where it takes a notebook:
 
@@ -102,11 +100,11 @@ of the others. If two have it open, choose one with `--attach` and the ID that
 uvx marimo-studio open studio-coin-lab --attach lab=NOTEBOOK_ID
 ```
 
-A notebook outside the folder works too. **Add notebook** saves its name without
-a file, so pass `--attach` for it each time you open Studio.
+**Add notebook** saves a notebook outside the folder without its file, so pass
+`--attach` for it each time you open Studio.
 
-Studio runs no cells of a marimo it found until you ask. To keep a page from
-changing a notebook that others work in, grant it `capabilities = []` in
+Studio runs a notebook's cells once, only on a marimo it started. To keep a page
+from changing a notebook that others work in, grant it `capabilities = []` in
 `view.toml`. The page then shows its cell outputs and nothing more.
 
 ## Share the views {#share-the-views}
@@ -119,9 +117,10 @@ uvx --with "marimo>=0.26.0" marimo-studio export studio-coin-lab -o course
 
 To let readers move a control of `lab.py`, list its settings in
 `states.lab.yaml` beside `view.toml`. It has the same format as
-[`states.yaml`](recorded-states.md).
+[`states.yaml`](recorded-states.md). A Typst or LaTeX document that reads two
+notebooks gets a PDF for each combination of their settings.
 
 [`marimo-studio serve studio-coin-lab`](serve.md) gives each reader a private
-kernel for each notebook. When a notebook has nothing to adjust, add
-`delivery = "recorded"` below its name. Studio then runs it once and shows every
-reader the same results.
+kernel for each notebook. When readers need no kernel of their own, add
+`delivery = "recorded"` below its name. Studio then runs it once, in the settings
+its `states.lab.yaml` lists, and shows every reader the same results.

@@ -68,46 +68,46 @@ export const exampleItems = [
 export const startItems = [
   { text: "What is Studio?", link: routes.whatIsStudio },
   { text: "Get started", link: routes.guide.gettingStarted },
-  { text: "How Studio works", link: routes.howStudioWorks },
-];
-
-export const conceptItems = [
-  { text: "The host protocol and Studio", link: routes.concepts.hostProtocol },
-  { text: "Views, projects, and results", link: routes.concepts.viewsAndProjects },
-  { text: "Grants and capabilities", link: routes.concepts.grantsAndCapabilities },
-  { text: "Live, served, and exported", link: routes.concepts.deliveryModes },
+  { text: "Work in Studio", link: routes.guide.workInStudio },
+  { text: "Display outputs and variables", link: routes.guide.viewPages },
+  { text: "Export a view", link: routes.guide.export },
+  { text: "Serve views to readers", link: routes.guide.serve },
 ];
 
 export const authoringItems = [
   { text: "Guide overview", link: routes.guide.index },
-  { text: "Work in the Studio shell", link: routes.guide.workInStudio },
-  { text: "Use Studio behind a proxy", link: routes.guide.hostedEditors },
-  { text: "Use Studio in marimohub", link: routes.guide.marimohub },
   { text: "Choose a format", link: routes.guide.formats },
-  { text: "Display outputs and variables", link: routes.guide.viewPages },
   { text: "Read and transform values", link: routes.guide.values },
   { text: "Style a view", link: routes.guide.styling },
-  { text: "Use another notebook", link: routes.guide.severalNotebooks },
-  { text: "Use a notebook on another server", link: routes.guide.otherHosts },
+  { text: "Record states for an export", link: routes.guide.recordedStates },
   { text: "Work with coding agents", link: routes.guide.codingAgents },
   { text: "Select results with Lens", link: routes.guide.lens },
-  { text: "Add a view provider", link: routes.guide.viewProviders },
-];
-
-export const deliveryItems = [
-  { text: "Export a view", link: routes.guide.export },
-  { text: "Record states for an export", link: routes.guide.recordedStates },
-  { text: "Serve views to readers", link: routes.guide.serve },
   { text: "Troubleshoot Studio", link: routes.guide.troubleshooting },
 ];
 
-export const guideItems = [...authoringItems, ...deliveryItems];
+export const connectionItems = [
+  { text: "Use another notebook", link: routes.guide.severalNotebooks },
+  { text: "Use a notebook on another server", link: routes.guide.otherHosts },
+  { text: "Use Studio behind a proxy", link: routes.guide.hostedEditors },
+  { text: "Use Studio in marimohub", link: routes.guide.marimohub },
+  { text: "Add a view provider", link: routes.guide.viewProviders },
+];
+
+export const conceptItems = [
+  { text: "How Studio works", link: routes.howStudioWorks },
+  { text: "Views, projects, and results", link: routes.concepts.viewsAndProjects },
+  { text: "Grants and capabilities", link: routes.concepts.grantsAndCapabilities },
+  { text: "Live, served, and exported", link: routes.concepts.deliveryModes },
+  { text: "The host protocol and Studio", link: routes.concepts.hostProtocol },
+];
+
+export const guideItems = [...authoringItems, ...connectionItems];
 
 export const referenceItems = [
   { text: "Overview", link: routes.reference.index },
   { text: "CLI", link: routes.reference.cli },
   { text: "Configuration", link: routes.reference.configuration },
-  { text: "Hosts, states, and events", link: routes.reference.projections },
+  { text: "Elements, states, and events", link: routes.reference.projections },
   { text: "Page API", link: routes.reference.pageApi },
   { text: "Python API", link: routes.reference.pythonApi },
   { text: "View provider API", link: routes.reference.providerApi },

@@ -12,11 +12,6 @@ the Studio icon appears on the right edge of the hub's editor. Preview and
 the notebook share the sandbox's kernel, so moving a control in a view reruns
 the notebook's cells.
 
-The hub reaches each editor below `/proxy/<token>/` on its own address, or on
-a separate kernel domain. Studio serves its panel and views on the editor's
-address in both cases, as [Use Studio behind a proxy](hosted-editors.md)
-describes.
-
 ## Add Studio to the notebook
 
 Declare `marimo-studio` in the notebook's
@@ -46,9 +41,6 @@ The editor keeps those settings when it saves the notebook.
 
 To show a notebook of the hub in a view on your own machine, see
 [Use a notebook on another server](other-hosts.md).
-
-Everything in [Work in the Studio shell](work-in-studio.md) works the same
-way: edit a view's source in **Code**, and Preview loads each new build.
 
 ## Exposure modes
 

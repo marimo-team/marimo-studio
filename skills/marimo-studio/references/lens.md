@@ -25,12 +25,12 @@ notebook reach the same Lens. Add no Lens cell and no projection for it.
 
 ## Connect results to their producers
 
-Result hosts name their producers without extra markup: `<marimo-cell>`,
-`<marimo-output>`, and `mo-value` hosts write `data-marimo-lens-cell-id`, value
-hosts add `data-marimo-lens-selector`, and cell hosts add
+Result elements name their producers without extra markup: `<marimo-cell>`,
+`<marimo-output>`, and `mo-value` elements write `data-marimo-lens-cell-id`, value
+elements add `data-marimo-lens-selector`, and cell elements add
 `data-marimo-lens-output-cell-id`. Never write these three attributes by hand.
 
-For a result that page code draws, list its input hosts by ID:
+For a result that page code draws, list its input elements by ID:
 
 ```html
 <div hidden>
@@ -46,8 +46,8 @@ For a result that page code draws, list its input hosts by ID:
 </section>
 ```
 
-Lens selects the parent of a hidden host, so group hosts that only feed page
-code in a hidden container. A hidden host placed directly in `#app-shell`
+Lens selects the parent of a hidden element, so group elements that only feed page
+code in a hidden container. A hidden element placed directly in `#app-shell`
 makes the whole page one target. [Projections](projections.md#connect-custom-results-to-their-producers)
 lists the complete source-linking contract.
 

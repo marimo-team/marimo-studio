@@ -16,7 +16,7 @@ const results = {
   "3.5": [7, 5, 6, 4, 7, 6, 6],
   "4.0": [3, 2, 3, 2, 3, 2, 3],
 } satisfies Record<Magnitude, ReadonlyArray<number>>;
-const prepared: ReadonlySet<Magnitude> = new Set(["2.5", "3.0", "4.0"]);
+const recorded: ReadonlySet<Magnitude> = new Set(["2.5", "3.0", "4.0"]);
 const days = ["M", "T", "W", "T", "F", "S", "S"];
 
 const states = [
@@ -36,7 +36,7 @@ const lastPrepared = ref<Magnitude>("2.5");
 watch(
   requested,
   (value) => {
-    if (prepared.has(value)) {
+    if (recorded.has(value)) {
       lastPrepared.value = value;
     }
   },
@@ -48,7 +48,7 @@ const shown = computed<Magnitude>(() =>
 
 const counts = computed(() => results[shown.value]);
 const total = computed(() => counts.value.reduce((sum, count) => sum + count, 0));
-const skipped = computed(() => host.value === "snapshot" && !prepared.has(requested.value));
+const skipped = computed(() => host.value === "snapshot" && !recorded.has(requested.value));
 const id = useId();
 const figure = ref<HTMLElement>();
 const wide = useWideFigure(figure);
@@ -57,7 +57,7 @@ const tickState = (value: Magnitude): string => {
   if (host.value === "server") {
     return "computed live";
   }
-  return prepared.has(value) ? "recorded" : "not recorded";
+  return recorded.has(value) ? "recorded" : "not recorded";
 };
 
 const hosts: ReadonlyArray<{ key: Host; label: string }> = [
@@ -69,7 +69,7 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
 <template>
   <figure
     ref="figure"
-    class="studio-figure-block studio-prepared"
+    class="studio-figure-block studio-recorded"
     :style="wide"
     :aria-labelledby="`${id}-caption`"
   >
@@ -85,9 +85,9 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
       </button>
     </div>
 
-    <div class="studio-prepared__body">
+    <div class="studio-recorded__body">
       <section
-        class="studio-card studio-prepared__file"
+        class="studio-card studio-recorded__file"
         :data-muted="host === 'server' || undefined"
         aria-label="states.yaml"
       >
@@ -103,8 +103,8 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
 
       <section class="studio-card" aria-label="View page">
         <header class="studio-card__header"><span>HTML page</span><span>index.html</span></header>
-        <div class="studio-prepared__page">
-          <label class="studio-prepared__slider">
+        <div class="studio-recorded__page">
+          <label class="studio-recorded__slider">
             <span> Minimum magnitude <b>{{ requested }}</b> </span>
             <input
               v-model.number="position"
@@ -115,22 +115,22 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
               step="1"
             />
           </label>
-          <ol class="studio-prepared__ticks" aria-label="Slider values">
+          <ol class="studio-recorded__ticks" aria-label="Slider values">
             <li
               v-for="value in steps"
               :key="value"
-              :data-prepared="(host === 'snapshot' && prepared.has(value)) || undefined"
+              :data-recorded="(host === 'snapshot' && recorded.has(value)) || undefined"
               :data-live="host === 'server' || undefined"
               :data-shown="value === shown || undefined"
             >
               <i aria-hidden="true" />{{ value }}
-              <span class="studio-prepared__sr">
+              <span class="studio-recorded__sr">
                 {{ tickState(value) }}
               </span>
             </li>
           </ol>
 
-          <div class="studio-prepared__result">
+          <div class="studio-recorded__result">
             <p>
               Events this week <strong>{{ total }}</strong>
               <span>at magnitude {{ shown }} and above</span>
@@ -154,7 +154,7 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
           </div>
 
           <p
-            class="studio-prepared__status"
+            class="studio-recorded__status"
             :data-warning="skipped || undefined"
             aria-live="polite"
           >
@@ -183,7 +183,7 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
 </template>
 
 <style scoped>
-.studio-prepared__body {
+.studio-recorded__body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
   gap: 1rem;
@@ -191,16 +191,16 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
 }
 
 @container (max-width: 540px) {
-  .studio-prepared__body {
+  .studio-recorded__body {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-.studio-prepared__file[data-muted] {
+.studio-recorded__file[data-muted] {
   background: var(--vp-c-bg-soft);
 }
 
-.studio-prepared__file p {
+.studio-recorded__file p {
   margin: 0;
   padding: 10px 12px 12px;
   border-top: 1px solid var(--studio-chrome-rule);
@@ -209,31 +209,31 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
   line-height: 1.5;
 }
 
-.studio-prepared__page {
+.studio-recorded__page {
   display: grid;
   gap: 12px;
   padding: 14px 16px 16px;
 }
 
-.studio-prepared__slider {
+.studio-recorded__slider {
   display: grid;
   gap: 6px;
   color: var(--vp-c-text-1);
   font-size: 13px;
 }
 
-.studio-prepared__slider b {
+.studio-recorded__slider b {
   font-variant-numeric: tabular-nums;
 }
 
-.studio-prepared__slider input {
+.studio-recorded__slider input {
   width: 100%;
   min-height: 32px;
   accent-color: var(--studio-link);
   cursor: pointer;
 }
 
-.studio-prepared__ticks {
+.studio-recorded__ticks {
   display: flex;
   justify-content: space-between;
   margin: -4px 0 0;
@@ -241,7 +241,7 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
   list-style: none;
 }
 
-.studio-prepared__ticks li {
+.studio-recorded__ticks li {
   display: inline-flex;
   gap: 5px;
   align-items: center;
@@ -251,28 +251,28 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
   font-size: 11px;
 }
 
-.studio-prepared__ticks i {
+.studio-recorded__ticks i {
   width: 8px;
   height: 8px;
   border: 1.25px dashed var(--vp-c-text-3);
   border-radius: 50%;
 }
 
-.studio-prepared__ticks li:is([data-prepared], [data-live]) {
+.studio-recorded__ticks li:is([data-recorded], [data-live]) {
   color: var(--vp-c-text-2);
 }
 
-.studio-prepared__ticks li:is([data-prepared], [data-live]) i {
+.studio-recorded__ticks li:is([data-recorded], [data-live]) i {
   border: 0;
   background: var(--studio-link);
 }
 
-.studio-prepared__ticks li[data-shown] {
+.studio-recorded__ticks li[data-shown] {
   color: var(--vp-c-text-1);
   font-weight: 600;
 }
 
-.studio-prepared__sr {
+.studio-recorded__sr {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -281,11 +281,11 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
   white-space: nowrap;
 }
 
-.studio-prepared__result {
+.studio-recorded__result {
   padding-top: 4px;
 }
 
-.studio-prepared__result p {
+.studio-recorded__result p {
   display: flex;
   flex-wrap: wrap;
   gap: 0 8px;
@@ -295,33 +295,33 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
   font-size: 13px;
 }
 
-.studio-prepared__result strong {
+.studio-recorded__result strong {
   font-size: 20px;
   font-variant-numeric: tabular-nums;
 }
 
-.studio-prepared__result span {
+.studio-recorded__result span {
   color: var(--vp-c-text-2);
   font-size: 12px;
 }
 
-.studio-prepared__result svg {
+.studio-recorded__result svg {
   display: block;
   width: 100%;
   max-width: 280px;
   height: auto;
 }
 
-.studio-prepared__result rect {
+.studio-recorded__result rect {
   fill: var(--studio-chart);
 }
 
-.studio-prepared__result text {
+.studio-recorded__result text {
   fill: var(--vp-c-text-2);
   font-size: 9px;
 }
 
-.studio-prepared__status {
+.studio-recorded__status {
   margin: 0;
   padding: 8px 10px;
   border-left: 2px solid var(--studio-link);
@@ -332,12 +332,12 @@ const hosts: ReadonlyArray<{ key: Host; label: string }> = [
   line-height: 1.5;
 }
 
-.studio-prepared__status[data-warning] {
+.studio-recorded__status[data-warning] {
   border-left-color: var(--vp-c-warning-1);
   background: var(--vp-c-warning-soft);
 }
 
-.studio-prepared__status code {
+.studio-recorded__status code {
   font-size: 11.5px;
   overflow-wrap: anywhere;
 }

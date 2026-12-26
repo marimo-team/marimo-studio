@@ -17,7 +17,7 @@ bibliography, and an appendix.
 
 Every number comes from the notebook's `scaling` value, fitted for the sport
 that the `sport_control` cell selects. Every sentence must stay true for each
-of the 29 prepared sports, including boxing, whose roster records no heights
+of the 29 recorded sports, including boxing, whose roster records no heights
 or weights, so its fits are empty. `scaling_relation` writes the fitted lines
 with marimo's LaTeX renderer, next to Quarto's math.
 

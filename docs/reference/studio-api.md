@@ -11,12 +11,12 @@ checks your view’s [grant](../concepts/grants-and-capabilities.md) before
 it forwards a request. The Studio shell uses the workspace API to edit
 view projects. Recorded exports replay saved responses.
 
-| Surface                                   | Route                                                                               | Clients                                      | Specification                                                                                                                                                                             |
-| ----------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Host protocol and experimental operations | `/api/marimo/v1` on the API port, and `/<view>/api/marimo/v1` on each view's origin | Local bearer-token clients and view pages    | [marimo host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host) and [`protocols/studio/`](https://github.com/marimo-team/marimo-studio/tree/main/protocols/studio) |
-| Workspace API                             | `/api` on the Studio origin                                                         | The Studio shell                             | [`protocols/workspace/`](https://github.com/marimo-team/marimo-studio/tree/main/protocols/workspace)                                                                                      |
-| View revision and render stream           | `/<view>/_studio/events` on each view's origin                                      | View pages                                   | Served by Studio's gateway                                                                                                                                                                |
-| Exported view recording                   | Static files beside `index.html`                                                    | Exported view pages (`snapshot` result host) | [marimo-export recording](https://github.com/marimo-team/marimo-export/tree/main/protocols/recording)                                                                                     |
+| Surface                                   | Route                                                                               | Clients                                   | Specification                                                                                                                                                                             |
+| ----------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Host protocol and experimental operations | `/api/marimo/v1` on the API port, and `/<view>/api/marimo/v1` on each view's origin | Local bearer-token clients and view pages | [marimo host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host) and [`protocols/studio/`](https://github.com/marimo-team/marimo-studio/tree/main/protocols/studio) |
+| Workspace API                             | `/api` on the Studio origin                                                         | The Studio shell                          | [`protocols/workspace/`](https://github.com/marimo-team/marimo-studio/tree/main/protocols/workspace)                                                                                      |
+| View revision and render stream           | `/<view>/_studio/events` on each view's origin                                      | View pages                                | Served by Studio's gateway                                                                                                                                                                |
+| Exported view recording                   | Static files beside `index.html`                                                    | Exported view pages                       | [marimo-export recording](https://github.com/marimo-team/marimo-export/tree/main/protocols/recording)                                                                                     |
 
 ## The host protocol {#the-host-protocol}
 
@@ -34,16 +34,11 @@ marimo host and narrows the surface per view:
 - **Grant narrowing:** The gateway rewrites every advertised `operations` list
   on `host` and `notebook` records to the intersection of what the gateway
   serves and what the view's `view.toml` `capabilities` grant.
-- **501 then 403 authorization order:** After matching the route (`404`, `405`)
-  and checking notebook visibility (`404`), the gateway checks whether it
-  serves the route's operation. An operation Studio does not serve for the
-  attached host answers `501 unsupported-operation`. An operation Studio serves
-  that the view's grant leaves out answers `403 forbidden`.
-- **Stream relay:** Every upstream SSE frame is forwarded, rewritten one event
-  for one, or dropped in arrival order. The gateway never inserts or reorders
-  events, so upstream resume cursors remain valid. Emulated runs started by the
-  gateway carry a private per-process request-key prefix, and the relay drops
-  their events.
+- **501 then 403:** An operation Studio does not serve for this notebook answers
+  `501 unsupported-operation`. One the view's grant leaves out answers
+  `403 forbidden`.
+- **Streams:** Studio passes events on, rewrites one for one, or drops them, and
+  keeps their order, so a cursor from marimo stays valid.
 
 ### Operations granted by capabilities
 
@@ -71,29 +66,21 @@ An empty `capabilities = []` list grants the event streams and
 Studio's Values, Widgets, and Lens features add these routes to the host
 protocol. The media handle route shares the `studio.value.read` grant.
 
-| Operation            | Method and route                                            | Behavior                                                                             | Full specification                                                                                                            |
-| -------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `studio.value.read`  | `GET /notebooks/{notebook_id}/studio/values/{name}`         | Reads a declared value or host selector by name as embedded media or a media handle  | [`protocols/studio/values/spec.md`](https://github.com/marimo-team/marimo-studio/blob/main/protocols/studio/values/spec.md)   |
-| Media handle         | `GET /notebooks/{notebook_id}/studio/media/{media_id}`      | Fetches the raw bytes behind a value handle with `Content-Type` and `Content-Length` | [Values: media handles](https://github.com/marimo-team/marimo-studio/blob/main/protocols/studio/values/spec.md#media-handles) |
-| `studio.widget.send` | `POST /notebooks/{notebook_id}/runtime/studio/widgets/send` | Sets control values, sends an anywidget model message, or invokes a widget function  | [`protocols/studio/widgets/spec.md`](https://github.com/marimo-team/marimo-studio/blob/main/protocols/studio/widgets/spec.md) |
-| `studio.widget.read` | `GET /notebooks/{notebook_id}/runtime/studio/widgets`       | Reads current control values and open widget models for recovery after `reset`       | [`protocols/studio/widgets/spec.md`](https://github.com/marimo-team/marimo-studio/blob/main/protocols/studio/widgets/spec.md) |
-| `studio.lens.read`   | `GET /notebooks/{notebook_id}/studio/lens`                  | Reads the runtime's Lens dock media and whether `marimo-lens` is importable          | [`protocols/studio/lens/spec.md`](https://github.com/marimo-team/marimo-studio/blob/main/protocols/studio/lens/spec.md)       |
+| Operation            | Method and route                                            | Behavior                                                                               | Full specification                                                                                                            |
+| -------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `studio.value.read`  | `GET /notebooks/{notebook_id}/studio/values/{name}`         | Reads a declared value or element selector by name as embedded media or a media handle | [`protocols/studio/values/spec.md`](https://github.com/marimo-team/marimo-studio/blob/main/protocols/studio/values/spec.md)   |
+| Media handle         | `GET /notebooks/{notebook_id}/studio/media/{media_id}`      | Fetches the raw bytes behind a value handle with `Content-Type` and `Content-Length`   | [Values: media handles](https://github.com/marimo-team/marimo-studio/blob/main/protocols/studio/values/spec.md#media-handles) |
+| `studio.widget.send` | `POST /notebooks/{notebook_id}/runtime/studio/widgets/send` | Sets control values, sends an anywidget model message, or invokes a widget function    | [`protocols/studio/widgets/spec.md`](https://github.com/marimo-team/marimo-studio/blob/main/protocols/studio/widgets/spec.md) |
+| `studio.widget.read` | `GET /notebooks/{notebook_id}/runtime/studio/widgets`       | Reads current control values and open widget models for recovery after `reset`         | [`protocols/studio/widgets/spec.md`](https://github.com/marimo-team/marimo-studio/blob/main/protocols/studio/widgets/spec.md) |
+| `studio.lens.read`   | `GET /notebooks/{notebook_id}/studio/lens`                  | Reads the runtime's Lens dock media and whether `marimo-lens` is importable            | [`protocols/studio/lens/spec.md`](https://github.com/marimo-team/marimo-studio/blob/main/protocols/studio/lens/spec.md)       |
 
-### Probe, forward, emulate, omit
+Whether a page gets one depends on the marimo it reads:
 
-Studio decides whether to offer each experimental operation by probing the upstream
-marimo host:
-
-- `studio.value.read` (and media handles): forwarded when the marimo host
-  offers `studio.value.read`, emulated via `runtime.execute` when the host
-  offers `runtime.execute`, and omitted otherwise.
-- `studio.widget.send` and `studio.widget.read`: forwarded when the marimo host
-  offers both operations, emulated when Studio holds editor credentials (a host
-  Studio started or Studio running inside `marimo edit`), and omitted otherwise.
-- `studio.lens.read`: offered under `marimo-studio open` and Studio inside
-  `marimo edit` whenever widgets and `runtime.execute` are available, and
-  listed for views whose grant holds `controls`.
-  `serve` and `export` omit it.
+- `studio.value.read`: when marimo offers it or `runtime.execute`.
+- `studio.widget.send` and `studio.widget.read`: when marimo offers both, when
+  Studio started marimo, and inside `marimo edit`.
+- `studio.lens.read`: under `open` and inside `marimo edit`, for a view with
+  `controls`.
 
 ### `studio.value.read` and media handles
 
@@ -104,10 +91,10 @@ GET /report/api/marimo/v1/notebooks/nb-1/studio/values/order-counts?accept=appli
 ```
 
 `name` is percent-encoded as one path segment (`/` encoded) and names either a
-`[values.NAME]` entry from `view.toml` or a selector declared by a page host.
-Page hosts append `@display` for default display reads and `@<types>` for
+`[values.NAME]` entry from `view.toml` or a selector declared by a page element.
+Page elements append `@display` for default display reads and `@<types>` for
 explicit image `accept` lists (such as `chart@image/svg+xml,image/png`), while
-`mo-value` hosts request the bare name. The request carries only the name and
+`mo-value` elements request the bare name. The request carries only the name and
 comma-separated `accept` preferences, never variable IDs, pointers, transforms,
 or rules.
 
@@ -165,7 +152,7 @@ data rule:
 }
 ```
 
-`open`, `serve`, and the `browser` result host return the same problem members
+`open`, `serve`, and a page that runs its notebook in the browser return the same problem members
 from marimo-export's
 [read problem table](https://github.com/marimo-team/marimo-export/tree/main/protocols/recording#read-problems).
 A recorded export stores `404`, `406`, and `413` inside the state (keeping `type`,

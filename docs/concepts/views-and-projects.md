@@ -27,8 +27,6 @@ studio/analysis/
 Commit `studio/` with `analysis.py`. Build artifacts go under
 `__marimo__/studio/analysis/`.
 
-A view can also [use another notebook](../guide/several-notebooks.md).
-
 ## Builds, reruns, and renders
 
 Save a layout change to rebuild the page. Change a control to rerun Python.
@@ -42,15 +40,14 @@ when that variable changes.
 </llm-exclude>
 
 - **Build.** When you save a [build input](../reference/glossary.md#build-input),
-  Studio calls the provider’s `build()` with a snapshot of your project files.
-  If the build fails, Preview keeps the last published
+  Studio builds the page from a copy of your files. If the build fails, Preview keeps the last published
   [revision](../reference/glossary.md#revision) and shows the error beside your files.
 - **Rerun.** When you change a control, marimo reruns the cells that depend
   on it. Studio updates open views in place. You can also request a run with
   `notebook.run()`.
 - **Render.** For a [Typst](https://typst.app/) or
   [LaTeX](https://www.latex-project.org/) report, Studio passes data and
-  figures to the provider’s `render()` method and updates the PDF in Preview.
+  figures to the compiler and updates the PDF in Preview.
 
 ## Choose what to display {#three-kinds-of-notebook-result}
 
@@ -58,7 +55,7 @@ Use a cell’s function name to display its full output, including any
 controls. Use a Python variable to display an individual result or read
 the underlying data.
 
-| Kind                                      | HTML host                                 | What the page receives                                                                         |
+| Kind                                      | HTML element                              | What the page receives                                                                         |
 | ----------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | [Cell](../reference/glossary.md#cell)     | `<marimo-cell name="region_control">`     | The cell's full output as marimo renders it, including live controls, console text, and errors |
 | [Output](../reference/glossary.md#output) | `<marimo-output value="quarterly_chart">` | One variable rendered with marimo's native renderer, or as an image when `accept` is set       |
@@ -83,12 +80,5 @@ Choose a [view provider](../reference/glossary.md#view-provider) in
 `view.toml` to tell Studio how to build your view. For example, use
 `marimo-studio/vanilla` for plain HTML or `marimo-studio/react` for React.
 
-- Its **[starters](../reference/glossary.md#starter)** write the initial files
-  and default capabilities when you create a view.
-- Its **inspection** declares which files appear in Code, which files trigger
-  builds, and where your files name cells and variables.
-- Its **build** (and optional **render**) turns those source files into a
-  published page or PDF.
-
-Studio validates every provider output, builds from snapshots, and serves the
-page through the same gateway whichever framework built it.
+Its [starters](../reference/glossary.md#starter) write the first files of a view.
+To support another tool, [add a view provider](../guide/view-providers.md).

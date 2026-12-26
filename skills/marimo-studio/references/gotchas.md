@@ -125,12 +125,12 @@ serves stops, `open` exits with status 3 and a `host-stopped` diagnostic.
 Start `open` again and open the view from its link.
 
 **A page is `ready` with no results.**
-`marimoStudio.diagnostics()` lists `no-runtime`: the host holds the notebook
-without a runtime, and Studio starts nothing on a host it attached to. Start
+`marimoStudio.diagnostics()` lists `no-runtime`: marimo holds the notebook
+without a runtime, and Studio starts nothing in a marimo it attached to. Start
 the notebook in marimo, or run its cells from a page with the
 `run` capability.
 
-**A host on the page is empty, or a page script has no effect.**
+**An element on the page is empty, or a page script has no effect.**
 `marimoStudio.diagnostics()` lists each cell or value the page cannot show, with
 its reason, and each error a page script raised, with its line. Studio's Preview
 lists the same problems. `view inspect` warns when the saved notebook lacks a
@@ -142,7 +142,7 @@ HTTP, for example with `python -m http.server --directory dist/dashboard`.
 
 ## Data in views
 
-**A value host fails with `value-too-large`.**
+**A value element fails with `value-too-large`.**
 A projected JSON value must encode within 1,000,000 bytes and a projected
 dataframe within 64 MiB of Arrow IPC. Project tables as dataframes, filter or
 aggregate them in the notebook, or split the data into per-item values and
@@ -153,20 +153,20 @@ Route the change through a native marimo control, as in
 [projections](projections.md#select-targets).
 
 **`projection-target-not-allowed` after changing `mo-value` at runtime.**
-The host lacks `data-marimo-allow="*"`, so its mount accepts its authored
-selector alone. Add the wildcard to every host whose selector changes in the
+The element lacks `data-marimo-allow="*"`, so its mount accepts its authored
+selector alone. Add the wildcard to every element whose selector changes in the
 browser.
 
-**`export` fails with `export-error` for a host with `data-marimo-allow="*"`.**
-An export records only the values the page declares, and a wildcard host can
-read any value. Give each value the host shows its own literal host or a
+**`export` fails with `export-error` for an element with `data-marimo-allow="*"`.**
+An export records only the values the page declares, and a wildcard element can
+read any value. Give each value the element shows its own literal element or a
 `[values.NAME]` entry in `view.toml`, then remove the wildcard.
 
 **A build fails with `view-values-invalid`, `value-undeclared`, or `value-not-acceptable`.**
 `view-values-invalid` means a `[values.NAME]` entry or `rules` path in
 `view.toml` is malformed or points to a missing `.py` file or function.
-`value-undeclared` means a host or render names a value that is neither a
-selector nor declared under `[values.NAME]`. `value-not-acceptable` means a
-host's read media types share no entry with the declared value's `accept`
-list: align `accept` in `view.toml` with the host, or remove `accept` from
+`value-undeclared` means an element or render names a value that is neither a
+selector nor declared under `[values.NAME]`. `value-not-acceptable` means an
+element's read media types share no entry with the declared value's `accept`
+list: align `accept` in `view.toml` with the element, or remove `accept` from
 the declaration.

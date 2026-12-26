@@ -1,6 +1,6 @@
 ---
 title: Limits
-description: Every size, count, and timeout limit marimo Studio enforces across names, files, hosts, values, renders, recorded states, servers, and view providers.
+description: Every size, count, and timeout limit marimo Studio enforces across names, files, elements, values, renders, recorded states, servers, and view providers.
 ---
 
 # Limits
@@ -23,12 +23,12 @@ an export. The last column describes what happens at each limit. See
 
 A notebook has no fixed limit on the number of views.
 
-## Hosts and selectors
+## Elements and selectors
 
 | Limit                                 | Value                               | When exceeded                 |
 | ------------------------------------- | ----------------------------------- | ----------------------------- |
 | Selector                              | 4,096 UTF-8 bytes, 64 steps         | `projection-target-too-large` |
-| Targets of one host                   | 256 cells, or 100 values or outputs | `projection-site-invalid`     |
+| Targets of one element                | 256 cells, or 100 values or outputs | `projection-site-invalid`     |
 | Distinct output selectors in one view | 100                                 | `view-project-error`          |
 | Media types in an `accept` list       | 32                                  | `projection-accept-invalid`   |
 

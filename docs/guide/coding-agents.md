@@ -43,9 +43,8 @@ uvx --with "marimo>=0.26.0" marimo-studio open analysis.py
   [`marimo pair`](https://docs.marimo.io/guides/generate_with_ai/marimo_pair/), which works in the notebook you have
   open. You see each change in marimo, and the page updates as cells run.
 
-If your agent edits the notebook's file instead, add `--watch` to the command.
-marimo then reloads the file on every change, so save your own edits before you
-hand over.
+If your agent edits the notebook's file instead, save your own edits and add
+`--watch` to the command, so marimo reloads the file.
 
 ## Check the result
 
@@ -69,14 +68,12 @@ import asyncio
 
 from marimo_studio.authoring import open_workspace
 
-
 async def main() -> None:
     workspace = open_workspace("analysis.py")
     view = await workspace.create_view("report", starter="marimo-studio/typst:default")
     build = await view.build()
     report = await view.check()
     print(build.revision, report.ok)
-
 
 asyncio.run(main())
 ```

@@ -10,15 +10,12 @@ If you can list the settings they’ll want to try, you can record the data
 for each combination and publish static files. For new calculations, run
 Python on your server or in each reader’s browser.
 
-The [result host](../reference/glossary.md#result-host) tells you where
-the page gets its data.
-
-| Workflow                                    | Result host | Where Python runs                                                | What readers get                                                                    |
-| ------------------------------------------- | ----------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `marimo-studio open` or `marimo edit` dock  | `server`    | One marimo host on your machine                                  | Live controls, live rebuilds on save, Notebook pane, Lens dock                      |
-| `marimo-studio serve`                       | `server`    | One private marimo host per reader on your server                | Password sign-in, live controls, and a private copy of the notebook folder          |
-| `marimo-studio export` (`host = "server"`)  | `snapshot`  | Export time only                                                 | Static files with recorded states, SHA-256 verification, cell code only with `code` |
-| `marimo-studio export` (`host = "browser"`) | `browser`   | In each reader's browser through [Pyodide](https://pyodide.org/) | Static files with live Python in a web worker, notebook source sent to the browser  |
+| Command                          | Where Python runs                              | What readers get                                                         |
+| -------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------ |
+| `open`, or Studio inside marimo  | On your machine                                | Nothing. Only you see it                                                 |
+| [`serve`](../guide/serve.md)     | On your server, in a private copy for each one | Live controls, behind a password                                         |
+| [`export`](../guide/export.md)   | While you export                               | Static files with the [settings you record](../guide/recorded-states.md) |
+| `export` with `host = "browser"` | In each reader's browser                       | Static files that hold your notebook and run it                          |
 
 ## Choose a mode
 
@@ -29,54 +26,3 @@ the page gets its data.
   a Python runtime for the browser.
 - **Private data, native libraries, or live PDF reports.** Run
   `marimo-studio serve` behind an HTTPS reverse proxy.
-
-## Authoring live (`open` and the `marimo edit` dock)
-
-`marimo-studio open` serves the Studio shell, each view, and the full Studio
-host surface on separate loopback origins. Each view's narrowed host protocol
-sits at `/<view>/api/marimo/v1`, and a local
-[host record](../reference/glossary.md#host-record) publishes the full surface.
-The operating system chooses every port.
-
-With `marimo-studio` installed beside marimo, `marimo edit` loads the same
-shell in a dock beside the editor. By default, your views share its kernel. See
-[Work in the Studio shell](../guide/work-in-studio.md).
-
-## Serving live readers (`serve`)
-
-`marimo-studio serve` builds every view for production and serves them on one
-origin. Readers sign in with a password. Each
-reader gets a dedicated marimo host on a private copy of the notebook folder,
-stopped after `--session-ttl` seconds with no page open. Studio withholds
-`edit`, `execute`, and the Lens dock from readers. See
-[Serve views to readers](../guide/serve.md).
-
-## Exporting recorded states (`export` with `host = "server"`)
-
-`marimo-studio export` starts a private marimo host on a folder copy, runs
-the notebook, and records what the page reads under the grant a live page has.
-The output folder holds `recording.json`, per-state JSON documents, and
-content-addressed media under `media/<sha256>`, written by
-[marimo-export](https://marimo-team.github.io/marimo-export/).
-
-Opened over HTTPS or `localhost`, the `snapshot` result host verifies every
-file's SHA-256 digest with Web Crypto and replays the recorded outputs, values,
-and PDFs. The recording holds cell source only when the view's grant holds
-`code`. Review the recorded data before publishing. See
-[Export a view](../guide/export.md) and
-[Record states for an export](../guide/recorded-states.md).
-
-## Running in WebAssembly (`export` with `host = "browser"`)
-
-Set `host = "browser"` under `[tool.marimo-studio]` in the notebook's script
-metadata. `export` then writes the notebook source and a marimo wheel
-beside the page without running marimo locally. In the reader's browser, the
-`browser` result host loads Pyodide in a web worker, installs declared
-dependencies, and answers the same page API and value reads.
-
-Trade-offs:
-
-- Readers download the saved notebook source, so keep secrets and private logic
-  out of `host = "browser"` notebooks.
-- Typst and LaTeX renders need a Python host process and report
-  `render-results-unavailable` under `host = "browser"`.

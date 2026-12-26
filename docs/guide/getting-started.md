@@ -92,5 +92,3 @@ give a cell with an output a name. Save the notebook, then choose
 
 Preview shows the outputs of your named cells. Open **Code**
 to arrange them on the page.
-
-Later, you can [use another notebook](several-notebooks.md) on the same page.

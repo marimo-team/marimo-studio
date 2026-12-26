@@ -44,14 +44,9 @@ under the view's own route.
 
 ## React, Reveal.js, Svelte, and Notebook Kit {#web-apps}
 
-These starters use [Deno](https://docs.deno.com/) to bundle JavaScript.
-Choose the tab for your format. The `deno` extra supplies the build tool.
-`view create` runs in the notebook's environment with the starter's extra,
-so the commands below work from a plain `uvx` install. A running
-`marimo-studio open` builds views only with the extras it started with. When
-one is missing, **New view** names the starter's requirement and the exact
-command that restarts Studio with it, such as
-`uvx --from 'marimo-studio[deno]==0.4.3' marimo-studio open analysis.py`.
+These starters use [Deno](https://docs.deno.com/) to bundle JavaScript. The
+`deno` extra supplies it. When Studio runs without the extra, **New view** gives
+the command that restarts it with one.
 
 ::: code-group
 
@@ -96,7 +91,7 @@ uvx --from "marimo-studio[deno]" marimo-studio view create analysis.py monitor \
 - **Svelte** builds with [Vite](https://vite.dev/), provides a
   `notebookValue` store, and runs `svelte-check` before bundling.
 - **Notebook Kit** creates [Observable Notebook Kit](https://observablehq.com/notebook-kit/kit)
-  cells in `src/index.html`. Place hosts in `type="text/html"` cells and read
+  cells in `src/index.html`. Place elements in `type="text/html"` cells and read
   values into Observable's reactive graph with `notebookValue(name)`.
 
 To add an npm package, run Deno inside the view project.
@@ -209,16 +204,16 @@ See the **Journal paper** view of
 
 ## When PDFs render
 
-| Mode                               | What Typst and LaTeX views show             |
-| ---------------------------------- | ------------------------------------------- |
-| `marimo-studio open` and `serve`   | A PDF that updates when its inputs change   |
-| `marimo-studio export`             | One precompiled PDF for each recorded state |
-| A notebook with `host = "browser"` | A `render-results-unavailable` error        |
+| Mode                               | What Typst and LaTeX views show           |
+| ---------------------------------- | ----------------------------------------- |
+| `marimo-studio open` and `serve`   | A PDF that updates when its inputs change |
+| `marimo-studio export`             | One PDF for each recorded state           |
+| A notebook with `host = "browser"` | A `render-results-unavailable` error      |
 
-To generate a PDF inside the browser on every result host including Pyodide,
-draw it in page code from `mo-value` data with a JavaScript PDF library, as the
-**Field report** view of [Building occupancy](../examples/occupancy.md) does
-with [pdfcn](https://github.com/shadcn-labs/pdfcn).
+To make a PDF in the reader's browser, draw it from `mo-value` data with a
+JavaScript library, as the **Field report** view of
+[Building occupancy](../examples/occupancy.md) does with
+[pdfcn](https://github.com/shadcn-labs/pdfcn).
 
 ## List installed starters
 
@@ -226,7 +221,6 @@ with [pdfcn](https://github.com/shadcn-labs/pdfcn).
 uvx marimo-studio view starters analysis.py
 ```
 
-This command prints every installed starter ID, provider, availability status,
-and required setup. Pass `--json` to include the files each starter creates. See
-[Built-in view providers](../reference/built-in-providers.md) for every
-starter's files and options.
+This command prints each starter and what it needs. See
+[Built-in view providers](../reference/built-in-providers.md) for its files and
+options.

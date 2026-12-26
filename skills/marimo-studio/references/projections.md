@@ -70,7 +70,7 @@ a prefix keep meaning the first notebook.
 
 `mo-value` accepts a declared value name from `view.toml` (such as
 `order-counts`) or a selector (such as `metrics.total`). It exposes the
-current value as `host.marimoValue` and publishes later values through
+current value as `element.marimoValue` and publishes later values through
 `marimo-value-updated`. JSON-compatible Python values become
 their corresponding browser values. An eager dataframe that the active Python
 environment can write as Arrow IPC becomes a shared
@@ -105,18 +105,18 @@ has the column table.
 Page code follows a value with `notebook.follow(name, listener)` from the
 `marimo-studio` module. The listener gets the value's `status`, `value`,
 `revision`, `freshness`, and `error` now and after each change. `status` uses the
-words of a host's `data-state`, and `value` stays the same object until the value
+words of an element's `data-state`, and `value` stays the same object until the value
 changes. The React starters wrap it as `useNotebookValue(name)`, the Svelte
 starter as the `notebookValue(name)` store, and Notebook Kit as the
-`notebookValue(name)` generator. Keep an explicit `mo-value` host in authored
+`notebookValue(name)` generator. Keep an explicit `mo-value` element in authored
 source, or a `[values.NAME]` entry in `view.toml`, so the view may read the name.
-A host and a follower of one value share one read.
+An element and a follower of one value share one read.
 
 `table[DATA_SOURCE]`, with `DATA_SOURCE` imported from `marimo-studio`, holds a
 table's codec, fingerprint, and shared Arrow IPC bytes. Copy the bytes before
 mutating them.
 
-A host whose cell was edited or whose inputs changed since it ran stays
+An element whose cell was edited or whose inputs changed since it ran stays
 `data-state="ready"` and carries `data-freshness="outdated"` with
 `data-freshness-reason` `replaced`, `updated`, or `edited`.
 
@@ -133,13 +133,13 @@ select one at runtime as described in [Select targets](#select-targets).
 Literal `name`, `value`, and `mo-value` selectors need no wildcard.
 Add `data-marimo-allow="*"` when runtime code intentionally selects a target
 that the provider cannot enumerate from source. `export` refuses a view
-with a wildcard host, because an export records only the values the page
+with a wildcard element, because an export records only the values the page
 declares.
 
 When a table exceeds the 64 MiB Arrow limit, publish a compact index
 table plus a dictionary of per-item frames with string keys, such as
 `details = {str(key): frame for key, frame in groups}` and
-`default_details = details[default_key]`. Start the host on `default_details`,
+`default_details = details[default_key]`. Start the element on `default_details`,
 then change its selector to a key read from a row of the index table:
 
 ```html
@@ -152,7 +152,7 @@ const select = (key) =>
 ```
 
 Keep the key as a column in each frame so the view can match arriving rows to
-the current selection. A wildcard host resolves its target while the notebook
+the current selection. A wildcard element resolves its target while the notebook
 runs.
 
 Views change notebook state through native marimo controls. Project a
@@ -160,23 +160,23 @@ control's cell with `<marimo-cell>`, and keep other selection state in the
 browser.
 
 Reconsider the projection kind before changing notebook code to make a
-host render. Presentation requirements stay in the view when the
+result render. Presentation requirements stay in the view when the
 notebook already defines the intended value.
 
 ## Connect custom results to their producers
 
 The `data-marimo-lens-*` attributes name each custom result, the notebook
 inputs it shows, and the source that renders it. Keep metadata on authored
-regions and hosts, outside native marimo output subtrees.
+regions and elements, outside native marimo output subtrees.
 
 Custom JavaScript rendering must consume live projections, handle their
 updates, and declare every kernel input:
 
-- Place hidden `mo-value` hosts directly inside the result, or use
-  `data-marimo-lens-inputs="rows-data summary-data"` to reference hosts by
+- Place hidden `mo-value` elements directly inside the result, or use
+  `data-marimo-lens-inputs="rows-data summary-data"` to reference elements by
   unique, stable HTML IDs in the same document. Include every input, including
   shared inputs used through JS transforms. References must point directly to
-  mounted `mo-value`, `marimo-output`, or `marimo-cell` hosts. Missing or duplicate
+  mounted `mo-value`, `marimo-output`, or `marimo-cell` elements. Missing or duplicate
   IDs leave the result without its inputs. Never fabricate runtime metadata.
 - Annotate individual metrics, rows, charts, and report pages. Prefer narrow
   selectors such as `summary.events`. Bind dynamic selectors and source IDs to
