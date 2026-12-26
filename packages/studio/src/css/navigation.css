@@ -37,7 +37,7 @@
 
 /* The title marimo gives its panels. */
 .studio[data-docked] strong.studio-title {
-  color: light-dark(#60646c, #b0b4ba);
+  color: var(--slate-11);
   font-size: 0.7875rem;
   font-weight: 600;
   letter-spacing: 0.025em;
@@ -72,16 +72,12 @@
   padding-inline: 0.55rem;
 }
 
-.studio-layout-button:hover {
+.studio-layout-button[aria-pressed="true"] {
+  background: var(--studio-toggle-open);
   color: var(--studio-foreground);
 }
 
-.studio-layout-button[aria-pressed="true"] {
-  background: var(--studio-primary-soft);
-  color: var(--studio-accent-foreground);
-}
-
-.studio-layout-button:disabled {
+.studio-layout-button[aria-pressed="true"]:disabled {
   cursor: default;
   opacity: 1;
 }
@@ -102,9 +98,7 @@
 
 .studio-overflow-popout {
   align-items: center;
-  color: var(--studio-foreground);
   display: flex;
-  gap: 0.55rem;
   text-decoration: none;
 }
 
@@ -140,7 +134,7 @@
 }
 .studio-first-view button {
   background: var(--studio-primary);
-  color: var(--studio-on-primary);
+  color: var(--studio-background);
   padding-inline: 0.875rem;
   height: 2.125rem;
   font-weight: 600;

@@ -375,7 +375,8 @@ describe("dock", () => {
     expect(screen.queryByRole("button", { name: "Close Studio" })).toBeNull();
 
     sendTheme(globalThis.parent);
-    expect(globalThis.document.querySelector(".studio")).toHaveAttribute("data-theme", "dark");
+    const shown = globalThis.document.querySelector(".studio");
+    expect(shown).toHaveAttribute("data-theme", "dark");
     const post = vi.spyOn(globalThis.parent, "postMessage");
     const header = screen.getByRole("banner", { name: "Studio" });
     fireEvent.click(within(header).getByRole("button", { name: "Close Studio" }));

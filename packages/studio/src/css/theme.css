@@ -1,0 +1,39 @@
+/* The colors, shadows and fonts of marimo's editor, which the shell opens
+   beside or inside. `light-dark()` follows the shell's color scheme. */
+@import "@fontsource/pt-sans/latin-400.css";
+@import "@fontsource/pt-sans/latin-700.css";
+@import "@fontsource/pt-sans/latin-ext-400.css";
+@import "@fontsource/pt-sans/latin-ext-700.css";
+@import "@fontsource/fira-mono/latin-400.css";
+@import "@fontsource/fira-mono/latin-500.css";
+@import "@fontsource/fira-mono/latin-700.css";
+@import "@fontsource/lora/latin-400.css";
+
+:root {
+  --text-font: "PT Sans", sans-serif;
+  --heading-font: "Lora", serif;
+  --monospace-font: "Fira Mono", monospace;
+  --radius: 8px;
+  --background: light-dark(#fff, hsl(150deg 7.7% 10.2%));
+  --foreground: light-dark(hsl(222.2deg 47.4% 11.2%), hsl(155deg 7% 93%));
+  --muted: light-dark(hsl(210deg 40% 96.1%), hsl(180deg 14% 1%));
+  --muted-foreground: light-dark(hsl(215.4deg 16.3% 46.9%), hsl(155deg 5% 68.3%));
+  --popover: light-dark(#fff, hsl(151deg 5.5% 15.2%));
+  --border: light-dark(hsl(214.3deg 31.8% 91.4%), hsl(153deg 3.7% 24.2%));
+  --input: light-dark(hsl(0deg 0% 64%), hsl(154deg 3.3% 28.7%));
+  --accent: light-dark(hsl(209deg 100% 96.5%), hsl(192deg 56.6% 26.5%));
+  --accent-foreground: light-dark(hsl(211deg 90% 42%), hsl(190deg 80% 84%));
+  --success-border: light-dark(#2a7e3b, #71d083);
+  --action: light-dark(#ffe629, #524202);
+  --action-border: light-dark(#9e6c00, #f5e147);
+  --destructive-border: light-dark(#ce2c31, #ff9592);
+  --sage-3: light-dark(#eef1f0, #202221);
+  --sage-4: light-dark(#e6e9e8, #272a29);
+  --slate-1: light-dark(#fcfcfd, #111113);
+  --slate-11: light-dark(#60646c, #b0b4ba);
+  --cm-background: light-dark(#fff, #282c34);
+  --base-shadow: light-dark(hsl(0deg 0% 85% / 40%), hsl(0deg 0% 36% / 60%));
+  --shadow-xs: 1px 1px 2px var(--base-shadow), 0 0 2px hsl(0deg 0% 25% / 5%);
+  --shadow-sm: 2px 2px 2px var(--base-shadow), 0 0 2px hsl(0deg 0% 25% / 5%);
+  --shadow-md: 4px 4px 4px var(--base-shadow), 0 0 4px hsl(0deg 0% 60% / 5%);
+}

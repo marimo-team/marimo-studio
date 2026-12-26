@@ -31,6 +31,12 @@ frames and the results poll stop when their panes close. While **Results** is
 open, the shell reads `source.list` every four seconds and when the tab becomes
 visible. It skips ticks during a read or while the tab is hidden.
 
+## Look
+
+`src/css/theme.css` holds the colors, shadows, and fonts of marimo's editor that
+the shell uses, and `src/css/studio.css` maps them to its parts. An open pane or menu has the gray of an open panel there. The shell
+follows the system's color scheme, and marimo's inside its editor.
+
 ## Results
 
 `ui/Sources.tsx` lists the named cells and variables of the workspace's

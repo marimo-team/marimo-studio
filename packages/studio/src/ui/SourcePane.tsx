@@ -37,7 +37,8 @@ const STATUS_LABELS = {
 /** The statuses that follow a failed read or write. */
 const RETRIED: ReadonlySet<Document.Status> = new Set(["not-opened", "not-saved", "stale"]);
 
-const TAB_END_GUTTER = 4;
+/** The width in pixels that fades at the end of the tabs. */
+const TAB_END_GUTTER = 20;
 
 const revealTab = (tab: HTMLElement): void => {
   const scroller = tab.parentElement;

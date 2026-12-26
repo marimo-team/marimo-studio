@@ -107,6 +107,7 @@ export const BuildDetails = ({ view, status }: { view: State.View; status: State
           ref={menu.triggerRef}
           className="studio-control studio-menu-trigger studio-source-details-trigger"
           aria-label={`View build details, ${label}`}
+          title={label}
         >
           <Icon className="studio-source-build-icon" aria-hidden="true" focusable="false" />
           <span>{label}</span>

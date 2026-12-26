@@ -101,7 +101,7 @@ icon turns red, Studio could not open, and the panel says why.
 
 <kbd>Ctrl</kbd>+<kbd>'</kbd> opens and closes the panel.
 <kbd>Ctrl</kbd>+<kbd>,</kbd> moves between the notebook and Studio, and returns
-you to where you were typing. On macOS they are <kbd>⌃</kbd> too.
+you to where you were typing.
 
 Drag the divider to resize the panel, or drag it shut, as with marimo's own
 panels. The browser remembers the panel width and whether you left it open. In
@@ -178,7 +178,7 @@ uvx --from "marimo-studio[typst]" marimo-studio view create analysis.py report \
 ## Edit files and resolve conflicts {#edit-source-and-resolve-conflicts}
 
 The Code pane shows one tab per file of the view, starting on the first one you
-can edit after **View configuration** (`view.toml`). Files marked **Read-only**,
+can edit after `view.toml`. Files marked **Read-only**,
 such as `deno.lock`, open for inspection only.
 
 Code autosaves 350 ms after you stop typing. The status beside the tabs reads

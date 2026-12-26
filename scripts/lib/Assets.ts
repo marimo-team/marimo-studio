@@ -41,9 +41,9 @@ const KiB = 1024;
  * The page runtime measured 466.0 KiB and 156.0 KiB gzip on first load, most
  * of it Effect's schema, HTTP API client, and stream modules and the host
  * protocol's schemas. The snapshot and browser hosts, render elements with pdf.js, and the Arrow
- * decoder load on demand. The shell measured 706 KiB and
- * 214 KiB gzip with its stylesheet and brand marks, most of it Effect and
- * React DOM. Its source editor measured 415 KiB and 133 KiB gzip, almost all
+ * decoder load on demand. The shell measured 1272 KiB and
+ * 731 KiB gzip with its stylesheet, brand marks, and marimo's fonts, of which
+ * a browser loads those the shell shows. The rest is mostly Effect and React DOM. Its source editor measured 415 KiB and 133 KiB gzip, almost all
  * of it CodeMirror and Lezer. The dock in marimo's editor page measured 150 KiB
  * and 44 KiB gzip, most of it Effect's schema modules. marimo's output renderer measured 5.1 MiB and
  * 2.0 MiB gzip on first load, with every font its stylesheet names, and its
@@ -55,7 +55,7 @@ const KiB = 1024;
 export const budgets: Budgets = {
   entries: {
     "runtime.js": { raw: 516 * KiB, gzip: 172 * KiB },
-    "studio.js": { raw: 800 * KiB, gzip: 240 * KiB },
+    "studio.js": { raw: 1440 * KiB, gzip: 832 * KiB },
     "dock.js": { raw: 168 * KiB, gzip: 50 * KiB },
   },
   sourceEditor: { raw: 470 * KiB, gzip: 150 * KiB },

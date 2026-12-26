@@ -99,7 +99,7 @@ studio/analysis/briefing/
 Use [source documents](../reference/glossary.md#source-document) to tell
 Studio which files to list in Code. Mark the files that should trigger a
 rebuild as [build inputs](../reference/glossary.md#build-input). Studio
-manages `view.toml` and lists it as **View configuration**.
+manages `view.toml` and lists it first.
 
 | File         | Written by                    | Source document     | Build input |
 | ------------ | ----------------------------- | ------------------- | ----------- |
