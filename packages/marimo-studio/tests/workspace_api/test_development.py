@@ -347,7 +347,9 @@ async def test_the_build_record_follows_a_notebook_change_that_strands_a_target(
         await development.refresh()
         restored = warnings(await until(stream, build_completed("dashboard")))
 
-    assert set(stranded) == {"Cell target 'result' does not resolve in the notebook."}
+    assert set(stranded) == {
+        "The notebook has no cell named 'result': give a cell that name."
+    }
     assert restored == []
 
 

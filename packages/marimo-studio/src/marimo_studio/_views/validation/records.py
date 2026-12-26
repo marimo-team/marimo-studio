@@ -88,9 +88,7 @@ def _check_issue(
         code=result.code or result.name,
         message=result.message,
         advice=(
-            hint
-            if isinstance(hint, str) and hint
-            else _default_check_advice(stage, result)
+            hint if isinstance(hint, str) else _default_check_advice(stage, result)
         ),
         view=view if isinstance(view, str) else default_view,
         target=target if isinstance(target, str) else None,

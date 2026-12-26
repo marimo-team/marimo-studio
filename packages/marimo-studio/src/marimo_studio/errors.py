@@ -285,10 +285,16 @@ class StarterNotFoundError(ConfigurationError):
     code = "starter-not-found"
     status_code = 404
 
-    def __init__(self, key: str, *, available: tuple[str, ...] = ()) -> None:
+    def __init__(
+        self, key: str, *, available: tuple[str, ...] = (), closest: str | None = None
+    ) -> None:
         super().__init__(
             f"Unknown view starter {key!r}. "
-            f"Installed starters: {', '.join(available) or 'none'}"
+            + (
+                f"Installed starters: {', '.join(available) or 'none'}"
+                if closest is None
+                else f"Did you mean {closest!r}?"
+            )
         )
         self.key = key
         self.available = available

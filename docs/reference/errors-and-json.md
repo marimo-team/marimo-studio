@@ -29,7 +29,8 @@ Results carry `"schema": 1`, except the startup summaries printed by `demo`,
 ## Failures
 
 A failing command writes nothing to stdout, emits one diagnostic object to
-stderr, and exits with the error's status code:
+stderr, and exits with the error's status code. `check` and `results` print their
+result also when they exit with status 1:
 
 ```json
 {
@@ -91,15 +92,15 @@ value.
 
 ## Exit statuses
 
-| Status | Meaning                                              |
-| ------ | ---------------------------------------------------- |
-| 0      | Command succeeded                                    |
-| 1      | `check` found an error, or a warning with `--strict` |
-| 2      | Invalid CLI arguments or options (`usage-error`)     |
-| 3      | Any other Studio error                               |
-| 6      | `protocol-error`                                     |
-| 7      | `dependency-error`                                   |
-| 130    | Interrupted (`interrupted`)                          |
+| Status | Meaning                                                                                   |
+| ------ | ----------------------------------------------------------------------------------------- |
+| 0      | Command succeeded                                                                         |
+| 1      | `check` found an error, or a warning with `--strict`. `results` found no notebook running |
+| 2      | Invalid arguments or options, or a notebook that does not exist (`usage-error`)           |
+| 3      | Any other Studio error                                                                    |
+| 6      | `protocol-error`                                                                          |
+| 7      | `dependency-error`                                                                        |
+| 130    | Interrupted (`interrupted`)                                                               |
 
 When Studio reruns a command inside a notebook's uv environment and that
 subprocess exits non-zero without emitting a Studio diagnostic, Studio exits

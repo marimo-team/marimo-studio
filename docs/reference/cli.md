@@ -141,9 +141,8 @@ pages that do not build. Without `VIEW`, checks every view.
 | `--strict`                | Off               | Whether warnings return a non-zero exit code |
 
 ```text
-error[projection-cell-not-found]: Cell target 'sumary' does not resolve in the notebook.
+error[projection-value-variable-not-found]: The notebook has no variable 'revenu': write 'revenue'.
  --> studio/analysis/dashboard/index.html:66:9
-hint: Name the notebook cell or define the variable, then update the view.
 
 Found 1 issue.
 ```
@@ -284,7 +283,8 @@ marimo-studio results [OPTIONS] [NOTEBOOK]
 ```
 
 Lists the named cells and the variables of a running notebook with their status
-and latest value. The command runs nothing.
+and latest value. The command runs nothing. It exits with status 1 when the
+notebook is not running, or none of a folder's notebooks is.
 
 ```text
 total_next_half  variable  ready  964

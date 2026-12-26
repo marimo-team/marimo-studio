@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import click
@@ -49,9 +50,19 @@ def results(
     def written(source: NotebookSource, item: SourceItem) -> str:
         return str(Reference(None if alone else source.name, item.name))
 
+    read = any(source.status == "connected" for source in found.sources)
     if not json_output:
         render_results(found.sources, written)
-        return
+    else:
+        _write(found.sources, written)
+    if not read:
+        raise click.exceptions.Exit(1)
+
+
+def _write(
+    sources: Sequence[NotebookSource],
+    written: Callable[[NotebookSource, SourceItem], str],
+) -> None:
     echo_json(
         {
             "schema": 1,
@@ -73,7 +84,7 @@ def results(
                         for item in source.items
                     ],
                 }
-                for source in found.sources
+                for source in sources
             ],
         }
     )

@@ -9,6 +9,7 @@ from click import unstyle
 from click.testing import CliRunner
 
 import marimo_studio._cli.environment as environment_module
+from marimo_studio._cli.commands import view_catalog
 from marimo_studio._cli.environment import SANDBOX_ENV
 from marimo_studio._cli.main import cli
 from marimo_studio._providers.host.identity import (
@@ -17,7 +18,7 @@ from marimo_studio._providers.host.identity import (
 from marimo_studio._providers.host.registry import ProviderRegistry
 from marimo_studio._views.create import prepare_view
 from marimo_studio._workspace.config import load_studio
-from marimo_studio.errors import ViewExistsError
+from marimo_studio.errors import StarterNotFoundError, ViewExistsError
 
 from ..provider_test_support import ProviderStub, candidate, install_registry
 
@@ -301,6 +302,41 @@ def test_view_create_applies_title_settings_and_default(notebook_path: Path) -> 
     assert studio.default_view == "report"
     assert '#let title = "Quarterly report"' in main
     assert 'paper: "us-letter",' in main
+
+
+@pytest.mark.parametrize(
+    ("typed", "meant"),
+    [
+        ("react", "marimo-studio/react:default"),
+        ("reactt", "marimo-studio/react:default"),
+        ("react:revael", "marimo-studio/react:reveal"),
+        ("marimo-studio/reactt:default", "marimo-studio/react:default"),
+        ("marimo-studio/react:defalt", "marimo-studio/react:default"),
+    ],
+)
+def test_a_mistyped_starter_names_the_closest_one(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch, typed: str, meant: str
+) -> None:
+    monkeypatch.delenv(SANDBOX_ENV, raising=False)
+    # The starters of React are listed without the packages its builds need.
+    monkeypatch.setattr(view_catalog, "provider_bootstrap_required", lambda _: False)
+
+    result = CliRunner().invoke(
+        cli, ["view", "create", str(notebook_path), "report", "--starter", typed]
+    )
+
+    assert isinstance(result.exception, StarterNotFoundError)
+    assert str(result.exception) == (
+        f"Unknown view starter {typed!r}. Did you mean {meant!r}?"
+    )
+
+
+def test_a_starter_like_no_other_lists_the_installed_ones(notebook_path: Path) -> None:
+    result = CliRunner().invoke(
+        cli, ["view", "create", str(notebook_path), "report", "--starter", "zzz"]
+    )
+
+    assert "Installed starters: " in str(result.exception)
 
 
 def test_view_create_rejects_a_setting_without_a_value(notebook_path: Path) -> None:

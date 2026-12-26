@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from click import unstyle
 from click.testing import CliRunner
 
 import marimo_studio._cli.environment as environment_module
@@ -166,7 +167,7 @@ def test_failed_validation_reports_exit_status_and_error_diagnostic(
     assert check["details"]["projection"] == "cell"
     assert check["details"]["target"] == "missing"
     assert check["details"]["source"]["path"] == str(template)
-    assert "Name the notebook cell" in check["details"]["hint"]
+    assert check["details"]["hint"] == ""
 
 
 @pytest.mark.parametrize(
@@ -239,11 +240,12 @@ def test_main_structures_configuration_errors(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    missing = tmp_path / "missing"
+    empty = tmp_path / "empty"
+    empty.mkdir()
     monkeypatch.setattr(
         sys,
         "argv",
-        ["marimo-studio", "check", str(missing), "--json"],
+        ["marimo-studio", "check", str(empty), "--json"],
     )
 
     with pytest.raises(SystemExit) as raised:
@@ -318,7 +320,8 @@ def test_provider_commands_admit_the_target_before_bootstrap(
         cli, [group, command, str(tmp_path / "missing.py"), *view, "--json"]
     )
 
-    assert isinstance(result.exception, ConfigurationError)
+    assert result.exit_code == 2
+    assert "missing.py does not exist." in result.output
 
 
 @pytest.mark.parametrize("failure", ("wrong-kind", "invalid-utf8", "unreadable"))
@@ -352,7 +355,11 @@ def test_bootstrap_rejects_invalid_targets_before_provider_discovery(
         ["check", str(target), "--json"],
     )
 
-    assert isinstance(result.exception, ConfigurationError)
+    if failure == "wrong-kind":
+        assert result.exit_code == 2
+        assert "is not a Python notebook" in result.output
+    else:
+        assert isinstance(result.exception, ConfigurationError)
 
 
 def test_view_create_rejects_the_starter_target_limit_without_mutation(
@@ -548,6 +555,24 @@ def test_main_preserves_view_not_found_details(
     }
 
 
+@pytest.mark.parametrize("group", [(), ("view",)], ids=["root", "view"])
+def test_a_group_without_a_command_prints_its_help_once(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    group: tuple[str, ...],
+) -> None:
+    monkeypatch.setattr("sys.argv", ["marimo-studio", *group])
+
+    with pytest.raises(SystemExit) as raised:
+        main()
+
+    help_ = unstyle(capsys.readouterr().err)
+    assert raised.value.code == 2
+    assert help_.count("Usage:") == 1
+    assert "Commands:" in help_
+    assert "Error" not in help_
+
+
 def test_a_folder_without_views_names_the_create_command(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -578,9 +603,9 @@ def test_a_missing_notebook_is_a_diagnostic(
         main()
 
     event = json.loads(capsys.readouterr().err)
-    assert raised.value.code == 3
-    assert event["code"] == "configuration-error"
-    assert event["message"] == f"{tmp_path.resolve() / 'missing.py'} does not exist."
+    assert raised.value.code == 2
+    assert event["code"] == "usage-error"
+    assert event["message"] == "Invalid value for NOTEBOOK: missing.py does not exist."
 
 
 @pytest.mark.skipif(

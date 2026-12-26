@@ -5,10 +5,17 @@ from __future__ import annotations
 import hashlib
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import Context, copy_context
+from difflib import get_close_matches
 from pathlib import Path
 from typing import Protocol
 
-from marimo_studio._providers.host.identity import starter_id
+from packaging.utils import canonicalize_name
+
+from marimo_studio._providers.host.identity import (
+    BUILTIN_PROVIDER_DISTRIBUTION,
+    BUILTIN_PROVIDER_REQUIREMENTS,
+    starter_id,
+)
 from marimo_studio._providers.host.registry import provider_registry
 from marimo_studio._providers.host.starters import starter_preview_media_type
 from marimo_studio._views.records import Starter, StarterPreview
@@ -123,21 +130,41 @@ def get_starter(identity: str) -> Starter:
 
 
 def _unknown_starter(identity: str) -> StarterNotFoundError:
+    available = sorted(
+        starter_id(provider.key, starter.key)
+        for provider, starter in provider_registry().starter_records()
+    )
+    names: dict[str, str] = {}
+    for starter in available:
+        provider, _, key = starter.rpartition(":")
+        short = provider.partition("/")[2]
+        for name in (starter, provider, f"{short}:{key}", short):
+            names.setdefault(name, starter)
+    closest = next(iter(get_close_matches(identity, names, n=1)), None)
     return StarterNotFoundError(
         identity,
-        available=tuple(
-            sorted(
-                starter_id(provider.key, starter.key)
-                for provider, starter in provider_registry().starter_records()
-            )
-        ),
+        available=tuple(available),
+        closest=None if closest is None else names[closest],
     )
+
+
+def require_possible_starter(identity: str) -> None:
+    """Refuse a starter that no environment brings: one whose provider names
+    no package, or names Studio and is none of its own."""
+    provider = identity.rpartition(":")[0]
+    distribution, separator, _ = provider.partition("/")
+    if not separator or (
+        canonicalize_name(distribution) == BUILTIN_PROVIDER_DISTRIBUTION
+        and provider not in BUILTIN_PROVIDER_REQUIREMENTS
+    ):
+        raise _unknown_starter(identity)
 
 
 def _provider_starter(identity: str) -> tuple[_CatalogProvider, ProviderStarter]:
     provider_key, separator, local_key = identity.rpartition(":")
     if not separator or not provider_key or not local_key:
         raise _unknown_starter(identity)
+    require_possible_starter(identity)
     provider = provider_registry().get(provider_key)
     matches = [starter for starter in provider.starters() if starter.key == local_key]
     if len(matches) != 1:

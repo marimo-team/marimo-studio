@@ -304,12 +304,17 @@ def test_results_say_how_to_run_a_notebook_and_refuse_an_unknown_id(
     offline = CliRunner().invoke(cli, ["results", "analysis.py"])
     unknown = CliRunner().invoke(cli, ["results", "analysis.py", "--attach", "nb-9"])
 
-    assert (offline.exit_code, offline.stdout) == (0, "")
+    machine = CliRunner().invoke(cli, ["results", "analysis.py", "--json"])
+
+    assert (offline.exit_code, offline.stdout) == (1, "")
     assert offline.stderr == (
         "analysis.py is not running. Run `marimo edit analysis.py`.\n"
     )
     assert isinstance(unknown.exception, ConfigurationError)
     assert "with the ID nb-9. `marimo pair list` prints" in str(unknown.exception)
+    assert machine.exit_code == 1
+    (source,) = json.loads(machine.stdout)["notebooks"]
+    assert (source["status"], source["results"]) == ("offline", [])
 
 
 @pytest.mark.parametrize("as_file", [False, True], ids=["directory", "file"])

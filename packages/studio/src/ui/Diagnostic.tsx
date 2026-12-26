@@ -53,10 +53,12 @@ export const Diagnostic = ({ diagnostic, opener }: { diagnostic: Record; opener:
     <div className="studio-diagnostic" data-severity={diagnostic.severity}>
       <p className="studio-diagnostic-message">{diagnostic.message}</p>
       {source === null ? null : <DiagnosticLocation source={source} opener={opener} />}
-      <p className="studio-diagnostic-hint">
-        <strong>What you can do</strong>
-        {diagnostic.hint || "Review the technical details and the terminal running Studio."}
-      </p>
+      {diagnostic.hint ? (
+        <p className="studio-diagnostic-hint">
+          <strong>What you can do</strong>
+          {diagnostic.hint}
+        </p>
+      ) : null}
       <details className="studio-diagnostic-details">
         <summary>Technical details</summary>
         <pre tabIndex={0} aria-label="Diagnostic details">

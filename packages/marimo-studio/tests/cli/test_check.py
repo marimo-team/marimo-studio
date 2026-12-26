@@ -223,15 +223,17 @@ def test_check_prints_each_issue_as_marimo_check_does(
     assert (clean.exit_code, clean.stdout) == (0, "Found no issues.\n")
     assert broken.exit_code == 1
     first, place, *rest = unstyle(broken.stdout).splitlines()
-    assert first.startswith("error[projection-value-variable-not-found]: ")
+    assert first == (
+        "error[projection-value-variable-not-found]: "
+        "The notebook has no variable 'doble': write 'doubled'."
+    )
     line = next(
         number
         for number, text in enumerate(page.read_text().splitlines(), 1)
         if "doble" in text
     )
     assert place.startswith(f" --> {page}:{line}:")
-    assert rest[0].startswith("hint: ")
-    assert rest[-1] == "Found 1 issue."
+    assert rest == ["", "Found 1 issue."]
 
 
 def test_static_check_runs_no_notebook(

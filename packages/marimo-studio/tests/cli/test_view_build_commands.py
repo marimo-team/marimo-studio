@@ -29,7 +29,7 @@ def test_new_command_errors_emit_the_complete_diagnostic_command(
         "--json",
     )
 
-    assert result.returncode == 3, result.stderr
+    assert result.returncode == 2, result.stderr
     event = json.loads(result.stderr)
     assert event["event"] == "diagnostic"
     assert event["command"] == "view build"

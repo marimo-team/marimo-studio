@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+import click
+
 from marimo_studio._views.creation_plan import new_view_tools
 from marimo_studio._workspace.config import (
     load_studio_definition,
@@ -25,17 +27,28 @@ class NotebookTarget:
 
 def resolve_workspace(target: str | Path | None) -> Path:
     """The file that names the workspace of a command: a notebook, or the
-    configuration found at a folder, a configuration file, or here."""
+    configuration found at a folder, a configuration file, or here.
+
+    Raises `click.BadParameter` for a path that names neither, which exits with
+    status 2 as Click's own path arguments do.
+    """
     path = Path(target or ".").expanduser()
     if target is None or path.is_dir() or path.suffix == ".toml":
         found = load_studio_definition(path).path
         if not found.is_file():
             raise ConfigurationError(f"Configured notebook does not exist: {found}")
         return found
-    resolved = path.resolve()
-    if not resolved.exists():
-        raise ConfigurationError(f"{resolved} does not exist.")
-    return resolved
+    if not path.exists():
+        raise _bad_notebook(f"{path} does not exist.")
+    if path.suffix != ".py":
+        raise _bad_notebook(
+            f"{path} is not a Python notebook. Convert it with `marimo convert`."
+        )
+    return path.resolve()
+
+
+def _bad_notebook(message: str) -> click.BadParameter:
+    return click.BadParameter(message, param_hint="NOTEBOOK")
 
 
 def resolve_tools_notebook(target: str | Path) -> Path | None:

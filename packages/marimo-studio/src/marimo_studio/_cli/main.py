@@ -48,6 +48,9 @@ for command in (check, demo, export, open_, results, serve, view):
 
 
 def _show_click_error(error: click.ClickException) -> None:
+    if isinstance(error, click.exceptions.NoArgsIsHelpError):
+        error.show()
+        return
     context = error.ctx if isinstance(error, click.UsageError) else None
     if context is not None:
         click.echo(context.get_usage().rstrip(), err=True, color=context.color)

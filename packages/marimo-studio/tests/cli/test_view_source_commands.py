@@ -131,9 +131,11 @@ def test_view_inspect_human_output_says_what_to_repair(
 
     output = unstyle(result.output)
     assert result.exit_code == 0, result.output
-    assert "error[projection-cell-not-found]: " in output
+    assert (
+        "error[projection-cell-not-found]: The notebook has no cell named 'missing': "
+        "give a cell that name.\n"
+    ) in output
     assert f" --> {document}:" in output
-    assert "\nhint: " in output
     assert "  build stale\n" in output
 
 
@@ -722,7 +724,8 @@ def test_view_manifest_commands_admit_the_notebook_before_source_io(
 
     result = CliRunner().invoke(cli, arguments)
 
-    assert isinstance(result.exception, ConfigurationError)
+    assert result.exit_code == 2
+    assert "is not a Python notebook" in result.output
 
 
 def test_view_write_bounds_and_decodes_replacement_source(

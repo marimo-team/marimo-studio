@@ -35,7 +35,7 @@ from marimo_studio._workspace.project_manifest import (
     load_view_project,
 )
 from marimo_studio._workspace.tools import command_installs, notebook_tools
-from marimo_studio.errors import ConfigurationError, DependencyError
+from marimo_studio.errors import DependencyError
 from marimo_studio.view_providers import RenderRequest, find_tool, probe_tool
 
 from ..helpers import script_metadata
@@ -390,8 +390,8 @@ def test_starters_command_rejects_a_missing_target_notebook(tmp_path: Path) -> N
         cli, ["view", "starters", str(tmp_path / "missing.py"), "--json"]
     )
 
-    assert isinstance(result.exception, ConfigurationError)
-    assert str(result.exception).endswith("missing.py does not exist.")
+    assert result.exit_code == 2
+    assert "missing.py does not exist." in result.output
 
 
 def test_missing_pixi_is_retried_after_the_metadata_changes(

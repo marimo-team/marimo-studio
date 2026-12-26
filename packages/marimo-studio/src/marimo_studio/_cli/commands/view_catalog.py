@@ -33,7 +33,11 @@ from marimo_studio._cli.targets import (
 from marimo_studio._composition import require_saved
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._providers.host.identity import DEFAULT_STARTER_ID
-from marimo_studio._views.catalog import starter_settings, starters
+from marimo_studio._views.catalog import (
+    require_possible_starter,
+    starter_settings,
+    starters,
+)
 from marimo_studio._views.create import create_view
 from marimo_studio._views.default_view import set_default_view
 from marimo_studio._views.overview import overview
@@ -188,6 +192,8 @@ def create(
     path = resolve_workspace(notebook)
     environment = resolve_environment_target(notebook, path)
     provider_id = _starter_provider_id(starter)
+    if starter is not None:
+        require_possible_starter(starter)
     if provider_id is not None:
         environment = include_provider_ids(environment, (provider_id,))
     if provider_bootstrap_required(environment):

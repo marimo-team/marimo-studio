@@ -13,13 +13,15 @@ observed instance through it.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from difflib import get_close_matches
 from types import MappingProxyType
 
 from marimo_export import ReadSpec
 from marimo_export.values import MAX_SELECTOR_STEPS, Size, ValueSelector
 
+from marimo_studio._host.references import Reference
 from marimo_studio._host.values import (
     DISPLAY_ACCEPT,
     Declared,
@@ -61,6 +63,36 @@ class ProjectionResolutionError(ValueError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+class UnknownNameError(ProjectionResolutionError):
+    """The notebook has no result called `name`, which a page writes. `missing`
+    says what it lacks, `closest` is the name the author may have meant, and
+    `advice` what to do without one."""
+
+    def __init__(
+        self, code: str, name: str, missing: str, advice: str, closest: str | None
+    ) -> None:
+        self.name = name
+        self.missing = missing
+        self.advice = advice
+        self.closest = closest
+        super().__init__(code, self.told(Reference(None, name)))
+
+    def told(self, reference: Reference, elsewhere: tuple[str, ...] = ()) -> str:
+        """What is wrong with `reference` and what to write in its place:
+        `elsewhere`, the same result in other notebooks, or the closest name."""
+        notebook = (
+            "The notebook"
+            if reference.source is None
+            else f"The notebook {reference.source!r}"
+        )
+        instead = elsewhere
+        if not instead and self.closest is not None:
+            target = reference.target.replace(self.name, self.closest, 1)
+            instead = (str(Reference(reference.source, target)),)
+        advice = f"write {' or '.join(map(repr, instead))}" if instead else self.advice
+        return f"{notebook} {self.missing}: {advice}."
 
 
 @dataclass(frozen=True)
@@ -220,25 +252,56 @@ def validate_artifact_site(site: ArtifactSite) -> None:
         )
 
 
-def _unique_ref(
-    candidates: tuple[CellRef, ...],
-    *,
-    target: str,
-    missing_code: str,
-    ambiguous_code: str,
-    noun: str,
-) -> CellRef:
-    if not candidates:
-        raise ProjectionResolutionError(
-            missing_code,
-            f"{noun} {target!r} does not resolve in the notebook.",
+def _cell_ref(graph: NotebookSymbolGraph, target: str) -> CellRef:
+    """The cell named `target`."""
+    found = graph.cell_targets.get(target, ())
+    if not found:
+        raise UnknownNameError(
+            "projection-cell-not-found",
+            target,
+            f"has no cell named {target!r}",
+            "give a cell that name",
+            _closest(target, graph.cell_targets),
         )
-    if len(candidates) != 1:
+    if len(found) != 1:
         raise ProjectionResolutionError(
-            ambiguous_code,
-            f"{noun} {target!r} has multiple notebook producers.",
+            "projection-cell-ambiguous",
+            f"Several cells are named {target!r}: rename all but one.",
         )
-    return candidates[0]
+    return found[0]
+
+
+def _variable_ref(graph: NotebookSymbolGraph, name: str, kind: str) -> CellRef:
+    """The cell that defines the variable `name`."""
+    variable = graph.variables.get(name)
+    if variable is None:
+        code = f"projection-{kind}-variable-not-found"
+        if name in graph.cell_targets:
+            raise UnknownNameError(
+                code,
+                name,
+                f"has a cell and no variable named {name!r}",
+                f'show the cell with <marimo-cell name="{name}">',
+                None,
+            )
+        raise UnknownNameError(
+            code,
+            name,
+            f"has no variable {name!r}",
+            "define it in a cell",
+            _closest(name, graph.variables),
+        )
+    if len(variable.producers) != 1:
+        raise ProjectionResolutionError(
+            f"projection-{kind}-variable-ambiguous",
+            f"Several cells define the variable {name!r}: rename all but one.",
+        )
+    return variable.producers[0]
+
+
+def _closest(name: str, known: Iterable[str]) -> str | None:
+    """The known name `name` most likely misspells, or None without one."""
+    return next(iter(get_close_matches(name, known, n=1)), None)
 
 
 def _accept(
@@ -293,13 +356,7 @@ def resolve_projection(
     read: ReadSpec | None = None
     accept = _accept(sites, site, request.target)
     if site.kind == "cell":
-        producer = _unique_ref(
-            graph.cell_targets.get(request.target, ()),
-            target=request.target,
-            missing_code="projection-cell-not-found",
-            ambiguous_code="projection-cell-ambiguous",
-            noun="Cell target",
-        )
+        producer = _cell_ref(graph, request.target)
     else:
         declared = values.get(request.target)
         if declared is None:
@@ -314,21 +371,7 @@ def resolve_projection(
             read = selector_read(request.target, accept)
         else:
             read = in_types(declared, accept).read
-        root = read.variable
-        variable = graph.variables.get(root)
-        if variable is None and root in graph.cell_targets:
-            raise ProjectionResolutionError(
-                f"projection-{site.kind}-variable-not-found",
-                f"{root!r} names a cell. Show its output with "
-                f'<marimo-cell name="{root}">.',
-            )
-        producer = _unique_ref(
-            variable.producers if variable is not None else (),
-            target=root,
-            missing_code=f"projection-{site.kind}-variable-not-found",
-            ambiguous_code=f"projection-{site.kind}-variable-ambiguous",
-            noun="Notebook variable",
-        )
+        producer = _variable_ref(graph, read.variable, site.kind)
     return ResolvedProjection(
         request=request,
         kind=site.kind,

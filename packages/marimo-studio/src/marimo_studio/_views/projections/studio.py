@@ -25,6 +25,7 @@ from marimo_studio._views.projections.resolution import (
     ProjectionRequest,
     ProjectionResolutionError,
     ResolvedProjection,
+    UnknownNameError,
     resolve_projection,
     validate_artifact_site,
 )
@@ -153,13 +154,14 @@ def _unresolved(
 ) -> ProjectionDiagnostic:
     """`elsewhere` holds the references to the target in the view's other
     notebooks, which the author may have meant."""
+    message = str(error)
+    if isinstance(error, UnknownNameError):
+        message = error.told(Reference.parse(target), elsewhere)
     return ProjectionDiagnostic(
         code=error.code,
         severity="error",
-        message=str(error),
-        hint=f"Write {' or '.join(elsewhere)} to read it from the notebook that has it."
-        if elsewhere
-        else _projection_hint(error),
+        message=message,
+        hint=_projection_hint(error),
         view=view.name,
         projection=site.kind,
         target=target,
@@ -171,10 +173,9 @@ def _unresolved(
 
 
 def _projection_hint(error: ProjectionResolutionError) -> str:
-    if error.code.endswith("-not-found"):
-        return "Name the notebook cell or define the variable, then update the view."
-    if error.code.endswith("-ambiguous"):
-        return "Give the projection target one notebook producer."
+    if error.code.endswith(("-variable-not-found", "-cell-not-found", "-ambiguous")):
+        # The message says what to write.
+        return ""
     if error.code == "projection-target-invalid":
         return (
             "Use a notebook variable followed by supported attribute or item selectors."
