@@ -122,7 +122,7 @@ test("a page with a render and controls holds at most two event streams", async 
   await opened(page);
 
   // Page code adds a cell host beside the render, which follows the notebook
-  // stream. The build never saw the host, so the cell settles with no result.
+  // stream. The view's `cells` lists the cell, which no authored host names.
   await page.evaluate(() =>
     document.body.insertAdjacentHTML("beforeend", '<marimo-cell name="threshold"></marimo-cell>'),
   );

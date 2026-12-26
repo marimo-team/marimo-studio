@@ -220,8 +220,10 @@ list makes a read-only view.
 
 A page receives the output, console, and error of the cells its
 `<marimo-cell>` hosts name, the values it declares, and cell source only
-with `code`. Show a cell with a `<marimo-cell>` host before reading its
-result from page code. A view with `edit` or `execute` receives the whole
+with `code`. When page code reads a cell that no host shows, list the cell in
+`view.toml` with `cells = ["summary"]`, or in the `[sources.NAME]` table of the
+added notebook that holds it. `notebook.cell(name).shown` is `false` for a cell whose results the
+page does not show. A view with `edit` or `execute` receives the whole
 notebook stream.
 
 Use `[values.NAME]` when a view needs a transformed, narrowed, or
@@ -314,7 +316,7 @@ notebook.follow("order-counts", ({ status, value, freshness, error }) => {});
 
 `connect()` resolves once notebook state arrives and shares the page's
 connection with its hosts. `notebook.cell(name)` returns a cell's latest
-`status`, `output`, `freshness`, and `error`. `run()` requires `run`, and
+`shown`, `status`, `output`, `freshness`, and `error`. `run()` requires `run`, and
 `value()` and `follow()` require `values` plus a declared value or selector.
 `follow()` calls its listener now and after each change, and returns the function
 that stops it. Failures

@@ -43,7 +43,11 @@ from marimo_studio.view_providers import (
     SourceLocation,
 )
 from marimo_studio.view_providers._artifact_sites import ArtifactSite
-from marimo_studio.view_providers._targets import MAX_CELL_TARGETS, MAX_RENDERS
+from marimo_studio.view_providers._targets import (
+    MAX_CELL_TARGETS,
+    MAX_RENDERS,
+    cell_names,
+)
 from marimo_studio.view_providers._validation import (
     validate_artifact_site,
     validate_project_diagnostic,
@@ -291,7 +295,7 @@ def _file_records(files: tuple[ArtifactFile, ...]) -> list[dict[str, object]]:
     ]
 
 
-_MANIFEST_SCHEMA = 8
+_MANIFEST_SCHEMA = 9
 
 
 def _artifact_identity(
@@ -528,15 +532,16 @@ def _declared(values: object, rules: object) -> Values:
     )
 
 
-_SOURCE_FIELDS = {"capabilities", "values", "rules"}
+_SOURCE_FIELDS = {"capabilities", "cells", "values", "rules"}
 
 
 def _source(data: Mapping[str, object], label: str) -> ArtifactSource:
     try:
         capabilities = parse_view_capabilities(data["capabilities"])
+        cells = cell_names(data["cells"])
     except ValueError as error:
         _invalid(f"{label} {error}")
-    return ArtifactSource(capabilities, _declared(data["values"], data["rules"]))
+    return ArtifactSource(capabilities, _declared(data["values"], data["rules"]), cells)
 
 
 def _sources(data: Mapping[str, object]) -> dict[str | None, ArtifactSource]:

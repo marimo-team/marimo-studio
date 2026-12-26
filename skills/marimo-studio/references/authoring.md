@@ -49,7 +49,7 @@ Create UTF-8 text with a provider-supported extension and keep the path inside
 the view project.
 
 `view.toml` stores `schema = 2`, `provider`, `capabilities`, optional
-`options`, declared `[values.NAME]` entries, and optional `rules`. See
+`cells` and `options`, declared `[values.NAME]` entries, and optional `rules`. See
 [Grant capabilities and declare values](../SKILL.md#grant-capabilities-and-declare-values)
 for the capability words and value fields. Provider inspection owns source
 discovery: a new component or utility needs an import from the application,

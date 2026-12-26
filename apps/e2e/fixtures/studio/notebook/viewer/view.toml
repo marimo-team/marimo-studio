@@ -1,3 +1,4 @@
 schema = 2
 provider = "marimo-studio/vanilla"
 capabilities = []
+cells = ["medals", "broken"]

@@ -60,6 +60,26 @@ def normalize_utf16_surrogate_pairs(value: str) -> str:
     return "".join(normalized)
 
 
+def cell_names(value: object) -> tuple[str, ...]:
+    """Read a list of distinct notebook cell names, keeping its order."""
+    if not isinstance(value, (list, tuple)):
+        raise ValueError("cells must be a list of cell names")
+    if len(value) > MAX_CELL_TARGETS:
+        raise ValueError(f"cells lists more than {MAX_CELL_TARGETS} names")
+    names: list[str] = []
+    for item in value:
+        try:
+            name = validate_projection_target("cell", item)
+        except ValueError:
+            raise ValueError(
+                f"cells lists {item!r}, which is not the name of a cell"
+            ) from None
+        if name in names:
+            raise ValueError(f"cells lists {item!r} more than once")
+        names.append(name)
+    return tuple(names)
+
+
 def validate_projection_target(kind: str, target: object) -> str:
     """Return one canonical target for its declared projection kind."""
     if not isinstance(target, str) or not target or target != target.strip():

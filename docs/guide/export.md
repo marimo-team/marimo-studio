@@ -90,7 +90,8 @@ between them ([Record states for an export](recorded-states.md)).
 
 The recording holds what the page receives live, as
 [What a page receives](../concepts/grants-and-capabilities.md#what-a-page-receives)
-lists: the outputs of the cells the page shows, the values it declares,
+lists: the outputs of the cells the page shows or lists in `cells`, the values
+it declares,
 and cell source when `capabilities` in `view.toml` lists `code`. Check the
 recorded data and files before publishing.
 
@@ -109,9 +110,9 @@ print(recording.state().read_names)
 
 Recording constraints:
 
-- **Declared reads only.** Views containing a `data-marimo-allow="*"` host fail
-  export with `export-error`. Only outputs of cells displayed by `<marimo-cell>`
-  hosts are recorded.
+- **Declared reads only.** A value or output host with `data-marimo-allow="*"`
+  fails the export with `export-error`. An export records the outputs of the cells
+  that `<marimo-cell>` hosts display and `cells` in `view.toml` lists.
 - **Failed cells.** The page shows a failed cell's exception name and message, so
   the recording holds them, and its traceback with `code`.
 - **Per-state problems.** An unbound variable emits a `value-missing` warning,

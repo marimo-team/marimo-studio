@@ -196,6 +196,7 @@ interface NotebookSnapshot {
 interface CellResult {
   readonly name: string;
   readonly id: string;
+  readonly shown: boolean;
   readonly status: CellStatus;
   readonly output: Media | null;
   readonly freshness: Freshness | null;
@@ -217,6 +218,10 @@ interface Media {
 - `connection` is `"reconnecting"` while recovering from a dropped stream, and
   `"failed"` once the stream stops for good. Both keep the last `cells`.
 - `runtime` is `null` when no kernel is attached to the notebook.
+- `shown` says whether the page shows the cell's results: a `<marimo-cell>`
+  host shows the cell, or `cells` in [`view.toml`](configuration.md#view-toml)
+  lists it. When it is `false`, `output` is `null` and `error.message` is empty
+  whatever the cell produced, while `status` and `freshness` stay current.
 - `status` is `"idle"` before a cell executes. `freshness` is `null` while the
   cell runs or has no result.
 - `Media.data` holds plain text for text media types and base64 for binary

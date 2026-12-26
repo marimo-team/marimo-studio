@@ -30,9 +30,11 @@ import type {
   ValueState,
 } from "./api.ts";
 import type { Lease, Services } from "./Connection.ts";
+import type { Grant } from "./Grant.ts";
 import type { Fail, Failure } from "./problems.ts";
 import type { Source, Sources } from "./Sources.ts";
 
+import { shows } from "./Grant.ts";
 import { describe, PageError } from "./problems.ts";
 import { ownSource, resolver } from "./Sources.ts";
 import { ARROW, ARROW_LIMIT, JSON_LIMIT, JSON_TYPE } from "./values/Decode.ts";
@@ -76,7 +78,7 @@ const statusOf = (execution: State.State["executions"][string] | undefined): Cel
     : execution.state.status;
 };
 
-const cellsOf = (state: State.State): ReadonlyArray<CellResult> => {
+const cellsOf = (state: State.State, grant: Grant): ReadonlyArray<CellResult> => {
   const freshness = Freshness.forState(state);
   return (state.document?.cells ?? []).flatMap((cell): Array<CellResult> => {
     if (cell.name === "_") {
@@ -88,6 +90,7 @@ const cellsOf = (state: State.State): ReadonlyArray<CellResult> => {
       {
         name: cell.name,
         id: cell.id,
+        shown: shows(grant, cell.name),
         status: statusOf(execution),
         output: execution === undefined ? null : (State.output(state, execution.id)?.media ?? null),
         freshness: execution === undefined ? null : freshness(execution),
@@ -147,7 +150,7 @@ async function connectPart(
 }
 
 function follow(
-  { declared }: Source,
+  { declared, connection: { grant } }: Source,
   lease: Lease,
   notebook: NotebookPort.Interface,
   registry: AtomRegistry.AtomRegistry,
@@ -188,7 +191,7 @@ function follow(
       connection,
       runtime: state.runtime?.state.status ?? null,
     }),
-    cells: () => (cells ??= cellsOf(state)),
+    cells: () => (cells ??= cellsOf(state, grant)),
     run: async (names, options) => {
       options.signal?.throwIfAborted();
       lifetime.signal.throwIfAborted();

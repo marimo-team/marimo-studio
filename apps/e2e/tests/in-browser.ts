@@ -20,7 +20,7 @@ import { appDirectory } from "../scripts/paths.ts";
 import { serve, studio } from "./exported.ts";
 
 const fixtures = join(appDirectory, "fixtures");
-export const VIEWS = ["native", "values", "controls", "runner", "paper"] as const;
+export const VIEWS = ["native", "values", "controls", "runner", "viewer", "paper"] as const;
 const PREFIX = "/exports/";
 const HEADER = `# [tool.marimo-studio]
 # default = "runner"`;

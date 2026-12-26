@@ -117,12 +117,14 @@ The media route has no operation of its own and is authorized as
 when forwarded and permitted, and composed capability operations follow on
 `host` and `notebook` records (never on `project` records).
 
-A grant also names what of the notebook's content its client's streams
-carry. `cells` holds the names of the cells the page's `<marimo-cell>`
-hosts show, or None when a host picks its cell at runtime, and `code` says
-whether cell source reaches the page. `view_cells` in
-`_artifacts/records.py` derives `cells` from the artifact's sites, per
-source. A grant that holds `notebook.edit` or `runtime.execute`
+A grant also names what of the notebook's content its client receives.
+`cells` holds the names of the cells the page's `<marimo-cell>` hosts show and
+those `cells` in `view.toml` lists, or None when a host picks its cell at
+runtime, and `code` says whether cell source reaches the page. `view_cells` in
+`_artifacts/records.py` derives `cells` from the artifact, per source. The
+entry document names both for the
+[page runtime](page-runtime.md#what-a-page-shows).
+A grant that holds `notebook.edit` or `runtime.execute`
 (`WHOLE`) can change or run the notebook's code, so `Grant.whole` holds and
 its client receives what the host sends. The host surface's grant holds both.
 
@@ -186,7 +188,10 @@ handle.
 ## Disclosure
 
 `protocol/disclosure.py` is the one rule for what a client whose grant is not
-whole receives, on streams and in answers.
+whole receives, on streams and in answers. It is the boundary for a page that
+bypasses Studio's page runtime. The runtime
+[cuts what it shows](page-runtime.md#what-a-page-shows) to the same grant on
+every host.
 
 `disclosure.disclose` names the event kinds such a client receives and drops
 every other kind, so an event marimo adds stays out of pages until the rule

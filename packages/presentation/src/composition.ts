@@ -71,6 +71,8 @@ const decodeSources = Schema.decodeUnknownOption(
         snapshot: Schema.optionalKey(Schema.String),
         browser: Schema.optionalKey(Schema.String),
         values: Schema.optionalKey(ValueNames),
+        cells: Schema.optionalKey(Schema.Array(Schema.String)),
+        code: Schema.optionalKey(Schema.Boolean),
       }),
     ),
   ),
@@ -182,7 +184,7 @@ const transport = ({ name, browser }: SourceEntry, recorded: Recording | null) =
 
 export const readiness = new Readiness(document.documentElement);
 const makeSource = (entry: SourceEntry, recorded: Recording | null): Source => {
-  const { name, snapshot, values } = entry;
+  const { name, snapshot, values, cells, code = false } = entry;
   // The renderer of a named notebook keeps its files and styles to itself.
   const files = snapshot === undefined ? sourceRoot(name) : new URL(snapshot, document.baseURI);
   const assetBase = name === null ? undefined : files;
@@ -200,6 +202,7 @@ const makeSource = (entry: SourceEntry, recorded: Recording | null): Source => {
           Layer.provideMerge(AtomRegistry.layer),
         ),
       readiness,
+      grant: { cells: cells === undefined ? null : new Set(cells), code },
       source: name,
       dock: name === null ? document.body : null,
     }),

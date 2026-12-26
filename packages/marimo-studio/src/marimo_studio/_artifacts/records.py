@@ -86,14 +86,17 @@ class ArtifactTemplate:
 
 @dataclass(frozen=True)
 class ArtifactSource:
-    """What a view may do with one notebook: its capabilities, values, and rules."""
+    """What a view may do with one notebook: its capabilities, values, and rules,
+    and the cells its scripts read."""
 
     capabilities: tuple[ViewCapability, ...]
     values: Values = NO_VALUES
+    cells: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         return {
             "capabilities": list(self.capabilities),
+            "cells": list(self.cells),
             "values": {
                 name: {
                     "variable": entry.read.variable,
@@ -163,11 +166,13 @@ def view_values(declared: Values, sites: Iterable[ArtifactSite]) -> Values:
     return Values(values, declared.rules, any_selector=any_selector)
 
 
-def view_cells(sites: Iterable[ArtifactSite]) -> frozenset[str] | None:
-    """The names of the cells one notebook's page hosts show, or None when a
-    host picks its cell at runtime. `sites` are the notebook's own, as
-    `source_sites` gives them."""
-    names: set[str] = set()
+def view_cells(
+    declared: Iterable[str], sites: Iterable[ArtifactSite]
+) -> frozenset[str] | None:
+    """The names of the cells a page shows of one notebook: those `view.toml`
+    lists and those its hosts show. None when a host picks its cell at runtime.
+    `sites` are the notebook's own, as `source_sites` gives them."""
+    names = set(declared)
     for site in page_sites(sites):
         if site.kind != "cell":
             continue
@@ -207,7 +212,7 @@ class ViewArtifact:
 
     def source_cells(self, source: str | None) -> frozenset[str] | None:
         """The cells the page shows of one notebook, or None for any."""
-        return view_cells(self.source_sites(source))
+        return view_cells(self.sources[source].cells, self.source_sites(source))
 
     @property
     def renders(self) -> Mapping[PurePosixPath, tuple[str | None, ...]]:

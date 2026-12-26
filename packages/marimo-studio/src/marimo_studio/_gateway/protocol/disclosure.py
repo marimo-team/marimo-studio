@@ -40,6 +40,10 @@ keeps the members this protocol version defines. A cell in a problem
 carries its source only with `Grant.code`. A client can name a run or an
 input that its stream left out, so an answered run carries no scratch code
 and an answered input no prompt.
+
+A page's own runtime cuts what it shows to the same grant on every host, in
+`packages/presentation/src/Grant.ts`. This module is the boundary that holds
+for a page that bypasses the runtime.
 """
 
 from __future__ import annotations

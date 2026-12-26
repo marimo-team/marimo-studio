@@ -48,6 +48,21 @@ and shares value reads: hosts and page code that read the same value at the
 same record share one request through `src/values/Reads.ts`, and the last
 holder's release interrupts a read still on its way.
 
+## What a page shows
+
+A view shows the same on a served, recorded, or in-browser page. The entry
+document's `data-marimo-studio-sources` says what its grant shows of each
+notebook: `cells` lists the cells, or is absent for every cell, and `code` marks
+a page that shows tracebacks.
+
+`src/Grant.ts` cuts the notebook's state to that once per connection, before
+a host or the page API reads it. A cell outside the grant keeps its status and
+its exception's name, and has no output, console, or error message.
+`CellResult.shown` is false for it, as for `lab:summary` when the grant for `lab`
+leaves out `summary`, and a `<marimo-cell>` that names it reports
+`projection-target-not-allowed`. The gateway and a recording leave that
+content out already. A notebook that runs in the page holds all of it.
+
 ## Result hosts
 
 | Host                             | Module                | Shows                                                      |
@@ -166,6 +181,7 @@ modules from `@marimo-studio/hosts` and `@marimo-studio/outputs`, which
 | Every transport meets the `Notebook` contract             | `packages/notebook/tests/Notebook.test.ts`, `Browser.test.ts`, `Snapshot.test.ts`                                                |
 | The page API, `follow()` included                         | `packages/presentation/tests/page-api.test.ts`                                                                                   |
 | State reduction and freshness                             | `packages/notebook/tests/State.test.ts`, `Freshness.test.ts`                                                                     |
+| A view shows the same cells on every host                 | `packages/presentation/tests/page-api.test.ts`, `cell-host.test.ts`, and `apps/e2e/tests/shown-cells.ts` on each transport       |
 | Host lifecycles                                           | `packages/presentation/tests/cell-lifecycle.test.ts`, `value-lifecycle.test.ts`, `render-lifecycle.test.ts`                      |
 | Shared value reads and the connection's lifetime          | `packages/presentation/tests/value-reads.test.ts`, `connection.test.ts`                                                          |
 | One Lens dock, of the runtime the stream reports          | `packages/presentation/tests/dock-lifecycle.test.ts`, `lens-dock.test.ts`                                                        |

@@ -28,7 +28,9 @@ const numbers = new Map([
   ["theory", 5],
   ["lab", 7],
 ]);
-const fixture = (sources: Record<string, { values?: Record<string, string> }>) => {
+const fixture = (
+  sources: Record<string, { values?: Record<string, string>; cells?: ReadonlyArray<string> }>,
+) => {
   vi.resetModules();
   document.documentElement.setAttribute(Entry.ROOT, BASE);
   document.documentElement.setAttribute(Entry.SOURCES, JSON.stringify(sources));
@@ -334,6 +336,27 @@ test("page code reads the notebooks that answer when one does not", async () => 
     await expect(notebook.value("theory:theory_heads")).rejects.toMatchObject({
       code: "not-found",
     });
+  } finally {
+    notebook.close();
+  }
+});
+
+test("a page shows the cells each notebook's grant names", async () => {
+  fixture({ "": { cells: ["summary"] }, lab: { cells: ["chart"] } });
+  const { connect } = await import("../src/api.ts");
+  const notebook = await connect();
+  try {
+    await vi.waitFor(() => expect(notebook.source("lab").connection).toBe("live"));
+    const shown = notebook
+      .snapshot()
+      .cells.map(({ name, shown: isShown, output }) => [name, isShown, output?.data]);
+
+    expect(shown).toEqual([
+      ["summary", true, "3"],
+      ["chart", false, undefined],
+      ["lab:summary", false, undefined],
+      ["lab:chart", true, undefined],
+    ]);
   } finally {
     notebook.close();
   }

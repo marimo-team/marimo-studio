@@ -21,12 +21,16 @@ export const ROOT = "data-marimo-studio-root";
  * - `values`: the variable each value `view.toml` declares reads, by value
  *   name, such as `{"order-counts":"orders"}`. A page host that shows a
  *   declared value follows that variable's record.
+ * - `cells`: the names of the cells whose results the page shows, such as
+ *   `["summary"]`: those its hosts show and those `view.toml` lists. Absent
+ *   when it shows every cell.
+ * - `code`: `true` when the page shows tracebacks.
  * - `snapshot`: the URL of the notebook's marimo-export recording, relative to
  *   the document, which the `snapshot` host answers from.
  * - `browser`: the URL of the `Browser` module's `Configuration`, relative to
  *   the document, which the `browser` host runs the notebook from.
  *
- * A notebook with neither runs behind the gateway, and a named one answers
+ * A notebook with neither URL runs behind the gateway, and a named one answers
  * below `sources/<name>/` at the view's root.
  */
 export const SOURCES = "data-marimo-studio-sources";

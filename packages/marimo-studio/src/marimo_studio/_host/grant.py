@@ -3,9 +3,10 @@
 A view lists capability words in its `view.toml`. `GRANTED_BY` is the one
 place that turns a word into protocol operations, and `Grant.for_view`
 builds a view's grant from its words, the values it declares, and the cells
-its page shows. A view that may drive widgets may also read the notebook's
-Lens dock, a widget it drives through those operations. The word `code`
-grants no operation: it lets the view's streams carry cell source.
+its page shows or its `view.toml` lists. A view that may drive widgets may
+also read the notebook's Lens dock, a widget it drives through those
+operations. The word `code` grants no operation: it lets the view's streams
+carry cell source.
 """
 
 from __future__ import annotations
@@ -137,13 +138,25 @@ class Grant:
             code=self.code and named.code,
         )
 
+    @property
+    def shown(self) -> frozenset[str] | None:
+        """The names of the cells whose results reach the client, or None for
+        every cell."""
+        return None if self.whole else self.cells
+
+    @property
+    def shows_code(self) -> bool:
+        """Whether cell source and tracebacks reach the client."""
+        return self.whole or self.code
+
     def shows(self, cell: str | None) -> bool:
         """Whether the results of the cell named `cell` reach the client. A
         cell with no name a page can select, None or `_`, shows only to a
         grant that shows every cell."""
-        if self.whole or self.cells is None:
+        shown = self.shown
+        if shown is None:
             return True
-        return cell is not None and cell != "_" and cell in self.cells
+        return cell is not None and cell != "_" and cell in shown
 
     def allows(self, operation: str) -> bool:
         return operation in self.operations

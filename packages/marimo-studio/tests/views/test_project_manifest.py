@@ -102,6 +102,39 @@ def test_an_empty_capability_list_makes_a_read_only_view(tmp_path: Path) -> None
     assert load_standalone_project(root).sources[None].capabilities == ()
 
 
+@pytest.mark.parametrize(
+    ("declaration", "cells"),
+    [
+        (
+            'capabilities = []\ncells = ["chart", "summary"]\n',
+            {None: ("chart", "summary")},
+        ),
+        ("capabilities = []\n", {None: ()}),
+        (
+            '[sources.lab]\ncapabilities = []\ncells = ["chart"]\n'
+            "[sources.theory]\ncapabilities = []\n",
+            {"lab": ("chart",), "theory": ()},
+        ),
+        (
+            'capabilities = []\ncells = ["chart"]\n'
+            '[sources.lab]\ncapabilities = []\ncells = ["bias"]\n',
+            {None: ("chart",), "lab": ("bias",)},
+        ),
+    ],
+    ids=["one notebook", "no cells", "named notebooks", "both"],
+)
+def test_a_manifest_names_the_cells_its_scripts_read(
+    declaration: str, cells: dict[str | None, tuple[str, ...]]
+) -> None:
+    source = 'schema = 2\nprovider = "marimo-studio/vanilla"\n' + declaration
+
+    manifest = manifest_module.decode_view_manifest(
+        tomlkit.parse(source).unwrap(), Path("view.toml")
+    )
+
+    assert {name: item.cells for name, item in manifest.sources.items()} == cells
+
+
 def test_a_written_manifest_loads_back(tmp_path: Path) -> None:
     root = _manifest(
         tmp_path,
@@ -156,6 +189,21 @@ def test_a_written_manifest_loads_back(tmp_path: Path) -> None:
             "more than once",
         ),
         (
+            'schema = 2\nprovider = "third-party/json"\ncapabilities = []\n'
+            'cells = "chart"\n',
+            "cells must be a list of cell names",
+        ),
+        (
+            'schema = 2\nprovider = "third-party/json"\ncapabilities = []\n'
+            'cells = ["_"]\n',
+            "'_', which is not the name of a cell",
+        ),
+        (
+            'schema = 2\nprovider = "third-party/json"\ncapabilities = []\n'
+            'cells = ["chart", "chart"]\n',
+            "'chart' more than once",
+        ),
+        (
             """schema = 2
 provider = "third-party/json"
 capabilities = []
@@ -174,6 +222,9 @@ settings = [1.0, nan]
         "unknown-word",
         "capabilities-type",
         "repeated-word",
+        "cells-type",
+        "unnamed-cell",
+        "repeated-cell",
         "non-finite-option",
     ],
 )
@@ -196,7 +247,15 @@ def test_manifest_rejects_invalid_shapes(
         ("[sources.lab]\n", r"sources\.lab\.capabilities is required"),
         (
             '[values.total]\nvariable = "total"\n[sources.lab]\ncapabilities = []\n',
-            "declares values or rules without capabilities",
+            "declares cells, values, or rules without capabilities",
+        ),
+        (
+            'cells = ["chart"]\n[sources.lab]\ncapabilities = []\n',
+            "declares cells, values, or rules without capabilities",
+        ),
+        (
+            "[sources.lab]\ncapabilities = []\ncells = [1]\n",
+            r"sources\.lab\.cells: cells lists 1, which is not the name of a cell",
         ),
     ],
 )

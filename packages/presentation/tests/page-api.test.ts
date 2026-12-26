@@ -17,6 +17,7 @@ import {
   fakeHost,
   fakeSource,
   execution,
+  failed,
   notebook as record,
   output,
   pageOf,
@@ -28,8 +29,8 @@ import {
 
 const connection = fakeConnection();
 const page = pageOf(fakeSource(connection));
-const connect = (options: RequestOptions = {}) =>
-  open(page, options, (problem) => new StudioError(problem.code, problem.message, problem.hint));
+const connect = (options: RequestOptions = {}, from = page) =>
+  open(from, options, (problem) => new StudioError(problem.code, problem.message, problem.hint));
 
 let lease: Lease;
 let host: ReturnType<typeof fakeHost>;
@@ -59,6 +60,7 @@ describe("connect()", () => {
     expect(notebook.cell("summary")).toEqual({
       name: "summary",
       id: "c1",
+      shown: true,
       status: "succeeded",
       output: { mimetype: "text/html", data: "<p id='summary'>20</p>" },
       freshness: { kind: "current" },
@@ -69,6 +71,36 @@ describe("connect()", () => {
       cells: [{}, { status: "idle" }],
     });
     notebook.close();
+  });
+
+  test("says which cells the page does not show and gives none of their results", async () => {
+    // A host that runs the notebook in the page sends every cell's results.
+    const narrow = fakeConnection(undefined, null, { cells: new Set(["summary"]), code: false });
+    const held = narrow.hold();
+    const sending = fakeHost(held);
+    const pending = connect({}, pageOf(fakeSource(narrow)));
+    await sending.connected();
+    const cleared = { id: "e1:output", execution_id: "e1", media: null };
+    await sending.send(
+      ...snapshot({
+        records: [
+          { event: "output", data: { output: cleared } },
+          execution("chart", "c2", failed("secret detail")),
+          output("chart", "partial"),
+        ],
+      }),
+    );
+    const notebook = await pending;
+
+    expect(notebook.cell("summary")).toMatchObject({ shown: true, output: null, error: null });
+    expect(notebook.cell("chart")).toMatchObject({
+      shown: false,
+      status: "failed",
+      output: null,
+      error: { name: "ValueError", message: "" },
+    });
+    notebook.close();
+    held.release();
   });
 
   test("matches the latest execution and its output to each named cell", async () => {

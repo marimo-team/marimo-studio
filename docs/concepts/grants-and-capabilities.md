@@ -72,16 +72,33 @@ the document order, the runtime, runs, executions, and each variable's name
 and revision. Content reaches the page only as the grant names it, on the
 stream and in the answers to the page's own requests:
 
-| Content                                                        | Reaches the page                                                                                        |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| A cell's output, console, `input()` prompts, and error message | When a `<marimo-cell>` host on the page names the cell, or a host on the page picks its cell at runtime |
-| Cell source, and tracebacks in errors and consoles             | With `code`                                                                                             |
-| Variable values                                                | Through `values`, for the values the view declares. Variable records carry no preview or type           |
-| Scratch runs and their results                                 | Never                                                                                                   |
-| Custom events, such as an agent's messages                     | Never. Widget messages reach views with `controls`                                                      |
-| Other events marimo publishes, such as editor settings         | Never                                                                                                   |
-| The notebook's path, app settings, and the project's directory | Never                                                                                                   |
-| Why a run or the notebook's runtime failed as a whole          | Never                                                                                                   |
+| Content                                                        | Reaches the page                                                                                                                         |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| A cell's output, console, `input()` prompts, and error message | When a `<marimo-cell>` host on the page names the cell, `cells` in `view.toml` lists it, or a host on the page picks its cell at runtime |
+| Cell source, and tracebacks in errors and consoles             | With `code`                                                                                                                              |
+| Variable values                                                | Through `values`, for the values the view declares. Variable records carry no preview or type                                            |
+| Scratch runs and their results                                 | Never                                                                                                                                    |
+| Custom events, such as an agent's messages                     | Never. Widget messages reach views with `controls`                                                                                       |
+| Other events marimo publishes, such as editor settings         | Never                                                                                                                                    |
+| The notebook's path, app settings, and the project's directory | Never                                                                                                                                    |
+| Why a run or the notebook's runtime failed as a whole          | Never                                                                                                                                    |
+
+List the cells your scripts read in `cells` when no `<marimo-cell>` shows
+them. For example, a page that draws its own chart from the output of
+`regions` declares:
+
+```toml
+capabilities = ["run"]
+cells = ["regions"]
+```
+
+`notebook.cell("regions").output` then holds the output. For a cell the page
+does not show, `shown` is `false` and `output` is `null`, and a
+`<marimo-cell>` that a script points at it reports
+`projection-target-not-allowed`. For
+[another notebook](../guide/several-notebooks.md), put `cells` in its
+`[sources.NAME]` table. `cells = ["regions"]` in `[sources.lab]` lets the page
+read `notebook.cell("lab:regions")`.
 
 A view with `edit` or `execute` can change or run the notebook's code, so its
 page receives the notebook stream as marimo sends it. `marimo-studio serve`
@@ -97,14 +114,15 @@ When a cell the page shows fails, the page shows the exception's name and
 message, and its traceback only with `code`. The author reads the full
 traceback in marimo's editor. The Studio shell's Preview shows the view
 under its grant, as readers see it. `notebook.snapshot().cells` in the
-[Page API](../reference/page-api.md) lists every named cell, with output
-and error for the cells the page shows.
+[Page API](../reference/page-api.md) lists every named cell, and `shown` says
+whether the page receives its results.
 
 The same rule covers `marimo-studio open`, views inside `marimo edit`,
 `serve`, every notebook of a view, and [exports](../guide/export.md): an export
-records cell source and tracebacks only with `code`. A [browser-host export](../guide/export.md) runs the notebook in
-the reader's browser, so it ships the notebook's source whatever the grant
-says.
+records cell source and tracebacks only with `code`. A page whose notebook runs
+in the [reader's browser](../guide/export.md) shows the same cells, errors, and
+tracebacks, and its files hold the notebook's source, so a reader can open
+them.
 
 ## How the gateway enforces a grant
 
@@ -147,7 +165,8 @@ takes effect even when the same edit breaks the build. A `view.toml` Studio
 cannot read names none, and the page keeps its notebook streams alone until
 the view builds again: controls turn read-only and `notebook.run()` rejects
 with `forbidden`. The Studio shell shows the failed build's diagnostic as
-for any failed build. `serve` and exports serve the publication they built
+for any failed build. Declared values and `cells` follow the published page
+until the view builds again. `serve` and exports serve the publication they built
 when they started.
 
 ## How controls behave on a page {#controls-on-a-page}

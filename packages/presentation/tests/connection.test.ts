@@ -35,6 +35,7 @@ describe("the page's connection", () => {
         return pageLayer;
       },
       readiness,
+      grant: { cells: null, code: true },
       dock: document.body,
     });
     expect(() => connection.hold()).toThrow("names no view root");

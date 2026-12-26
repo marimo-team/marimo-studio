@@ -20,6 +20,10 @@ read program. `open` serves it at
 `_marimo-studio/browser/`. A notebook the page reads by name has its own
 configuration and worker, at the same paths below `sources/NAME/`.
 
+The page's runtime shows what the view's grant shows on every host
+([Page runtime](page-runtime.md#what-a-page-shows)). This host holds the whole
+notebook, and its files carry the notebook's source.
+
 ## Worker
 
 `Browser.layer` starts the module worker

@@ -34,6 +34,11 @@ def broken():
 
 
 @app.cell
+def refused():
+    raise ValueError("refused detail")
+
+
+@app.cell
 def medals():
     import pandas as pd
 

@@ -56,7 +56,9 @@ the kernel and the selector points to a field it contains.
 name or selector that neither `view.toml` nor any host declares. Declare it in
 `view.toml`, add a hidden `mo-value` host, or add `data-marimo-allow="*"` on a
 host when selectors are chosen dynamically, as shown in
-[Read and transform values](values.md).
+[Read and transform values](values.md). On a `<marimo-cell>` whose `name` a
+script sets, the page does not receive that cell's results. List the cell in
+`cells` in `view.toml`.
 
 **`forbidden` or `value-unavailable`.** Check the notebook's `operations`
 and the view's [grant](../concepts/grants-and-capabilities.md) in

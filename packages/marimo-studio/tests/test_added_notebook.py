@@ -169,8 +169,8 @@ async def test_a_page_runs_one_notebook_and_plays_the_recording_of_another(
         )
 
     page = unescape(result.entrypoint.read_text(encoding="utf-8"))
-    assert '"":{"browser":"_marimo-studio/browser/configuration.json"}' in page
-    assert '"rates":{"snapshot":"./sources/rates/"}' in page
+    assert '"":{"browser":"_marimo-studio/browser/configuration.json"' in page
+    assert '"rates":{"snapshot":"./sources/rates/"' in page
     assert (result.output / "sources/rates/recording.json").is_file()
     assert not (result.output / "recording.json").exists()
 

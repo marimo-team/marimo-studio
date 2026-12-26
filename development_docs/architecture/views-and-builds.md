@@ -83,9 +83,10 @@ The configuration (`_workspace/config.py`) accepts `default`, `title`,
 `snapshot`, and must contain `host`.
 
 `view.toml` (`_workspace/project_manifest.py`) accepts `schema = 2`, `provider`,
-`title`, `options`, `sources`, and the source keys `capabilities`, `values`, and
-`rules`. `capabilities` lists the words the
+`title`, `options`, `sources`, and the source keys `capabilities`, `cells`,
+`values`, and `rules`. `capabilities` lists the words the
 [gateway](gateway.md#grants) grants. An empty list makes a read-only view.
+`cells` names the cells the page's scripts read, as their notebook names them.
 `values` and `rules` declare the named values and representation rules the view
 reads (`protocols/studio/values/spec.md`).
 

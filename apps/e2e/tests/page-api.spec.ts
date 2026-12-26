@@ -1,3 +1,4 @@
+import { expectShownCells } from "./shown-cells.ts";
 import { expect, test } from "./studio.ts";
 
 const pageReady = 'html[data-marimo-studio-state="ready"]';
@@ -86,5 +87,13 @@ test("run() rejects with forbidden in a view that may not run cells", async ({ s
   });
 
   expect(failure).toEqual({ code: "forbidden" });
+  await page.close();
+});
+
+test("a page shows the cells it hosts and lists alone", async ({ studio }) => {
+  const page = await studio.open("viewer");
+  await expect(page.locator(pageReady)).toBeAttached();
+
+  await expectShownCells(page);
   await page.close();
 });

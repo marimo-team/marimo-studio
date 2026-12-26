@@ -89,13 +89,24 @@ def source_root(source: str | None) -> PurePosixPath:
 
 
 def page_sources(
-    artifact: ViewArtifact, reach: Callable[[str | None], Mapping[str, str]]
+    artifact: ViewArtifact,
+    reach: Callable[[str | None], Mapping[str, str]],
+    grant: Callable[[str | None], Grant],
 ) -> dict[str | None, dict[str, object]]:
     """The notebooks the page of `artifact` reads. `reach` gives the `snapshot`
-    or `browser` entry of one, or nothing when it runs behind the gateway."""
+    or `browser` entry of one, or nothing when it runs behind the gateway, and
+    `grant` what the page holds of one that is not recorded. The page shows the
+    results of `cells`, or of every cell without it, and tracebacks with
+    `code`."""
     sources: dict[str | None, dict[str, object]] = {}
     for name, declared in artifact.sources.items():
         sources[name] = dict(reach(name))
         if variables := declared.values.variables:
             sources[name]["values"] = dict(sorted(variables.items()))
+        recorded = "snapshot" in sources[name]
+        held = recorded_grant(artifact, name) if recorded else grant(name)
+        if held.shown is not None:
+            sources[name]["cells"] = sorted(held.shown)
+        if held.shows_code:
+            sources[name]["code"] = True
     return sources

@@ -7,12 +7,12 @@ description: The [tool.marimo-studio] table, studio.toml, view.toml schema 2, th
 
 Choose where to save a setting according to what it affects.
 
-| Setting or file        | What you configure                                             | Location                                            |
-| ---------------------- | -------------------------------------------------------------- | --------------------------------------------------- |
-| `[tool.marimo-studio]` | The notebook's default view, result hosts, and directory paths | Notebook PEP 723 metadata block or `pyproject.toml` |
-| `studio.toml`          | Named notebooks, delivery settings and pages                   | Site root                                           |
-| `view.toml`            | One view's provider, capabilities, options, values, and rules  | Root of each view project                           |
-| `states.yaml`          | Recording plan of control values for static export             | Root of a view project (optional)                   |
+| Setting or file        | What you configure                                                   | Location                                            |
+| ---------------------- | -------------------------------------------------------------------- | --------------------------------------------------- |
+| `[tool.marimo-studio]` | The notebook's default view, result hosts, and directory paths       | Notebook PEP 723 metadata block or `pyproject.toml` |
+| `studio.toml`          | Named notebooks, delivery settings and pages                         | Site root                                           |
+| `view.toml`            | One view's provider, capabilities, cells, options, values, and rules | Root of each view project                           |
+| `states.yaml`          | Recording plan of control values for static export                   | Root of a view project (optional)                   |
 
 ## `[tool.marimo-studio]` {#tool-marimo-studio}
 
@@ -140,6 +140,7 @@ Every view project contains `view.toml` using schema 2:
 schema = 2
 provider = "marimo-studio/react"
 capabilities = ["run", "controls", "values"]
+cells = ["regions"]
 rules = ["rules.py"]
 
 [options]
@@ -154,15 +155,16 @@ accept = ["application/json"]
 
 ### Top-level fields
 
-| Field          | Type                 | Required | Behavior                                                                                                     |
-| -------------- | -------------------- | -------- | ------------------------------------------------------------------------------------------------------------ |
-| `schema`       | `2`                  | Yes      | Manifest schema version                                                                                      |
-| `provider`     | `"<package>/<name>"` | Yes      | Provider key that inspects and builds the view                                                               |
-| `capabilities` | Array of strings     | Yes      | Distinct words from `values`, `controls`, `run`, `edit`, `execute`, `code`. `[]` makes a read-only view      |
-| `title`        | String               | No       | Name of the view in navigation. Defaults to one made from its folder name                                    |
-| `options`      | Table                | No       | Provider options containing JSON scalars, finite numbers, arrays, or tables. Unknown keys fail validation    |
-| `values`       | Table of tables      | No       | Up to 256 declared values. Each name matches `[A-Za-z_][A-Za-z0-9_-]{0,127}`                                 |
-| `rules`        | Array of paths       | No       | Project-relative `.py` files (at most 1 MiB UTF-8 each) defining top-level `register(rules)` for value reads |
+| Field          | Type                 | Required | Behavior                                                                                                                                                                                                                              |
+| -------------- | -------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`       | `2`                  | Yes      | Manifest schema version                                                                                                                                                                                                               |
+| `provider`     | `"<package>/<name>"` | Yes      | Provider key that inspects and builds the view                                                                                                                                                                                        |
+| `capabilities` | Array of strings     | Yes      | Distinct words from `values`, `controls`, `run`, `edit`, `execute`, `code`. `[]` makes a read-only view                                                                                                                               |
+| `cells`        | Array of strings     | No       | Names of up to 256 cells whose output, console, and error the page's scripts read. They join the cells the page's `<marimo-cell>` hosts show. See [What a page receives](../concepts/grants-and-capabilities.md#what-a-page-receives) |
+| `title`        | String               | No       | Name of the view in navigation. Defaults to one made from its folder name                                                                                                                                                             |
+| `options`      | Table                | No       | Provider options containing JSON scalars, finite numbers, arrays, or tables. Unknown keys fail validation                                                                                                                             |
+| `values`       | Table of tables      | No       | Up to 256 declared values. Each name matches `[A-Za-z_][A-Za-z0-9_-]{0,127}`                                                                                                                                                          |
+| `rules`        | Array of paths       | No       | Project-relative `.py` files (at most 1 MiB UTF-8 each) defining top-level `register(rules)` for value reads                                                                                                                          |
 
 Studio rejects unknown top-level fields with `view-manifest-invalid` (or
 `configuration-error` during CLI loading).
@@ -201,7 +203,7 @@ the requesting host asks for:
 
 | Diagnostic code            | Trigger                                                                                                                                                                      |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `view-manifest-invalid`    | Missing required key, wrong `schema`, unknown top-level field, or invalid `capabilities`                                                                                     |
+| `view-manifest-invalid`    | Missing required key, wrong `schema`, unknown top-level field, or invalid `capabilities` or `cells`                                                                          |
 | `provider-options-invalid` | Key in `[options]` not declared in `ProviderInfo.options`, or invalid option value                                                                                           |
 | `view-values-invalid`      | Unknown key in `[values.NAME]`, invalid name or variable, empty `accept`, missing or unparsable `transform`/`rules` file, missing function or `register`, or over 256 values |
 | `value-undeclared`         | Host or render references a name that is neither a `[values.NAME]` entry nor a valid selector                                                                                |
