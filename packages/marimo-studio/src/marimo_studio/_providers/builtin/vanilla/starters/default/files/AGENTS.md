@@ -18,12 +18,11 @@ that may display output, including literal Markdown. Keep, reorder, group, or
 replace those hosts as the page design develops. Their generated names remain
 stable Studio targets for the notebook cells.
 
-The starter defines `observeMarimoValue` inside the `index.html` module script.
-Keep it inline or move it to a JavaScript file referenced directly from the
-entry document. Use it when page JavaScript consumes a notebook value or eager
-dataframe. Keep the corresponding `mo-value` host in authored HTML so Studio
-can inspect and authorize its selector. Group hosts that only feed page code in
-a hidden container.
+When page JavaScript consumes a notebook value or eager dataframe, follow it with
+the `marimo-studio` module. `follow` calls its listener with the value's state
+now and after each change. Keep a `mo-value` host for the value in authored HTML
+so Studio can inspect and authorize its selector. The host and the listener
+share one read. Group hosts that only feed page code in a hidden container.
 
 ```html
 <div hidden>
@@ -32,14 +31,13 @@ a hidden container.
 ```
 
 ```js
-const source = document.querySelector("#rows-data");
-if (source) {
-  const stop = observeMarimoValue(source, {
-    onValue: (rows) => renderRows(rows),
-    onError: (error) => renderError(error.message),
-  });
-  window.addEventListener("pagehide", stop, { once: true });
-}
+import { connect } from "marimo-studio";
+
+const notebook = await connect();
+notebook.follow("rows", ({ status, value, error }) => {
+  if (status === "ready") renderRows(value);
+  if (status === "error") renderError(error.message);
+});
 ```
 
 Eager dataframes arrive as a shared Flechette `Table`. Use

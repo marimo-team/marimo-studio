@@ -14,6 +14,7 @@ const providerToolSources = [
   "packages/marimo-studio/src/marimo_studio/_providers/builtin/**/analyzer.ts",
   "packages/marimo-studio/src/marimo_studio/_providers/builtin/**/analyzers/**",
   "packages/marimo-studio/src/marimo_studio/_providers/builtin/**/starters/**",
+  "packages/marimo-studio/src/marimo_studio/_providers/builtin/_deno/*.d.ts",
 ];
 
 // Recording fixtures keep marimo-export's bytes, which their file names hash.

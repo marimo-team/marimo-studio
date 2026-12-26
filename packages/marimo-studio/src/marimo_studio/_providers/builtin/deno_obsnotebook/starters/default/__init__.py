@@ -43,7 +43,7 @@ starter = PackagedStarter(
                 "src/index.html",
                 "src/page.tmpl",
                 "src/style.css",
-                "src/lib/marimo-value.js",
+                "src/lib/notebook-value.js",
                 "src/lib/studio-notebook.ts",
                 "package.json",
                 "deno.json",

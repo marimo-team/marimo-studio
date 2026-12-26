@@ -39,16 +39,23 @@ so keep the result. The
 [value codecs reference](https://marimo-team.github.io/marimo-studio/reference/projections#value-codecs)
 has the column table.
 
-React and Svelte starter helpers export `getMarimoDataSource(table)`. It returns
-the table's codec, fingerprint, and shared Arrow IPC bytes under
-`MARIMO_DATA_SOURCE = Symbol.for("marimo-studio.data-source")`. Treat those
-bytes as immutable, or copy them before mutating them.
+Page code follows a value with `notebook.follow(name, listener)` from the
+`marimo-studio` module. The listener gets the value's `status`, `value`,
+`revision`, `freshness`, and `error` now and after each change. `status` uses the
+words of a host's `data-state`, and `value` stays the same object until the value
+changes. The React starters wrap it as `useNotebookValue(name)`, the Svelte
+starter as the `notebookValue(name)` store, and Notebook Kit as the
+`notebookValue(name)` generator. Keep an explicit `mo-value` host in authored
+source, or a `[values.NAME]` entry in `view.toml`, so the view may read the name.
+A host and a follower of one value share one read.
 
-React starters export `MarimoTable` with `useMarimoValue`. Svelte starters
-export the same table contract with `observeMarimoValue`. The React hook's
-`error` and the Svelte and HTML helpers' `onError` receive the host's
-`{ selector, code, message, hint }` error. Keep the explicit `mo-value` host in
-authored source so provider inspection can authorize the selector.
+`table[DATA_SOURCE]`, with `DATA_SOURCE` imported from `marimo-studio`, holds a
+table's codec, fingerprint, and shared Arrow IPC bytes. Copy the bytes before
+mutating them.
+
+A host whose cell was edited or whose inputs changed since it ran stays
+`data-state="ready"` and carries `data-freshness="outdated"` with
+`data-freshness-reason` `replaced`, `updated`, or `edited`.
 
 Materialize lazy or remote dataframe queries in the notebook before projecting
 them. The notebook's kernel needs PyArrow, or another Arrow writer, to read a

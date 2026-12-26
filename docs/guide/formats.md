@@ -96,15 +96,15 @@ marimo-studio view create monitor --target analysis.py \
 
 :::
 
-- **React** writes TypeScript, JSX, a `useMarimoValue` hook, `deno.json`, and a
+- **React** writes TypeScript, JSX, a `useNotebookValue` hook, `deno.json`, and a
   frozen lockfile. Builds type-check before bundling.
 - **Reveal.js** creates a React slide deck with one starting slide per named
   output cell. Keep controls and the results they drive on the same slide.
 - **Svelte** builds with [Vite](https://vite.dev/), provides a
-  `use:observeMarimoValue` action, and runs `svelte-check` before bundling.
+  `notebookValue` store, and runs `svelte-check` before bundling.
 - **Notebook Kit** creates [Observable Notebook Kit](https://observablehq.com/notebook-kit/kit)
   cells in `src/index.html`. Place hosts in `type="text/html"` cells and read
-  values into Observable's reactive graph with `marimoValue(host)`.
+  values into Observable's reactive graph with `notebookValue(name)`.
 
 Add an npm package inside the view project with Studio's Deno binary:
 

@@ -65,30 +65,32 @@ the notebook:
 </Slide>;
 ```
 
-Use `src/lib/use-marimo-value.ts` when a React component consumes a notebook
-value or eager dataframe:
+Use `src/lib/use-notebook-value.ts` when a React component consumes a notebook
+value or eager dataframe. `src/page-api.d.ts` declares the
+parts of the `marimo-studio` page API this project uses. Add a declaration from
+the [page API reference](https://marimo-team.github.io/marimo-studio/reference/page-api)
+before using another part.
 
 ```tsx
-import { type MarimoTable, useMarimoValue } from "./lib/use-marimo-value.ts";
+import type { MarimoTable } from "marimo-studio";
+
+import { useNotebookValue } from "./lib/use-notebook-value.ts";
 
 type Row = { region: string; revenue: number };
 
-const { hostRef, value: rows } = useMarimoValue<MarimoTable<Row>>(
-  "regional_rows",
-);
+const { value: rows } = useNotebookValue<MarimoTable<Row>>("regional_rows");
 
 return (
   <Slide>
-    <span ref={hostRef} hidden mo-value="regional_rows" />
+    <span hidden mo-value="regional_rows" />
     <strong>{rows?.numRows ?? 0} regions</strong>
   </Slide>
 );
 ```
 
 Keep every projection host in authored TSX so Studio can inspect and authorize
-its target. Treat `MarimoTable` as immutable. Use `getChild()`, `select()`, and
-`toColumns()` for columnar work, and call `toArray()` when a component needs row
-objects.
+its target. Treat `MarimoTable` as immutable. Read a column with
+`getChild()`, and call `toArray()` when a component needs row objects.
 
 ## Add dependencies
 

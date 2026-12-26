@@ -7,6 +7,7 @@ import re
 from importlib import resources
 from pathlib import PurePosixPath
 
+from marimo_studio._providers.builtin._deno.starters import PAGE_API, page_api
 from marimo_studio.view_providers import (
     CellSpec,
     PackagedStarter,
@@ -37,7 +38,8 @@ _DOCUMENTS = (
     PurePosixPath("AGENTS.md"),
     PurePosixPath("src/App.tsx"),
     PurePosixPath("src/marimo-studio.d.ts"),
-    PurePosixPath("src/lib/use-marimo-value.ts"),
+    PAGE_API,
+    PurePosixPath("src/lib/use-notebook-value.ts"),
     PurePosixPath("src/main.tsx"),
     PurePosixPath("src/index.html"),
     PurePosixPath("src/style.css"),
@@ -184,5 +186,6 @@ starter = PackagedStarter(
         capabilities=("run", "controls", "values"),
     ),
     package=__name__,
+    shared=page_api(),
     markers=_markers,
 )

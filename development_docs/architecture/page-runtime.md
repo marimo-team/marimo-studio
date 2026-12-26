@@ -90,8 +90,10 @@ with `snapshot()`, `subscribe()`, `cell()`, `run()`, `value()`, `follow()`, and
 `close()`, and failures are `StudioError` with a stable `code`.
 `src/values/Follow.ts` runs a follower on the lifecycle and shared reads of a
 `mo-value` host, on a lease of its own that stopping it releases. A follower does
-not count toward the page's readiness.
-`apps/browser/page-types.ts` emits `runtime.d.ts` from it.
+not count toward the page's readiness. The React and Svelte starters place
+`_deno/page-api.d.ts`, the parts of the API their code uses, in a new view. An
+example declares its own. `apps/browser/tests/page-types.test.ts` compiles each
+file against `api.ts`.
 
 ## Streams and reconnects
 

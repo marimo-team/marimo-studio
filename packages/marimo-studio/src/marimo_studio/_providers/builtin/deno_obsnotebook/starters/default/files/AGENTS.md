@@ -17,26 +17,26 @@ Put Studio projection hosts in `type="text/html"` cells or the page template:
 </script>
 ```
 
-To use live notebook data in Observable expressions, give an HTML cell an
-`output` name and pass its host to the supplied generator:
+To use live notebook data in Observable expressions, keep a `mo-value` host for
+the value in an HTML cell and follow it by name with the supplied generator:
 
 ```html
-<script id="4" type="text/html" output="totalHost">
+<script id="4" type="text/html">
     <span hidden mo-value="total"></span>
 </script>
 <script id="5" type="module">
-import { marimoValue } from "./lib/marimo-value.js";
-const total = marimoValue(totalHost);
+import { notebookValue } from "./lib/notebook-value.js";
+const total = notebookValue("total");
 </script>
 <script id="6" type="text/html">
     <p>Total: ${total}</p>
 </script>
 ```
 
-The generator reads the current value, subscribes to updates, and releases its
-listeners when Observable invalidates it. It also carries Arrow table values. A
-terminal projection error stops the generator and appears in dependent cells.
-Reload the view after correcting the error. Keep the value host independent of
+The generator yields the current value and each new one, including Arrow tables,
+and stops following when Observable invalidates it. An error stops the generator
+and appears in dependent cells. Reload the view after correcting the error. The
+host lets Studio inspect and authorize the selector. Keep it independent of
 cells that consume its value.
 
 Use literal targets or conditional expressions with literal branches for

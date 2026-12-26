@@ -89,17 +89,10 @@ def projection_targets(
     return site.targets
 
 
-RUNTIME_DECLARATION = (
-    'declare module "marimo-studio" {\n  export function connect(): void;\n}\n'
-)
-"""Ambient types for the page runtime, which a page project declares itself."""
-
-
-def import_runtime(entry: Path, declaration: Path) -> None:
+def import_runtime(entry: Path) -> None:
     """Make the page module `entry` import and call the page runtime."""
-    declaration.write_text(RUNTIME_DECLARATION, encoding="utf-8")
     entry.write_text(
-        f'/// <reference types="./{declaration.name}" />\n'
+        '/// <reference path="./page-api.d.ts" />\n'
         'import { connect } from "marimo-studio";\n\n'
         "connect();\n" + entry.read_text(encoding="utf-8"),
         encoding="utf-8",

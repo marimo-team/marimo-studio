@@ -3,7 +3,7 @@
 // @deno-types="npm:@types/react@19.2.10"
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
-import { useMarimoValue } from "./lib/use-marimo-value.ts";
+import { useNotebookValue } from "./lib/use-notebook-value.ts";
 import { renderReport } from "./report/render.tsx";
 import { grouped, percent } from "./report/format.ts";
 import type { OccupancyAnalysis } from "./report/types.ts";
@@ -65,7 +65,7 @@ const subscribeLayout = (notify: () => void) => {
 
 export const App = () => {
   const compact = useSyncExternalStore(subscribeLayout, () => compactLayout.matches);
-  const analysis = useMarimoValue<OccupancyAnalysis>("occupancy_analysis");
+  const analysis = useNotebookValue<OccupancyAnalysis>("occupancy_analysis");
   const report = analysis.value;
   const instance = useReportPdf(report);
   const ready = instance.blob !== null && instance.url !== null && !instance.loading;
@@ -94,7 +94,7 @@ export const App = () => {
 
   return (
     <>
-      <span ref={analysis.hostRef} aria-hidden="true" hidden id="analysis-data" mo-value="occupancy_analysis" />
+      <span aria-hidden="true" hidden id="analysis-data" mo-value="occupancy_analysis" />
       <span id="report-summary" hidden mo-value="occupancy_analysis.summary" />
       <span id="report-hourly" hidden mo-value="occupancy_analysis.hourly_room_profile" />
       <span id="report-daily" hidden mo-value="occupancy_analysis.daily_room_profile" />

@@ -5,7 +5,11 @@ from __future__ import annotations
 from importlib import resources
 from pathlib import PurePosixPath
 
-from marimo_studio._providers.builtin._deno.starters import typescript_string_array
+from marimo_studio._providers.builtin._deno.starters import (
+    PAGE_API,
+    page_api,
+    typescript_string_array,
+)
 from marimo_studio.view_providers import (
     PackagedStarter,
     ProviderStarter,
@@ -18,7 +22,8 @@ _DOCUMENTS = (
     PurePosixPath("AGENTS.md"),
     PurePosixPath("src/App.svelte"),
     PurePosixPath("src/app.d.ts"),
-    PurePosixPath("src/lib/marimo-value.ts"),
+    PAGE_API,
+    PurePosixPath("src/lib/notebook-value.ts"),
     PurePosixPath("src/main.ts"),
     PurePosixPath("src/index.html"),
     PurePosixPath("src/style.css"),
@@ -60,7 +65,7 @@ starter = PackagedStarter(
         title="Svelte",
         summary=(
             "A TypeScript Svelte app with every notebook output in place, plus "
-            "an action that reads live notebook values."
+            "a store that reads live notebook values."
         ),
         documents=_DOCUMENTS,
         homepage="https://svelte.dev",
@@ -70,5 +75,6 @@ starter = PackagedStarter(
         capabilities=("run", "controls", "values"),
     ),
     package=__name__,
+    shared=page_api(),
     markers=_markers,
 )

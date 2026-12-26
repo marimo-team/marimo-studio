@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -257,3 +258,30 @@ def test_notebook_rejects_duplicate_authored_attributes_next_to_a_binding(
 
     with pytest.raises(ViewProjectError, match="HTML attributes must be unique"):
         build_view_project_sync(view)
+
+
+def test_notebook_value_generator_keeps_the_page_runtime_import(
+    tmp_path: Path,
+) -> None:
+    root, view = project(tmp_path, provider, "marimo-studio/notebook-kit")
+    (root / "src/index.html").write_text(
+        """<!doctype html>
+<notebook>
+  <script id="1" type="text/html"><span hidden mo-value="total"></span></script>
+  <script id="2" type="module">
+    import { notebookValue } from "./lib/notebook-value.js";
+    const total = notebookValue("total");
+  </script>
+  <script id="3" type="text/html"><p>Total: ${total}</p></script>
+</notebook>
+""",
+        encoding="utf-8",
+    )
+
+    with publish_view(view, "production") as published:
+        scripts = [
+            published.read_text(item.path)
+            for item in published.artifact.files
+            if item.path.suffix == ".js"
+        ]
+    assert any(re.search(r'from\s*"marimo-studio"', script) for script in scripts)

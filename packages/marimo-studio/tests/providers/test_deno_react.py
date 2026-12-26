@@ -312,23 +312,20 @@ def test_react_starter_types_projections(
     root, project = _project(tmp_path, react_provider, "marimo-studio/react")
     (root / "src" / "App.tsx").write_text(
         """/// <reference path="./marimo-studio.d.ts" />
+import type { MarimoTable } from "marimo-studio";
 
-import {
-  getMarimoDataSource,
-  type MarimoTable,
-  useMarimoValue,
-} from "./lib/use-marimo-value.ts";
+import { useNotebookValue } from "./lib/use-notebook-value.ts";
 
 type Row = { id: string; label: string };
 
 export const App = () => {
-  const { error, hostRef, value } = useMarimoValue<MarimoTable<Row>>("rows");
-  const sourceBytes = getMarimoDataSource(value)?.bytes.byteLength;
+  const { error, value } = useNotebookValue<MarimoTable<Row>>("rows");
+  const labels = value?.getChild("label")?.toArray();
   return (
     <main>
-      <span ref={hostRef} hidden mo-value="rows" />
+      <span hidden mo-value="rows" />
       <output>
-        {error ? error.message : value?.get(0)?.label ?? sourceBytes ?? 0}
+        {error ? error.message : labels?.[0] ?? value?.numRows ?? 0}
       </output>
       <marimo-cell name="summary" />
       <marimo-output value="rows" />
@@ -897,7 +894,7 @@ def test_react_build_keeps_the_page_runtime_import(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     root, project = _project(tmp_path, react_provider, "marimo-studio/react")
-    import_runtime(root / "src" / "main.tsx", root / "src" / "runtime.d.ts")
+    import_runtime(root / "src" / "main.tsx")
     inspection = _inspect(react_provider, project)
     files = root / ".artifacts" / ".staging" / "runtime" / "files"
     files.mkdir(parents=True)

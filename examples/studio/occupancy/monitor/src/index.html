@@ -19,17 +19,17 @@
       <marimo-cell name="metric_control"></marimo-cell>
     </section>
   </script>
-  <script id="2" type="text/html" output="summaryHost">
+  <script id="2" type="text/html">
     <span id="summary-data" hidden mo-value="occupancy_summary"></span>
   </script>
-  <script id="3" type="text/html" output="seriesHost">
+  <script id="3" type="text/html">
     <span id="series-data" hidden mo-value="selected_sensor_series"></span>
   </script>
-  <script id="4" type="text/html" output="dailyHost">
+  <script id="4" type="text/html">
     <span id="daily-data" hidden mo-value="daily_room_profile"></span>
   </script>
   <script id="5" type="module">
-  import { marimoValue } from "./lib/marimo-value.js";
+  import { notebookValue } from "./lib/notebook-value.js";
   import {
     decimal,
     historyChart,
@@ -41,13 +41,13 @@
   } from "./monitor.js";
   </script>
   <script id="6" type="module">
-  const summary = marimoValue(summaryHost);
+  const summary = notebookValue("occupancy_summary");
   </script>
   <script id="7" type="module">
-  const series = marimoValue(seriesHost);
+  const series = notebookValue("selected_sensor_series");
   </script>
   <script id="8" type="module">
-  const daily = marimoValue(dailyHost);
+  const daily = notebookValue("daily_room_profile");
   </script>
   <script id="9" type="module">
   const rows = readingRows(series);

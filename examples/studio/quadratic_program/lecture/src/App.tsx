@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { RevealApi } from "reveal.js";
 import "reveal.js/reveal.css";
 
-import { useMarimoValue } from "./lib/use-marimo-value.ts";
+import { useNotebookValue } from "./lib/use-notebook-value.ts";
 import {
   type Bowl,
   ProblemFigure,
@@ -138,14 +138,16 @@ export const App = () => {
     scrollableLayout.addEventListener("change", change);
     return () => scrollableLayout.removeEventListener("change", change);
   }, []);
-  const region = useMarimoValue<Region>("region");
-  const bowl = useMarimoValue<Bowl>("bowl");
-  const solution = useMarimoValue<Solution>("solution");
+  const region = useNotebookValue<Region>("region");
+  const bowl = useNotebookValue<Bowl>("bowl");
+  const solution = useNotebookValue<Solution>("solution");
   const problem = {
     region: region.value,
     bowl: bowl.value,
     solution: solution.value,
-    unavailable: region.error || bowl.error || solution.error,
+    unavailable: [region, bowl, solution].some(({ error }) =>
+      error !== undefined
+    ),
   };
 
   return (
@@ -179,14 +181,9 @@ export const App = () => {
       }}
     >
       <Slide className="split title-slide">
-        <span ref={region.hostRef} id="region-data" hidden mo-value="region" />
-        <span ref={bowl.hostRef} id="bowl-data" hidden mo-value="bowl" />
-        <span
-          ref={solution.hostRef}
-          id="solution-data"
-          hidden
-          mo-value="solution"
-        />
+        <span id="region-data" hidden mo-value="region" />
+        <span id="bowl-data" hidden mo-value="bowl" />
+        <span id="solution-data" hidden mo-value="solution" />
         <div>
           <p className="deck-kicker">Convex optimization</p>
           <h1>Quadratic programs</h1>
@@ -242,7 +239,7 @@ export const App = () => {
         <marimo-cell name="duality" />
         <DualBars
           solution={problem.solution}
-          unavailable={solution.error}
+          unavailable={solution.error !== undefined}
         />
       </Slide>
 

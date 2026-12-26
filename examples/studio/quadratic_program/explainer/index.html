@@ -350,27 +350,7 @@
       </section>
     </main>
     <script type="module">
-      /** Subscribe an explicit `mo-value` host to current values and later updates. */
-      const observeMarimoValue = (host, { onValue, onError = () => {} }) => {
-        const sync = (event) => onValue(event.detail.value);
-        const fail = (event) => onError(event.detail);
-        host.addEventListener("marimo-value-updated", sync);
-        host.addEventListener("marimo-value-error", fail);
-        if (host.dataset.marimoError !== undefined) {
-          onError({
-            selector: host.getAttribute("mo-value"),
-            code: host.dataset.marimoErrorCode,
-            message: host.dataset.marimoError,
-            hint: host.dataset.marimoDiagnosticHint,
-          });
-        } else if (host.marimoValue !== undefined) {
-          onValue(host.marimoValue);
-        }
-        return () => {
-          host.removeEventListener("marimo-value-updated", sync);
-          host.removeEventListener("marimo-value-error", fail);
-        };
-      };
+      import { connect } from "marimo-studio";
 
       const cell = (...content) => {
         const element = document.createElement("td");
@@ -436,11 +416,12 @@
         reading.removeAttribute("data-typesetting");
       });
 
-      const stop = observeMarimoValue(document.querySelector("#solution-data"), {
-        onValue: renderDuals,
-        onError: clearDuals,
-      });
-      window.addEventListener("pagehide", stop, { once: true });
+      connect().then((page) => {
+        page.follow("solution", ({ value, error }) => {
+          if (error) clearDuals();
+          else if (value !== undefined) renderDuals(value);
+        });
+      }, clearDuals);
       document.querySelector("#app-shell").setAttribute("data-ready", "");
     </script>
   </body>

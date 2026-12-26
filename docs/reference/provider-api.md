@@ -924,6 +924,7 @@ PackagedStarter(
     info: ProviderStarter,
     package: str,
     markers: Callable[[StarterContext], StarterMarkers] = ...,
+    shared: Mapping[PurePosixPath, str] = {},
 )
 
 StarterMarkers(
@@ -947,7 +948,9 @@ notebook filename. [Create starting files](#create-starting-files) describes
 
 `create_starter()` reads the files in `<package>/files`, replaces each marker
 with its value from `StarterMarkers.values`, and returns the plan with
-`StarterMarkers.cell_targets`. Marker names match `STARTER(_[A-Z0-9]+)+`, such
+`StarterMarkers.cell_targets`. `PackagedStarter.shared` holds text files that
+several starters place in a new view, by their path in it, and `create_starter()`
+writes them as they are. Marker names match `STARTER(_[A-Z0-9]+)+`, such
 as `STARTER_CELLS`, and a marker is replaced only where it stands as a whole
 word. A marker parses as an identifier in JavaScript, TypeScript, Svelte, and
 Typst source, and Markdown formatters keep it as written. It raises

@@ -498,34 +498,23 @@ def test_registered_svelte_starter_builds_typed_projections_and_reports_warnings
     root, project = _project(tmp_path, svelte_provider, "marimo-studio/svelte")
     (root / "src" / "App.svelte").write_text(
         """<script lang="ts">
-  import {
-    getMarimoDataSource,
-    type MarimoTable,
-    observeMarimoValue,
-  } from "./lib/marimo-value.ts";
+  import type { MarimoTable } from "marimo-studio";
+
+  import { notebookValue } from "./lib/notebook-value.ts";
 
   type Row = { id: string; label: string };
 
-  let rowCount = $state(0);
-  let failure = $state("");
+  const rows = notebookValue<MarimoTable<Row>>("rows");
+  const rowCount = $derived(
+    $rows.value?.toArray().filter((row) => row.label !== "").length,
+  );
+  const failure = $derived($rows.error?.hint ?? $rows.error?.message);
   const target = "controls";
   const note = (value: unknown) => String(value);
 </script>
 
-<span
-  hidden
-  mo-value="rows"
-  use:observeMarimoValue={{
-    onValue: (value: MarimoTable<Row>) => {
-      rowCount =
-        getMarimoDataSource(value)?.bytes.byteLength ?? value.toArray().length;
-    },
-    onError: (error) => {
-      failure = error.hint ?? error.message;
-    },
-  }}
-></span>
-<output>{failure || rowCount}</output>
+<span hidden mo-value="rows"></span>
+<output>{failure ?? rowCount}</output>
 <div>Visible content</div>
 <marimo-cell
   name={target}
@@ -675,7 +664,7 @@ def test_svelte_build_keeps_the_page_runtime_import(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     root, project = _project(tmp_path, svelte_provider, "marimo-studio/svelte")
-    import_runtime(root / "src" / "main.ts", root / "src" / "runtime.d.ts")
+    import_runtime(root / "src" / "main.ts")
     inspection = _inspect(svelte_provider, project)
     files = root / ".artifacts" / ".staging" / "runtime" / "files"
     files.mkdir(parents=True)

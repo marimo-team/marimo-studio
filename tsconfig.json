@@ -133,6 +133,8 @@
     "apps/docs/.vitepress/cache",
     "apps/docs/.vitepress/dist",
     "packages/outputs/bundle",
-    "packages/marimo-studio/src/marimo_studio/_static"
+    "packages/marimo-studio/src/marimo_studio/_static",
+    "packages/marimo-studio/src/marimo_studio/_providers/builtin/_deno/page-api.d.ts",
+    "packages/marimo-studio/src/marimo_studio/_providers/builtin/*/starters/*/files"
   ]
 }

@@ -9,7 +9,7 @@ import {
   ThresholdCurve,
   type ThresholdMetric,
 } from "./components/ThresholdCurve.tsx";
-import { useMarimoValue } from "./lib/use-marimo-value.ts";
+import { useNotebookValue } from "./lib/use-notebook-value.ts";
 
 const Metric = (
   { label, value }: {
@@ -153,7 +153,7 @@ const ConfusionCounts = (
 );
 
 export const App = () => {
-  const analysis = useMarimoValue<OccupancyAnalysis>("occupancy_analysis");
+  const analysis = useNotebookValue<OccupancyAnalysis>("occupancy_analysis");
   const [thresholdOverride, setThresholdOverride] = useState<number>();
   const scope = analysis.value?.summary;
   const modelData = analysis.value?.model;
@@ -170,7 +170,6 @@ export const App = () => {
   return (
     <>
       <span
-        ref={analysis.hostRef}
         aria-hidden="true"
         hidden
         id="analysis-data"

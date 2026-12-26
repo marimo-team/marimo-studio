@@ -3,6 +3,8 @@
 // @deno-types="npm:@types/react@19.2.10"
 import { useMemo, useState } from "react";
 
+import type { MarimoTable } from "marimo-studio";
+
 import { EventDetails, PriorityEvents } from "./components/EventDetails.tsx";
 import { EventMap } from "./components/EventMap.tsx";
 import {
@@ -12,7 +14,7 @@ import {
   formatMagnitude,
   rankEvents,
 } from "./operations-data.ts";
-import { type MarimoTable, useMarimoValue } from "./lib/use-marimo-value.ts";
+import { useNotebookValue } from "./lib/use-notebook-value.ts";
 
 const METRICS = [
   { key: "events", label: "Events" },
@@ -35,16 +37,12 @@ const observeControls = (output: HTMLDivElement | null) => {
 };
 
 export const App = () => {
-  const {
-    error: eventsError,
-    hostRef: eventsHostRef,
-    value: filteredEvents,
-  } = useMarimoValue<MarimoTable<EarthquakeEvent>>("filtered_events");
-  const {
-    error: summaryError,
-    hostRef: summaryHostRef,
-    value: eventSummary,
-  } = useMarimoValue<EventSummary>("event_summary");
+  const { error: eventsError, value: filteredEvents } = useNotebookValue<
+    MarimoTable<EarthquakeEvent>
+  >("filtered_events");
+  const { error: summaryError, value: eventSummary } = useNotebookValue<
+    EventSummary
+  >("event_summary");
   const [selectedId, setSelectedId] = useState<string | null | undefined>(
     undefined,
   );
@@ -77,14 +75,12 @@ export const App = () => {
   return (
     <>
       <span
-        ref={eventsHostRef}
         aria-hidden="true"
         hidden
         id="events-data"
         mo-value="filtered_events"
       />
       <span
-        ref={summaryHostRef}
         aria-hidden="true"
         hidden
         id="summary-data"

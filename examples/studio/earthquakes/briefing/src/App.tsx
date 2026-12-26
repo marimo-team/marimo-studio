@@ -14,7 +14,7 @@ import {
   SelectionSlide,
   TempoSlide,
 } from "./components/BriefingSlides.tsx";
-import { useMarimoValue } from "./lib/use-marimo-value.ts";
+import { useNotebookValue } from "./lib/use-notebook-value.ts";
 
 const deckConfig = {
   autoAnimateDuration: 0.8,
@@ -58,15 +58,11 @@ const LessonSlides = (
 );
 
 export const App = () => {
-  const analysisProjection = useMarimoValue<SeismicAnalysis>(
+  const { error, value: analysis } = useNotebookValue<SeismicAnalysis>(
     "seismic_analysis",
   );
-  const model = useMemo(
-    () => createBriefingModel(analysisProjection.value),
-    [analysisProjection.value],
-  );
-  const loading = analysisProjection.value === undefined &&
-    !analysisProjection.error;
+  const model = useMemo(() => createBriefingModel(analysis), [analysis]);
+  const loading = analysis === undefined && !error;
   const useReader = useSyncExternalStore(
     subscribeToReader,
     readerSnapshot,
@@ -81,7 +77,6 @@ export const App = () => {
         hidden
         id="analysis-data"
         mo-value="seismic_analysis"
-        ref={analysisProjection.hostRef}
       />
 
       <span id="briefing-events" hidden mo-value="seismic_analysis.events" />
@@ -99,7 +94,7 @@ export const App = () => {
             </div>
           )
           : null}
-        {analysisProjection.error
+        {error
           ? (
             <p className="deck-error" role="alert">
               The seismic analysis could not be loaded. Reload the page to

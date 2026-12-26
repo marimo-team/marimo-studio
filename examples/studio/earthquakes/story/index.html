@@ -530,14 +530,15 @@
       </div>
       <script type="module">
       import * as Plot from "https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6.17/+esm";
+      import { connect } from "marimo-studio";
 
-      const source = document.querySelector("#events-data");
       const plotRoot = document.querySelector("#plot");
       const visual = document.querySelector(".visual");
       const count = document.querySelector("#event-count");
       const status = document.querySelector("#status");
       const sourceLink = document.querySelector("#source-link");
       const steps = [...document.querySelectorAll(".step")];
+      let table;
       let rows = [];
       let loaded = false;
       let activeStep = 0;
@@ -762,32 +763,24 @@
         });
       };
 
-      const observeMarimoValue = (host, { onValue, onError = () => {} }) => {
-        const sync = (event) => onValue(event.detail.value);
-        const fail = (event) => onError(event.detail);
-        host.addEventListener("marimo-value-updated", sync);
-        host.addEventListener("marimo-value-error", fail);
-        if (host.marimoValue !== undefined) onValue(host.marimoValue);
-        return () => {
-          host.removeEventListener("marimo-value-updated", sync);
-          host.removeEventListener("marimo-value-error", fail);
-        };
+      const lifetime = new AbortController();
+      const failData = () => {
+        visual.dataset.state = "error";
+        count.textContent = "Data unavailable";
+        status.textContent = "Weekly event data is unavailable.";
       };
-
-      const stopValue = observeMarimoValue(source, {
-        onValue: (value) => {
+      connect().then((page) => {
+        page.follow("events", ({ value, error }) => {
+          if (error) failData();
+          if (value === undefined || value === table) return;
+          table = value;
           rows = value.toArray();
           dataRevision += 1;
           loaded = true;
           visual.dataset.state = "ready";
           scheduleRender();
-        },
-        onError: () => {
-          visual.dataset.state = "error";
-          count.textContent = "Data unavailable";
-          status.textContent = "Weekly event data is unavailable.";
-        },
-      });
+        }, { signal: lifetime.signal });
+      }, failData);
 
       const activateNearestStep = () => {
         const readingLine = window.innerHeight * 0.65;
@@ -821,7 +814,7 @@
       window.addEventListener(
         "pagehide",
         () => {
-          stopValue();
+          lifetime.abort();
           observer.disconnect();
           resizeObserver.disconnect();
           if (renderFrame !== undefined) cancelAnimationFrame(renderFrame);

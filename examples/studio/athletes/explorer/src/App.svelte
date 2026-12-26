@@ -1,19 +1,17 @@
 <script lang="ts">
+import { DATA_SOURCE, type MarimoTable } from "marimo-studio";
 import {
   type AthleteExplorer,
   type AthleteRow,
   type AthleteSummary,
   createAthleteExplorer,
 } from "./lib/athlete-explorer.ts";
-import {
-  getMarimoDataSource,
-  isMarimoTable,
-  type MarimoTable,
-  observeMarimoValue,
-} from "./lib/marimo-value.ts";
+import { notebookValue } from "./lib/notebook-value.ts";
 
 type LoadState = "loading" | "ready" | "error";
-let athleteFacts = $state<MarimoTable<AthleteRow>>();
+const roster = notebookValue<MarimoTable<AthleteRow>>("athlete_facts");
+const athleteFacts = $derived($roster.value);
+const rosterFailed = $derived($roster.error !== undefined);
 let loadState = $state<LoadState>("loading");
 let errorMessage = $state("");
 let summary = $state<AthleteSummary>();
@@ -40,9 +38,8 @@ const athleteColumns = [
   "medal_awards",
 ] as const;
 
-const isAthleteTable = (value: unknown): value is MarimoTable<AthleteRow> =>
-  isMarimoTable(value) &&
-  athleteColumns.every((name) => value.names.includes(name));
+const isAthleteTable = (table: MarimoTable<AthleteRow>) =>
+  athleteColumns.every((name) => table.names?.includes(name));
 
 const formatCount = (value: number | undefined) =>
   value?.toLocaleString("en-US") ?? "";
@@ -57,14 +54,13 @@ $effect(() => {
     table: tableHost,
   };
 
-  if (!table || Object.values(hosts).some((host) => host === undefined)) {
-    return;
-  }
-
-  const source = getMarimoDataSource(table);
-  if (source?.codec !== "arrow-ipc-v1") {
+  if (rosterFailed || (table && !isAthleteTable(table))) {
     loadState = "error";
     errorMessage = "The athlete roster could not be loaded.";
+    return;
+  }
+  const bytes = table?.[DATA_SOURCE]?.bytes;
+  if (!bytes || Object.values(hosts).some((host) => host === undefined)) {
     return;
   }
 
@@ -75,7 +71,7 @@ $effect(() => {
   summary = undefined;
 
   void createAthleteExplorer({
-    bytes: source.bytes.slice(),
+    bytes: bytes.slice(),
     hosts: {
       controls: hosts.controls!,
       scatter: hosts.scatter!,
@@ -251,23 +247,4 @@ $effect(() => {
   </footer>
 </div>
 
-<span
-  aria-hidden="true"
-  hidden
-  id="athlete-data"
-  mo-value="athlete_facts"
-  use:observeMarimoValue={{
-    onValue: (value: unknown) => {
-      if (isAthleteTable(value)) {
-        athleteFacts = value;
-        return;
-      }
-      loadState = "error";
-      errorMessage = "The athlete roster could not be loaded.";
-    },
-    onError: () => {
-      loadState = "error";
-      errorMessage = "The athlete roster could not be loaded.";
-    },
-  }}
-></span>
+<span aria-hidden="true" hidden id="athlete-data" mo-value="athlete_facts"></span>

@@ -3,6 +3,7 @@ from __future__ import annotations
 import compileall
 import importlib
 import sys
+from dataclasses import replace
 from importlib import resources
 from pathlib import Path, PurePosixPath
 
@@ -82,6 +83,25 @@ def test_builtin_starter_reads_resources_from_its_leaf_package(
     )
 
     assert plan.files == {PurePosixPath("index.html"): b"default"}
+
+
+def test_starters_place_a_shared_file_in_the_new_view(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    package = _fixture_package(
+        tmp_path,
+        monkeypatch,
+        {"default/__init__.py": "", "default/files/index.html": "default"},
+    )
+    types = PurePosixPath("src/types.d.ts")
+    info = replace(_starter(), documents=(PurePosixPath("index.html"), types))
+    text = "STARTER_VIEW_TITLE_HTML stays as written\n"
+    starter = PackagedStarter(info=info, package=package, shared={types: text})
+
+    plan = create_starter((starter,), info, provider_starter_context(tmp_path))
+
+    assert plan.files[types] == text.encode()
 
 
 def test_builtin_starter_preserves_binary_files(

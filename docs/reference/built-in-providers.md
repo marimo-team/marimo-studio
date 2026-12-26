@@ -99,15 +99,17 @@ deno.json
 deno.lock
 src/App.tsx
 src/index.html
-src/lib/use-marimo-value.ts
+src/lib/use-notebook-value.ts
 src/main.tsx
 src/marimo-studio.d.ts
+src/page-api.d.ts
 src/style.css
 ```
 
 `src/App.tsx` contains one `<marimo-cell>` for each enabled notebook cell that
-may display output. `useMarimoValue()` subscribes a React component to a
-declared `mo-value` host.
+may display output. `useNotebookValue(name)` returns the
+[state](page-api.md#value-state) of a value a `mo-value` host or `view.toml`
+declares. `src/page-api.d.ts` declares the parts of the page API the project uses.
 
 ### Reveal.js starter
 
@@ -140,8 +142,9 @@ package.json
 src/App.svelte
 src/app.d.ts
 src/index.html
-src/lib/marimo-value.ts
+src/lib/notebook-value.ts
 src/main.ts
+src/page-api.d.ts
 src/style.css
 src/vite-env.d.ts
 svelte.config.js
@@ -150,8 +153,9 @@ vite.config.ts
 ```
 
 `src/App.svelte` contains one `<marimo-cell>` for each enabled notebook cell
-that may display output. `observeMarimoValue()` subscribes a Svelte action to a
-declared `mo-value` host.
+that may display output. `notebookValue(name)` is a Svelte store of the
+[state](page-api.md#value-state) of a value a `mo-value` host or `view.toml`
+declares. `src/page-api.d.ts` declares the parts of the page API the project uses.
 
 ### Options
 
@@ -185,23 +189,23 @@ All three projection forms work inside HTML cells and the page template:
   <marimo-cell name="controls"></marimo-cell>
   <marimo-output value="summary"></marimo-output>
 </script>
-<script id="2" type="text/html" output="totalHost">
+<script id="2" type="text/html">
   <span hidden mo-value="total"></span>
 </script>
 <script id="3" type="module">
-  import { marimoValue } from "./lib/marimo-value.js";
-  const total = marimoValue(totalHost);
+  import { notebookValue } from "./lib/notebook-value.js";
+  const total = notebookValue("total");
 </script>
 <script id="4" type="text/html">
   <p>Total: ${total}</p>
 </script>
 ```
 
-The HTML cell's `output` names its DOM node. `marimoValue(host)` exposes the
-host's current and subsequent values, including Arrow tables, to Observable's
-reactive graph and releases its listeners on invalidation. Keep the value host
-independent of its consumers. A terminal projection error stops the generator
-and appears in dependent cells. Reload the view after correcting the error.
+The `mo-value` host declares the value, and `notebookValue(name)` yields its
+current and subsequent values, including Arrow tables, to Observable's reactive
+graph. It stops following the value on invalidation. Keep the host independent
+of the cells that consume its value. An error stops the generator and appears in
+dependent cells. Reload the view after correcting the error.
 
 Literal selectors and conditional expressions with literal branches support
 recorded exports:
