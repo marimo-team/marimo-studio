@@ -53,6 +53,7 @@ export const routes = {
     limits: "/reference/limits",
     studioApi: "/reference/studio-api",
     compatibility: "/reference/compatibility",
+    upgrade: "/reference/upgrade",
   },
 } as const;
 
@@ -115,6 +116,7 @@ export const referenceItems = [
   { text: "Limits", link: routes.reference.limits },
   { text: "Studio API", link: routes.reference.studioApi },
   { text: "Compatibility and support", link: routes.reference.compatibility },
+  { text: "Upgrade from 0.4", link: routes.reference.upgrade },
   { text: "Glossary", link: routes.reference.glossary },
 ];
 
