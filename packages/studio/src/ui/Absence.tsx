@@ -120,7 +120,7 @@ export const Absence = ({
   );
 };
 
-/** A line over the preview of `view` for each notebook it reads that waits to run in marimo. */
+/** A line over the preview of `view` for each notebook it reads that has no live results. */
 export const PreviewAbsence = ({
   workspace,
   view,
@@ -130,16 +130,15 @@ export const PreviewAbsence = ({
 }) => {
   const list = AsyncResult.getOrElse(useAtomValue(useShell().waiting), () => null);
   const read = (list?.sources ?? []).filter((source) => source.views.includes(view));
-  const waiting = read.filter(waits);
-  return waiting.length === 0 ? null : (
+  const lines = read.flatMap((source) => {
+    const text = absence(source, read.length === 1 ? undefined : label(source));
+    // A page follows a run by itself.
+    return text === null || source.results === "running" ? [] : [{ source, text }];
+  });
+  return lines.length === 0 ? null : (
     <div className="studio-preview-status-panel studio-preview-absence" data-rendered="true">
-      {waiting.map((source) => (
-        <Absence
-          key={source.name ?? ""}
-          workspace={workspace}
-          source={source}
-          text={absence(source, read.length === 1 ? undefined : label(source)) ?? ""}
-        />
+      {lines.map(({ source, text }) => (
+        <Absence key={source.name ?? ""} workspace={workspace} source={source} text={text} />
       ))}
     </div>
   );

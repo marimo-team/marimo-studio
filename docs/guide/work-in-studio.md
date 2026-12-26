@@ -229,8 +229,10 @@ in a new revision only after it finishes loading. Following a relative link to
 another view (such as `<a href="../report/">`) switches the view menu to that
 view.
 
-When you rerun a cell in the shared kernel, Studio updates the affected
-outputs and values in Preview without rebuilding the view.
+When you rerun a cell in marimo, Studio updates the affected outputs and values
+in Preview without rebuilding the view. If marimo stops, Preview keeps the last
+results under **This notebook is not open in marimo.** and follows the notebook
+again once you open it.
 
 When the page names a cell or value the notebook does not have, or one of its
 scripts raises an error, Preview lists the problem over the page, such as

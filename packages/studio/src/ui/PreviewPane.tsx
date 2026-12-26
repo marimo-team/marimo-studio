@@ -393,7 +393,7 @@ export const PreviewPane = ({
 }: {
   records: State.State;
   view: State.View;
-  /** What the pane shows over a page whose notebook waits to run in marimo. */
+  /** What the pane shows over a page whose notebook has no live results. */
   absence: ReactNode;
   opener: Opener;
   /** A preview frame shows the page of view `view`. */

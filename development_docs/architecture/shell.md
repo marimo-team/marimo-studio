@@ -60,10 +60,10 @@ page, and the shell opens it. marimo's answer holds its access token and the nam
 it has for itself. `editor_page` in `_upstream/configured.py` drops the token and
 puts the workspace's address of the host in place of a loopback one.
 
-`src/ui/Absence.tsx` says what a notebook lacks, in **Results** while it is
-open and otherwise over Preview. It offers **Open in marimo** for a `closed`
-editor. A second tab on an open notebook would only watch the first, so the
-line points to that tab, and says nothing more where the editor is `here`.
+`src/ui/Absence.tsx` says why a notebook has no live results, in **Results**
+while it is open and otherwise over Preview. It offers **Open in marimo** for a
+`closed` editor. A second tab on an open notebook would only watch the first, so
+the line points to that tab, and says nothing more where the editor is `here`.
 Preview reads the notebooks every two seconds until each has live results, and
 every ten seconds from then on.
 
