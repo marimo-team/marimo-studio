@@ -1,15 +1,15 @@
 import type { Extension, StateEffect } from "@codemirror/state";
 import type { ViewUpdate } from "@uiw/react-codemirror";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import {
   Annotation,
   Compartment,
   EditorSelection,
   EditorState,
+  Prec,
   Transaction,
 } from "@codemirror/state";
-import { EditorView, getDefaultExtensions } from "@uiw/react-codemirror";
+import { EditorView, getDefaultExtensions, keymap } from "@uiw/react-codemirror";
 import {
   forwardRef,
   useEffect,
@@ -41,7 +41,6 @@ interface SourceEditorProps {
   replacementVersion: number;
   value: string;
   onChange: (value: string) => void;
-  onSave: () => void;
 }
 
 interface StoredEditorState {
@@ -95,6 +94,21 @@ const basicSetup = {
   searchKeymap: true,
 } as const;
 
+// marimo runs a cell with this key, and CodeMirror would insert a line.
+const runKey = Prec.high(keymap.of([{ key: "Mod-Enter", run: () => true }]));
+
+// The find panel, in the words of marimo's.
+const phrases = EditorState.phrases.of({
+  next: "Next",
+  previous: "Previous",
+  all: "All",
+  "match case": "Case sensitive",
+  regexp: "Use regular expression",
+  "by word": "Match whole word",
+  replace: "Replace next",
+  "replace all": "Replace all",
+});
+
 const synchronizeValue = (view: EditorView, value: string): void => {
   if (view.state.sliceDoc() === value) {
     return;
@@ -139,7 +153,6 @@ export const SourceEditor = forwardRef<SourceEditorHandle, SourceEditorProps>(fu
     replacementVersion,
     value,
     onChange,
-    onSave,
   },
   forwardedRef,
 ) {
@@ -187,6 +200,9 @@ export const SourceEditor = forwardRef<SourceEditorHandle, SourceEditorProps>(fu
   const baseExtensions = useMemo(
     () => [
       updateListener,
+      runKey,
+      phrases,
+      EditorView.lineWrapping,
       ...getDefaultExtensions({
         basicSetup,
         theme: "none",
@@ -399,12 +415,5 @@ export const SourceEditor = forwardRef<SourceEditorHandle, SourceEditorProps>(fu
     }
   }, [active, documentId]);
 
-  const save = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (!readOnly && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
-      event.preventDefault();
-      onSave();
-    }
-  };
-
-  return <div ref={container} className="studio-source-editor-root" onKeyDownCapture={save} />;
+  return <div ref={container} className="studio-source-editor-root" />;
 });

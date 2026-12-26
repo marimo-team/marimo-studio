@@ -181,9 +181,10 @@ The Code pane shows one tab per file of the view, starting on the first one you
 can edit after `view.toml`. Files marked **Read-only**,
 such as `deno.lock`, open for inspection only.
 
-Code autosaves 350 ms after you stop typing. The status beside the tabs reads
-**Saved**, **Unsaved**, **Saving…**, or **Updated from disk** when another tool
-saves a file with no unsaved edits in Code.
+Code autosaves 350 ms after you stop typing. As in marimo,
+<kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>S</kbd> saves at once. The status beside the
+tabs reads **Saved**, **Unsaved**, **Saving…**, or **Updated from disk** when
+another tool saves a file with no unsaved edits in Code.
 
 **Not saved** means that Studio could not write your edits. They stay in Code,
 and Studio saves them once its server answers again. Select **Retry** to save

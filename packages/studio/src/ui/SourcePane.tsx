@@ -304,6 +304,23 @@ const OpenDocument = ({
     mounted.reveal(reveal.line, reveal.column);
     setReveal(null);
   }, [document.path, mounted, reveal, setReveal]);
+  // As in marimo, the shortcut saves wherever the focus is, and never opens
+  // the browser's own dialog.
+  useEffect(() => {
+    const save = (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === "s"
+      ) {
+        event.preventDefault();
+        model?.save();
+      }
+    };
+    globalThis.addEventListener("keydown", save);
+    return () => globalThis.removeEventListener("keydown", save);
+  }, [model]);
   const tabId = `studio-source-tab-${tabs.documents.indexOf(document)}`;
   const focusEditor = () => editor.current?.focus();
   const failure = Document.failureOf(state);
@@ -353,7 +370,6 @@ const OpenDocument = ({
                 replacementVersion={state.replaced}
                 value={state.draft}
                 onChange={model.edit}
-                onSave={model.save}
               />
             </Suspense>
           </div>
