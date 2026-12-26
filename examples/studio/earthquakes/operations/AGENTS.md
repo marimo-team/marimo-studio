@@ -7,16 +7,19 @@ this starter.
 ## Project intent
 
 Build a responsive earthquake operations map for analysts. Use React Map GL with
-MapLibre as the primary dependency. Mount the native `event_controls` cell,
-consume `filtered_events` and `event_summary`, and keep map hover and selection
-local to React. Follow the Midnight Seismic Console in `DESIGN.md`, combining
+MapLibre as the primary dependency. Set the controls of the `event_controls`
+cell from the page's own filter, consume `filtered_events` and `event_summary`,
+and keep map hover and selection local to React. Follow the Midnight Seismic Console in `DESIGN.md`, combining
 Mapbox darkness with Linear-style instrument density and one blue active signal.
 
 ## Use the supplied Studio integration
 
-`src/App.tsx` mounts `event_controls` and observes `filtered_events` and
-`event_summary`. React owns map selection, priority-event selection, and the
-selected-event detail panel.
+`src/App.tsx` observes `filtered_events` and `event_summary`. React owns map
+selection, priority-event selection, and the selected-event detail panel.
+`src/components/EventFilter.tsx` draws the filter and sets the notebook's
+controls with `notebook.set({ minimum_magnitude, review_status })`. `cells` in
+`view.toml` lists `event_controls`, the cell that shows them, so the page may
+set them.
 
 - `src/marimo-studio.d.ts` types the Studio custom elements and attributes for
   React. Keep the reference at the top of `src/App.tsx`. Extend application

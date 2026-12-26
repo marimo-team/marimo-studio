@@ -11,6 +11,18 @@
     "schema": "WidgetRequest"
   },
   {
+    "name": "set controls by variable",
+    "valid": true,
+    "body": {
+      "kind": "set_controls",
+      "controls": {
+        "total": 5,
+        "region": "North"
+      }
+    },
+    "schema": "WidgetRequest"
+  },
+  {
     "name": "no values",
     "valid": true,
     "body": {

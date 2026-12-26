@@ -3,9 +3,10 @@ import { Effect, Exit, Fiber, Layer, Schema, Scope, Stream } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { HttpBody, HttpClient, HttpClientRequest } from "effect/http";
 import { TestClock } from "effect/testing";
+import { JSDOM } from "jsdom";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { expect } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 
 import * as Browser from "../src/Browser.ts";
 import * as FakeWorker from "../src/testing/Worker.ts";
@@ -69,6 +70,7 @@ interface Grant {
   readonly operations?: ReadonlyArray<string>;
   readonly values?: Browser.Notebook["grant"]["values"];
   readonly rules?: Browser.Notebook["grant"]["rules"];
+  readonly cells?: Browser.Notebook["cells"];
 }
 
 /**
@@ -90,6 +92,7 @@ const started = Effect.fnUntraced(function* (grant: Grant = {}, offered = MARIMO
       rules: grant.rules ?? [],
       any_value: grant.values === undefined,
     },
+    cells: grant.cells ?? null,
   });
   const tracking = yield* worker.subscribed;
   yield* worker.emit(
@@ -449,6 +452,64 @@ layer(Layer.merge(SecureRandom.layerWebCrypto, Digest.layerWebCrypto))("Browser.
         body: HttpBody.jsonUnsafe({ kind: "set_values", values: { "Xref-0": 12 } }),
       });
       expect(response.status).toBe(409);
+    }),
+  );
+
+  it.effect("sets a shown control by its variable, also while its cell runs again", () =>
+    Effect.gen(function* () {
+      // The page parses what marimo renders. These tests run in Node.js.
+      vi.stubGlobal("DOMParser", new JSDOM().window.DOMParser);
+      const operations = ["studio.widget.send", "studio.widget.read"];
+      const cells = new Set(["held"]);
+      const { worker, http, tracker } = yield* started({ operations, cells });
+      const slider = (id: string) =>
+        `<marimo-ui-element object-id='${id}'><marimo-slider data-initial-value='1'
+          data-start='0' data-stop='10'></marimo-slider></marimo-ui-element>`;
+      const cell = (id: string, name: string) => ({ event: "cell", data: { cell: { id, name } } });
+      const ran = (id: string, cellId: string, control: string) => [
+        {
+          event: "execution",
+          data: { execution: { id, run_id: "r", cell_id: cellId } },
+        },
+        {
+          event: "output",
+          data: {
+            output: {
+              execution_id: id,
+              media: { mimetype: "text/html", data: slider(control) },
+            },
+          },
+        },
+      ];
+      yield* worker.emit(
+        tracker,
+        cell("c", "held"),
+        cell("h", "hidden"),
+        ...ran("e-c", "c", "c-0"),
+        ...ran("e-h", "h", "h-0"),
+        { event: "execution.removed", data: { id: "e-c" } },
+      );
+      const set = (value: number, holds: string) =>
+        Effect.gen(function* () {
+          const sent = yield* Effect.forkChild(
+            http.post(`${API}/runtime/studio/widgets/send`, {
+              headers: { "idempotency-key": `set-${value}-${holds}` },
+              body: HttpBody.jsonUnsafe({ kind: "set_controls", controls: { metrics: value } }),
+            }),
+          );
+          yield* answerRead(worker, tracker, () =>
+            sliceOf("text/html", new TextEncoder().encode(slider(holds))),
+          );
+          return sent;
+        });
+
+      const accepted = yield* set(5, "c-0");
+      const command = yield* worker.command;
+      yield* command.reply(202, null);
+      expect((yield* Fiber.join(accepted)).status).toBe(202);
+      expect(command.request).toMatchObject({ objectIds: ["c-0"], values: [5] });
+      expect((yield* Fiber.join(yield* set(11, "c-0"))).status).toBe(400);
+      expect((yield* Fiber.join(yield* set(5, "h-0"))).status).toBe(403);
     }),
   );
 
@@ -1037,6 +1098,7 @@ layer(Layer.merge(SecureRandom.layerWebCrypto, Digest.layerWebCrypto))("Browser.
       const client = yield* Browser.make(worker.port, {
         start,
         grant: { operations: [], values: {}, rules: [], any_value: false },
+        cells: null,
       });
       yield* worker.fail("pyodide.mjs could not be fetched");
       const response = yield* client.get("http://page.test/events");
@@ -1120,6 +1182,7 @@ layer(Layer.merge(SecureRandom.layerWebCrypto, Digest.layerWebCrypto))("Browser.
         Browser.make(worker.port, {
           start,
           grant: { operations: [], values: {}, rules: [], any_value: false },
+          cells: null,
         }),
       );
       expect(yield* worker.terminated).toBe(true);

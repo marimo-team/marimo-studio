@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expectFigureSizes } from "./figures.ts";
 import { expect, REMOTE, test } from "./in-browser.ts";
+import { expectSetControls, set } from "./set-controls.ts";
 import { expectShownCells } from "./shown-cells.ts";
 
 // Each page loads Pyodide and installs the notebook's packages before its
@@ -152,4 +153,17 @@ test("a render on a page whose notebook runs in it reports render-results-unavai
 
   await expect(render).toHaveAttribute("data-state", "error");
   await expect(render).toHaveAttribute("data-marimo-diagnostic-code", "render-results-unavailable");
+});
+
+test("page code sets a control of the notebook that runs in its page", async ({
+  page,
+  inBrowser,
+}) => {
+  await open(page, inBrowser.url("states"));
+
+  await expectSetControls(page);
+
+  expect(await set(page, { size: 9 })).toBe("invalid-request");
+  expect(await set(page, { color: "green" })).toBe("invalid-request");
+  expect(await set(page, { picked: "red" })).toBe("projection-target-not-allowed");
 });

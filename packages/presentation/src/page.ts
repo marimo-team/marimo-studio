@@ -12,14 +12,19 @@ import type * as NotebookPort from "@marimo-studio/notebook/Notebook";
 import * as Freshness from "@marimo-studio/notebook/Freshness";
 import { Service as NotebookService } from "@marimo-studio/notebook/Notebook";
 import * as State from "@marimo-studio/notebook/State";
+import { Service as WidgetsService } from "@marimo-studio/notebook/Widgets";
+import { compile } from "@marimo-studio/protocol/experimental/ValueNames";
+import { WidgetRead, WidgetSend } from "@marimo-studio/protocol/Operations";
 import * as Reference from "@marimo-studio/protocol/Reference";
-import { Cause, Effect, Exit, Option, Stream } from "effect";
+import * as Problems from "@marimo-team/host-protocol/Problems";
+import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 
 import type {
   CellResult,
   CellStatus,
   ConnectionStatus,
+  JsonValue,
   MarimoValue,
   Notebook,
   NotebookSnapshot,
@@ -33,14 +38,15 @@ import type { Lease, Services } from "./Connection.ts";
 import type { Grant } from "./Grant.ts";
 import type { Fail, Failure } from "./problems.ts";
 import type { Source, Sources } from "./Sources.ts";
+import type { Target } from "./values/Target.ts";
 
 import { shows } from "./Grant.ts";
-import { describe, PageError } from "./problems.ts";
+import { CONTROLS_HINT, describe, PageError } from "./problems.ts";
 import { ownSource, resolver } from "./Sources.ts";
 import { ARROW, ARROW_LIMIT, JSON_LIMIT, JSON_TYPE } from "./values/Decode.ts";
 import * as Follow from "./values/Follow.ts";
 import * as Reads from "./values/Reads.ts";
-import { observe, rootOf, sameKey } from "./values/Target.ts";
+import { bind, observe, rootOf, sameKey } from "./values/Target.ts";
 
 /**
  * Run `effect` on `lease`, rejecting with `fail`'s error for the problem it
@@ -103,11 +109,15 @@ const cellsOf = (state: State.State, grant: Grant): ReadonlyArray<CellResult> =>
   });
 };
 
+/** Values for controls, by the variable that holds each. */
+type Controls = Readonly<Record<string, JsonValue>>;
+
 /** One notebook of the page, which it names results of by their own names. */
 interface Part {
   readonly source: () => NotebookSource;
   readonly cells: () => ReadonlyArray<CellResult>;
   readonly run: (names: ReadonlyArray<string>, options: RequestOptions) => Promise<void>;
+  readonly set: (controls: Controls, options: RequestOptions) => Promise<void>;
   readonly value: (name: string, options: ValueOptions) => Promise<NotebookValue<MarimoValue>>;
   readonly close: () => void;
 }
@@ -183,6 +193,27 @@ function follow(
     { immediate: true },
   );
 
+  /** A signal that aborts with `options` or when the page closes the notebook. */
+  const lasting = (options: RequestOptions) =>
+    options.signal === undefined
+      ? lifetime.signal
+      : AbortSignal.any([options.signal, lifetime.signal]);
+  const observed = (root: string, look = observe) =>
+    AtomRegistry.toStream(registry, notebook.state).pipe(
+      Stream.map((result) => look(result, root)),
+    );
+  /** The states of the variable `root` that a call on it can act on. */
+  const settled = (root: string, look = observe) =>
+    observed(root, look).pipe(
+      Stream.filter(({ kind }) => kind === "bound" || kind === "missing" || kind === "unavailable"),
+    );
+  const unbound = (target: Target, root: string) =>
+    PageError.make(
+      target.kind === "unavailable"
+        ? target.failure
+        : { code: "value-missing", message: `No cell binds ${root}.` },
+    );
+
   return {
     source: () => ({
       id: state.notebook?.id ?? "",
@@ -204,11 +235,53 @@ function follow(
       });
       await settle(lease, notebook.run(requested), options.signal, fail);
     },
+    set: async (controls, options) => {
+      const signal = lasting(options);
+      signal.throwIfAborted();
+      if (state.notebook !== null && !state.notebook.operations.includes(WidgetSend)) {
+        // Every view may read controls, so only the host can leave the read out.
+        throw fail(
+          state.notebook.operations.includes(WidgetRead)
+            ? {
+                code: "forbidden",
+                message: "This page may not change the notebook's controls.",
+                hint: 'Add "controls" to the capabilities in view.toml.',
+              }
+            : {
+                code: "unsupported-operation",
+                message: "The notebook's host lets no page change controls.",
+                hint: CONTROLS_HINT,
+              },
+        );
+      }
+      await settle(
+        lease,
+        Effect.gen(function* () {
+          for (const name of Object.keys(controls)) {
+            const target = yield* head(settled(name, bind));
+            if (target.kind !== "bound") {
+              return yield* unbound(target, name);
+            }
+          }
+          const widgets = yield* WidgetsService;
+          yield* widgets.set(controls);
+        }).pipe(
+          Effect.catchIf(Schema.is(Problems.ForbiddenProblem), (problem) =>
+            Effect.fail(
+              PageError.make({
+                code: "projection-target-not-allowed",
+                message: problem.detail ?? "This view does not show the control.",
+                hint: "Show the control in the output of a <marimo-cell>, or of a cell that cells in view.toml lists.",
+              }),
+            ),
+          ),
+        ),
+        signal,
+        fail,
+      );
+    },
     value: async (name, options) => {
-      const signal =
-        options.signal === undefined
-          ? lifetime.signal
-          : AbortSignal.any([options.signal, lifetime.signal]);
+      const signal = lasting(options);
       signal.throwIfAborted();
       const resolved = rootOf(declared, name);
       if (resolved.kind === "invalid") {
@@ -222,30 +295,15 @@ function follow(
         lease,
         Effect.gen(function* () {
           const reads = yield* Reads.Service;
-          const targets = AtomRegistry.toStream(registry, notebook.state).pipe(
-            Stream.map((result) => observe(result, root)),
-          );
-          const available = head(
-            targets.pipe(
-              Stream.filter(
-                ({ kind }) => kind === "bound" || kind === "missing" || kind === "unavailable",
-              ),
-            ),
-          );
+          const available = head(settled(root));
           while (true) {
             const target = yield* available;
-            if (target.kind === "unavailable") {
-              return yield* PageError.make(target.failure);
-            }
             if (target.kind !== "bound") {
-              return yield* PageError.make({
-                code: "value-missing",
-                message: `No cell binds ${root}.`,
-              });
+              return yield* unbound(target, root);
             }
             const { key } = target;
             const replaced = head(
-              targets.pipe(
+              observed(root).pipe(
                 Stream.filter((next) => next.kind !== "bound" || !sameKey(next.key, key)),
               ),
             );
@@ -496,6 +554,34 @@ export async function open(
         }),
       );
       await Promise.all(runs.map((run) => run()));
+    },
+    set: async (controls, options = {}) => {
+      options.signal?.throwIfAborted();
+      requireOpen();
+      const references = Object.entries(controls);
+      if (references.length === 0) {
+        throw fail({ code: "invalid-request", message: "Name at least one control to set." });
+      }
+      const requests = new Map<string | null, Record<string, JsonValue>>();
+      for (const [reference, value] of references) {
+        const { source, name } = find(reference);
+        const compiled = compile(name);
+        if (compiled.kind === "invalid" || compiled.pointer !== "") {
+          throw fail({
+            code: "projection-target-invalid",
+            message: `${reference} does not name a variable.`,
+            hint: "Name the variable that holds the control.",
+          });
+        }
+        requests.set(source, { ...requests.get(source), [name]: value });
+      }
+      const parts = await Promise.all(
+        Array.from(requests, async ([source, values]) => {
+          const part = await joined(source, options.signal);
+          return () => part.set(values, options);
+        }),
+      );
+      await Promise.all(parts.map((set) => set()));
     },
     value: async (reference, options = {}) => {
       options.signal?.throwIfAborted();

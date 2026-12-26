@@ -85,7 +85,10 @@ let opened = 0;
  * frame fires `scroll` once a step ends, after the page's own handlers ran.
  */
 const open = () => {
-  const { window } = new JSDOM();
+  const window = new JSDOM().window.document.defaultView;
+  if (window === null) {
+    throw new Error("jsdom opened no window");
+  }
   let height = VIEWPORT;
   let y = 0;
   let scrolled = false;

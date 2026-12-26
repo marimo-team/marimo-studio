@@ -7,6 +7,7 @@
  * const notebook = await connect();
  * notebook.subscribe((snapshot) => console.log(snapshot.cells));
  * await notebook.run(["summary"]);
+ * await notebook.set({ threshold: 5 });
  * const { value } = await notebook.value("metrics.total");
  * const stop = notebook.follow("metrics.total", (state) => console.log(state.status, state.value));
  * ```
@@ -228,6 +229,22 @@ export interface Notebook {
    * view's `run` capability, and rejects with code `forbidden` otherwise.
    */
   run(names: ReadonlyArray<string>, options?: RequestOptions): Promise<void>;
+  /**
+   * Set controls to new values, by the variable that holds each, such as
+   * `{ total: 5, "lab:rate": 0.2 }`, once their cells have bound them. A value
+   * is what the control reports for that choice: a number for a slider, a list
+   * for a multiselect, and an option's label, or null for none, for a dropdown.
+   * Resolves once the host accepted the values. The cells that read them run
+   * next, and `follow()` reports their results. Requires the view's
+   * `controls` capability, and rejects with code `forbidden` otherwise. A
+   * control the page does not show rejects with
+   * `projection-target-not-allowed`, and a value it does not take with
+   * `invalid-request`.
+   */
+  set(
+    controls: { readonly [variable: string]: JsonValue },
+    options?: RequestOptions,
+  ): Promise<void>;
   /**
    * Read the current value `name` names, once its cell has bound it: a value
    * the view's `view.toml` declares, such as `order-counts`, or a selector

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import msgspec
 
 from marimo_studio._gateway.protocol.disclosure import Results
@@ -14,7 +16,7 @@ from .marimo_markup import control
 PAGE = Grant.for_view(("controls",), cells=frozenset({"held"}))
 
 
-def _frame(kind: str, record: dict[str, object]) -> Frame:
+def _frame(kind: str, record: Mapping[str, object]) -> Frame:
     return Frame.of(kind, msgspec.json.encode({kind: record}))
 
 

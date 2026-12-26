@@ -837,6 +837,21 @@ class SaveRequest(Struct, frozen=True, forbid_unknown_fields=True):
     ) = UNSET
 
 
+class SetControls(
+    Struct,
+    frozen=True,
+    forbid_unknown_fields=True,
+    tag_field="kind",
+    tag="set_controls",
+):
+    controls: Annotated[
+        dict[str, Any],
+        Meta(
+            description="New values for controls, keyed by the variable that holds each control. A value is the one the control's frontend sends, except that a dropdown takes the label of its option, or null for none. The host resolves each variable to its control and sends the values together."
+        ),
+    ]
+
+
 class SetOrder(
     Struct,
     frozen=True,
@@ -2000,9 +2015,9 @@ class VariableRemovedEvent(
 
 
 WidgetRequest: TypeAlias = Annotated[
-    SetValues | SendModelMessage | InvokeFunction,
+    SetValues | SetControls | SendModelMessage | InvokeFunction,
     Meta(
-        description="Something for the runtime's controls and widgets to act on,\ntagged on `kind`. `set_values` gives controls new values,\n`model` sends a message to one widget model, and `invoke` calls a\nfunction that a control or widget exposes.\n"
+        description="Something for the runtime's controls and widgets to act on,\ntagged on `kind`. `set_values` gives controls new values by id,\n`set_controls` gives them by variable, `model` sends a message to\none widget model, and `invoke` calls a function that a control or widget exposes.\n"
     ),
 ]
 

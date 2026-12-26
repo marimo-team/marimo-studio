@@ -311,6 +311,7 @@ import { connect } from "marimo-studio";
 const notebook = await connect();
 notebook.subscribe((snapshot) => console.log(snapshot.cells));
 await notebook.run(["summary"]);
+await notebook.set({ threshold: 5 });
 const { value } = await notebook.value("order-counts");
 notebook.follow("order-counts", ({ status, value, freshness, error }) => {});
 ```
@@ -319,6 +320,9 @@ notebook.follow("order-counts", ({ status, value, freshness, error }) => {});
 connection with its hosts. `notebook.cell(name)` returns a cell's latest
 `shown`, `status`, `output`, `freshness`, and `error`. `run()` requires `run`, and
 `value()` and `follow()` require `values` plus a declared value or selector.
+`set()` moves marimo controls from controls the page draws, by the variable
+that holds each. It requires `controls`, and a `<marimo-cell>` on the page or
+`cells` in `view.toml` must name the cell whose output shows the control.
 `follow()` calls its listener now and after each change, and returns the function
 that stops it. Failures
 reject with `StudioError` carrying a stable `code`.

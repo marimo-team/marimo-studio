@@ -62,12 +62,18 @@ async def read_body(receive: Receive, *, limit: int) -> bytes:
             return bytes(body)
 
 
+ByID: TypeAlias = (
+    protocol.SetValues | protocol.SendModelMessage | protocol.InvokeFunction
+)
+"""A widget request that names its controls and models by id."""
+
+
 class Shown(Protocol):
     """The controls and widget models a caller's page shows of the notebook it
     addresses. A handler asks `admit` before it sends a request to them, and
     reports each answer that shows some before it sends the answer."""
 
-    async def admit(self, request: protocol.WidgetRequest, key: RequestKey) -> None:
+    async def admit(self, request: ByID, key: RequestKey) -> None:
         """Raise `Forbidden` unless the page shows each control and model that
         `request` acts on. The page then hears the result of a function call
         it sends under `key`."""

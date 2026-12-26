@@ -66,6 +66,10 @@ interface Notebook {
   subscribe(listener: (snapshot: NotebookSnapshot) => void): () => void;
   cell(name: string): CellResult | undefined;
   run(names: readonly string[], options?: RequestOptions): Promise<void>;
+  set(
+    controls: { readonly [variable: string]: JsonValue },
+    options?: RequestOptions,
+  ): Promise<void>;
   value(name: string, options?: ValueOptions): Promise<NotebookValue<MarimoValue>>;
   follow<Value = MarimoValue>(
     name: string,
@@ -85,6 +89,7 @@ interface Notebook {
 | `subscribe(listener)`              | `(listener: (snapshot: NotebookSnapshot) => void) => () => void`                              | Calls `listener` on every state change and returns an unsubscribe function. A listener that throws is reported and the others still run. Returns a no-op after `close()` |
 | `cell(name)`                       | `(name: string) => CellResult \| undefined`                                                   | Latest result for the cell named `name`, or `undefined`                                                                                                                  |
 | `run(names, options?)`             | `(names: readonly string[], options?: RequestOptions) => Promise<void>`                       | Runs the named cells and resolves once the host accepts the run. Requires the `run` capability                                                                           |
+| `set(controls, options?)`          | `(controls: { [variable: string]: JsonValue }, options?: RequestOptions) => Promise<void>`    | [Sets controls](#set) by the variables that hold them and resolves once the notebook accepted the values. Requires the `controls` capability                             |
 | `value(name, options?)`            | `(name: string, options?: ValueOptions) => Promise<NotebookValue<MarimoValue>>`               | Reads the current value of a [declared value or selector](projections.md#value-names) once bound. Requires `values` and a declared name                                  |
 | `follow(name, listener, options?)` | `(name: string, listener: (state: ValueState) => void, options?: ValueOptions) => () => void` | [Follows a value](#follow) and returns the function that stops it. Returns a no-op after `close()`                                                                       |
 | `close()`                          | `() => void`                                                                                  | Releases this `Notebook` handle, removes its listeners, and stops its followers. Page hosts keep their own connection                                                    |
@@ -94,11 +99,53 @@ interface Notebook {
 - `run()` rejects with `forbidden` without `run`, `unknown-cell` for a missing
   cell name, `invalid-request` for an empty `names` array, and `closed` after
   `close()`.
+- `set()` rejects with the codes under [its section](#set).
 - `source()` throws `unknown-source` for a name the view does not declare.
 - `value()` rejects with `closed` after `close()` or any host value error code
   listed in [Codes](projections.md#codes), such as `forbidden`,
   `projection-target-not-allowed`, `value-missing`, `value-unavailable`,
   `value-too-large`, or `value-changed`.
+
+### `set(controls, options?)` {#set}
+
+```js
+const notebook = await connect();
+document.querySelector("#total").addEventListener("change", ({ target }) => {
+  notebook.set({ total: target.valueAsNumber });
+});
+```
+
+Sets marimo controls from controls your page draws itself. Name each one by the
+variable that holds it, with its [source](#several-notebooks) in front for
+another notebook: `notebook.set({ total: 5, "lab:rate": 0.2 })`. The values for
+one notebook arrive together, so the cells that read them run once.
+
+- **Values:** Pass what the control reports: a number for a slider, `true` for
+  a checkbox, a list for a multiselect. For a dropdown, pass the option's label,
+  or `null` for none.
+- **Results:** The promise resolves once the notebook accepted the values, before
+  the cells that read them run. Follow their results with
+  [`follow()`](#follow) or `subscribe()`. A control the page shows moves to the
+  new value too.
+- **Which controls:** The view needs the `controls` capability, and the page must
+  [show the control](../concepts/grants-and-capabilities.md#what-a-page-receives):
+  in the output of a cell a `<marimo-cell>` places or `cells` in `view.toml`
+  lists, or in a `<marimo-output>`. List the cell in `cells` when your page draws
+  the control in its place.
+- **Exported pages:** Setting a control of the
+  [recording plan](../guide/recorded-states.md) shows the state recorded for the
+  values, as moving it does. Values no state was recorded for leave the page as
+  it is, with `data-marimo-studio-unrecorded` on `<html>`.
+
+| Code                            | Condition                                                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `forbidden`                     | The view does not have the `controls` capability                                                       |
+| `projection-target-not-allowed` | The page does not show a control the variable holds                                                    |
+| `projection-target-invalid`     | The name is not a variable, such as `total.value`                                                      |
+| `value-missing`                 | No cell binds the variable                                                                             |
+| `invalid-request`               | The control does not take the value, such as a number above a slider's range, or `controls` names none |
+| `unsupported-operation`         | An exported page whose recording plan does not set the control, or a host that lets no page change one |
+| `closed`                        | Called after `close()`                                                                                 |
 
 ### `follow(name, listener, options?)` {#follow}
 
@@ -162,7 +209,7 @@ use, and `snapshot().connection` is the least live of their connections.
 `connect()` resolves with the page's own notebook, or, where every notebook has
 a name, with the first that answers. The others join later: `source()` reports
 one as `"connecting"` until then, `snapshot().cells` gains its cells, and
-`value()` and `run()` wait for it. `connect()` rejects when none answers. On a page where every notebook has a name, `id`, `name`, and
+`value()`, `run()`, and `set()` wait for it. `connect()` rejects when none answers. On a page where every notebook has a name, `id`, `name`, and
 `operations` throw `source-required`, and `snapshot().runtime` is `null`.
 
 ## `StudioError` {#studioerror}

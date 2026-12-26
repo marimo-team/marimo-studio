@@ -6,6 +6,7 @@
  */
 import * as Client from "@marimo-studio/notebook/Client";
 import * as Notebook from "@marimo-studio/notebook/Notebook";
+import * as Widgets from "@marimo-studio/notebook/Widgets";
 import * as Problems from "@marimo-team/host-protocol/Problems";
 import { Cause, Option, Schema } from "effect";
 
@@ -28,7 +29,15 @@ export class PageError extends Schema.TaggedError<PageError>()("PageError", {
 }) {}
 
 /** A failure a page describes: the notebook's, or one the page finds itself. */
-export type Failure = Notebook.StreamError | Notebook.CommandError | PageError;
+export type Failure =
+  | Notebook.StreamError
+  | Notebook.CommandError
+  | Widgets.RequestError
+  | PageError;
+
+/** What gives a page the controls of a notebook whose host offers none. */
+export const CONTROLS_HINT =
+  "Let `marimo-studio open` start marimo, or open Studio in marimo's editor.";
 
 const PROBLEM_TYPE = /^urn:(?:marimo|marimo-studio):problem:/;
 
@@ -43,6 +52,7 @@ const hints = new Map([
 
 const isPageError = Schema.is(PageError);
 const isLocal = Schema.is(Schema.Union([Notebook.NotebookError, Client.ClientError]));
+const isRefusal = Schema.is(Widgets.WidgetsError);
 const isProblem = Schema.is(Problems.UnknownProblem);
 
 const unreachable = (cause: unknown): Problem => ({
@@ -56,6 +66,9 @@ const describeError = (error: Failure): Problem => {
   }
   if (isLocal(error)) {
     return { code: error.reason, message: error.message, hint: hints.get(error.reason) };
+  }
+  if (isRefusal(error)) {
+    return { code: "connection-failed", message: error.message };
   }
   if (isProblem(error) && PROBLEM_TYPE.test(error.type)) {
     const code = error.type.replace(PROBLEM_TYPE, "");

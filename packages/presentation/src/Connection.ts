@@ -15,6 +15,7 @@
  */
 import type * as OutputRenderer from "@marimo-studio/notebook/OutputRenderer";
 import type * as State from "@marimo-studio/notebook/State";
+import type * as Widgets from "@marimo-studio/notebook/Widgets";
 import type { Fiber } from "effect";
 
 import * as Notebook from "@marimo-studio/notebook/Notebook";
@@ -28,11 +29,15 @@ import type { Diagnostic, Readiness, Report } from "./Readiness.ts";
 import * as Lifecycle from "./connection/Lifecycle.ts";
 import * as Dock from "./dock/Dock.ts";
 import * as Grant from "./Grant.ts";
-import { describe } from "./problems.ts";
+import { CONTROLS_HINT, describe } from "./problems.ts";
 import * as Reads from "./values/Reads.ts";
 
 /** The adapters a page connects through, which its composition root names. */
-export type Adapters = Notebook.Service | OutputRenderer.Service | AtomRegistry.AtomRegistry;
+export type Adapters =
+  | Notebook.Service
+  | OutputRenderer.Service
+  | Widgets.Service
+  | AtomRegistry.AtomRegistry;
 
 /** What hosts and page code reach on a connection. */
 export type Services = Adapters | Reads.Service;
@@ -72,7 +77,7 @@ export interface Lease {
 const unread: Diagnostic = {
   code: "controls-unread",
   message: "Controls show the values their cells rendered with: this host offers no control reads.",
-  hint: "Let `marimo-studio open` start marimo, or open Studio in marimo's editor.",
+  hint: CONTROLS_HINT,
   severity: "warning",
   scope: "runtime",
 };

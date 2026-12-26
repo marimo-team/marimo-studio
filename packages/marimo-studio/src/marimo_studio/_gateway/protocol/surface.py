@@ -23,7 +23,7 @@ from marimo_studio._gateway.protocol.shown import (
     Mounted,
     references,
 )
-from marimo_studio._host.capability import Caller
+from marimo_studio._host.capability import ByID, Caller
 from marimo_studio._host.errors import Forbidden, Unreachable
 from marimo_studio._host.keys import RequestKey
 from marimo_studio._host.rendered import widgets_of
@@ -153,7 +153,7 @@ class ShownWidgets:
             else widgets_of(media.mimetype, media.data).models
         )
 
-    async def admit(self, request: protocol.WidgetRequest, key: RequestKey) -> None:
+    async def admit(self, request: ByID, key: RequestKey) -> None:
         grant = self.surface.access.grant
         if grant.whole:
             return

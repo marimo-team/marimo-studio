@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import type { MarimoTable } from "marimo-studio";
 
 import { EventDetails, PriorityEvents } from "./components/EventDetails.tsx";
+import { EventFilter } from "./components/EventFilter.tsx";
 import { EventMap } from "./components/EventMap.tsx";
 import {
   type EarthquakeEvent,
@@ -22,19 +23,6 @@ const METRICS = [
   { key: "felt_reports", label: "Felt reports" },
   { key: "tsunami_flags", label: "Tsunami flags" },
 ] as const;
-
-// The page can report ready before the placed filter has painted. Mark the
-// output once the controls have height, so the loading line leaves the
-// accessibility tree along with the screen.
-const observeControls = (output: HTMLDivElement | null) => {
-  const cell = output?.querySelector("marimo-cell");
-  if (!output || !cell) return;
-  const observer = new ResizeObserver(([entry]) => {
-    output.toggleAttribute("data-mounted", entry.contentRect.height > 0);
-  });
-  observer.observe(cell);
-  return () => observer.disconnect();
-};
 
 export const App = () => {
   const { error: eventsError, value: filteredEvents } = useNotebookValue<
@@ -155,10 +143,7 @@ export const App = () => {
             <p className="eyebrow">Review scope</p>
             <h2 id="controls-title">Situation filter</h2>
           </div>
-          <div className="filter-output" ref={observeControls}>
-            <span role="status">Loading filters…</span>
-            <marimo-cell name="event_controls" />
-          </div>
+          <EventFilter summary={eventSummary} />
         </section>
 
         <div className="operations-workspace">

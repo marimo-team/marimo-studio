@@ -64,6 +64,8 @@ const announcing = Layer.effect(
               request.kind === "set_values" ? Effect.sync(announceControls) : Effect.void,
             ),
           ),
+      set: (controls) =>
+        widgets.set(controls).pipe(Effect.tap(() => Effect.sync(announceControls))),
     });
   }),
 );
@@ -101,7 +103,7 @@ const outputs = (entry: SourceEntry, recorded: Recording | null, assetBase: URL 
           : Marimo.make({ isolated: true, assetBase }),
       });
     }),
-  ).pipe(Layer.provide(widgets(entry, recorded)));
+  ).pipe(Layer.provideMerge(widgets(entry, recorded)));
 
 const ValueNames = Schema.Record(Schema.String, Schema.String);
 const decodeSources = Schema.decodeUnknownOption(
@@ -213,7 +215,7 @@ const sourceRoot = (name: string | null): URL =>
 
 // Most pages run on the server host. Only an exported view loads the
 // snapshot host, and only a page whose notebook runs in it the browser host.
-const transport = ({ name, browser }: SourceEntry, recorded: Recording | null) => {
+const transport = ({ name, browser, cells }: SourceEntry, recorded: Recording | null) => {
   if (recorded !== null) {
     return loaded(loadSnapshot, (Snapshot) => Snapshot.layer(recorded()));
   }
@@ -221,7 +223,8 @@ const transport = ({ name, browser }: SourceEntry, recorded: Recording | null) =
     const configuration = new URL(browser, document.baseURI);
     return loaded(
       () => import("@marimo-studio/hosts/Browser"),
-      (Browser) => Browser.layer({ configuration }),
+      (Browser) =>
+        Browser.layer({ configuration, cells: cells === undefined ? null : new Set(cells) }),
     );
   }
   return session(new URL("api/marimo/v1/", sourceRoot(name)));

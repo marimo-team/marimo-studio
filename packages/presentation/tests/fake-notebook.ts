@@ -2,6 +2,7 @@ import type * as S from "@marimo-team/host-protocol/Schemas";
 
 import * as Fake from "@marimo-studio/hosts/testing/Fake";
 import * as Notebook from "@marimo-studio/notebook/Notebook";
+import * as Widgets from "@marimo-studio/notebook/Widgets";
 import * as Static from "@marimo-studio/outputs/Static";
 import { Context, Effect, Layer } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -28,7 +29,8 @@ export const notebook = {
 };
 
 /** The adapters a page connects through, as `composition.ts` names them, over a fake host. */
-export const pageLayer = Layer.mergeAll(Notebook.layer, Static.layer).pipe(
+export const pageLayer = Layer.mergeAll(Widgets.layer(), Static.layer).pipe(
+  Layer.provideMerge(Notebook.layer),
   Layer.provideMerge(Fake.layer(notebook)),
   Layer.provide(SecureRandom.layerWebCrypto),
   Layer.provideMerge(AtomRegistry.layer),

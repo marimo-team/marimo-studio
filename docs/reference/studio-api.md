@@ -177,8 +177,9 @@ export. Pages map `not-acceptable` and `nondeterministic` to
 ### `studio.widget.send` and `studio.widget.read`
 
 `POST /notebooks/{notebook_id}/runtime/studio/widgets/send` requires an
-`Idempotency-Key` header and accepts one of three JSON request kinds:
-`set_values` (control values by element ID), `model` ([anywidget](https://anywidget.dev/)
+`Idempotency-Key` header and accepts one of four JSON request kinds:
+`set_values` (control values by element ID), `set_controls` (control values by
+the variable that holds each control), `model` ([anywidget](https://anywidget.dev/)
 model update or custom message with optional base64 buffers), or `invoke`
 (widget function call). It returns `202 Accepted` with the notebook `Runtime`.
 

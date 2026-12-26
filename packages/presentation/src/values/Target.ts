@@ -19,6 +19,7 @@ import { forState } from "@marimo-studio/notebook/Freshness";
 import * as State from "@marimo-studio/notebook/State";
 import { compile } from "@marimo-studio/protocol/experimental/ValueNames";
 import * as Operations from "@marimo-studio/protocol/Operations";
+import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
 import type { Problem } from "../problems.ts";
@@ -90,6 +91,27 @@ export function observe(
   result: AsyncResult.AsyncResult<State.State, Notebook.StreamError>,
   root: string,
 ): Target {
+  const state = Option.getOrUndefined(AsyncResult.value(result));
+  const readable = state?.notebook?.operations.includes(Operations.ValueRead);
+  return state !== undefined && readable !== true && !failed(result)
+    ? {
+        kind: "unavailable",
+        failure: {
+          code: "value-unavailable",
+          message: "Notebook value reads are unavailable for this source.",
+        },
+      }
+    : bind(result, root);
+}
+
+const failed = (result: AsyncResult.AsyncResult<State.State, Notebook.StreamError>) =>
+  AsyncResult.isFailure(result) && !result.waiting;
+
+/** Where the variable `root` stands, whether or not the page may read its value. */
+export function bind(
+  result: AsyncResult.AsyncResult<State.State, Notebook.StreamError>,
+  root: string,
+): Target {
   if (AsyncResult.isFailure(result) && !result.waiting) {
     return { kind: "unavailable", failure: describe(result.cause) };
   }
@@ -98,15 +120,6 @@ export function observe(
     return { kind: "connecting" };
   }
   const state = value.value;
-  if (!state.notebook?.operations.includes(Operations.ValueRead)) {
-    return {
-      kind: "unavailable",
-      failure: {
-        code: "value-unavailable",
-        message: "Notebook value reads are unavailable for this source.",
-      },
-    };
-  }
   const variable = State.variable(state, root);
   if (variable === undefined) {
     return pending(state) ? { kind: "pending" } : { kind: "missing" };

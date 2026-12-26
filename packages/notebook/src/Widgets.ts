@@ -28,6 +28,7 @@ import {
   Exit,
   Latch,
   Layer,
+  Option,
   PubSub,
   Queue,
   Schedule,
@@ -53,6 +54,7 @@ export type Writes = { readonly controls: ReadonlySet<string> | null } | null;
 export const allows = (writes: Writes, request: Request): boolean =>
   writes !== null &&
   (writes.controls === null ||
+    request.kind === "set_controls" ||
     (request.kind === "set_values" &&
       Object.keys(request.values).every((id) => writes.controls?.has(id) === true)));
 
@@ -104,6 +106,15 @@ export interface Interface {
     writes?: Writes,
   ) => Effect.Effect<void, RequestError>;
   /**
+   * Set the controls that variables hold, once this page may send. Resolves
+   * when the host accepted the values, then reads the state again, so the
+   * controls on the page show them. The host decides which variables hold a
+   * control the page shows.
+   */
+  readonly set: (
+    controls: (typeof Overlay.SetControls.Type)["controls"],
+  ) => Effect.Effect<void, RequestError>;
+  /**
    * The widget state and its changes, until the scope that acquired the
    * service closes. Each run starts with `Access` and replays the latest
    * `Synced` and the messages that followed it, then delivers new events in order.
@@ -137,6 +148,7 @@ export const unavailable: Layer.Layer<Service> = Layer.succeed(
   Service,
   Service.of({
     send: () => refused,
+    set: () => refused,
     messages: Stream.make(Event.Access({ writes: null })),
     refresh: Effect.void,
   }),
@@ -523,55 +535,76 @@ const make = Effect.fnUntraced(function* (
     ),
   );
 
-  return Service.of({
-    refresh: request,
-    send: (request, key, writes = tracked.writer?.access ?? null) => {
-      const { writer, runtime } = tracked;
-      if (
-        writer === null ||
-        runtime === null ||
-        writer.access !== writes ||
+  const send: Interface["send"] = (request, key, writes = tracked.writer?.access ?? null) => {
+    const { writer, runtime } = tracked;
+    if (
+      writer === null ||
+      runtime === null ||
+      writer.access !== writes ||
+      !writable(writer.notebookId, runtime.id) ||
+      !allows(writes, request)
+    ) {
+      return refused;
+    }
+    const dispatch = commands.owned(
+      Effect.suspend((): Effect.Effect<Runtime, RequestError> =>
+        tracked.writer !== writer ||
         !writable(writer.notebookId, runtime.id) ||
-        !allows(writes, request)
-      ) {
-        return refused;
-      }
-      const dispatch = commands.owned(
-        Effect.suspend((): Effect.Effect<Runtime, RequestError> =>
-          tracked.writer !== writer ||
-          !writable(writer.notebookId, runtime.id) ||
-          (controls !== undefined && !allows({ controls }, request))
-            ? refused
-            : client.Notebook.sendWidget({
-                params: { notebookId: writer.notebookId },
-                query: { runtimeId: runtime.id },
-                headers: { idempotencyKey: key },
-                payload: request,
-              }),
-        ),
-      );
-      return sends
-        .withPermit(dispatch.pipe(Effect.retry(retrySend), Effect.asVoid))
-        .pipe(Effect.raceFirst(Effect.andThen(writer.ended.await, refused)));
-    },
-    messages: Stream.callback<Event>((queue) =>
-      Effect.acquireRelease(
-        Effect.sync(() => {
-          if (scope.state._tag === "Closed") {
-            return void Queue.endUnsafe(queue);
-          }
-          Queue.offerUnsafe(queue, Event.Access({ writes: tracked.writer?.access ?? null }));
-          if (tracked.synced !== null) {
-            Queue.offerUnsafe(queue, Event.Synced({ state: tracked.synced.state }));
-            for (const message of tracked.synced.since) {
-              Queue.offerUnsafe(queue, message);
-            }
-          }
-          subscribers.add(queue);
-        }),
-        () => Effect.sync(() => subscribers.delete(queue)),
+        (controls !== undefined && !allows({ controls }, request))
+          ? refused
+          : client.Notebook.sendWidget({
+              params: { notebookId: writer.notebookId },
+              query: { runtimeId: runtime.id },
+              headers: { idempotencyKey: key },
+              payload: request,
+            }),
       ),
+    );
+    return sends
+      .withPermit(dispatch.pipe(Effect.retry(retrySend), Effect.asVoid))
+      .pipe(Effect.raceFirst(Effect.andThen(writer.ended.await, refused)));
+  };
+  const messages = Stream.callback<Event>((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        if (scope.state._tag === "Closed") {
+          return void Queue.endUnsafe(queue);
+        }
+        Queue.offerUnsafe(queue, Event.Access({ writes: tracked.writer?.access ?? null }));
+        if (tracked.synced !== null) {
+          Queue.offerUnsafe(queue, Event.Synced({ state: tracked.synced.state }));
+          for (const message of tracked.synced.since) {
+            Queue.offerUnsafe(queue, message);
+          }
+        }
+        subscribers.add(queue);
+      }),
+      () => Effect.sync(() => subscribers.delete(queue)),
     ),
+  );
+  const writer = messages.pipe(
+    Stream.filter((event) => event._tag === "Access" && event.writes !== null),
+    Stream.runHead,
+    // The stream ends only once this service has closed.
+    Effect.flatMap(Option.match({ onNone: () => refused, onSome: () => Effect.void })),
+  );
+
+  return Service.of({
+    send,
+    set: (controls) =>
+      writer.pipe(
+        Effect.andThen(
+          // Setting an earlier value again is a new request, so it draws a key of its own.
+          commands.keyed(
+            JSON.stringify(["set_controls", controls]),
+            (key) => send({ kind: "set_controls", controls }, key),
+            { fresh: true },
+          ),
+        ),
+        Effect.andThen(request),
+      ),
+    messages,
+    refresh: request,
   });
 });
 

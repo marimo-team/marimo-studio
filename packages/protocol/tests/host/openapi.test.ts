@@ -55,6 +55,7 @@ test("adds only Studio's paths and components", () => {
     "NotAcceptableProblem",
     "ReadFailedProblem",
     "SendModelMessage",
+    "SetControls",
     "SetValues",
     "TooLargeProblem",
     "ValueAnswer",
@@ -96,6 +97,7 @@ test("closes Studio's request bodies and keeps its responses open", () => {
     "ModelCustom",
     "ModelUpdate",
     "SendModelMessage",
+    "SetControls",
     "SetValues",
   ]);
 });

@@ -76,7 +76,8 @@ view's notebook through `read_public_file` and bounds the response size.
 updates, and function calls, and reads the current control values and open
 widget models. Bodies stay opaque. A page sends the `runtime_id` it observed.
 The native widget route or marimo's editor adapter checks that ID before
-submission. A stale edit returns `409 conflict` even when a replacement
+submission. `resolve` finds the controls that variables hold for a
+`set_controls` request, and the route sends them on by ID. A stale edit returns `409 conflict` even when a replacement
 runtime reused the control ID.
 
 `ClientWidgets` (`client.py`) sends and reads through `StudioWidgetChannel`

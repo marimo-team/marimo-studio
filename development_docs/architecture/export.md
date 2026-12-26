@@ -204,7 +204,7 @@ loaded state, and serves the media route from the recording. A name the values e
 not record answers `404 not-found`, since no variable bound it in that state,
 and any other unrecorded name answers `403 forbidden`.
 A `set_values` request resolves each control id through the shown state's
-`controls`, then switches to the state whose inputs match, and the page
+`controls`, and a `set_controls` request each variable, then switches to the state whose inputs match, and the page
 swaps the whole state at once. Other mutations answer
 `unsupported-operation`. A notebook stream reads the shown state and
 subscribes to switches in one step, so it sends `reset` and the new

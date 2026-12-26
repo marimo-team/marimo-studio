@@ -1,3 +1,4 @@
+import { expectSetControls, set } from "./set-controls.ts";
 import { expectShownCells } from "./shown-cells.ts";
 import { expect, test } from "./studio.ts";
 
@@ -95,5 +96,23 @@ test("a page shows the cells it hosts and lists alone", async ({ studio }) => {
   await expect(page.locator(pageReady)).toBeAttached();
 
   await expectShownCells(page);
+  await page.close();
+});
+
+test("page code sets the controls its page shows by their variables", async ({ studio }) => {
+  const page = await studio.open("states");
+
+  await expectSetControls(page);
+
+  expect(await set(page, { size: 9 })).toBe("invalid-request");
+  expect(await set(page, { color: "green" })).toBe("invalid-request");
+  // `picked` holds no control.
+  expect(await set(page, { picked: "red" })).toBe("projection-target-not-allowed");
+  const listing = await studio.open("values");
+  expect(await set(listing, { size: 1 })).toBe("forbidden");
+  await listing.close();
+  const elsewhere = await studio.open("controls");
+  expect(await set(elsewhere, { size: 1 })).toBe("projection-target-not-allowed");
+  await elsewhere.close();
   await page.close();
 });

@@ -37,6 +37,7 @@ import { Base64 } from "effect/encoding";
 
 import type { Channel } from "./channel.ts";
 
+import { mentions } from "../controls.ts";
 import { Relayed } from "../edge.ts";
 import { WorkerError } from "./channel.ts";
 import { readFailure } from "./problems.ts";
@@ -81,6 +82,7 @@ const decodeControl = Schema.decodeUnknownOption(
 
 const decodeNotebook = Schema.decodeUnknownOption(R.NotebookData);
 const decodeRuntime = Schema.decodeUnknownOption(R.RuntimeData);
+const decodeCell = Schema.decodeUnknownOption(R.CellData);
 const decodeVariable = Schema.decodeUnknownOption(R.VariableData);
 const decodeRemoved = Schema.decodeUnknownOption(R.Removed);
 const decodeRun = Schema.decodeUnknownOption(R.RunData);
@@ -121,6 +123,11 @@ export class Tracker {
   // on the subscription that starts before the page can send a command.
   readonly kernelValues = new Map<string, R.Json>();
   readonly variables = new Map<string, R.Variable>();
+  // The host drops a cell's output when the cell runs again, and the page
+  // shows it until the next one arrives.
+  private readonly outputs = new Map<string, string>();
+  private readonly cells = new Map<string, string>();
+  private readonly executions = new Map<string, string | null>();
   /** Done once the stream's snapshot is in, or failed when the worker never serves one. */
   readonly ready = Deferred.makeUnsafe<void, WorkerError>();
   private phase: Phase = { _tag: "Starting" };
@@ -128,6 +135,14 @@ export class Tracker {
 
   get live() {
     return this.runtime !== undefined && this.runtime.status !== "ended";
+  }
+
+  /** Whether the output of one of `cells`, or of any cell without it, shows the control `id`. */
+  shows(id: string, cells: ReadonlySet<string> | null): boolean {
+    return Array.from(this.outputs).some(
+      ([cell, text]) =>
+        (cells === null || cells.has(this.cells.get(cell) ?? "")) && mentions(text, id),
+    );
   }
 
   variable(name: string): R.Variable | undefined {
@@ -149,7 +164,11 @@ export class Tracker {
   static readonly follow = Effect.fnUntraced(function* (channel: Channel) {
     const tracker = new Tracker();
     yield* channel
-      .subscribe("notebook", null, "notebook,runtime,variable,run,execution,output,console,marimo")
+      .subscribe(
+        "notebook",
+        null,
+        "notebook,runtime,cell,variable,run,execution,output,console,marimo",
+      )
       .pipe(
         Stream.runForEach((item) =>
           Effect.sync(() =>
@@ -202,6 +221,37 @@ export class Tracker {
               this.kernelValues.delete(id);
             }
           }
+        }
+        break;
+      }
+      case "cell": {
+        const cell = Option.getOrUndefined(decodeCell(frame.data))?.cell;
+        if (cell !== undefined) {
+          this.cells.set(cell.id, cell.name);
+        }
+        break;
+      }
+      case "cell.removed": {
+        const removed = removedOf(frame)?.id ?? "";
+        this.cells.delete(removed);
+        this.outputs.delete(removed);
+        break;
+      }
+      case "execution": {
+        const execution = executionOf(frame)?.execution;
+        if (execution !== undefined) {
+          this.executions.set(execution.id, execution.cell_id);
+        }
+        break;
+      }
+      case "execution.removed":
+        this.executions.delete(removedOf(frame)?.id ?? "");
+        break;
+      case "output": {
+        const output = outputOf(frame)?.output;
+        const cell = this.executions.get(output?.execution_id ?? "") ?? null;
+        if (output !== undefined && cell !== null) {
+          this.outputs.set(cell, output.media?.data ?? "");
         }
         break;
       }

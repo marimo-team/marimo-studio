@@ -67,6 +67,7 @@ const fakeBundle = Effect.gen(function* () {
         },
         rejectCalls: () => log.push("reject calls"),
         clear: () => log.push("clear"),
+        set: () => Effect.void,
         refresh: () => log.push("refresh"),
         disconnect: () => {
           client = null;
@@ -276,6 +277,7 @@ describe("Marimo.make", () => {
       const widgets = Layer.succeed(
         Widgets.Service,
         Widgets.Service.of({
+          set: () => Effect.void,
           refresh: Effect.void,
           send: () => Effect.void,
           messages: Stream.make(
@@ -325,6 +327,7 @@ describe("Marimo.make", () => {
       const widgets = Layer.succeed(
         Widgets.Service,
         Widgets.Service.of({
+          set: () => Effect.void,
           refresh: Effect.void,
           send: (request, key) => Effect.sync(() => void sends.push([request, key])),
           messages: Stream.make(Widgets.Event.Access({ writes: { controls: null } })),
@@ -347,6 +350,7 @@ describe("Marimo.make", () => {
       const widgets = Layer.succeed(
         Widgets.Service,
         Widgets.Service.of({
+          set: () => Effect.void,
           refresh: Effect.void,
           send: () => Effect.andThen(Deferred.succeed(started, undefined), Effect.never),
           messages: Stream.make(Widgets.Event.Access({ writes: { controls: null } })),
@@ -414,6 +418,7 @@ const live = Effect.gen(function* () {
   const widgets = Layer.succeed(
     Widgets.Service,
     Widgets.Service.of({
+      set: () => Effect.void,
       refresh: Effect.sync(() => {
         state.refreshes += 1;
       }),
@@ -762,6 +767,7 @@ describe("Marimo.make sends", () => {
       const widgets = Layer.succeed(
         Widgets.Service,
         Widgets.Service.of({
+          set: () => Effect.void,
           refresh: Effect.void,
           send: (_request, key) =>
             Effect.sync(() => {

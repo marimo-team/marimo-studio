@@ -9,15 +9,23 @@ of a host Studio started. Either channel answers a retry of an
 
 from __future__ import annotations
 
-from typing import TypeVar
+from collections.abc import Mapping
+from typing import Any, TypeVar
 
 import msgspec
 from marimo_export.host import HostClient
 from marimo_export.host import HostError as ClientError
-from marimo_export.host.experimental import MarimoWidgetChannel, WidgetChannel
+from marimo_export.host.experimental import (
+    MarimoWidgetChannel,
+    MarimoWidgetDriver,
+    WidgetChannel,
+    resolve_drivers,
+)
 
+from marimo_studio._capabilities.widgets.port import Setting
 from marimo_studio._host import operations
 from marimo_studio._host.adapter import StudioWidgetChannel
+from marimo_studio._host.capability import ByID
 from marimo_studio._host.errors import (
     Closed,
     Conflict,
@@ -47,7 +55,7 @@ class ClientWidgets:
     async def send(
         self,
         notebook_id: protocol.NotebookId,
-        request: protocol.WidgetRequest,
+        request: ByID,
         key: RequestKey,
         *,
         runtime_id: protocol.RuntimeId | None = None,
@@ -66,6 +74,29 @@ class ClientWidgets:
         if runtime_id is not None and answer.id != runtime_id:
             raise Conflict("The widget request belongs to a different runtime.")
         return answer
+
+    async def resolve(
+        self, notebook_id: protocol.NotebookId, controls: Mapping[str, Any]
+    ) -> Mapping[str, Setting]:
+        try:
+            drivers = await resolve_drivers(self._client, notebook_id)
+            if not isinstance(drivers.inputs, MarimoWidgetDriver):
+                raise Unsupported("The host cannot name the notebook's controls")
+            state = await drivers.inputs.read_state(notebook_id, names=controls.keys())
+        except ClientError as error:
+            if error.code == "not-acceptable":
+                # A variable has no HTML, so it holds no control.
+                return {}
+            raise _error(error) from error
+        settings: dict[str, Setting] = {}
+        for name, control in state.controls.items():
+            value = controls[name]
+            # marimo's dropdown sends a list of the options it holds.
+            if control.plugin == "marimo-dropdown":
+                value = [] if value is None else [value]
+            accepted = control.accepts(value)
+            settings[name] = Setting(control.object_id, value, accepted)
+        return settings
 
     async def read(self, notebook_id: protocol.NotebookId) -> protocol.WidgetState:
         try:

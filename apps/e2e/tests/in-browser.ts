@@ -4,8 +4,8 @@
  *
  * The worker copies the fixtures, sets `host = "browser"` in the notebook's
  * `[tool.marimo-studio]` table with the packages its cells import as PEP 723
- * dependencies, exports the `native`, `values`, `controls`, `runner`, and
- * `paper` views with `marimo-studio view export`, and serves the exports below
+ * dependencies, exports the views `VIEWS` names with
+ * `marimo-studio view export`, and serves the exports below
  * `/exports/` on a loopback port the operating system picks. No marimo
  * process runs: each page loads Pyodide and runs the notebook itself.
  *
@@ -20,7 +20,15 @@ import { appDirectory } from "../scripts/paths.ts";
 import { serve, studio } from "./exported.ts";
 
 const fixtures = join(appDirectory, "fixtures");
-export const VIEWS = ["native", "values", "controls", "runner", "viewer", "paper"] as const;
+export const VIEWS = [
+  "native",
+  "values",
+  "controls",
+  "runner",
+  "viewer",
+  "states",
+  "paper",
+] as const;
 const PREFIX = "/exports/";
 const HEADER = `# [tool.marimo-studio]
 # default = "runner"`;

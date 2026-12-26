@@ -554,6 +554,41 @@ async def test_a_view_reaches_no_control_it_does_not_show(
     assert setup.channel.sent == []
 
 
+async def set_controls(
+    http: httpx.AsyncClient, setup: Setup, view: str, **controls: object
+) -> httpx.Response:
+    return await http.post(
+        setup.path(view, send=True),
+        json={"kind": "set_controls", "controls": controls},
+        headers={**PAGE, "Idempotency-Key": new_key()},
+    )
+
+
+async def test_a_page_sets_a_control_it_shows_by_its_variable(
+    setup: Setup, views: dict[str, ArtifactLease], tmp_path: Path
+) -> None:
+    setup.channel.held = {"level": "Xref-0", "secret": "Hid-0"}
+    async with browser(gateway_for(setup, views, tmp_path)) as http:
+        accepted = await set_controls(http, setup, "controls", level=30)
+        refused = await set_controls(http, setup, "controls", level=101)
+        hidden = [
+            await set_controls(http, setup, "controls", **{name: 30})
+            for name in ("secret", "missing")
+        ]
+        both = await set_controls(http, setup, "controls", level=40, secret=40)
+
+    assert accepted.status_code == 202
+    assert isinstance(problem_of(refused), protocol.InvalidRequestProblem)
+    # An answer does not tell a hidden control from a variable without one.
+    assert [problem_of(answer).detail for answer in hidden] == [
+        "This view shows no control named secret",
+        "This view shows no control named missing",
+    ]
+    assert isinstance(problem_of(both), protocol.ForbiddenProblem)
+    ((_, sent, _),) = setup.channel.sent
+    assert sent == protocol.SetValues(values={"Xref-0": 30})
+
+
 async def up_to(stream: AsyncIterator[Frame], last: Frame) -> AsyncIterator[Frame]:
     async for frame in stream:
         yield frame
