@@ -220,6 +220,28 @@ and require the specific invariant or progress property to fail. Drive the
 same failure through [the browser](../apps/e2e/tests/shell.spec.ts) when
 the order of network replies or frame loads matters.
 
+### Builds under continuous edits
+
+[`BuildProgress.tla`](../tests/model-check/BuildProgress.tla) models the
+development loop's builds of one view and the startup build of `serve`
+while edits never stop. Booleans stand for "changed since", so unbounded
+edits stay finite. Every source is valid. `FailedMeansInvalid` and
+`ServeSurvivesEdits` hold because a build publishes the snapshot it copied,
+`PublishedWhole` because it builds that snapshot and not the live project,
+and the property `PublishesWhileEditing` requires builds to keep publishing.
+`Mutation = "discardChanged"` discards a build whose sources changed and
+violates the first three, and `"liveInputs"` violates `PublishedWhole`.
+[Build tests](../packages/marimo-studio/tests/artifacts/test_build_lifecycle.py)
+and [development tests](../packages/marimo-studio/tests/workspace_api/test_development.py)
+check the same contracts on the Python owners.
+
+Run a module on its own with the checker:
+
+```console
+pnpm --filter @marimo-studio/model-check exec \
+  tla BuildProgress.tla -config BuildProgress.cfg -noTE
+```
+
 ### Grants after a failed build
 
 [`Grants.tla`](../tests/model-check/Grants.tla) models a page's grant while

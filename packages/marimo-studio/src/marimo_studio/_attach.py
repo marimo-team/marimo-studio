@@ -306,11 +306,36 @@ async def check_launch(notebook: Path, launch: Launch, private: PrivateCopy) -> 
     if program is None:
         raise _missing_program(launch.command[0])
     try:
-        await anyio.to_thread.run_sync(
-            partial(measure_copy, notebook, exclude=_COPY_EXCLUDE, limit=private.limit)
-        )
+        await _measure(notebook, private.limit)
     except CopyLimitError as error:
         raise _folder_too_large(error) from None
+
+
+_MEASURE_ATTEMPTS = 3
+_MEASURE_PAUSE_SECONDS = 0.05
+
+
+async def _measure(notebook: Path, limit: int | None) -> None:
+    """Measure the private copy of the folder of `notebook`. A measurement
+    that overlaps a write to the folder, such as an edit in an open Studio,
+    runs again after a pause that lets the writer finish."""
+    measure = partial(measure_copy, notebook, exclude=_COPY_EXCLUDE, limit=limit)
+    for _attempt in range(_MEASURE_ATTEMPTS - 1):
+        try:
+            await anyio.to_thread.run_sync(measure)
+            return
+        except CopyLimitError:
+            raise
+        except OSError:
+            await anyio.sleep(_MEASURE_PAUSE_SECONDS)
+    try:
+        await anyio.to_thread.run_sync(measure)
+    except CopyLimitError:
+        raise
+    except OSError as error:
+        raise ConfigurationError(
+            f"Studio could not measure the folder of {notebook.name}: {error}"
+        ) from error
 
 
 class HostStartupError(MarimoStudioError):
