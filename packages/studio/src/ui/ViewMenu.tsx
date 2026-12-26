@@ -3,13 +3,14 @@ import type { FormEvent } from "react";
 import { useAtomSet } from "@effect/atom-react";
 import * as View from "@marimo-studio/protocol/View";
 import { Exit } from "effect";
-import { CheckIcon, PencilIcon, PlusIcon, StarIcon, Trash2Icon } from "lucide-react";
+import { CheckIcon, PencilIcon, StarIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type * as Workspace from "../Workspace.ts";
 import type { Notice } from "./Notice.tsx";
 
 import * as State from "../State.ts";
+import { buildLabel, usePageProblems } from "./BuildDetails.tsx";
 import { useShell } from "./context.ts";
 import { MenuChevron } from "./icons.tsx";
 import { NoticeActions } from "./Notice.tsx";
@@ -22,14 +23,6 @@ type Panel =
   | { readonly kind: "list" }
   | { readonly kind: "rename"; readonly view: State.View }
   | { readonly kind: "remove"; readonly view: State.View };
-
-const BUILD_LABELS = {
-  unbuilt: "Not built",
-  running: "Building",
-  succeeded: "Built",
-  failed: "Build failed",
-  removed: "Removed from disk",
-} as const satisfies Record<State.BuildStatus["kind"], string>;
 
 const POPOVER_VIEWPORT_GAP = 8;
 const TOP_LAYER = "showPopover" in HTMLElement.prototype && "hidePopover" in HTMLElement.prototype;
@@ -60,19 +53,16 @@ const MessageLine = ({ notice }: { notice: Notice | undefined }) =>
 
 /**
  * The view switcher: every view with its provider, default flag, build, and
- * revision, and the commands that create, rename, set the default, and
- * remove views.
+ * revision, and the commands that rename, set the default, and remove views.
  */
 export const ViewMenu = ({
   records,
   shown,
   onChoose,
-  onNewView,
 }: {
   records: State.State;
   shown: State.View;
   onChoose: (name: string) => void;
-  onNewView: () => void;
 }) => {
   const shell = useShell();
   const update = useAtomSet(shell.updateView, { mode: "promiseExit" });
@@ -85,6 +75,7 @@ export const ViewMenu = ({
   const [notice, setNotice] = useState<Notice>();
   const [name, setName] = useState("");
   const views = State.views(records);
+  const problems = usePageProblems(shown.name);
 
   const sync = useCallback((open: boolean) => {
     const element = popover.current;
@@ -197,7 +188,6 @@ export const ViewMenu = ({
 
   const list = (
     <>
-      <strong className="studio-menu-heading">Switch view</strong>
       <div className="studio-view-list" role="group" aria-label="Views">
         {views.map((view) => {
           const build = State.buildStatus(State.build(records, view.name));
@@ -230,9 +220,7 @@ export const ViewMenu = ({
                 >
                   <span>{view.provider}</span>{" "}
                   <span className="studio-view-build">
-                    {build.kind === "running" && build.activity === "downloading"
-                      ? "Downloading"
-                      : BUILD_LABELS[build.kind]}
+                    {buildLabel(build, view.revision !== null, current ? problems : 0)}
                   </span>{" "}
                   <span className="studio-visually-hidden">{view.revision ?? "Not published"}</span>
                 </span>
@@ -282,19 +270,6 @@ export const ViewMenu = ({
         })}
       </div>
       <MessageLine notice={notice} />
-      <div className="studio-view-actions">
-        <button
-          type="button"
-          className="studio-menu-item studio-new-view"
-          onClick={() => {
-            close();
-            onNewView();
-          }}
-        >
-          <PlusIcon className="studio-menu-item-icon" strokeWidth={1.75} aria-hidden="true" />
-          <span>New view</span>
-        </button>
-      </div>
     </>
   );
 

@@ -205,10 +205,9 @@ is on screen, the page posts `SHORTCUT` for these two when nothing on it handled
 them, and `PreviewPane` replays the key to the shell's listener. The page keeps
 every other key.
 
-When neither a view nor a Notebook pane is available, `Studio` explains
-what a view is and offers **Add view** in the panel. When a pane is
-available, **Add view** sits in the toolbar. Both open the shell's
-**New view** dialog.
+When neither a view nor a Notebook pane is available, `Studio` says what a view
+is over a **New view** button. When a pane is available, **New view** sits in the
+toolbar. Both open the dialog of that name.
 
 ## Layout
 

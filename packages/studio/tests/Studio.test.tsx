@@ -62,7 +62,7 @@ describe("views", () => {
     const list = screen.getByRole("group", { name: "Views" });
     const current = within(list).getByRole("button", { name: "report, default" });
     expect(current).toHaveAttribute("aria-current", "page");
-    expect(current).toHaveAccessibleDescription("vanilla Not built sha256:5d2e0c11");
+    expect(current).toHaveAccessibleDescription("vanilla Up to date sha256:5d2e0c11");
     expect(within(list).getByRole("button", { name: "draft" })).toHaveAccessibleDescription(
       "typst Build failed Not published",
     );
@@ -260,8 +260,7 @@ describe("new views", () => {
   test("creates a view from a starter against the workspace etag", async () => {
     const shell = await open({ views: [report] });
     await answerLaunch(shell, "report");
-    fireEvent.click(await screen.findByLabelText("Switch view: report"));
-    fireEvent.click(screen.getByRole("button", { name: "New view" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New view" }));
     await shell.run(
       shell.server.answer({ kind: "accept", body: read(Api.StarterList, "starter-list.json") }),
     );
@@ -284,10 +283,10 @@ describe("new views", () => {
     });
   });
 
-  test("the Add view button opens the New view dialog", async () => {
+  test("the New view button opens the New view dialog", async () => {
     const shell = await open({ views: [report] });
     await answerLaunch(shell, "report");
-    fireEvent.click(await screen.findByRole("button", { name: "Add view" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New view" }));
     const request = await shell.run(
       shell.server.answer({ kind: "accept", body: read(Api.StarterList, "starter-list.json") }),
     );
@@ -299,7 +298,7 @@ describe("new views", () => {
   test("the Name field explains its rule and says under it what is wrong", async () => {
     const shell = await open({ views: [report] });
     await answerLaunch(shell, "report");
-    fireEvent.click(await screen.findByRole("button", { name: "Add view" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New view" }));
     await shell.run(
       shell.server.answer({ kind: "accept", body: read(Api.StarterList, "starter-list.json") }),
     );
@@ -322,7 +321,7 @@ describe("new views", () => {
     const shell = await open({ workspace: workspace({ editor: null }), views: [] });
     const main = await screen.findByRole("main");
     expect(within(main).getByRole("heading", { name: "Create your first view" })).toBeVisible();
-    fireEvent.click(within(main).getByRole("button", { name: "Add view" }));
+    fireEvent.click(within(main).getByRole("button", { name: "New view" }));
     await shell.run(
       shell.server.answer({ kind: "accept", body: read(Api.StarterList, "starter-list.json") }),
     );
@@ -388,7 +387,7 @@ describe("dock", () => {
     await open({ workspace: workspace({ editor: null }), views: [] });
     sendTheme(globalThis.parent);
     const post = vi.spyOn(globalThis.parent, "postMessage");
-    fireEvent.keyDown(await screen.findByRole("button", { name: "Add view" }), { key: "Escape" });
+    fireEvent.keyDown(await screen.findByRole("button", { name: "New view" }), { key: "Escape" });
     expect(post).not.toHaveBeenCalledWith({ type: DockMessages.CLOSE }, "*");
     post.mockRestore();
   });
@@ -544,14 +543,14 @@ describe("notebook", () => {
     expect(within(shown).getByTitle("Notebook")).toBe(frame);
   });
 
-  test("a notebook without views shows its editor beside Add view", async () => {
+  test("a notebook without views shows its editor beside New view", async () => {
     await open({ workspace: workspace({ editor }), views: [] });
     const notebook = await screen.findByRole("region", { name: "Notebook" });
     expect(within(notebook).getByTitle("Notebook")).toHaveAttribute(
       "src",
       "http://localhost:2718/?access_token=t",
     );
-    expect(screen.getByRole("button", { name: "Add view" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New view" })).toBeInTheDocument();
   });
 
   test("keeps the editor's frame when the first view appears and the last one goes", async () => {
@@ -576,7 +575,7 @@ describe("notebook", () => {
     await act(() =>
       shell.run(shell.server.send({ event: "view.removed", id: "c-3", data: { id: "report" } })),
     );
-    expect(await screen.findByRole("button", { name: "Add view" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "New view" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Switch view: report")).toBeNull();
     collect(removals.takeRecords());
     removals.disconnect();
@@ -592,7 +591,7 @@ describe("connection", () => {
     const shell = await open({ views: [report] });
     await answerLaunch(shell, "report");
     await act(() => shell.run(shell.server.drop));
-    expect(await screen.findByText("Reconnecting to Studio…")).toBeInTheDocument();
+    expect(await screen.findByText("Reconnecting…")).toBeInTheDocument();
     expect(screen.getByLabelText("Switch view: report")).toBeInTheDocument();
     expect(document_.documentElement.dataset.marimoStudioState).toBe("reconnecting");
   });
@@ -822,6 +821,7 @@ describe("builds", () => {
     );
   });
 });
+
 test("a problem the page shows in its place stays closed over Preview", async () => {
   const shell = await open({ views: [report] });
   await answerLaunch(shell, "report");
@@ -851,6 +851,10 @@ test("a problem the page shows in its place stays closed over Preview", async ()
   });
   expect(await screen.findByRole("group", { name: "Problems on this page" })).not.toHaveAttribute(
     "open",
+  );
+  fireEvent.click(screen.getByLabelText("Switch view: report"));
+  expect(screen.getByRole("button", { name: "report, default" })).toHaveAccessibleDescription(
+    /Published with problems/,
   );
 });
 

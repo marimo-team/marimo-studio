@@ -29,7 +29,7 @@ browser, once. If the editor says **Reconnected**, it has joined the kernel Stud
 started. You can keep working.
 
 To create a view, give an output cell a name in marimo and save the
-notebook. Click **Add view**, choose **HTML document**, and click
+notebook. Click **New view**, choose **HTML document**, and click
 **Create view**. Preview shows the outputs of your named cells.
 
 If Preview looks empty, you can also [display a variable](view-pages.md#place-one-output)
@@ -95,8 +95,8 @@ in a sandbox, enter `n` to keep the environment that includes Studio.
 Supply any extra packages the notebook imports with `--with`.
 
 Click the Studio icon on the right edge to open the panel beside your Python
-cells, and click it again to close it. For your first view, click **Add
-view**, choose a [starter](#add-a-view), and click **Create view**. If the
+cells, and click it again to close it. For your first view, click **New
+view**, choose a [starter](#create-a-view), and click **Create view**. If the
 icon turns red, Studio could not open, and the panel says why.
 
 <kbd>Ctrl</kbd>+<kbd>'</kbd> opens and closes the panel.
@@ -148,10 +148,9 @@ press <kbd>Enter</kbd> to copy it, then paste it into your page.
 **Stale** means the code or an input has changed since the cell ran. If the
 notebook has not run or has stopped, click **Open in marimo** and run it there.
 
-## Add a view
+## Create a view
 
-Click **Add view** to open the **New view** dialog. Once a view is open,
-you can also choose **New view** at the bottom of the view menu. Pick an installed
+Click **New view** in the toolbar. Pick an installed
 [starter](../reference/glossary.md#starter) and set:
 
 - **Title**, written into the initial page

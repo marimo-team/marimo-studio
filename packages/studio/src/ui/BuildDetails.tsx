@@ -36,12 +36,12 @@ export const relationship = (
   switch (status.kind) {
     case "failed":
       return published
-        ? "The latest build failed. Preview still shows the last successful version."
-        : "The build failed, so the view has no preview yet.";
+        ? "Preview still shows the last successful version."
+        : "The view has no preview yet.";
     case "removed":
       return published
-        ? "The view's folder was removed. Preview still shows its last successful version."
-        : "The view's folder was removed.";
+        ? "Preview still shows its last successful version."
+        : "The view has no preview.";
     case "running":
       if (status.activity === "downloading") {
         return published
@@ -118,7 +118,6 @@ export const BuildDetails = ({ view, status }: { view: State.View; status: State
           aria-label="View build status"
           role="region"
         >
-          <strong className="studio-menu-heading">Build status</strong>
           <p className="studio-source-build-relationship">
             {relationship(status, view.revision !== null, problems)}
           </p>

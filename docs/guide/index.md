@@ -7,7 +7,7 @@ description: Build custom views from cell outputs and Python variables, style th
 
 [Try an interactive dashboard](getting-started.md) and change the Python
 behind it. If you already have a notebook, [open it in Studio](work-in-studio.md#open-a-notebook)
-and choose **Add view**.
+and choose **New view**.
 
 ## First steps {#build-views}
 

@@ -63,13 +63,13 @@ const authorAView = async (
   kernelStarted: () => Promise<void>,
 ) => {
   const shell = editor.frameLocator(SHELL);
-  await expect(shell.getByRole("button", { name: "Add view" })).toBeVisible({ timeout: 60_000 });
+  await expect(shell.getByRole("button", { name: "New view" })).toBeVisible({ timeout: 60_000 });
   // The author runs the notebook in marimo, and Studio shows its results.
   await kernelStarted();
   const runAll = editor.getByTestId("run-button").last();
   await expect(runAll).not.toHaveClass(/inactive-button/);
   await runAll.click();
-  await shell.getByRole("button", { name: "Add view" }).click();
+  await shell.getByRole("button", { name: "New view" }).click();
   const dialog = shell.getByRole("dialog", { name: "New view" });
   await expect(dialog.getByRole("button", { name: "Create view" })).toBeEnabled({
     timeout: 60_000,

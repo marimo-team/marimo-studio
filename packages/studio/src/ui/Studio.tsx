@@ -121,7 +121,6 @@ const ViewStatus = ({ view, build }: { view: State.View; build: State.BuildStatu
  */
 export const Studio = ({
   close,
-  mark,
   reloadEditor,
   records,
   workspace,
@@ -129,7 +128,6 @@ export const Studio = ({
 }: {
   records: State.State;
   close: ReactNode;
-  mark: string;
   reloadEditor: (() => void) | null;
   workspace: State.Workspace;
   view: State.View | null;
@@ -186,13 +184,13 @@ export const Studio = ({
       className={
         view === null ? "studio-control studio-menu-trigger" : "studio-control studio-icon-button"
       }
-      aria-label="Add view"
+      aria-label="New view"
       aria-haspopup="dialog"
-      title={view === null ? undefined : "Add view"}
+      title={view === null ? undefined : "New view"}
       onClick={() => setCreating(true)}
     >
       <PlusIcon className="studio-mode-icon" aria-hidden />
-      {view === null ? <span>Add view</span> : null}
+      {view === null ? <span>New view</span> : null}
     </button>
   );
   let toolbar;
@@ -213,12 +211,7 @@ export const Studio = ({
             {workspaceName(workspace.notebook)}
           </span>
           <span className="studio-title-separator">/</span>
-          <ViewMenu
-            records={records}
-            shown={view}
-            onChoose={choose}
-            onNewView={() => setCreating(true)}
-          />
+          <ViewMenu records={records} shown={view} onChoose={choose} />
           {add}
         </div>
         <LayoutControls
@@ -248,9 +241,8 @@ export const Studio = ({
       {toolbar}
       {empty ? (
         <main className="studio-first-view">
-          <img src={mark} alt="" width={56} height={56} />
           <h1>Create your first view</h1>
-          <p>A view is a page that uses your notebook’s data, charts, and controls.</p>
+          <p>A view is a page that shows your notebook’s data, charts, and controls.</p>
           {add}
         </main>
       ) : (

@@ -439,7 +439,6 @@ test("the tabs of a narrow Code pane keep the open file whole beside its status"
 
 test("creates a view, renames it, makes it the default, and removes it", async ({ studio }) => {
   const shell = await openShell(studio);
-  await shell.getByLabel(/^Switch view: /).click();
   await shell.getByRole("button", { name: "New view" }).click();
   const dialog = shell.getByRole("dialog", { name: "New view" });
   await expect(dialog.getByRole("button", { name: "Create view" })).toBeEnabled();
@@ -476,7 +475,7 @@ test("the narrow starter picker keeps the draft while switching previews and fil
 }) => {
   const shell = await openShell(studio);
   await shell.setViewportSize({ width: 390, height: 844 });
-  await shell.getByRole("button", { name: "Add view" }).click();
+  await shell.getByRole("button", { name: "New view" }).click();
   const dialog = shell.getByRole("dialog", { name: "New view" });
   const name = dialog.getByRole("textbox", { name: "Name" });
   await name.fill("lecture");

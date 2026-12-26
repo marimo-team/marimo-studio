@@ -201,7 +201,6 @@ export const App = ({ brand }: { brand: StudioBrand }) => {
     body = (
       <>
         <Studio
-          mark={brand.marks[theme]}
           close={close}
           reloadEditor={dock === null ? null : reloadEditor}
           records={records}
@@ -212,7 +211,7 @@ export const App = ({ brand }: { brand: StudioBrand }) => {
           <p className="studio-connection" data-state={state} role="status">
             {failed
               ? `Studio stopped following the notebook: ${describeCause(result.cause)}`
-              : "Reconnecting to Studio…"}
+              : "Reconnecting…"}
           </p>
         ) : null}
       </>

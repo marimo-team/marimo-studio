@@ -34,7 +34,7 @@ describe.
 ## Build views in the hub's editor
 
 Open the notebook, click the Studio icon on the right edge of the editor, and
-click **Add view**. Studio creates the view, writes its settings under
+click **New view**. Studio creates the view, writes its settings under
 `[tool.marimo-studio]` in the script block, and shows the shell beside the
 notebook. The view shows a cell's results once you run the cell in the editor.
 The editor keeps those settings when it saves the notebook.

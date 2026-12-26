@@ -5,7 +5,7 @@ description: Pick a built-in starter for a view, including HTML, React, Reveal.j
 
 # Choose a format
 
-Choose **Add view** in Studio and pick a [starter](../reference/glossary.md#starter).
+Choose **New view** in Studio and pick a [starter](../reference/glossary.md#starter).
 Each starter creates the files for a view and connects it to your kernel.
 
 | I want to build                       | Start with                           |
