@@ -77,7 +77,8 @@ class Surface:
         It reads what `decide` needs of `host` before the stream starts, and
         again after a `reset`: the catalog a view may see, or the notebook's
         cells and executions, so that items a resumed stream replays find
-        their cell.
+        their cell. It also reads them again for a result whose cell the
+        stream has not named yet.
         """
         catalog: frames.CatalogScope | None = None
         results: Results | None = None
@@ -95,6 +96,10 @@ class Surface:
             relayed = self.decide(frame, catalog, results)
             if frame.event == "reset":
                 await read()
+            elif results is not None and results.unplaced:
+                await read()
+                results.place(frame)
+                relayed = self.decide(frame, catalog, results)
             return relayed
 
         await read()

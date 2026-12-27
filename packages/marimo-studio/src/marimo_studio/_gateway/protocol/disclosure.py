@@ -61,6 +61,7 @@ import msgspec
 from marimo_studio._gateway.protocol.shown import Answered, Mounted
 from marimo_studio._host import operations
 from marimo_studio._host.errors import Problem
+from marimo_studio._host.executions import SUPERSEDED
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.operations import Operation
 from marimo_studio._host.rendered import Widgets, widgets_of
@@ -108,7 +109,9 @@ _UNCHANGED = frozenset(
         "variable.removed",
     }
 )
-"""The kinds every client receives as the relay passes them."""
+"""The kinds every client receives as the relay passes them. Hosts of marimo
+0.26.0 send `output.removed`, which later protocols leave out. The page's
+notebook state reads it, and the record here waits for `execution.removed`."""
 
 _ITEMS = frozenset({"output", "console", "input"})
 _NOTEBOOK_RUNS = frozenset({"cells", "runtime"})
@@ -125,9 +128,12 @@ class Results:
     stream, and which controls and widget models each output and console item
     renders. An item's next record replaces what it renders. A read of the
     `SEEDED` kinds seeds it before the stream starts, because a stream resumed
-    from a cursor replays items whose execution came before the cursor. An
-    item whose execution it has not seen is dropped. `reset` clears it, and
-    the relay seeds it again.
+    from a cursor replays items whose execution came before the cursor. `reset`
+    clears it, and the relay seeds it again.
+
+    A host may send an item before its execution, and an execution before its
+    cell. `disclose` withholds what such a frame shows and sets `unplaced`, and
+    the relay seeds the record again and decides anew.
 
     `answered` holds the widgets that answers to the same surface's requests
     showed. A value there counts while the execution that was read still binds
@@ -138,7 +144,8 @@ class Results:
     def __init__(
         self, frames: Iterable[Frame] = (), answered: Answered | None = None
     ) -> None:
-        self._names: dict[str, str] = {}
+        self.unplaced = False
+        self._names: dict[str, str | None] = {}
         self._cells: dict[str, str | None] = {}
         self._completed: dict[str, datetime | None] = {}
         self._items: dict[str, Mounted] = {}
@@ -167,14 +174,16 @@ class Results:
                     if execution.state.status == "completed"
                     else None
                 )
-                self._render(execution.id)
+                # A superseded attempt leaves its cell's result as it was.
+                if execution.state.outcome.reason != SUPERSEDED:
+                    self._render(execution.id)
             elif frame.event == "output":
                 output = frame.decode(_RenderingMessage).output
                 self._mount(output.id, output.execution_id, output.media)
             elif frame.event == "console":
                 console = frame.decode(_PrintingMessage).console
                 self._mount(console.id, console.execution_id, console.content.media)
-            elif frame.event in {"output.removed", "console.removed"}:
+            elif frame.event == "console.removed":
                 self._items.pop(frame.decode(_Id).id, None)
             elif frame.event == "variable":
                 variable = frame.decode(_VariableMessage).variable
@@ -193,7 +202,7 @@ class Results:
             elif frame.event == "custom":
                 self._hear(frame)
             elif frame.event == "cell.removed":
-                self._names.pop(frame.decode(_Id).id, None)
+                self._names[frame.decode(_Id).id] = None
         except msgspec.DecodeError:
             return
 
@@ -230,6 +239,30 @@ class Results:
         if notification.model_id is not None and isinstance(message, dict):
             method = str(message.get("method"))
             self._answered.hear(notification.model_id, method, message)
+
+    def places(self, frame: Frame) -> bool:
+        """Whether the record knows the cell of the result in `frame`, or knows
+        that it has none."""
+        if frame.event == "execution":
+            cell = frame.decode(_ExecutionMessage).execution.cell_id
+        elif frame.event in _ITEMS:
+            execution = _owner(frame)
+            if execution not in self._cells:
+                return False
+            cell = self._cells[execution]
+        else:
+            return True
+        return cell is None or cell in self._names
+
+    def place(self, frame: Frame) -> None:
+        """Take the result in `frame` for one of no cell, unless the record
+        knows its cell, because the notebook no longer holds it."""
+        if frame.event in _ITEMS:
+            cell = self._cells.setdefault(_owner(frame), None)
+        else:
+            cell = frame.decode(_ExecutionMessage).execution.cell_id
+        if cell is not None:
+            self._names.setdefault(cell, None)
 
     def of_cell(self, execution: str) -> bool:
         """Whether `execution` is a cell's execution this stream has seen."""
@@ -283,13 +316,9 @@ class Results:
         return Widgets(frozenset(controls), self._answered.within(models))
 
     def _mounted(self, grant: Grant) -> list[Mounted]:
-        """What the page's cells and values show."""
-        cells = [
-            mounted
-            for mounted in self._items.values()
-            if self.of_cell(mounted.execution_id)
-            and grant.shows(self.name(mounted.execution_id))
-        ]
+        """What the page's cells and values show. A cell that runs again gives
+        its controls the same ids, so what its unfinished execution shows comes
+        after what its result does."""
         rerunning = {
             cell
             for execution, cell in self._cells.items()
@@ -297,9 +326,20 @@ class Results:
             and self._completed.get(execution) is None
             and grant.shows(self._names.get(cell))
         }
-        cells.extend(
+        cells = [
             self._answered.rendered[cell][1]
             for cell in rerunning & self._answered.rendered.keys()
+        ]
+        cells.extend(
+            sorted(
+                (
+                    mounted
+                    for mounted in self._items.values()
+                    if self.of_cell(mounted.execution_id)
+                    and grant.shows(self.name(mounted.execution_id))
+                ),
+                key=lambda shown: self._completed.get(shown.execution_id) is None,
+            )
         )
         values = [
             mounted
@@ -326,9 +366,10 @@ def disclose(frame: Frame, grant: Grant, results: Results | None) -> Frame | Non
     catalog stream."""
     if grant.whole:
         return frame
-    if results is not None:
-        results.observe(frame)
     try:
+        if results is not None:
+            results.observe(frame)
+            results.unplaced = not results.places(frame)
         return _disclosed(frame, grant, results)
     except (msgspec.DecodeError, KeyError, TypeError):
         return None
@@ -506,6 +547,12 @@ def _undiagnosed(cells: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _owner(frame: Frame) -> str:
+    """The execution of the item in `frame`."""
+    message = frame.decode(_ItemMessage[frame.event])
+    return getattr(message, frame.event).execution_id
+
+
 def _is_traceback(content: _Content) -> bool:
     return content.media is not None and content.media.mimetype == TRACEBACK
 
@@ -523,8 +570,13 @@ class _CellMessage(msgspec.Struct):
     cell: _Cell
 
 
+class _Outcome(msgspec.Struct):
+    reason: str = ""
+
+
 class _Status(msgspec.Struct):
     status: str = ""
+    outcome: _Outcome = msgspec.field(default_factory=_Outcome)
 
 
 class _Execution(msgspec.Struct):

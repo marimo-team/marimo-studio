@@ -3,8 +3,8 @@
 A page shows a control or a widget model in the output of a cell, which the
 notebook stream carries, and in what `Answered` keeps:
 
-- the output a cell had before the run it is in, which the host drops when the
-  run starts and the page shows until it completes
+- the output a cell had before the run it is in, which the host may drop when
+  the run starts and the page shows until the cell shows another
 - a value one of its elements displays, read through `studio.value.read`
 - the notebook's Lens dock, read through `studio.lens.read`
 - the result of a function it called on a control it shows, such as the
