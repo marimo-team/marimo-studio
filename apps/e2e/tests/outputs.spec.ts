@@ -90,32 +90,51 @@ test("marimo's theme follows the page's color scheme", async ({ studio }) => {
   await page.close();
 });
 
-test("a dark page's controls have marimo's colors until the page sets an accent", async ({
-  studio,
-}) => {
-  const page = await studio.open("native");
-  await page.emulateMedia({ colorScheme: "dark" });
-  await ready(page);
-  await page.evaluate(() => {
-    document.documentElement.style.colorScheme = "dark";
-  });
-  const thumb = page.locator(host("level")).getByRole("slider");
-  /** The thumb's border in 8-bit channels, which `color-mix` reports from 0 to 1. */
-  const border = async () => {
-    const color = await thumb.evaluate((element) => getComputedStyle(element).borderTopColor);
-    const channels = (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
-    return color.startsWith("color(")
-      ? channels.map((channel) => Math.round(channel * 255))
-      : channels;
-  };
+for (const { theme, marimo } of [
+  // `--color-blue-500`, which marimo's light slider takes in place of `--primary`.
+  { theme: "light", marimo: [43, 127, 255] },
   // `--primary` of marimo's dark theme.
-  await expect.poll(border).toEqual([40, 135, 159]);
-  await page.evaluate(() => {
-    document.documentElement.style.setProperty("--marimo-cell-accent", "rgb(200, 100, 50)");
+  { theme: "dark", marimo: [40, 135, 159] },
+] as const) {
+  test(`a ${theme} page's slider has marimo's colors until the page sets an accent`, async ({
+    studio,
+  }) => {
+    const page = await studio.open("native");
+    await page.emulateMedia({ colorScheme: theme });
+    await ready(page);
+    await page.evaluate((theme) => {
+      document.documentElement.style.colorScheme = theme;
+    }, theme);
+    const slider = page.locator(host("level"));
+    /** The colors of the thumb's border and of the fill, in 8-bit channels. */
+    const colors = () =>
+      Promise.all(
+        [
+          [slider.getByRole("slider"), "border-top-color"] as const,
+          [slider.getByTestId("range"), "background-color"] as const,
+        ].map(([part, property]) =>
+          part.evaluate((element, property) => {
+            const context = new OffscreenCanvas(1, 1).getContext("2d");
+            if (context === null) {
+              throw new Error("The browser has no canvas");
+            }
+            context.fillStyle = getComputedStyle(element).getPropertyValue(property);
+            context.fillRect(0, 0, 1, 1);
+            return Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3);
+          }, property),
+        ),
+      );
+    await expect.poll(colors).toEqual([marimo, marimo]);
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty("--marimo-cell-accent", "rgb(200, 100, 50)");
+    });
+    await expect.poll(colors).toEqual([
+      [200, 100, 50],
+      [200, 100, 50],
+    ]);
+    await page.close();
   });
-  await expect.poll(border).toEqual([200, 100, 50]);
-  await page.close();
-});
+}
 
 test("a read-only slider keeps its displayed value after keyboard and pointer input", async ({
   studio,

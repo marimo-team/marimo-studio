@@ -164,6 +164,13 @@ const FRAME = `
 .marimo [role="slider"] {
   --accent: var(--marimo-cell-muted, var(--page-card, inherit));
 }
+/* marimo's light sliders take their fill, border, and hover colors from two
+   blues in place of --primary. */
+:host(:is(marimo-slider, marimo-range-slider)) > .marimo {
+  --page-hover: color-mix(in srgb, var(--marimo-cell-accent), white);
+  --color-blue-500: var(--marimo-cell-accent, inherit);
+  --color-blue-300: var(--page-hover, inherit);
+}
 :host > .marimo {
   width: 100%;
   min-width: 0;
