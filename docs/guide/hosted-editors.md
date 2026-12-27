@@ -13,18 +13,23 @@ editor's own address, below `_studio/`, so the proxy forwards one address.
 Start marimo with Studio installed, listening where the proxy reaches it:
 
 ```sh
-# uvx         Run the marimo editor
-# --with      Load the Studio panel
-# --host      Address the proxy connects to
-# --base-url  Path prefix the proxy keeps
+# uvx              Run the marimo editor
+# --with           Load the Studio panel
+# --host           Address the proxy connects to
+# --base-url       Path prefix the proxy keeps
+# --allow-origins  Public address, without the path
 
 uvx --from "marimo>=0.26.0" \
   --with marimo-studio \
   marimo edit analysis.py \
   --headless \
   --host 0.0.0.0 \
-  --base-url /notebooks/analysis
+  --base-url /notebooks/analysis \
+  --allow-origins https://notebooks.example.com
 ```
+
+marimo refuses the WebSocket between the editor and its kernel from a public
+address that `--allow-origins` does not name.
 
 Then publish `/notebooks/analysis/` through the proxy. In
 [Caddy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy),
@@ -55,10 +60,12 @@ Studio chooses one of two layouts when marimo's server starts:
 When marimo listens on loopback and the browser reaches it from elsewhere, tell
 marimo so. Give it the public address of a forwarded port, such as a
 [Codespaces port](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace),
-with `--proxy`:
+with `--proxy` and `--allow-origins`:
 
 ```sh
-marimo edit analysis.py --proxy https://name-2718.app.github.dev
+marimo edit analysis.py \
+  --proxy https://name-2718.app.github.dev \
+  --allow-origins https://name-2718.app.github.dev
 ```
 
 An [SSH tunnel](https://www.ssh.com/academy/ssh/tunneling-example) ends at
@@ -109,7 +116,7 @@ in the editor's kernel.
 | Server-sent events    | Stream responses as they arrive. In [nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering), set `proxy_buffering off` |
 | WebSockets            | Upgrade them, since marimo's editor reaches its kernel over a WebSocket                                                                           |
 | `Marimo-Server-Token` | Forward the request header unchanged                                                                                                              |
-| `Origin` and `Host`   | Forward them, or rewrite both to marimo's own address, which marimo then admits                                                                   |
+| `Origin` and `Host`   | Forward them and name the public address in `--allow-origins`, or rewrite both to marimo's own address                                            |
 
 Studio writes every URL relative to the page that holds it, so a prefix the
 proxy strips works as well as one marimo knows from `--base-url`.
