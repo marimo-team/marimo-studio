@@ -228,7 +228,13 @@ const frames = (
   kinds: ReadonlySet<string> | null,
   runId: string | null,
 ) => {
-  const executions = new Set<string>();
+  // A snapshot may name an item before its execution.
+  const executions = new Set(
+    events.flatMap(({ event, data }) => {
+      const record = event === "execution" && isObject(data) ? data[event] : undefined;
+      return isObject(record) && record["run_id"] === runId ? [record["id"]] : [];
+    }),
+  );
   return events
     .values()
     .filter(({ event, data }) => {
@@ -247,14 +253,9 @@ const frames = (
         return selected && record["id"] === runId;
       }
       if (event === "execution") {
-        const matches = record["run_id"] === runId;
-        if (matches && typeof record["id"] === "string") {
-          executions.add(record["id"]);
-        }
-        return selected && matches;
+        return selected && executions.has(record["id"]);
       }
-      const owner = record["execution_id"];
-      return selected && typeof owner === "string" && executions.has(owner);
+      return selected && executions.has(record["execution_id"]);
     })
     .map(Edge.frame)
     .toArray()

@@ -123,8 +123,9 @@ export class Tracker {
   // on the subscription that starts before the page can send a command.
   readonly kernelValues = new Map<string, R.Json>();
   readonly variables = new Map<string, R.Variable>();
-  // The host drops a cell's output when the cell runs again, and the page
-  // shows it until the next one arrives.
+  // What the output of each cell execution shows, since a rerun can hold two
+  // executions of a cell. The host forgets a scratch execution without saying
+  // so, and its output would stay.
   private readonly outputs = new Map<string, string>();
   private readonly cells = new Map<string, string>();
   private readonly executions = new Map<string, string | null>();
@@ -139,10 +140,14 @@ export class Tracker {
 
   /** Whether the output of one of `cells`, or of any cell without it, shows the control `id`. */
   shows(id: string, cells: ReadonlySet<string> | null): boolean {
-    return Array.from(this.outputs).some(
-      ([cell, text]) =>
-        (cells === null || cells.has(this.cells.get(cell) ?? "")) && mentions(text, id),
-    );
+    return Array.from(this.outputs).some(([execution, text]) => {
+      const cell = this.executions.get(execution) ?? null;
+      return (
+        cell !== null &&
+        (cells === null || cells.has(this.cells.get(cell) ?? "")) &&
+        mentions(text, id)
+      );
+    });
   }
 
   variable(name: string): R.Variable | undefined {
@@ -234,24 +239,28 @@ export class Tracker {
       case "cell.removed": {
         const removed = removedOf(frame)?.id ?? "";
         this.cells.delete(removed);
-        this.outputs.delete(removed);
         break;
       }
       case "execution": {
         const execution = executionOf(frame)?.execution;
         if (execution !== undefined) {
           this.executions.set(execution.id, execution.cell_id);
+          if (execution.cell_id === null) {
+            this.outputs.delete(execution.id);
+          }
         }
         break;
       }
-      case "execution.removed":
-        this.executions.delete(removedOf(frame)?.id ?? "");
+      case "execution.removed": {
+        const removed = removedOf(frame)?.id ?? "";
+        this.executions.delete(removed);
+        this.outputs.delete(removed);
         break;
+      }
       case "output": {
         const output = outputOf(frame)?.output;
-        const cell = this.executions.get(output?.execution_id ?? "") ?? null;
-        if (output !== undefined && cell !== null) {
-          this.outputs.set(cell, output.media?.data ?? "");
+        if (output !== undefined && this.executions.get(output.execution_id) !== null) {
+          this.outputs.set(output.execution_id, output.media?.data ?? "");
         }
         break;
       }

@@ -485,9 +485,13 @@ layer(Layer.merge(SecureRandom.layerWebCrypto, Digest.layerWebCrypto))("Browser.
         tracker,
         cell("c", "held"),
         cell("h", "hidden"),
-        ...ran("e-c", "c", "c-0"),
+        // A host may name an output before its execution.
+        ...ran("e-c", "c", "c-0").toReversed(),
         ...ran("e-h", "h", "h-0"),
-        { event: "execution.removed", data: { id: "e-c" } },
+        {
+          event: "execution",
+          data: { execution: { id: "e-next", run_id: "r", cell_id: "c" } },
+        },
       );
       const set = (value: number, holds: string) =>
         Effect.gen(function* () {
@@ -510,6 +514,8 @@ layer(Layer.merge(SecureRandom.layerWebCrypto, Digest.layerWebCrypto))("Browser.
       expect(command.request).toMatchObject({ objectIds: ["c-0"], values: [5] });
       expect((yield* Fiber.join(yield* set(11, "c-0"))).status).toBe(400);
       expect((yield* Fiber.join(yield* set(5, "h-0"))).status).toBe(403);
+      yield* worker.emit(tracker, { event: "execution.removed", data: { id: "e-c" } });
+      expect((yield* Fiber.join(yield* set(6, "c-0"))).status).toBe(403);
     }),
   );
 
