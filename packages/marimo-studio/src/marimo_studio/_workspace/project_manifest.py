@@ -22,7 +22,7 @@ from marimo_studio._workspace.locations import (
     studio_command,
 )
 from marimo_studio._workspace.toml import read_toml
-from marimo_studio.errors import ConfigurationError
+from marimo_studio.errors import ConfigurationError, UnknownConfigurationError
 from marimo_studio.view_providers import (
     JsonValue,
     SourceDocument,
@@ -207,12 +207,14 @@ def decode_view_manifest(data: dict[str, object], source: Path) -> ViewManifest:
         - {"schema", "provider", "title", "options", "sources", *_SOURCE_FIELDS}
     )
     if unknown:
-        raise ConfigurationError(
+        raise UnknownConfigurationError(
             f"Unsupported view manifest field {unknown[0]!r} in {source}"
         )
     schema = data.get("schema")
     if type(schema) is not int or schema != VIEW_MANIFEST_SCHEMA:
-        raise ConfigurationError(f"schema must be {VIEW_MANIFEST_SCHEMA} in {source}")
+        raise UnknownConfigurationError(
+            f"schema must be {VIEW_MANIFEST_SCHEMA} in {source}"
+        )
     provider = decode_view_provider(data, source)
     raw_options = data.get("options", {})
     if not isinstance(raw_options, dict):

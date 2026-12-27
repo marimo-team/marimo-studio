@@ -247,6 +247,36 @@ def test_only_strict_fails_on_a_warning(notebook_path: Path) -> None:
     assert "warning[listed-view-missing]: " in unstyle(strict.stdout)
 
 
+@pytest.mark.parametrize(
+    ("field", "manifest"),
+    [
+        ("preserve_session = true", "schema = 2"),
+        ('runtime = "wasm"', "schema = 2"),
+        ('default = "dashboard"', "schema = 1"),
+    ],
+    ids=["field", "value", "schema"],
+)
+def test_a_project_of_an_earlier_studio_is_sent_to_the_upgrade_guide(
+    tmp_path: Path, browser_assets: Path, field: str, manifest: str
+) -> None:
+    notebook = tmp_path / "analysis.py"
+    notebook.write_text(
+        f"# /// script\n# [tool.marimo-studio]\n# {field}\n# ///\n"
+        "import marimo\n\napp = marimo.App()\n",
+        encoding="utf-8",
+    )
+    view = tmp_path / "studio" / "analysis" / "dashboard"
+    view.mkdir(parents=True)
+    (view / "view.toml").write_text(
+        f'{manifest}\nprovider = "marimo-studio/vanilla"\n', encoding="utf-8"
+    )
+
+    result = _run_cli(browser_assets, "check", str(notebook))
+
+    assert result.returncode == 3
+    assert "/marimo-studio/reference/upgrade" in result.stderr
+
+
 def test_check_prints_each_issue_as_marimo_check_does(
     notebook_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

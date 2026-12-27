@@ -41,6 +41,16 @@ class ConfigurationError(MarimoStudioError):
     code = "configuration-error"
 
 
+class UnknownConfigurationError(ConfigurationError):
+    """The configuration holds a field, value, or schema this Studio does not
+    read, as a project made with an earlier Studio does."""
+
+    public_hint = (
+        "To move a project from Studio 0.4, see "
+        "https://marimo-team.github.io/marimo-studio/reference/upgrade"
+    )
+
+
 class BrowserRequirementError(ConfigurationError):
     """The notebook pins a package version the browser runtime cannot install.
 

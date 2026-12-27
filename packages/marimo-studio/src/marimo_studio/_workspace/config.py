@@ -74,6 +74,7 @@ from marimo_studio._workspace.view_owners import reconcile_view_owners
 from marimo_studio.errors import (
     ConfigurationError,
     InvalidViewNameError,
+    UnknownConfigurationError,
     WorkspaceGenerationConflictError,
 )
 
@@ -118,7 +119,9 @@ def _reject_unknown_config_fields(data: Mapping[str, Any], path: Path) -> None:
     unknown = sorted(set(data) - _COMMON_CONFIG_FIELDS - {_OWN_FIELD[config_source]})
     if unknown:
         table = "" if config_source == "studio" else "[tool.marimo-studio] "
-        raise ConfigurationError(f"Unsupported {table}field {unknown[0]!r}: {path}")
+        raise UnknownConfigurationError(
+            f"Unsupported {table}field {unknown[0]!r}: {path}"
+        )
     if config_source == "notebook":
         _provider_dependency_requirements(data)
 
@@ -676,7 +679,9 @@ def _studio_definition(
         ) from error
     runtime = data.get("runtime", "server")
     if runtime not in _RUNTIMES:
-        raise ConfigurationError(f"runtime must be one of: {', '.join(_RUNTIMES)}")
+        raise UnknownConfigurationError(
+            f"runtime must be one of: {', '.join(_RUNTIMES)}"
+        )
     config_generation = hashlib.sha256(
         repr(
             (
