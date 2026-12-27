@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Monthly revenue</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app-shell">
+      <h1>Monthly revenue</h1>
+      <p class="latest">$<span mo-value="summary.latest"></span>k</p>
+      <p class="result" mo-value="summary.result" aria-live="polite"></p>
+      <marimo-output value="target"></marimo-output>
+      <div class="chart" role="img" aria-label="Revenue from January to June"></div>
+    </main>
+    <script type="module">
+      import { connect } from "marimo-studio";
+
+      const chart = document.querySelector(".chart");
+      const notebook = await connect();
+      let revenue;
+      let target;
+
+      const draw = () => {
+        if (revenue === undefined || target === undefined) return;
+        const top = Math.max(...Object.values(revenue));
+        chart.style.setProperty("--target", target / top);
+        chart.replaceChildren(
+          ...Object.entries(revenue).map(([month, amount]) => {
+            const bar = document.createElement("span");
+            bar.style.setProperty("--height", amount / top);
+            bar.classList.toggle("reached", amount >= target);
+            bar.textContent = month;
+            return bar;
+          }),
+        );
+      };
+
+      notebook.follow("revenue", ({ status, value }) => {
+        if (status !== "ready") return;
+        revenue = value;
+        draw();
+      });
+      notebook.follow("summary", ({ status, value }) => {
+        if (status !== "ready") return;
+        target = value.target;
+        draw();
+      });
+    </script>
+  </body>
+</html>

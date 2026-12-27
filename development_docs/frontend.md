@@ -41,6 +41,7 @@ language server to see the same diagnostics while you type. Tests, fakes, and
 | How output media render                                 | `packages/outputs`                                 |
 | Result hosts, the page API, readiness, page composition | `packages/presentation`                            |
 | The Studio shell and the dock in marimo's editor        | `packages/studio`                                  |
+| The logo, brand colors, tab icon, and social image      | `packages/brand`                                   |
 | Build entries, Vite environments, emitted page types    | `apps/browser`                                     |
 
 [Architecture](architecture.md) links the page for each area.

@@ -92,6 +92,7 @@ Product code names no marimo version. See
 | `packages/outputs`                      | Output renderers: marimo's renderer, built unpatched, and a static one         |
 | `packages/presentation`                 | The page runtime: result hosts, page API, the page's composition root          |
 | `packages/studio`                       | The Studio shell on React and `@effect/atom-react`, plus the editor dock       |
+| `packages/brand`                        | The logo, its colors, the tab icon, and the social image                       |
 | `apps/browser`, `apps/e2e`, `apps/docs` | Browser build, Playwright suite, documentation site                            |
 | `scripts`                               | Repository commands in Effect: setup, Python test profiles, packaging, release |
 

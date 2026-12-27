@@ -18,10 +18,10 @@
   --vp-c-text-1: #24332e;
   --vp-c-text-2: #59645e;
   --vp-c-text-3: #6b746f;
-  --vp-c-brand-1: #1d7363;
+  --vp-c-brand-1: var(--studio-green);
   --vp-c-brand-2: #175d50;
   --vp-c-brand-3: #15594e;
-  --vp-c-brand-soft: rgb(29 115 99 / 11%);
+  --vp-c-brand-soft: color-mix(in srgb, var(--studio-green) 11%, transparent);
 
   --vp-c-tip-1: var(--vp-c-brand-1);
   --vp-c-tip-2: var(--vp-c-brand-2);
@@ -48,10 +48,10 @@
   --vp-c-text-1: #e6ece5;
   --vp-c-text-2: #acb8ae;
   --vp-c-text-3: #859288;
-  --vp-c-brand-1: #cad996;
+  --vp-c-brand-1: var(--studio-green);
   --vp-c-brand-2: #dae6ae;
   --vp-c-brand-3: #aebd7b;
-  --vp-c-brand-soft: rgb(202 217 150 / 14%);
+  --vp-c-brand-soft: color-mix(in srgb, var(--studio-green) 14%, transparent);
   --vp-button-brand-text: #191e1c;
   --vp-button-brand-hover-text: #191e1c;
   --vp-button-brand-active-text: #191e1c;
@@ -81,7 +81,7 @@
 }
 
 .VPNavBarTitle .logo {
-  width: 128px;
+  width: 144px;
   height: auto;
 }
 

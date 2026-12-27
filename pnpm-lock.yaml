@@ -63,6 +63,9 @@ catalogs:
     '@fontsource/fira-mono':
       specifier: 5.3.0
       version: 5.3.0
+    '@fontsource/pt-sans':
+      specifier: 5.3.0
+      version: 5.3.0
     '@fontsource/rubik':
       specifier: 5.3.0
       version: 5.3.0
@@ -99,6 +102,9 @@ catalogs:
     '@replit/codemirror-lang-svelte':
       specifier: 6.0.0
       version: 6.0.0
+    '@resvg/resvg-wasm':
+      specifier: 2.6.2
+      version: 2.6.2
     '@testing-library/dom':
       specifier: 10.4.2
       version: 10.4.2
@@ -111,6 +117,9 @@ catalogs:
     '@types/node':
       specifier: ^26.6.6
       version: 26.6.6
+    '@types/opentype.js':
+      specifier: 1.3.10
+      version: 1.3.10
     '@types/picomatch':
       specifier: 2.3.4
       version: 2.3.4
@@ -138,6 +147,9 @@ catalogs:
     lucide-react:
       specifier: 1.48.0
       version: 1.48.0
+    opentype.js:
+      specifier: 2.0.1
+      version: 2.0.1
     oxlint:
       specifier: 1.96.0
       version: 1.96.0
@@ -228,6 +240,9 @@ importers:
 
   apps/browser:
     dependencies:
+      '@marimo-studio/brand':
+        specifier: workspace:*
+        version: link:../../packages/brand
       '@marimo-studio/presentation':
         specifier: workspace:*
         version: link:../../packages/presentation
@@ -259,6 +274,9 @@ importers:
       '@iconify/vue':
         specifier: 'catalog:'
         version: 5.0.3(vue@3.5.43(typescript@7.0.2))
+      '@marimo-studio/brand':
+        specifier: workspace:*
+        version: link:../../packages/brand
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -304,6 +322,34 @@ importers:
       effect:
         specifier: 4.2.1
         version: 4.2.1
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@types/node@26.6.6)(@vitest/ui@5.1.2)(jiti@2.7.0)(jsdom@30.1.1(@noble/hashes@1.8.2))(playwright@1.65.1)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/brand:
+    dependencies:
+      '@fontsource/pt-sans':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@resvg/resvg-wasm':
+        specifier: 'catalog:'
+        version: 2.6.2
+      opentype.js:
+        specifier: 'catalog:'
+        version: 2.0.1
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      '@types/opentype.js':
+        specifier: 'catalog:'
+        version: 1.3.10
+      jsdom:
+        specifier: 'catalog:'
+        version: 30.1.1(@noble/hashes@1.8.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1165,6 +1211,9 @@ packages:
 
   '@fontsource/fira-mono@5.3.0':
     resolution: {integrity: sha512-FZzRwKhpoXQU1uhEGKUg5AHUUdfiaTXxGCdBBeGHUmcZaqEDEmndSVvpXHkSViH25f/UiWfhcWTib+6A8o4qeQ==}
+
+  '@fontsource/pt-sans@5.3.0':
+    resolution: {integrity: sha512-qisFKuquwSWlELeuQHQldOa4oSxDAOFpak2hj3FjFcdo4eCUGV0trhIBk3qt+Py50L8JKWHKnnL7/JPxRH0TPw==}
 
   '@fontsource/rubik@5.3.0':
     resolution: {integrity: sha512-Nks2mn7vlE1jZVHuVgoKU2Ejqjvd+GJzLRdraCjo1xc79oo7O6vJ8pcvSfmKPGX3/Ln7nt09XWFzPeu2jWf0xQ==}
@@ -2871,6 +2920,10 @@ packages:
       '@codemirror/state': 6.x.x
       '@codemirror/view': 6.x.x
 
+  '@resvg/resvg-wasm@2.6.2':
+    resolution: {integrity: sha512-FqALmHI8D4o6lk/LRWDnhw95z5eO+eAa6ORjVg09YRR7BkcM6oPHU9uyC0gtQG5vpFLvgpeU4+zEAz2H8APHNw==}
+    engines: {node: '>= 10'}
+
   '@revealjs/react@0.2.2':
     resolution: {integrity: sha512-9X0iSrBAH7yvB8Z/fKOCROoh121C1Z+il3eakHg+revvcCLs7bK03XQzNTOec++WQ3x9JutgXtz77AQLev0R/w==}
     peerDependencies:
@@ -3427,6 +3480,9 @@ packages:
 
   '@types/node@26.6.6':
     resolution: {integrity: sha512-MzQj+8Kx3XI40OmUAE6Qoh58ZMNstNNMwn2nfd3qWsfe7nDNSqJNzes4njhz6AHwrSHOffSLwXU6yb474Q4aog==}
+
+  '@types/opentype.js@1.3.10':
+    resolution: {integrity: sha512-F67EFyk6j02okHz5JCgata3ZRAcZi9GLnzmkHw/rzJq3OCc8/ZVdoKrxMTYjcQP6IYHGBz2cav1cpzkOkPiPCQ==}
 
   '@types/parse-json@4.0.2':
     resolution: {integrity: sha512-dISoDXWWQwUquiKsyZ4Ng+HX2KsPL7LyHKHQwgGFEA3IaKac4Obd+h2a/a6waisAoepJlBcx9paWqjA8/HVjCw==}
@@ -6305,6 +6361,10 @@ packages:
   openapi-typescript-helpers@0.0.8:
     resolution: {integrity: sha512-1eNjQtbfNi5Z/kFhagDIaIRj6qqDzhjNJKz8cmMW0CVdGwT6e1GLbAfgI0d28VTJa1A8jz82jm/4dG8qNoNS8g==}
 
+  opentype.js@2.0.1:
+    resolution: {integrity: sha512-P4rQdJ4EY09DSqRk41cFK6Qo25bPVIZXOi23g4E9iJCTFXMsalX+QQfsaSepDAdGDmbO3LzYyF/ksiFDB9E+5Q==}
+    hasBin: true
+
   optimist@0.3.7:
     resolution: {integrity: sha512-TCx0dXQzVtSCg2OgY/bO9hjM9cV4XYx09TVK+s3+FhkjT6LovsLe+pPMzpWf+6yXK/hUizs2gUoTw3jHM0VaTQ==}
 
@@ -9111,6 +9171,8 @@ snapshots:
 
   '@fontsource/fira-mono@5.3.0': {}
 
+  '@fontsource/pt-sans@5.3.0': {}
+
   '@fontsource/rubik@5.3.0': {}
 
   '@glideapps/glide-data-grid-cells@6.0.4-alpha24(@types/react@19.3.0)(lodash@4.18.1)(marked@15.0.12)(react-dom@19.3.0(react@19.3.0))(react-responsive-carousel@3.2.23)(react@19.3.0)':
@@ -11293,6 +11355,8 @@ snapshots:
       '@codemirror/view': 6.43.13
       '@replit/codemirror-vim-core': 0.1.0
 
+  '@resvg/resvg-wasm@2.6.2': {}
+
   '@revealjs/react@0.2.2(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(reveal.js@6.0.2)':
     dependencies:
       react: 19.3.0
@@ -11808,6 +11872,8 @@ snapshots:
   '@types/node@26.6.6':
     dependencies:
       undici-types: 8.9.0
+
+  '@types/opentype.js@1.3.10': {}
 
   '@types/parse-json@4.0.2': {}
 
@@ -14958,6 +15024,8 @@ snapshots:
       openapi-typescript-helpers: 0.0.8
 
   openapi-typescript-helpers@0.0.8: {}
+
+  opentype.js@2.0.1: {}
 
   optimist@0.3.7:
     dependencies:

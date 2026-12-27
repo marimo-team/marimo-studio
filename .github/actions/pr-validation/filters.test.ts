@@ -54,6 +54,7 @@ test("publication script changes run their command-boundary tests", () => {
 
 test("workspace package changes run the frontend contracts and the package candidate", () => {
   for (const path of [
+    "packages/brand/src/Mark.ts",
     "packages/hosts/src/Session.ts",
     "packages/notebook/src/Client.ts",
     "packages/outputs/bundle/renderer.tsx",
@@ -85,6 +86,7 @@ test("documentation and example changes build the complete site on the pull requ
   for (const path of [
     "docs/guide/views.md",
     "apps/docs/examples.ts",
+    "packages/brand/pictures/page.png",
     "examples/athletes.py",
     "examples/studio/athletes/overview/index.html",
     ".github/workflows/pages.yml",

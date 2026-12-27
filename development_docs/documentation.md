@@ -20,7 +20,8 @@ pnpm docs:preview   # serve the last build
 | `apps/docs/.vitepress/config.mts`            | VitePress behavior, metadata, search, theme, and base path                            |
 | `apps/docs/.vitepress/theme/`                | Site layout and the components pages embed                                            |
 | `apps/docs/examples.ts`                      | Example families, their views, and the technologies they use                          |
-| `apps/docs/public/`                          | Brand marks, icons, screenshots, thumbnails, posters, the example wall, and figures   |
+| `packages/brand`                             | The logo, the tab icon, the social image, and the site's green                        |
+| `apps/docs/public/`                          | Icons, screenshots, thumbnails, posters, the example wall, and figures                |
 | `apps/docs/scripts/source-integrity.test.ts` | Page titles and descriptions, the route inventory, local links, and heading fragments |
 | `apps/docs/scripts/verify-build.ts`          | Built routes, base-aware links, head assets, the documentation index, and the sitemap |
 
@@ -77,6 +78,39 @@ runs reuse that proxy.
 the site, and runs `verify-build.ts`. The site also emits local search data, `llms.txt`, and
 `llms-full.txt`. The Python package names the published `llms.txt` as its
 `Documentation Index` project URL.
+
+## Change the logo or the social image
+
+`packages/brand` draws the logo files, the tab icon, and the image a shared
+link shows. `pnpm docs:build` and `pnpm docs:dev` write them to
+`apps/docs/public/`, where Git ignores them. The Studio shell imports the
+mark, so run `pnpm build` after you change it.
+
+| Change                               | Edit                                                |
+| ------------------------------------ | --------------------------------------------------- |
+| Sliders and their line weights       | `drawings` in `packages/brand/src/Mark.ts`          |
+| Colors                               | `packages/brand/src/Colors.ts`                      |
+| Letter size, spacing, and kerning    | `packages/brand/src/Lockup.ts`                      |
+| Words and layout of the social image | `packages/brand/src/Social.ts`                      |
+| Pictures in the social image         | `packages/brand/pictures/`, 1024 by 660 pixels each |
+
+The ring is marimo's own, so take a new one in `packages/brand/src/Ring.ts`
+from the files it names. The logo and the tab icon have separate drawings of
+the sliders. Look at each one at the size it is for:
+
+```sh
+pnpm --filter @marimo-studio/brand write /tmp/brand
+```
+
+Git tracks the two pictures because they need a running notebook. To retake
+them, open `packages/brand/pictures/revenue.py` with `marimo-studio open`,
+adding `--with altair` to the `--marimo` command. `notebook.png` shows the cell
+with the slider and the chart in marimo, in a window 470 pixels wide.
+`page.png` shows the `page` view in a window 432 pixels wide. If the picture
+changes, update `og:image:alt` in `apps/docs/.vitepress/config.mts`.
+
+The social image, the README's first sentence, and the heading and tagline in
+`docs/index.md` describe Studio in the same words. Change them together.
 
 ## Deployment
 

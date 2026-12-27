@@ -136,10 +136,7 @@ export const siteRoutes = [
   ...referenceItems.map(({ link }) => link),
 ];
 
-export const headIcons = {
-  light: "/brand/marimo-studio-mark-light.svg",
-  dark: "/brand/marimo-studio-mark-dark.svg",
-} as const;
+export const headIcon = "/favicon.svg";
 
 export const normalizeBasePath = (value: string | undefined): string => {
   const baseName = value?.trim().replaceAll(/^\/+|\/+$/g, "");
