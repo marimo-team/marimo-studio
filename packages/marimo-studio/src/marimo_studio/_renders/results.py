@@ -229,17 +229,17 @@ class Results:
                 self._runs[message.run.id] = message.run
                 self.epoch += 1
         elif event == "run.removed":
-            self._runs.pop(frame.decode(protocol.RemovedMessage).id, None)
+            self._runs.pop(frame.decode(protocol.RunRemovedMessage).id, None)
         elif event == "variable":
             variable = frame.decode(protocol.VariableMessage).variable
             self._variables[variable.id] = variable
         elif event == "variable.removed":
-            self._variables.pop(frame.decode(protocol.RemovedMessage).id, None)
+            self._variables.pop(frame.decode(protocol.VariableRemovedMessage).id, None)
         elif event == "cell":
             cell = frame.decode(protocol.CellMessage).cell
             self._cells[cell.id] = cell
         elif event == "cell.removed":
-            self._cells.pop(frame.decode(protocol.RemovedMessage).id, None)
+            self._cells.pop(frame.decode(protocol.CellRemovedMessage).id, None)
         elif event == "execution":
             execution = frame.decode(protocol.ExecutionMessage).execution
             if execution.cell_id is None:
@@ -247,7 +247,7 @@ class Results:
             else:
                 self._executions[execution.id] = execution
         elif event == "execution.removed":
-            removed = frame.decode(protocol.RemovedMessage).id
+            removed = frame.decode(protocol.ExecutionRemovedMessage).id
             self._executions.pop(removed, None)
             self._outputs.pop(removed, None)
             self._scratch.discard(removed)
@@ -260,7 +260,7 @@ class Results:
             ):
                 self._outputs[output.execution_id] = output
         elif event == "output.removed":
-            removed = frame.decode(protocol.RemovedMessage).id
+            removed = frame.decode(protocol.OutputRemovedMessage).id
             self._outputs = {
                 execution: output
                 for execution, output in self._outputs.items()

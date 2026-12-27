@@ -1140,6 +1140,28 @@ class VariableMessage(Struct, frozen=True):
     ) = UNSET
 
 
+class VariableRemovedMessage(Struct, frozen=True):
+    id: ItemId
+    request_id: (
+        Annotated[
+            str,
+            Meta(
+                description="The `Idempotency-Key` of the request that caused this event. Omitted when no request did, and on snapshots unless that request's work is still in progress."
+            ),
+        ]
+        | UnsetType
+    ) = UNSET
+    time: (
+        Annotated[
+            Timestamp,
+            Meta(
+                description="When the host published this event. Present on live and replayed events; omitted on snapshots."
+            ),
+        ]
+        | UnsetType
+    ) = UNSET
+
+
 class WidgetMessage(Struct, frozen=True):
     message: Annotated[
         Any,
@@ -1200,6 +1222,28 @@ class Attachment(Struct, frozen=True):
 
 class AttachmentMessage(Struct, frozen=True):
     attachment: Attachment
+    request_id: (
+        Annotated[
+            str,
+            Meta(
+                description="The `Idempotency-Key` of the request that caused this event. Omitted when no request did, and on snapshots unless that request's work is still in progress."
+            ),
+        ]
+        | UnsetType
+    ) = UNSET
+    time: (
+        Annotated[
+            Timestamp,
+            Meta(
+                description="When the host published this event. Present on live and replayed events; omitted on snapshots."
+            ),
+        ]
+        | UnsetType
+    ) = UNSET
+
+
+class AttachmentRemovedMessage(Struct, frozen=True):
+    id: AttachmentId
     request_id: (
         Annotated[
             str,
@@ -1282,6 +1326,28 @@ class CellMessage(Struct, frozen=True):
     ) = UNSET
 
 
+class CellRemovedMessage(Struct, frozen=True):
+    id: CellId
+    request_id: (
+        Annotated[
+            str,
+            Meta(
+                description="The `Idempotency-Key` of the request that caused this event. Omitted when no request did, and on snapshots unless that request's work is still in progress."
+            ),
+        ]
+        | UnsetType
+    ) = UNSET
+    time: (
+        Annotated[
+            Timestamp,
+            Meta(
+                description="When the host published this event. Present on live and replayed events; omitted on snapshots."
+            ),
+        ]
+        | UnsetType
+    ) = UNSET
+
+
 class CellVersion(Struct, frozen=True):
     code_fingerprint: CodeFingerprint
     etag: Etag
@@ -1303,6 +1369,28 @@ class ConsoleMedia(Struct, frozen=True, tag_field="kind", tag="media"):
             description="Something rendered into the console, such as a figure from `plt.show()` or a formatted traceback."
         ),
     ]
+
+
+class ConsoleRemovedMessage(Struct, frozen=True):
+    id: ItemId
+    request_id: (
+        Annotated[
+            str,
+            Meta(
+                description="The `Idempotency-Key` of the request that caused this event. Omitted when no request did, and on snapshots unless that request's work is still in progress."
+            ),
+        ]
+        | UnsetType
+    ) = UNSET
+    time: (
+        Annotated[
+            Timestamp,
+            Meta(
+                description="When the host published this event. Present on live and replayed events; omitted on snapshots."
+            ),
+        ]
+        | UnsetType
+    ) = UNSET
 
 
 class CreateNotebookRequest(Struct, frozen=True, forbid_unknown_fields=True):
@@ -1549,6 +1637,28 @@ class ExecutionFailedOutcome(
     error: Error
 
 
+class ExecutionRemovedMessage(Struct, frozen=True):
+    id: ExecutionId
+    request_id: (
+        Annotated[
+            str,
+            Meta(
+                description="The `Idempotency-Key` of the request that caused this event. Omitted when no request did, and on snapshots unless that request's work is still in progress."
+            ),
+        ]
+        | UnsetType
+    ) = UNSET
+    time: (
+        Annotated[
+            Timestamp,
+            Meta(
+                description="When the host published this event. Present on live and replayed events; omitted on snapshots."
+            ),
+        ]
+        | UnsetType
+    ) = UNSET
+
+
 class ExecutionRunning(Struct, frozen=True, tag_field="status", tag="running"):
     started_at: Annotated[
         Timestamp, Meta(description="When the code started executing.")
@@ -1738,6 +1848,28 @@ class NotebookMessage(Struct, frozen=True):
     ) = UNSET
 
 
+class NotebookRemovedMessage(Struct, frozen=True):
+    id: NotebookId
+    request_id: (
+        Annotated[
+            str,
+            Meta(
+                description="The `Idempotency-Key` of the request that caused this event. Omitted when no request did, and on snapshots unless that request's work is still in progress."
+            ),
+        ]
+        | UnsetType
+    ) = UNSET
+    time: (
+        Annotated[
+            Timestamp,
+            Meta(
+                description="When the host published this event. Present on live and replayed events; omitted on snapshots."
+            ),
+        ]
+        | UnsetType
+    ) = UNSET
+
+
 class OutputMessage(Struct, frozen=True):
     output: Output
     request_id: (
@@ -1873,10 +2005,8 @@ class ProjectMessage(Struct, frozen=True):
     ) = UNSET
 
 
-class RemovedMessage(Struct, frozen=True):
-    id: Annotated[
-        str, Meta(description="The id of the object that was removed.")
-    ]
+class ProjectRemovedMessage(Struct, frozen=True):
+    id: ProjectId
     request_id: (
         Annotated[
             str,
@@ -1913,16 +2043,22 @@ RunOutcome: TypeAlias = Annotated[
 ]
 
 
-class RunRemovedEvent(
-    Struct, frozen=True, tag_field="event", tag="run.removed"
-):
-    data: RemovedMessage
-    id: (
+class RunRemovedMessage(Struct, frozen=True):
+    id: RunId
+    request_id: (
         Annotated[
             str,
             Meta(
-                description="The resume cursor. Omitted on snapshot and reset events.",
-                min_length=1,
+                description="The `Idempotency-Key` of the request that caused this event. Omitted when no request did, and on snapshots unless that request's work is still in progress."
+            ),
+        ]
+        | UnsetType
+    ) = UNSET
+    time: (
+        Annotated[
+            Timestamp,
+            Meta(
+                description="When the host published this event. Present on live and replayed events; omitted on snapshots."
             ),
         ]
         | UnsetType
@@ -1943,16 +2079,22 @@ RuntimeOutcome: TypeAlias = Annotated[
 ]
 
 
-class RuntimeRemovedEvent(
-    Struct, frozen=True, tag_field="event", tag="runtime.removed"
-):
-    data: RemovedMessage
-    id: (
+class RuntimeRemovedMessage(Struct, frozen=True):
+    id: RuntimeId
+    request_id: (
         Annotated[
             str,
             Meta(
-                description="The resume cursor. Omitted on snapshot and reset events.",
-                min_length=1,
+                description="The `Idempotency-Key` of the request that caused this event. Omitted when no request did, and on snapshots unless that request's work is still in progress."
+            ),
+        ]
+        | UnsetType
+    ) = UNSET
+    time: (
+        Annotated[
+            Timestamp,
+            Meta(
+                description="When the host published this event. Present on live and replayed events; omitted on snapshots."
             ),
         ]
         | UnsetType
@@ -2001,7 +2143,7 @@ class VariableEvent(Struct, frozen=True, tag_field="event", tag="variable"):
 class VariableRemovedEvent(
     Struct, frozen=True, tag_field="event", tag="variable.removed"
 ):
-    data: RemovedMessage
+    data: VariableRemovedMessage
     id: (
         Annotated[
             str,
@@ -2041,7 +2183,7 @@ class AttachmentEvent(
 class AttachmentRemovedEvent(
     Struct, frozen=True, tag_field="event", tag="attachment.removed"
 ):
-    data: RemovedMessage
+    data: AttachmentRemovedMessage
     id: (
         Annotated[
             str,
@@ -2071,7 +2213,7 @@ class CellEvent(Struct, frozen=True, tag_field="event", tag="cell"):
 class CellRemovedEvent(
     Struct, frozen=True, tag_field="event", tag="cell.removed"
 ):
-    data: RemovedMessage
+    data: CellRemovedMessage
     id: (
         Annotated[
             str,
@@ -2090,7 +2232,7 @@ ConsoleContent: TypeAlias = ConsoleText | ConsoleMedia
 class ConsoleRemovedEvent(
     Struct, frozen=True, tag_field="event", tag="console.removed"
 ):
-    data: RemovedMessage
+    data: ConsoleRemovedMessage
     id: (
         Annotated[
             str,
@@ -2145,7 +2287,7 @@ ExecutionOutcome: TypeAlias = Annotated[
 class ExecutionRemovedEvent(
     Struct, frozen=True, tag_field="event", tag="execution.removed"
 ):
-    data: RemovedMessage
+    data: ExecutionRemovedMessage
     id: (
         Annotated[
             str,
@@ -2234,7 +2376,7 @@ class NotebookEvent(Struct, frozen=True, tag_field="event", tag="notebook"):
 class NotebookRemovedEvent(
     Struct, frozen=True, tag_field="event", tag="notebook.removed"
 ):
-    data: RemovedMessage
+    data: NotebookRemovedMessage
     id: (
         Annotated[
             str,
@@ -2249,22 +2391,6 @@ class NotebookRemovedEvent(
 
 class OutputEvent(Struct, frozen=True, tag_field="event", tag="output"):
     data: OutputMessage
-    id: (
-        Annotated[
-            str,
-            Meta(
-                description="The resume cursor. Omitted on snapshot and reset events.",
-                min_length=1,
-            ),
-        ]
-        | UnsetType
-    ) = UNSET
-
-
-class OutputRemovedEvent(
-    Struct, frozen=True, tag_field="event", tag="output.removed"
-):
-    data: RemovedMessage
     id: (
         Annotated[
             str,
@@ -2294,7 +2420,7 @@ class ProjectEvent(Struct, frozen=True, tag_field="event", tag="project"):
 class ProjectRemovedEvent(
     Struct, frozen=True, tag_field="event", tag="project.removed"
 ):
-    data: RemovedMessage
+    data: ProjectRemovedMessage
     id: (
         Annotated[
             str,
@@ -2326,6 +2452,22 @@ class RunCompleted(Struct, frozen=True, tag_field="status", tag="completed"):
     )
 
 
+class RunRemovedEvent(
+    Struct, frozen=True, tag_field="event", tag="run.removed"
+):
+    data: RunRemovedMessage
+    id: (
+        Annotated[
+            str,
+            Meta(
+                description="The resume cursor. Omitted on snapshot and reset events.",
+                min_length=1,
+            ),
+        ]
+        | UnsetType
+    ) = UNSET
+
+
 RunState: TypeAlias = Annotated[
     RunQueued | RunRunning | RunCompleted,
     Meta(
@@ -2337,6 +2479,22 @@ RunState: TypeAlias = Annotated[
 class RuntimeEnded(Struct, frozen=True, tag_field="status", tag="ended"):
     ended_at: Annotated[Timestamp, Meta(description="When the runtime ended.")]
     outcome: RuntimeOutcome
+
+
+class RuntimeRemovedEvent(
+    Struct, frozen=True, tag_field="event", tag="runtime.removed"
+):
+    data: RuntimeRemovedMessage
+    id: (
+        Annotated[
+            str,
+            Meta(
+                description="The resume cursor. Omitted on snapshot and reset events.",
+                min_length=1,
+            ),
+        ]
+        | UnsetType
+    ) = UNSET
 
 
 RuntimeState: TypeAlias = Annotated[
@@ -2693,7 +2851,6 @@ NotebookStreamEvent: TypeAlias = Annotated[
     | AttachmentRemovedEvent
     | RunRemovedEvent
     | ExecutionRemovedEvent
-    | OutputRemovedEvent
     | ConsoleRemovedEvent
     | VariableRemovedEvent
     | ResetEvent
@@ -2724,7 +2881,6 @@ Event: TypeAlias = Annotated[
     | AttachmentRemovedEvent
     | RunRemovedEvent
     | ExecutionRemovedEvent
-    | OutputRemovedEvent
     | ConsoleRemovedEvent
     | VariableRemovedEvent
     | ResetEvent
