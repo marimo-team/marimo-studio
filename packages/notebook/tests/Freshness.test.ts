@@ -39,6 +39,24 @@ describe("Freshness.forState", () => {
     expect(freshness(updated, "e12")).toEqual({ kind: "current" });
   });
 
+  test("a result the host sends again with the updated value is current again", () => {
+    const updated = fold([variableX(1)], ran);
+    const { state, ...execution } = State.view(ran).executions["e13"];
+    const resent = (update: number) =>
+      event("execution", {
+        execution: {
+          ...execution,
+          state: { ...state, depends_on: { x: { execution_id: "e12", update } } },
+        },
+      });
+
+    expect(freshness(fold([resent(1)], updated), "e13")).toEqual({ kind: "current" });
+    expect(freshness(fold([variableX(2), resent(1)], updated), "e13")).toEqual({
+      kind: "outdated",
+      reason: "updated",
+    });
+  });
+
   test("editing a cell outdates its result and results that read what it bound", () => {
     const [, c3] = State.view(ran).document!.cells;
     const edited = fold(

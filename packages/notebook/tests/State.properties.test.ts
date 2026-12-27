@@ -2,6 +2,7 @@ import { it } from "@effect/vitest";
 import { Arbitrary, Schema } from "effect";
 import { expect } from "vite-plus/test";
 
+import * as Freshness from "../src/Freshness.ts";
 import * as State from "../src/State.ts";
 import { event, events, fold } from "./fixtures.ts";
 
@@ -11,6 +12,7 @@ const updates = {
   runCells: events("run-cells.sse"),
   runFailed: events("run-failed.sse"),
   inputs: events("inputs.sse"),
+  superseded: events("superseded.sse"),
 };
 const ready = event("ready", {}, "c-resume");
 
@@ -23,6 +25,7 @@ const Change = Schema.Literals([
   "runCells",
   "runFailed",
   "inputs",
+  "superseded",
   "reorder",
   "edit",
   "insert",
@@ -94,3 +97,49 @@ it.prop("reset and a fresh snapshot replace everything the stream held", [live],
     "reset-forgets-history",
   ).toEqual(State.view(fold(snapshot)));
 });
+
+/** The records of `state` as a snapshot's events, in no particular order. */
+const recordsOf = (state: State.State) => [
+  ...Object.values(state.executions).map((execution) => event("execution", { execution })),
+  ...Object.values(state.outputs).map((output) => event("output", { output })),
+  ...Object.values(state.consoles).map((console) => event("console", { console })),
+  ...Object.values(state.variables).map((variable) => event("variable", { variable })),
+];
+
+const structure = snapshot.filter(
+  ({ event: name }) => !["execution", "output", "console", "variable", "ready"].includes(name),
+);
+const cleared = event("output", { output: { id: "e3:output", execution_id: "e3", media: null } });
+const superseding = updates.superseded.flatMap((item) =>
+  item.event === "output" ? [cleared, item, cleared, item] : [item],
+);
+
+it.prop(
+  "a snapshot during a rerun shows what the live stream shows, in any order",
+  [
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: superseding.length })),
+    Schema.Array(Schema.Int).check(Schema.isMinLength(64), Schema.isMaxLength(64)),
+  ],
+  ([steps, weights]) => {
+    const followed = State.view(fold([...snapshot, ...superseding.slice(0, steps)]));
+    const records = recordsOf(followed)
+      .map((record, index) => ({ record, weight: weights[index % weights.length] }))
+      .sort((a, b) => a.weight - b.weight)
+      .map(({ record }) => record);
+    const opened = State.view(fold([...structure, ...records, ready]));
+
+    for (const { id } of document.cells) {
+      const shown = [followed, opened].map((state) => {
+        const latest = State.latestExecution(state, id);
+        return {
+          latest: latest?.id,
+          result: State.result(state, id)?.id,
+          displayed: State.displayed(state, id),
+          freshness: latest && Freshness.forState(state)(latest),
+        };
+      });
+      expect(shown[1], "arrival-order-changes-nothing").toEqual(shown[0]);
+      expect(shown[0].result, "superseded-is-never-the-result").not.toBe("e2");
+    }
+  },
+);

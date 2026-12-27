@@ -1,0 +1,39 @@
+id: 5c18a115-700
+event: variable.removed
+data: {"id":"fee4dae2-e2ec-4ead-8b92-4a283ccb4511-variable-doubled"}
+
+id: 5c18a115-701
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"SFPL","code_fingerprint":"py-ast-v1:3.12:a0323354becd77b7f5e28cbf307e7f8307b482a35ec4ba400512a49850cf4bb8","created_at":"2026-11-23T13:00:01.000100Z","id":"e2","run_id":"run-e2","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"queued"}}}
+
+id: 5c18a115-702
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"SFPL","code_fingerprint":"py-ast-v1:3.12:a0323354becd77b7f5e28cbf307e7f8307b482a35ec4ba400512a49850cf4bb8","created_at":"2026-11-23T13:00:01.000100Z","id":"e2","run_id":"run-e2","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","started_at":null,"completed_at":"2026-11-23T13:00:02.000100Z","depends_on":{},"outcome":{"kind":"skipped","reason":"superseded","message":"A newer run replaced this one.","related":[]}}}}
+
+id: 5c18a115-703
+event: execution.removed
+data: {"id":"e2"}
+
+id: 5c18a115-704
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"SFPL","code_fingerprint":"py-ast-v1:3.12:a0323354becd77b7f5e28cbf307e7f8307b482a35ec4ba400512a49850cf4bb8","created_at":"2026-11-23T13:00:02.000100Z","id":"e3","run_id":"run-e3","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"queued"}}}
+
+id: 5c18a115-705
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"SFPL","code_fingerprint":"py-ast-v1:3.12:a0323354becd77b7f5e28cbf307e7f8307b482a35ec4ba400512a49850cf4bb8","created_at":"2026-11-23T13:00:02.000100Z","id":"e3","run_id":"run-e3","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"running","started_at":"2026-11-23T13:00:03.000100Z"}}}
+
+id: 5c18a115-706
+event: output
+data: {"output":{"id":"e3:output","execution_id":"e3","media":{"mimetype":"text/html","data":"<pre class='text-xs'>110</pre>"}}}
+
+id: 5c18a115-707
+event: variable
+data: {"variable":{"id":"e3-variable-doubled","execution_id":"e3","name":"doubled","preview":"110","revision":{"execution_id":"e3","update":0},"type":"int"}}
+
+id: 5c18a115-708
+event: execution
+data: {"execution":{"caused_by_id":null,"cell_id":"SFPL","code_fingerprint":"py-ast-v1:3.12:a0323354becd77b7f5e28cbf307e7f8307b482a35ec4ba400512a49850cf4bb8","created_at":"2026-11-23T13:00:02.000100Z","id":"e3","run_id":"run-e3","runtime_id":"rt-qtcr14a57vbgfbmy","state":{"status":"completed","completed_at":"2026-11-23T13:00:04.000100Z","depends_on":{"print":null,"threshold":{"execution_id":"cb0e3463-020f-4cf4-8e18-42f208cd0ed3","update":0}},"outcome":{"kind":"succeeded"},"started_at":"2026-11-23T13:00:03.000100Z"}}}
+
+id: 5c18a115-709
+event: execution.removed
+data: {"id":"fee4dae2-e2ec-4ead-8b92-4a283ccb4511"}

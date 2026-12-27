@@ -145,6 +145,60 @@ describe("State.reduce", () => {
     expect(State.latestExecution(state, cell.id)?.state.status).toBe("queued");
   });
 
+  test("a cell shows its result until the execution that replaces it shows another", () => {
+    const steps = events("superseded.sse");
+    const cell = State.cell(State.view(live), "threshold_out")!;
+    const first = State.latestExecution(State.view(live), cell.id)!.id;
+    const seen = steps.map((_, index) => {
+      const state = State.view(fold(steps.slice(0, index + 1), live));
+      return [
+        State.latestExecution(state, cell.id)?.id,
+        State.result(state, cell.id)?.id,
+        State.displayed(state, cell.id)?.media?.data.replaceAll(/<[^>]+>/g, ""),
+      ];
+    });
+
+    expect(seen).toEqual([
+      [first, first, "20"], // variable.removed
+      ["e2", first, "20"], // e2 queued
+      [first, first, "20"], // e2 skipped as superseded
+      [first, first, "20"], // e2 removed
+      ["e3", first, "20"], // e3 queued
+      ["e3", first, "20"], // e3 running
+      ["e3", first, "110"], // e3 sets its output
+      ["e3", first, "110"], // e3 binds its variable
+      ["e3", "e3", "110"], // e3 completed
+      ["e3", "e3", "110"], // the first execution removed
+    ]);
+  });
+
+  test("an output without media clears what the cell shows, while it runs too", () => {
+    const steps = events("superseded.sse");
+    const cleared = event("output", {
+      output: { id: "e3:output", execution_id: "e3", media: null },
+    });
+    const cell = State.cell(State.view(live), "threshold_out")!;
+    const running = fold(steps.slice(0, 6), live);
+
+    for (const records of [running, fold(steps.slice(6, 7), running)]) {
+      const state = State.view(fold([cleared], records));
+      expect(State.displayed(state, cell.id)).toMatchObject({ execution_id: "e3", media: null });
+    }
+  });
+
+  test("the first removal of a marimo 0.26.0 rerun drops the whole execution", () => {
+    const [queued, output] = events("rerun.sse");
+    const state = State.view(fold([queued, output], live));
+    const cell = State.cell(state, "threshold_out")!;
+
+    expect(output.event).toBe("output.removed");
+    expect(State.latestExecution(state, cell.id)).toBeUndefined();
+    expect(State.variable(state, "doubled")).toBeUndefined();
+    expect(Object.keys(state.executions)).toHaveLength(
+      Object.keys(State.view(live).executions).length - 1,
+    );
+  });
+
   test("execution.removed also drops the execution's inputs", () => {
     const inputs = events("inputs.sse");
     const opened = fold([...events("notebook-events.sse"), ...inputs.slice(0, -1)]);
