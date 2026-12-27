@@ -2,11 +2,11 @@
 layout: home
 title: marimo-studio
 titleTemplate: false
-description: Build custom views from cell outputs and Python variables in your marimo kernel. Serve live views or export static files.
+description: Build pages, slides, and reports from your marimo notebook’s outputs and variables. Share them live or export static files.
 
 hero:
-  text: Custom views for marimo
-  tagline: Build pages, slides, and reports from your kernel’s outputs and variables. Share them live or export static files.
+  text: Custom views for marimo notebooks
+  tagline: Build pages, slides, and reports from your notebook’s outputs and variables. Share them live or export static files.
   actions:
     - theme: brand
       text: Get started

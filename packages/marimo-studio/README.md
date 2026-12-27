@@ -1,9 +1,9 @@
 # marimo-studio
 
-Build custom views from cell outputs and Python variables in your
-[marimo](https://marimo.io/) kernel. Keep the calculations in your notebook
-and give each view its own layout. When a cell reruns, Studio updates every
-live view that uses its results.
+Build custom views of your [marimo](https://marimo.io/) notebook from its
+outputs and variables. Keep the calculations in your notebook and give each view
+its own layout. When a cell reruns, Studio updates every live view that uses its
+results.
 
 <p align="center">
   <a href="https://marimo-team.github.io/marimo-studio/examples/">

@@ -2,7 +2,7 @@
   <a href="https://marimo-team.github.io/marimo-studio/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="https://marimo-team.github.io/marimo-studio/brand/marimo-studio-lockup-horizontal-dark.svg">
-      <img alt="marimo-studio" src="https://marimo-team.github.io/marimo-studio/brand/marimo-studio-lockup-horizontal-light.svg" width="360">
+      <img alt="marimo-studio" src="https://marimo-team.github.io/marimo-studio/brand/marimo-studio-lockup-horizontal-light.svg" width="320">
     </picture>
   </a>
 </p>
@@ -22,7 +22,7 @@
   <a href="https://pypi.org/project/marimo-studio/"><img alt="Python 3.10 through 3.14" src="https://img.shields.io/badge/python-3.10%E2%80%933.14-blue.svg"></a>
 </p>
 
-**Build custom views from cell outputs and Python variables in your [marimo](https://marimo.io/) kernel.**
+**Build custom views of your [marimo](https://marimo.io/) notebook from its outputs and variables.**
 
 Present the same results in a web page, a slide deck, or a report. When
 you change a control, marimo reruns the cells that depend on it and Studio
