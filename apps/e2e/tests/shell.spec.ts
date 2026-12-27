@@ -618,6 +618,28 @@ const late = (title: string) =>
       ${"<p>Paragraph</p>".repeat(200)}`,
   );
 
+/**
+ * A short page whose content above its text empties and grows again before
+ * the browser reports the scroll, as a chart does when it replaces its
+ * placeholder.
+ */
+const redrawn = (title: string) =>
+  page(title).replace(
+    '<main id="app-shell">',
+    `<main id="app-shell">
+      <div id="late"></div>
+      <script>
+        const late = document.getElementById("late");
+        const measure = (height) => {
+          late.style.height = height + "px";
+          return document.documentElement.scrollHeight;
+        };
+        setTimeout(() => measure(300), 400);
+        setTimeout(() => { measure(0); measure(600); }, 800);
+      </script>
+      ${"<p>Paragraph</p>".repeat(40)}`,
+  );
+
 /** Where `position` comes to rest. */
 const settled = async (position: () => Promise<number>) => {
   let last = Number.NaN;
@@ -648,6 +670,14 @@ const scrollDownThenUp = async (target: Page, position: () => Promise<number>) =
   expect(rest).toBeGreaterThan(0);
   expect(rest).toBeLessThan(bottom);
   return rest;
+};
+
+/** Scroll to the end of the page with the wheel, and return where the page rests. */
+const scrollToEnd = async (target: Page, position: () => Promise<number>) => {
+  for (let notch = 0; notch < 10; notch += 1) {
+    await target.mouse.wheel(0, 300);
+  }
+  return settled(position);
 };
 
 test("a view page reloads at the place a person scrolled up to", async ({ studio }) => {
@@ -686,6 +716,27 @@ test("a preview rebuilds at the place a person scrolled up to", async ({ studio 
     await expect(title).toHaveText("Revised article");
     await expect.poll(() => frame.locator("#late").evaluate((late) => late.clientHeight)).toBe(600);
     expect(await settled(position)).toBe(rest);
+    await shell.close();
+  });
+});
+
+test("a preview rebuilds at its end while content above empties and grows", async ({ studio }) => {
+  await editing(studio, async (file) => {
+    await writeFile(file, redrawn("Article"));
+    const shell = await openShell(studio);
+    await choose(shell, "shell");
+    const frame = preview(shell, "shell");
+    const title = frame.locator("#title");
+    await expect(title).toHaveText("Article");
+    await expect.poll(() => frame.locator("#late").evaluate((late) => late.clientHeight)).toBe(600);
+    const position = () => title.evaluate(() => Math.round(window.scrollY));
+    await title.hover();
+    const end = await scrollToEnd(shell, position);
+
+    await writeFile(file, redrawn("Revised article"));
+    await expect(title).toHaveText("Revised article");
+    await expect.poll(() => frame.locator("#late").evaluate((late) => late.clientHeight)).toBe(600);
+    expect(await settled(position)).toBe(end);
     await shell.close();
   });
 });

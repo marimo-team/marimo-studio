@@ -153,6 +153,9 @@ function offsetsOf(window: Window, position: Position): readonly [number, number
   return [position.x, y];
 }
 
+/** What a person does in a page, which only a frame on screen receives. */
+const INPUT_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+
 /** Whether two scroll positions are the same to the pixel. */
 const near = (a: readonly [number, number], b: readonly [number, number] | null) =>
   b !== null && Math.abs(a[0] - b[0]) < 1 && Math.abs(a[1] - b[1]) < 1;
@@ -164,20 +167,36 @@ const near = (a: readonly [number, number], b: readonly [number, number] | null)
  * so the hold turns it off. `moved` says whether something other than the
  * hold scrolled the page, the person or the page's own code, where a scroll
  * to the end that the page's size forces counts as the hold's.
+ *
+ * A chart that replaces its placeholder can empty and grow again within one
+ * frame. The page then scrolls up to its shorter end, and its `scroll` event
+ * arrives once the page is taller but before the resize does. So a page that
+ * moved up since `place()`, measures another height, and saw no input was
+ * moved by its size, and the resize puts it back.
  */
 function hold(window: Window, target: () => Position | null) {
   const root = window.document.documentElement;
   root.style.overflowAnchor = "none";
   let placed: readonly [number, number] | null = null;
+  let height = 0;
+  let input = false;
   const place = () => {
     const position = target();
     if (position !== null) {
       window.scrollTo(...offsetsOf(window, position));
       placed = [window.scrollX, window.scrollY];
+      height = root.scrollHeight;
+      input = false;
     }
   };
   const observer = new ResizeObserver(place);
   observer.observe(window.document.body);
+  const noteInput = () => {
+    input = true;
+  };
+  for (const event of INPUT_EVENTS) {
+    window.addEventListener(event, noteInput, { passive: true });
+  }
   return {
     place,
     moved(): boolean {
@@ -191,10 +210,15 @@ function hold(window: Window, target: () => Position | null) {
         Math.max(0, Math.min(y, root.scrollHeight - root.clientHeight)),
       ];
       const at: readonly [number, number] = [window.scrollX, window.scrollY];
-      return !near(at, placed) && !near(at, reachable);
+      const resized =
+        !input && placed !== null && at[1] < placed[1] && root.scrollHeight !== height;
+      return !resized && !near(at, placed) && !near(at, reachable);
     },
     release(): void {
       observer.disconnect();
+      for (const event of INPUT_EVENTS) {
+        window.removeEventListener(event, noteInput);
+      }
       root.style.removeProperty("overflow-anchor");
     },
   };
@@ -234,9 +258,6 @@ export function keepScroll(window: Window): () => void {
     window.location.reload();
   };
 }
-
-/** What a person does in a page, which only a frame on screen receives. */
-const INPUT_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
 /**
  * Keep a preview frame at the place the user last scrolled this view's

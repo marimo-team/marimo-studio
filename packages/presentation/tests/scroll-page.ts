@@ -104,6 +104,26 @@ export function open(storage: Storage, body: string, start: (window: Window) => 
       window.dispatchEvent(new window.Event("scroll"));
     }
   };
+  const named = (name: string) => {
+    const element = document.querySelector(`[data-name="${name}"]`);
+    if (element === null) {
+      throw new Error(`no element named ${name}`);
+    }
+    return element;
+  };
+  const finalOf = (name: string) => Number(named(name).getAttribute("data-final"));
+  /** Lay the page out with the element named `name` at `height`, or at its final height. */
+  const layout = (name: string, height = finalOf(name)) => {
+    const element = named(name);
+    const kept = root.style.overflowAnchor === "none" ? undefined : anchor();
+    const before = kept === undefined ? 0 : topOf(kept);
+    element.setAttribute("data-height", String(height));
+    element.removeAttribute("data-final");
+    if (kept !== undefined && y > 0) {
+      scrollTo(y + topOf(kept) - before);
+    }
+    scrollTo(y);
+  };
   window.Element.prototype.getBoundingClientRect = function (this: Element) {
     const top = topOf(this) - y;
     const height = heightOf(this);
@@ -147,18 +167,22 @@ export function open(storage: Storage, body: string, start: (window: Window) => 
      * renders. Without a height it takes the one its `data-final` names.
      */
     render(name: string, height?: number) {
-      const element = document.querySelector(`[data-name="${name}"]`);
-      if (element === null) {
-        throw new Error(`no element named ${name}`);
-      }
-      const kept = root.style.overflowAnchor === "none" ? undefined : anchor();
-      const before = kept === undefined ? 0 : topOf(kept);
-      element.setAttribute("data-height", String(height ?? element.getAttribute("data-final")));
-      element.removeAttribute("data-final");
-      if (kept !== undefined && y > 0) {
-        scrollTo(y + topOf(kept) - before);
-      }
-      scrollTo(y);
+      layout(name, height);
+      resizes.get(document.body)?.();
+      flush();
+    },
+    /**
+     * The element named `name` measures `placeholder`, then empties and
+     * measures its final height, as a chart does when it draws. The browser
+     * lays out the last two in one frame, which reports the scroll they force
+     * before it reports the resize.
+     */
+    redraw(name: string, placeholder: number) {
+      const final = finalOf(name);
+      this.render(name, placeholder);
+      layout(name, 0);
+      layout(name, final);
+      flush();
       resizes.get(document.body)?.();
       flush();
     },
@@ -166,6 +190,15 @@ export function open(storage: Storage, body: string, start: (window: Window) => 
     wheel(next: number) {
       window.dispatchEvent(new window.Event("wheel"));
       scrollTo(next);
+      flush();
+    },
+    /** The user scrolls the page to `next` in the frame that lays out the element named `name`. */
+    wheelDuring(next: number, name: string) {
+      window.dispatchEvent(new window.Event("wheel"));
+      layout(name);
+      scrollTo(next);
+      flush();
+      resizes.get(document.body)?.();
       flush();
     },
     /** The page scrolls to `next` with no input of its own, as under a cell's frame. */

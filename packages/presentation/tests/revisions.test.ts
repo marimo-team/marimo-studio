@@ -364,6 +364,29 @@ describe("a person's place across revisions", () => {
     assert.deepStrictEqual(latest.place, chosen);
   });
 
+  it("holds the end of the page while a cell empties and draws in one frame", () => {
+    const left = readPreview();
+    left.wheel(9000);
+    const next = preview();
+    next.show();
+    next.redraw("table", 200);
+    next.render("threshold");
+    next.render("summary");
+    assert.deepStrictEqual(next.place, left.place);
+    assert.strictEqual(next.scrollY, left.scrollY);
+  });
+
+  it("hands the shown frame its place when the user scrolls up as a cell renders", () => {
+    readPreview().wheel(9000);
+    const next = preview();
+    next.show();
+    next.wheelDuring(3000, "table");
+    assert.strictEqual(next.scrollY, 3000);
+    const chosen = next.place;
+    next.render("threshold");
+    assert.deepStrictEqual(next.place, chosen);
+  });
+
   it("keeps holding the place when the user's wheel scrolls nothing in a frame not yet laid out", () => {
     const text = (final: string) =>
       `<main><section data-name="text" data-height="0" ${final}></section></main>`;
