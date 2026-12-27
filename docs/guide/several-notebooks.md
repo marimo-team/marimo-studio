@@ -22,8 +22,8 @@ with the same name.
 1. Open `rates.py` in marimo and run it.
 2. In Studio, open **Results** and click **Add notebook** (+). Choose `rates.py`
    and keep the name `rates`.
-3. **Results** shows two lines to add to `view.toml`. Copy them, open **View
-   configuration** in **Code**, and paste them at the end.
+3. **Results** shows two lines to add to `view.toml`. Copy them, open
+   `view.toml` in **Code**, and paste them at the end.
 
    ```toml
    [sources.rates]
