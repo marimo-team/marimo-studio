@@ -1,0 +1,56 @@
+{
+  "default_starter": "vanilla:default",
+  "starters": [
+    {
+      "id": "vanilla:default",
+      "title": "Dashboard",
+      "summary": "A page of cells.",
+      "provider": "vanilla",
+      "documents": ["index.html", "styles.css"],
+      "availability": {
+        "available": true,
+        "version": "1.2.0",
+        "reason": null,
+        "action": null
+      },
+      "format": null,
+      "icon": "layout",
+      "preview": "4c1f0a",
+      "homepage": null,
+      "requirement": null,
+      "settings": [
+        {
+          "kind": "boolean",
+          "key": "dark",
+          "label": "Dark",
+          "help": "Start with the dark palette.",
+          "default": false
+        },
+        {
+          "kind": "choice",
+          "key": "layout",
+          "label": "Layout",
+          "help": "How cells are arranged.",
+          "default": "grid",
+          "choices": [
+            {
+              "value": "grid",
+              "label": "Grid"
+            },
+            {
+              "value": "column",
+              "label": "Column"
+            }
+          ]
+        },
+        {
+          "kind": "text",
+          "key": "heading",
+          "label": "Heading",
+          "help": "The page heading.",
+          "default": "Sales"
+        }
+      ]
+    }
+  ]
+}

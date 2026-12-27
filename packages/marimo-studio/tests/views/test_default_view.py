@@ -1,18 +1,18 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterator
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
 
 import pytest
-from marimo._environments.script_metadata import notebook_file_lock
 
-import marimo_studio._notebook.locking as locking_module
+import marimo_studio._workspace.mutation_lock as locking_module
 import marimo_studio.authoring as studio_authoring
-from marimo_studio._workspace import load_studio
+from marimo_studio._workspace.config import load_studio
+from marimo_studio._workspace.mutation_lock import notebook_file_lock
 from marimo_studio.errors import WorkspaceGenerationConflictError
 
 from ._workspace_lifecycle_support import _workspace_with_report
@@ -68,29 +68,23 @@ def test_make_default_rejects_handles_from_an_earlier_catalog(
     assert load_studio(notebook_path).default_view == "report"
 
 
-def test_make_default_waits_for_a_marimo_notebook_save(
+def test_make_default_waits_for_another_notebook_write(
     notebook_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     workspace = _workspace_with_report(notebook_path)
-    create_lock = locking_module.create_notebook_write_lock
     waiting = Event()
 
-    def observed_lock() -> Callable[[Path], AbstractContextManager[None]]:
-        lock = create_lock()
+    @contextmanager
+    def observed_lock(path: Path) -> Generator[None]:
+        waiting.set()
+        with notebook_file_lock(path):
+            yield
 
-        @contextmanager
-        def wait_then_hold(path: Path) -> Iterator[None]:
-            waiting.set()
-            with lock(path):
-                yield
-
-        return wait_then_hold
-
-    monkeypatch.setattr(locking_module, "create_notebook_write_lock", observed_lock)
+    monkeypatch.setattr(locking_module, "notebook_file_lock", observed_lock)
 
     with ThreadPoolExecutor(max_workers=1) as executor:
-        with notebook_file_lock(str(notebook_path)):
+        with notebook_file_lock(notebook_path):
             pending = executor.submit(
                 asyncio.run, workspace.view("report").make_default()
             )

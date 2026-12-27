@@ -1,36 +1,28 @@
-"""Inspect notebook cells and bind stable aliases."""
+"""Inspect notebook cells."""
 
 from __future__ import annotations
 
 import asyncio
-import sys
-from contextlib import nullcontext
 from pathlib import Path
 
 import click
 
-from marimo_studio._authoring.workspace import bind_cell
-from marimo_studio._authoring.workspace import (
-    inspect_notebook as inspect_notebook_cells,
-)
-from marimo_studio._cli.diagnostics import (
-    capture_runtime_stderr,
-    json_option,
-    run_in_environment,
-)
-from marimo_studio._cli.environment import should_reenter
-from marimo_studio._cli.help import ColoredCommand, ColoredGroup
+from marimo_studio._cli.diagnostics import json_option
+from marimo_studio._cli.help import ColoredGroup
 from marimo_studio._cli.options import (
+    MarimoCommand,
+    attach_option,
+    marimo_option,
     runtime_timeout_option,
     target_option,
 )
-from marimo_studio._cli.output import echo_json, render_binding, render_inspection
-from marimo_studio._cli.targets import (
-    load_studio_target,
-    resolve_environment_target,
-    resolve_notebook,
-)
+from marimo_studio._cli.output import echo_json, render_inspection
+from marimo_studio._cli.targets import resolve_notebook
+from marimo_studio._composition import create_notebook_runner
+from marimo_studio._notebook.inspection import inspect_notebook_result
 from marimo_studio._notebook.records import CellSelector, InspectionContext
+from marimo_studio._notebook.runtime_inspection import inspect_runtime
+from marimo_studio._upstream.port import Launch, NotebookRef
 from marimo_studio.errors import ConfigurationError
 
 
@@ -39,18 +31,18 @@ def notebook() -> None:
     """Inspect saved cells and name results for views."""
 
 
-@click.command("inspect", cls=ColoredCommand)
+@click.command("inspect", cls=MarimoCommand)
 @target_option
 @click.option("--include-code", is_flag=True, help="Include complete cell source.")
 @click.option(
-    "--output-expressions",
+    "--may-display-output",
     is_flag=True,
-    help="Return cells with a final output expression.",
+    help="Return cells that may display output.",
 )
 @click.option(
     "--runtime",
     is_flag=True,
-    help="Execute the notebook and include MIME outputs and JSON values.",
+    help="Add each cell's latest execution and variables from a marimo host.",
 )
 @click.option("--limit", type=click.IntRange(min=1), help="Limit cell records.")
 @click.option(
@@ -67,19 +59,35 @@ def notebook() -> None:
     help="Include selected cells or their complete upstream context.",
 )
 @runtime_timeout_option
+@attach_option
+@marimo_option
 @json_option
 def inspect(
     target: Path | None,
     include_code: bool,
-    output_expressions: bool,
+    may_display_output: bool,
     runtime: bool,
     limit: int | None,
     cell_selectors: tuple[str, ...],
     context: InspectionContext,
     runtime_timeout: float,
+    attach: NotebookRef | None,
+    command: tuple[str, ...],
     json_output: bool,
+    marimo_arguments: tuple[str, ...],
 ) -> None:
-    """Inspect cells in a saved notebook."""
+    """Inspect cells in a saved notebook.
+
+    With --runtime, each cell also reports its latest execution and the
+    variables it bound. Studio reads the results of a running marimo host that
+    serves the notebook as they are. When its cells have not run in a live
+    runtime, Studio runs them on a private copy of its folder. When no host
+    serves it, Studio runs them in place on a host of its own. When several
+    running hosts serve it, --attach selects one. Studio starts marimo with
+    the --marimo command, `marimo edit`, and the arguments after `--`.
+    """
+    if attach is not None and not runtime:
+        raise click.UsageError("--attach needs --runtime.")
     notebook_path = resolve_notebook(target)
     if not notebook_path.is_file():
         raise ConfigurationError(f"Notebook does not exist: {notebook_path}")
@@ -88,21 +96,29 @@ def inspect(
         for selector in cell_selectors
     )
     if runtime:
-        environment = resolve_environment_target(target, notebook_path)
-        if should_reenter(environment, None):
-            raise click.exceptions.Exit(run_in_environment(environment, sys.argv[1:]))
-    with capture_runtime_stderr() if runtime else nullcontext():
         result = asyncio.run(
-            inspect_notebook_cells(
+            inspect_runtime(
                 notebook_path,
-                runtime=runtime,
                 include_code=include_code,
                 selectors=selectors,
-                output_expressions=output_expressions,
+                may_display_output=may_display_output,
                 context=context,
                 limit=limit,
                 runtime_timeout=runtime_timeout,
+                run_notebook=create_notebook_runner(
+                    Launch(command, marimo_arguments),
+                    reference=attach,
+                ),
             )
+        )
+    else:
+        result = inspect_notebook_result(
+            notebook_path,
+            include_code=include_code,
+            selectors=selectors,
+            may_display_output=may_display_output,
+            context=context,
+            limit=limit,
         )
     if json_output:
         echo_json(result.to_dict())
@@ -110,44 +126,4 @@ def inspect(
     render_inspection(result)
 
 
-@click.command("bind", cls=ColoredCommand)
-@click.argument("alias")
-@target_option
-@click.option(
-    "--cell",
-    "cell_selector",
-    required=True,
-    help="Select a cell by ref, name, or zero-based index.",
-)
-@click.option("--dry-run", is_flag=True, help="Report the binding without writing.")
-@click.option("--overwrite", is_flag=True, help="Replace an existing binding.")
-@json_option
-def bind(
-    alias: str,
-    target: Path | None,
-    cell_selector: str,
-    dry_run: bool,
-    overwrite: bool,
-    json_output: bool,
-) -> None:
-    """Bind an alias to one saved notebook cell."""
-    selector: CellSelector = (
-        int(cell_selector) if cell_selector.isdecimal() else cell_selector
-    )
-    result = asyncio.run(
-        bind_cell(
-            load_studio_target(target).notebook,
-            alias,
-            selector,
-            dry_run=dry_run,
-            overwrite=overwrite,
-        )
-    )
-    if json_output:
-        echo_json(result.to_dict())
-        return
-    render_binding(result)
-
-
 notebook.add_command(inspect)
-notebook.add_command(bind)

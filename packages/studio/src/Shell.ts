@@ -1,0 +1,124 @@
+import type { Layer } from "effect";
+import type { AtomRegistry } from "effect/reactivity";
+
+/**
+ * The shell's state as atoms over one workspace layer.
+ *
+ * `make` builds the atoms the screens read and the commands they run. The
+ * workspace lives as long as the shell. A document's model lives while a
+ * Source pane shows it and five minutes after, so switching tabs keeps its
+ * draft and status. A view's preview lives while its pane shows it, so a
+ * view switch opens the view with a fresh launch. The layout the author
+ * arranges is kept in the browser's local storage.
+ *
+ * @module
+ */
+import { AsyncResult, Atom } from "effect/reactivity";
+
+import * as Document from "./Document.ts";
+import * as Layout from "./Layout.ts";
+import * as Preview from "./Preview.ts";
+import * as State from "./State.ts";
+import * as Workspace from "./Workspace.ts";
+
+const LAYOUT_KEY = "marimo-studio:layout";
+
+const storage = (): Storage | null => {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return null;
+  }
+};
+
+export const make = (layer: Layer.Layer<Workspace.Service, never, AtomRegistry.AtomRegistry>) => {
+  const runtime = Atom.runtime(layer);
+  const workspace = runtime.atom(Workspace.Service).pipe(Atom.keepAlive);
+
+  /** The workspace's records, failed or waiting while its stream is. */
+  const state = Atom.readable((get) =>
+    AsyncResult.flatMap(get(workspace), (service) => get(service.state)),
+  ).pipe(Atom.keepAlive);
+
+  /** The view the author chose, kept in the address bar as `?view=`. */
+  const chosen = Atom.searchParam("view").pipe(Atom.keepAlive);
+
+  /** The view the shell shows: the chosen one while it exists, else the default. */
+  const shown = Atom.readable((get) =>
+    AsyncResult.map(get(state), (records) => State.shown(records, get(chosen) || null)),
+  );
+
+  /**
+   * The layout the author arranged, or undefined before they arrange one.
+   * The shell shows it through `Layout.restore` with the surfaces of the
+   * notebook's workspace.
+   */
+  const layout = Atom.writable(
+    (): Layout.Layout | undefined => {
+      const store = storage();
+      return store === null ? undefined : Layout.load(store, LAYOUT_KEY);
+    },
+    (context, next: Layout.Layout) => {
+      context.setSelf(next);
+      const store = storage();
+      try {
+        if (store !== null) {
+          Layout.save(store, LAYOUT_KEY, next);
+        }
+      } catch {
+        // A browser that refuses storage keeps the layout for this page only.
+      }
+    },
+  ).pipe(Atom.keepAlive);
+
+  // Each document's model, apart from `document`, which reads it, so the
+  // model keeps its own idle time.
+  const documents = Atom.family((address: Workspace.Address) =>
+    runtime.atom(Document.make(address)).pipe(Atom.setIdleTTL("5 minutes")),
+  );
+
+  /** Whether the New view dialog is open, from Add view or from the dock. */
+  const creating = Atom.make(false).pipe(Atom.keepAlive);
+
+  return {
+    state,
+    shown,
+    chosen,
+    layout,
+    creating,
+    starters: runtime
+      .atom(Workspace.Service.use((service) => service.starters))
+      .pipe(Atom.setIdleTTL("30 seconds")),
+    createView: runtime.fn((input: Parameters<Workspace.Interface["createView"]>[0]) =>
+      Workspace.Service.use((service) => service.createView(input)),
+    ),
+    updateView: runtime.fn((input: Parameters<Workspace.Interface["updateView"]>[0]) =>
+      Workspace.Service.use((service) => service.updateView(input)),
+    ),
+    deleteView: runtime.fn((view: State.View) =>
+      Workspace.Service.use((service) => service.deleteView(view)),
+    ),
+    launchView: runtime.fn((view: State.View) =>
+      Workspace.Service.use((service) => service.launchView(view)),
+    ),
+    /** Which document a view's Source pane shows, by path. */
+    tab: Atom.family((_view: string) =>
+      Atom.make<string | null>(null).pipe(Atom.setIdleTTL("5 minutes")),
+    ),
+    /** The document at an address, its model read in the same step. */
+    document: Atom.family((address: Workspace.Address) =>
+      Atom.readable((get) =>
+        AsyncResult.map(get(documents(address)), (handle) => ({
+          handle,
+          model: get(handle.model),
+        })),
+      ),
+    ),
+    preview: Atom.family((view: State.ViewName) =>
+      runtime.atom(Preview.make(view)).pipe(Atom.setIdleTTL(0)),
+    ),
+  };
+};
+
+/** The atoms and commands of one shell. */
+export type Shell = ReturnType<typeof make>;

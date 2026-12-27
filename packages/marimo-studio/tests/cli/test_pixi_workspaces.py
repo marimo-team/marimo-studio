@@ -8,8 +8,8 @@ import pytest
 from click.testing import CliRunner
 
 import marimo_studio._cli.environment as environment_module
-from marimo_studio._cli import cli
 from marimo_studio._cli.environment import EnvironmentRunResult, shell_command
+from marimo_studio._cli.main import cli
 from marimo_studio._cli.targets import NotebookTarget
 from marimo_studio._workspace.metadata import read_notebook_metadata
 from marimo_studio._workspace.python_project import project_environment
@@ -122,21 +122,6 @@ def test_studio_runs_in_the_activated_pixi_workspace(
 
     assert result.exit_code == 0, result.output
     assert "dependencies" not in (read_notebook_metadata(notebook_path) or {})
-    command = shell_command(
-        [
-            "pixi",
-            "run",
-            "--manifest-path",
-            str(manifest),
-            "-x",
-            "marimo",
-            "edit",
-            str(notebook_path.resolve()),
-            "--no-sandbox",
-            "--watch",
-        ]
-    )
-    assert command in result.stderr
 
 
 def test_status_in_a_pixi_workspace_names_a_pixi_create_command(

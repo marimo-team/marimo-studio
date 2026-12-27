@@ -1,6 +1,6 @@
 <script lang="ts">
   import Geometry from "./Geometry.svelte";
-  import { observeMarimoValue } from "./lib/marimo-value.ts";
+  import { notebookValue } from "./lib/notebook-value.ts";
   import {
     type Bowl,
     nearestRow,
@@ -10,12 +10,21 @@
   } from "./lib/problem.ts";
   import Sensitivity from "./Sensitivity.svelte";
 
-  let region = $state<Region>();
-  let bowl = $state<Bowl>();
-  let sweep = $state<SweepRow[]>();
+  const regionValue = notebookValue<Region>("region");
+  const bowlValue = notebookValue<Bowl>("bowl");
+  const sweepValue = notebookValue<SweepRow[]>("sweep");
+  const directionValue = notebookValue<number>("pull_direction.value");
+
+  const region = $derived($regionValue.value);
+  const bowl = $derived($bowlValue.value);
+  const sweep = $derived($sweepValue.value);
+  const notebookDirection = $derived($directionValue.value);
+  const unavailable = $derived(
+    [$regionValue, $bowlValue, $sweepValue, $directionValue].some(
+      ({ error }) => error !== undefined,
+    ),
+  );
   let direction = $state(0);
-  let unavailable = $state(false);
-  const fail = () => (unavailable = true);
 
   const row = $derived(sweep ? nearestRow(sweep, direction) : undefined);
   const held = $derived(
@@ -32,51 +41,17 @@
 
   // Follow the notebook's direction when it changes, and keep the reader's dial
   // when other values update.
-  let notebookDirection: number | undefined;
-  const followNotebook = (degrees: number) => {
-    if (degrees !== notebookDirection) {
-      notebookDirection = degrees;
-      onturn(degrees);
+  $effect(() => {
+    if (notebookDirection !== undefined) {
+      onturn(notebookDirection);
     }
-  };
+  });
 </script>
 
-<span
-  id="region-data"
-  hidden
-  mo-value="region"
-  use:observeMarimoValue={{
-    onValue: (value: Region) => (region = value),
-    onError: fail,
-  }}
-></span>
-<span
-  id="bowl-data"
-  hidden
-  mo-value="bowl"
-  use:observeMarimoValue={{
-    onValue: (value: Bowl) => (bowl = value),
-    onError: fail,
-  }}
-></span>
-<span
-  id="sweep-data"
-  hidden
-  mo-value="sweep"
-  use:observeMarimoValue={{
-    onValue: (value: SweepRow[]) => (sweep = value),
-    onError: fail,
-  }}
-></span>
-<span
-  id="direction-data"
-  hidden
-  mo-value="pull_direction.value"
-  use:observeMarimoValue={{
-    onValue: followNotebook,
-    onError: fail,
-  }}
-></span>
+<span id="region-data" hidden mo-value="region"></span>
+<span id="bowl-data" hidden mo-value="bowl"></span>
+<span id="sweep-data" hidden mo-value="sweep"></span>
+<span id="direction-data" hidden mo-value="pull_direction.value"></span>
 
 <div class="lab">
   <header class="masthead">
@@ -104,17 +79,17 @@
       {/if}
     </figure>
 
-    {#if sweep && row}
-      <section
-        class="chart"
-        data-marimo-lens-inputs="sweep-data direction-data"
-        data-marimo-lens-label="Optimal value and active walls by direction"
-        data-marimo-lens-render-source={JSON.stringify({ path: "src/Sensitivity.svelte" })}
-      >
-        <h2>Optimal value by direction</h2>
+    <section
+      class="chart"
+      data-marimo-lens-inputs="sweep-data direction-data"
+      data-marimo-lens-label="Optimal value and active walls by direction"
+      data-marimo-lens-render-source={JSON.stringify({ path: "src/Sensitivity.svelte" })}
+    >
+      <h2>Optimal value by direction</h2>
+      {#if sweep && row}
         <Sensitivity {sweep} {row} {onturn} />
-      </section>
-    {/if}
+      {/if}
+    </section>
   </div>
 
   <aside class="panel">

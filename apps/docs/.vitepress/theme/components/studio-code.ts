@@ -36,8 +36,8 @@ const pythonPattern =
  * Splits a short, authored Python snippet into tokens for marimo's editor
  * colors. Figures show fixed snippets, so a pattern tokenizer is enough.
  */
-export const pythonTokens = (source: string): Token[] => {
-  const tokens: Token[] = [];
+export const pythonTokens = (source: string): Array<Token> => {
+  const tokens: Array<Token> = [];
   let last = 0;
   for (const match of source.matchAll(pythonPattern)) {
     const index = match.index ?? 0;
@@ -71,8 +71,8 @@ export const pythonTokens = (source: string): Token[] => {
 const markupPattern = /(<\/?[\w-]+)|([\w-]+)(?==)|("[^"]*")|(\/?>)/g;
 
 /** Splits a short HTML snippet into tag, attribute, and string tokens. */
-export const markupTokens = (source: string): Token[] => {
-  const tokens: Token[] = [];
+export const markupTokens = (source: string): Array<Token> => {
+  const tokens: Array<Token> = [];
   let last = 0;
   for (const match of source.matchAll(markupPattern)) {
     const index = match.index ?? 0;
@@ -98,8 +98,8 @@ export const markupTokens = (source: string): Token[] => {
 const yamlPattern = /(#[^\n]*)|([\w-]+)(?=:)|("[^"]*")|(\b\d+(?:\.\d+)?\b)/g;
 
 /** Splits a short YAML snippet into key, string, and number tokens. */
-export const yamlTokens = (source: string): Token[] => {
-  const tokens: Token[] = [];
+export const yamlTokens = (source: string): Array<Token> => {
+  const tokens: Array<Token> = [];
   let last = 0;
   for (const match of source.matchAll(yamlPattern)) {
     const index = match.index ?? 0;
@@ -126,12 +126,12 @@ export const yamlTokens = (source: string): Token[] => {
 
 export type CodeLanguage = "python" | "html" | "yaml";
 
-const tokenizers: Record<CodeLanguage, (source: string) => Token[]> = {
+const tokenizers: Record<CodeLanguage, (source: string) => Array<Token>> = {
   python: pythonTokens,
   html: markupTokens,
   yaml: yamlTokens,
 };
 
 /** Tokenizes `source` line by line, so figures can mark individual lines. */
-export const codeLines = (source: string, language: CodeLanguage): Token[][] =>
+export const codeLines = (source: string, language: CodeLanguage): Array<Array<Token>> =>
   source.split("\n").map((line) => tokenizers[language](line));

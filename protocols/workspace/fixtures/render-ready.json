@@ -1,0 +1,83 @@
+{
+  "source": "main.typ",
+  "state": {
+    "status": "ready"
+  },
+  "bundle": {
+    "id": "5f1d000000000000000000000000000000000000000000000000000000000000",
+    "main": "main.pdf",
+    "preview": null,
+    "files": [
+      {
+        "path": "main.pdf",
+        "media_type": "application/pdf",
+        "size": 48213,
+        "url": "_studio/renders/5f1d000000000000000000000000000000000000000000000000000000000000/main.pdf"
+      }
+    ],
+    "regions": [
+      {
+        "file": "main.pdf",
+        "rect": {
+          "x": 0.12,
+          "y": 0.2,
+          "width": 0.76,
+          "height": 0.3
+        },
+        "reads": ["occupancy_chart"],
+        "page": 1,
+        "start": null,
+        "end": null,
+        "source": {
+          "path": "main.typ",
+          "line": 12,
+          "column": 3
+        },
+        "label": "Rooms in use by hour"
+      },
+      {
+        "file": "main.pdf",
+        "rect": {
+          "x": 0.12,
+          "y": 0.55,
+          "width": 0.1,
+          "height": 0.02
+        },
+        "reads": ["summary.rooms"],
+        "page": 1,
+        "start": null,
+        "end": null,
+        "source": null,
+        "label": null
+      }
+    ],
+    "warnings": [],
+    "absent": ["peak"],
+    "reads": [
+      {
+        "kind": "value",
+        "target": "summary.rooms",
+        "cell_id": "Hbol",
+        "cell_name": "summary"
+      },
+      {
+        "kind": "value",
+        "target": "peak",
+        "cell_id": null,
+        "cell_name": null
+      },
+      {
+        "kind": "output",
+        "target": "occupancy_chart",
+        "cell_id": "MJUe",
+        "cell_name": "chart"
+      },
+      {
+        "kind": "cell",
+        "target": "sketch",
+        "cell_id": "vblA",
+        "cell_name": "sketch"
+      }
+    ]
+  }
+}

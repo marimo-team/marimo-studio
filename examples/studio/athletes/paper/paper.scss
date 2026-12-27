@@ -65,6 +65,20 @@ main {
   }
 }
 
+@media (min-width: 62rem) {
+  #title-block-header .abstract p {
+    min-height: 5lh;
+  }
+
+  #introduction > h1 + p {
+    min-height: 6lh;
+  }
+}
+
+.formula {
+  white-space: nowrap;
+}
+
 h1,
 h2 {
   font-size: 1.35rem;
@@ -117,7 +131,49 @@ h2 {
   font-size: 1.1em;
 }
 
+marimo-cell[name="scaling_relation"] {
+  min-height: 11rem;
+}
+
+marimo-cell[name="sport_control"] {
+  min-height: 4.4rem;
+}
+
+.cohort-summary {
+  min-height: 3lh;
+  margin: 1.2rem 0;
+
+  p { margin: 0; text-align: left; }
+  strong { display: block; min-height: 1lh; }
+
+  [mo-value$=".n"] {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
 @media (max-width: 576px) {
+  #quarto-content {
+    padding-inline: 1rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #quarto-document-content {
+    grid-column: 1;
+    min-width: 0;
+  }
+
+  .csl-entry {
+    overflow-wrap: anywhere;
+  }
+
+  .cohort-summary {
+    min-height: 4lh;
+  }
+
+  marimo-cell[name="scaling_relation"] {
+    overflow-x: auto;
+  }
+
   .katex-display > .katex {
     font-size: 1em;
   }
@@ -153,4 +209,39 @@ marimo-cell {
   padding: 0.6rem 1rem;
   border-left: 2px solid $border-color;
   text-align: left;
+}
+
+.roster {
+  height: min(20rem, 55dvh);
+  margin: 1.2rem 0;
+  overflow: auto;
+  border-left: 2px solid $border-color;
+
+  table {
+    width: 100%;
+    min-width: 34rem;
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  th {
+    position: sticky;
+    top: 0;
+    background: $body-bg;
+  }
+
+  th, td {
+    padding: 0.4rem;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  td:first-child {
+    white-space: normal;
+  }
+
+  // Height, weight, and medals line up on the decimal point.
+  :is(th, td):nth-child(n + 5) {
+    text-align: right;
+  }
 }

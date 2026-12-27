@@ -20,45 +20,42 @@ surfaces, sharp corners, and one Strava-orange signal.
 Mosaic controls, crossfilter, plots, scorecards, and roster table.
 
 - `src/app.d.ts` adds Studio attributes to Svelte's element types.
-- `src/lib/marimo-value.ts` supplies the `observeMarimoValue` action. Attach it
-  to an explicit `mo-value` host so Studio can inspect and authorize the
-  selector.
+- `src/page-api.d.ts` declares the parts of the `marimo-studio` page API this
+  project uses. Add a declaration from the
+  [page API reference](https://marimo-team.github.io/marimo-studio/reference/page-api)
+  before using another part.
+- `src/lib/notebook-value.ts` follows a notebook value as a Svelte store of its
+  `status`, `value`, `freshness`, and `error`. Keep a `mo-value` host in the
+  markup for each value, so Studio can inspect and authorize its selector. The
+  host and the store share one read.
 
 ```svelte
 <script lang="ts">
-  import {
-    type MarimoTable,
-    observeMarimoValue,
-  } from "./lib/marimo-value.ts";
+  import type { MarimoTable } from "marimo-studio";
+
+  import { notebookValue } from "./lib/notebook-value.ts";
 
   type Row = { id: string; label: string };
 
-  let rows = $state<MarimoTable<Row>>();
+  const rows = notebookValue<MarimoTable<Row>>("rows");
 </script>
 
-<span
-  hidden
-  mo-value="rows"
-  use:observeMarimoValue={{
-    onValue: (value: MarimoTable<Row>) => {
-      rows = value;
-    },
-  }}
-></span>
+<span id="rows-data" hidden mo-value="rows"></span>
 
-<output>{rows?.numRows ?? 0}</output>
+<output data-marimo-lens-inputs="rows-data">{$rows.value?.numRows ?? 0}</output>
 ```
 
-Use the supplied declaration and action as the integration contract. Keep
-page-specific value handling in the component that consumes it.
+Use the supplied declarations as the type contract. Keep page-specific value
+handling in the component that consumes it.
 
 Eager dataframes arrive as a shared `MarimoTable` backed by Flechette. Use
 [https://github.com/uwdata/flechette](https://github.com/uwdata/flechette) as
-the table API reference. Keep data columnar with `getChild()`, `select()`, and
-`toColumns()`. Call `toArray()` when a component needs row objects.
+the table API reference. Read a column with `getChild()`, and call `toArray()`
+when a component needs row objects.
 
-Treat the table as immutable. `getMarimoDataSource(table)` returns its codec,
-fingerprint, and shared Arrow IPC bytes. Copy the bytes before mutating them.
+Treat the table as immutable. `table[DATA_SOURCE]`, with `DATA_SOURCE` from
+`marimo-studio`, holds the Arrow IPC bytes DuckDB loads. Copy the bytes before
+mutating them.
 
 ## Add dependencies
 

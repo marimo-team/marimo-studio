@@ -1,33 +1,96 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Collection, Mapping
 from pathlib import Path
-from typing import cast
 
-import marimo
 import pytest
+from marimo_export import ReadSpec
 
-import marimo_studio._validation.static as checks_module
-from marimo_studio._processes.supervisor import ProcessCleanupError
-from marimo_studio._projections.runtime_records import (
-    OutputRenderResult,
-    RenderedOutput,
-    RuntimeCell,
-    RuntimeOutput,
-    RuntimeProbe,
-    ValueReadError,
-    ValueReadResult,
+from marimo_studio._notebook.inspection import inspect_notebook
+from marimo_studio._notebook.records import (
+    CellRef,
+    CellRun,
+    NotebookRun,
+    ValueAnswer,
+    ValueFailure,
+    ValueRequest,
 )
-from marimo_studio._validation.service import prepare_validation
-from marimo_studio._validation.static import check_runtime_studio, check_studio
-from marimo_studio._views.api import bind_cell, prepare_view
-from marimo_studio._views.resolve import resolve_studio
-from marimo_studio._workspace import load_studio
-from marimo_studio.view_providers._host import provider_registry
+from marimo_studio._processes.supervisor import ProcessCleanupError
+from marimo_studio._providers.host.registry import provider_registry
+from marimo_studio._views.create import prepare_view
+from marimo_studio._views.project_inspection import resolve_studio
+from marimo_studio._views.validation.records import CheckResult
+from marimo_studio._views.validation.runtime import run_runtime_checks
+from marimo_studio._views.validation.service import prepare_validation
+from marimo_studio._views.validation.static import check_studio
+from marimo_studio._workspace.config import load_studio
+from marimo_studio._workspace.models import StudioWorkspace
 
 from .workspace_test_support import (
     _shell,
 )
+
+PAGE_VALUE = ("application/vnd.apache.arrow.stream", "application/json")
+
+
+def completed(output: str | None = "text/html") -> CellRun:
+    return CellRun("completed", "succeeded", (), output, ())
+
+
+def failed(message: str) -> CellRun:
+    return CellRun("completed", "failed", (message,), None, ())
+
+
+class Runner:
+    """A `LiveNotebookRunner` that answers with fixed results and records the
+    reads it was asked for."""
+
+    def __init__(
+        self,
+        cells: Mapping[CellRef, CellRun] | None = None,
+        values: Mapping[ValueRequest, ValueAnswer | ValueFailure] | None = None,
+    ) -> None:
+        self.cells = dict(cells or {})
+        self.values = dict(values or {})
+        self.requested: tuple[ValueRequest, ...] = ()
+
+    async def __call__(
+        self,
+        path: Path,
+        *,
+        values: Collection[ValueRequest] = (),
+        timeout: float = 60.0,
+    ) -> NotebookRun:
+        self.requested = tuple(values)
+        return NotebookRun(
+            self.cells,
+            {
+                request: self.values.get(request, ValueAnswer("application/json"))
+                for request in values
+            },
+        )
+
+
+def _check_runtime(
+    studio: StudioWorkspace,
+    runner: Runner,
+    *,
+    view_name: str | None = None,
+) -> tuple[CheckResult, ...]:
+    return asyncio.run(
+        run_runtime_checks(
+            studio,
+            inspect_notebook=inspect_notebook,
+            view_name=view_name,
+            run_notebook=runner,
+            timeout=60,
+        )
+    )
+
+
+def _failures(results: tuple[CheckResult, ...]) -> dict[str, CheckResult]:
+    return {result.name: result for result in results if result.status == "fail"}
 
 
 def test_validation_preserves_mount_inspection_cleanup_failure(
@@ -55,11 +118,9 @@ def test_validation_preserves_mount_inspection_cleanup_failure(
 
 def test_runtime_check_scopes_values_to_the_selected_view(
     notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     prepare_view(notebook_path)
-    studio = load_studio(notebook_path)
-    bound = bind_cell(studio, "result", 1)
+    result = inspect_notebook(notebook_path).cells[1].ref
     prepare_view(notebook_path, "executive")
     studio = load_studio(notebook_path)
     _shell(
@@ -69,67 +130,24 @@ def test_runtime_check_scopes_values_to_the_selected_view(
         '<span mo-value="doubled.missing"></span>',
     )
     _shell(studio, "executive", '<span mo-value="x"></span>')
-    captured: dict[str, object] = {}
-
-    async def probe(*_: object, **kwargs: object) -> RuntimeProbe:
-        captured.update(kwargs)
-        return RuntimeProbe(
-            cells={
-                bound.cell.runtime_id: RuntimeCell(
-                    status="idle",
-                    outputs=(
-                        RuntimeOutput(
-                            channel="output",
-                            mimetype="text/plain",
-                            empty=True,
-                        ),
-                    ),
-                    errors=(),
-                )
-            },
-            values=ValueReadResult(
-                values={},
-                errors={
-                    "doubled.missing": ValueReadError(
-                        "value-path-unavailable",
-                        "Missing key",
-                    )
-                },
-            ),
-            outputs=OutputRenderResult(outputs={}, errors={}),
-        )
-
-    monkeypatch.setattr(
-        checks_module,
-        "create_worker_runtime_probe",
-        lambda: probe,
+    request = ValueRequest(ReadSpec("doubled", "/missing", accept=PAGE_VALUE))
+    runner = Runner(
+        cells={result: completed(output=None)},
+        values={request: ValueFailure("not-found", "Missing key")},
     )
-    results = asyncio.run(
-        check_runtime_studio(load_studio(notebook_path), view_name="dashboard")
-    )
-    current = resolve_studio(
-        load_studio(notebook_path),
-        view_name="dashboard",
-    ).aliases["result"]
+
+    results = _check_runtime(load_studio(notebook_path), runner, view_name="dashboard")
+    resolved = resolve_studio(load_studio(notebook_path), view_name="dashboard")
+    current = resolved.notebook.named_cells()["result"]
     value_projection = next(
         projection
-        for projection in (
-            resolve_studio(
-                load_studio(notebook_path),
-                view_name="dashboard",
-            )
-            .view("dashboard")
-            .projections
-        )
+        for projection in resolved.view("dashboard").projections
         if projection.request.target == "doubled.missing"
     )
 
-    assert captured["value_selector_groups"] == (("doubled.missing",),)
-    assert {result.name for result in results if result.status == "fail"} == {
-        "runtime-cell:result",
-        "runtime-value:doubled.missing",
-    }
-    failures = {result.name: result for result in results if result.status == "fail"}
+    assert runner.requested == (request,)
+    failures = _failures(results)
+    assert set(failures) == {"runtime-cell:result", "runtime-value:doubled.missing"}
     assert failures["runtime-cell:result"].code == "projected-cell-empty"
     cell_details = failures["runtime-cell:result"].details
     assert cell_details is not None
@@ -142,15 +160,14 @@ def test_runtime_check_scopes_values_to_the_selected_view(
         "column": 1,
     }
     assert '<marimo-output value="doubled">' in cell_details["hint"]
-    assert failures["runtime-value:doubled.missing"].code == ("value-path-unavailable")
-    assert failures["runtime-value:doubled.missing"].message == "Missing key"
-    assert failures["runtime-value:doubled.missing"].details is not None
-    assert failures["runtime-value:doubled.missing"].details["target"] == (
-        "doubled.missing"
-    )
-    assert failures["runtime-value:doubled.missing"].details["projection"] == "value"
-    assert failures["runtime-value:doubled.missing"].details["view"] == "dashboard"
-    value_details = failures["runtime-value:doubled.missing"].details
+    value = failures["runtime-value:doubled.missing"]
+    assert value.code == "value-path-unavailable"
+    assert value.message == "Missing key"
+    value_details = value.details
+    assert value_details is not None
+    assert value_details["target"] == "doubled.missing"
+    assert value_details["projection"] == "value"
+    assert value_details["view"] == "dashboard"
     assert value_details["source"] == {
         "path": str(
             load_studio(notebook_path).views["dashboard"].root
@@ -167,44 +184,41 @@ def test_runtime_check_scopes_values_to_the_selected_view(
     assert value_details["hint"]
 
 
-def test_runtime_check_reports_rich_output_format_failures(
+def test_runtime_check_reads_a_native_output_as_marimo_renders_it(
     notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     prepare_view(notebook_path)
     studio = load_studio(notebook_path)
     _shell(studio, "dashboard", '<marimo-output value="doubled"></marimo-output>')
-    captured: dict[str, object] = {}
+    request = ValueRequest(ReadSpec("doubled", accept=("*/*",)))
+    runner = Runner(values={request: ValueAnswer("text/html")})
 
-    async def probe(*_: object, **kwargs: object) -> RuntimeProbe:
-        captured.update(kwargs)
-        return RuntimeProbe(
-            cells={},
-            values=ValueReadResult(values={}, errors={}),
-            outputs=OutputRenderResult(
-                outputs={},
-                errors={
-                    "doubled": ValueReadError(
-                        "output-format-error",
-                        "The rich representation failed",
-                    )
-                },
-            ),
-        )
+    results = _check_runtime(load_studio(notebook_path), runner, view_name="dashboard")
 
-    monkeypatch.setattr(
-        checks_module,
-        "create_worker_runtime_probe",
-        lambda: probe,
+    assert runner.requested == (request,)
+    (output,) = (
+        result for result in results if result.name == "runtime-output:doubled"
     )
-    results = asyncio.run(
-        check_runtime_studio(load_studio(notebook_path), view_name="dashboard")
-    )
-    failure = next(result for result in results if result.status == "fail")
+    assert (output.status, output.message) == ("pass", "Output rendered as text/html")
 
-    assert captured["value_selector_groups"] == ()
-    assert captured["output_groups"] == ({"doubled": ()},)
-    assert failure.name == "runtime-output:doubled"
+
+def test_runtime_check_reports_an_output_without_a_rendering(
+    notebook_path: Path,
+) -> None:
+    prepare_view(notebook_path)
+    studio = load_studio(notebook_path)
+    _shell(studio, "dashboard", '<marimo-output value="doubled"></marimo-output>')
+    runner = Runner(
+        values={
+            ValueRequest(ReadSpec("doubled", accept=("*/*",))): ValueFailure(
+                "unavailable", "The rich representation failed"
+            )
+        }
+    )
+
+    results = _check_runtime(load_studio(notebook_path), runner, view_name="dashboard")
+    failure = _failures(results)["runtime-output:doubled"]
+
     assert failure.code == "output-format-error"
     assert failure.message == "The rich representation failed"
     assert failure.details is not None
@@ -213,127 +227,31 @@ def test_runtime_check_reports_rich_output_format_failures(
     assert failure.details["view"] == "dashboard"
 
 
-def test_runtime_check_propagates_output_response_errors(
+def test_runtime_check_reads_a_target_two_views_project_once(
     notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     prepare_view(notebook_path)
+    prepare_view(notebook_path, "executive")
     studio = load_studio(notebook_path)
-    _shell(studio, "dashboard", '<marimo-output value="doubled"></marimo-output>')
+    for view in ("dashboard", "executive"):
+        _shell(studio, view, '<marimo-output value="doubled"></marimo-output>')
+    runner = Runner()
 
-    async def probe(*_: object, **__: object) -> RuntimeProbe:
-        return RuntimeProbe(
-            cells={},
-            values=ValueReadResult(values={}, errors={}),
-            outputs=OutputRenderResult(
-                outputs={},
-                errors={
-                    "*": ValueReadError(
-                        "response-too-large",
-                        "The output response exceeds the aggregate byte limit.",
-                    )
-                },
-            ),
-        )
+    results = _check_runtime(load_studio(notebook_path), runner)
 
-    monkeypatch.setattr(
-        checks_module,
-        "create_worker_runtime_probe",
-        lambda: probe,
-    )
-    results = asyncio.run(
-        check_runtime_studio(load_studio(notebook_path), view_name="dashboard")
-    )
-    failure = next(result for result in results if result.status == "fail")
-
-    assert failure.name == "runtime-output:doubled"
-    assert failure.code == "response-too-large"
-    assert failure.message == "The output response exceeds the aggregate byte limit."
-
-
-def test_runtime_check_keeps_output_request_groups_within_each_view(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    notebook = tmp_path / "many_outputs.py"
-    names = [f"output_{index}" for index in range(102)]
-    assignments = "\n".join(f"    {name} = {index}" for index, name in enumerate(names))
-    returned = ", ".join(names)
-    notebook.write_text(
-        f'''import marimo
-
-__generated_with = "{marimo.__version__}"
-app = marimo.App()
-
-
-@app.cell
-def _():
-{assignments}
-    return {returned}
-
-
-if __name__ == "__main__":
-    app.run()
-''',
-        encoding="utf-8",
-    )
-    prepare_view(notebook)
-    prepare_view(notebook, "executive")
-    studio = load_studio(notebook)
-    _shell(
-        studio,
-        "dashboard",
-        "".join(
-            f'<marimo-output value="{name}"></marimo-output>' for name in names[:51]
-        ),
-    )
-    _shell(
-        studio,
-        "executive",
-        "".join(
-            f'<marimo-output value="{name}"></marimo-output>' for name in names[51:]
-        ),
-    )
-    captured: dict[str, object] = {}
-
-    async def probe(*_: object, **kwargs: object) -> RuntimeProbe:
-        captured.update(kwargs)
-        return RuntimeProbe(
-            cells={},
-            values=ValueReadResult(values={}, errors={}),
-            outputs=OutputRenderResult(
-                outputs={
-                    name: RenderedOutput(
-                        owner_cell_id=f"owner-{name}",
-                        mimetype="text/plain",
-                        data=str(index),
-                        timestamp=1,
-                    )
-                    for index, name in enumerate(names)
-                },
-                errors={},
-            ),
-        )
-
-    monkeypatch.setattr(
-        checks_module,
-        "create_worker_runtime_probe",
-        lambda: probe,
-    )
-    results = asyncio.run(check_runtime_studio(load_studio(notebook)))
-
-    groups = cast(tuple[dict[str, tuple[str, ...]], ...], captured["output_groups"])
-    assert tuple(len(group) for group in groups) == (51, 51)
+    assert runner.requested == (ValueRequest(ReadSpec("doubled", accept=("*/*",))),)
     assert all(result.status == "pass" for result in results)
 
 
-def test_runtime_check_reports_disabled_projection_causes(tmp_path: Path) -> None:
+def test_runtime_check_names_an_explicitly_and_a_transitively_disabled_cell(
+    tmp_path: Path,
+) -> None:
     notebook = tmp_path / "disabled.py"
     notebook.write_text(
-        f"""\
+        """\
 import marimo
 
-__generated_with = "{marimo.__version__}"
+__generated_with = "0.0.0"
 app = marimo.App()
 
 
@@ -364,11 +282,15 @@ if __name__ == "__main__":
         '<marimo-cell name="disabled_cell"></marimo-cell>'
         '<marimo-cell name="dependent_cell"></marimo-cell>',
     )
-
-    results = asyncio.run(
-        check_runtime_studio(load_studio(notebook), view_name="dashboard")
+    cells = {cell.name: cell for cell in inspect_notebook(notebook).cells}
+    runner = Runner(
+        cells={
+            cells["disabled_cell"].ref: CellRun(None, None, (), None, ()),
+            cells["dependent_cell"].ref: CellRun(None, None, (), None, ()),
+        }
     )
-    failures = {result.name: result for result in results if result.status == "fail"}
+
+    failures = _failures(_check_runtime(load_studio(notebook), runner))
 
     disabled = failures["runtime-cell:disabled_cell"]
     dependent = failures["runtime-cell:dependent_cell"]
@@ -380,19 +302,21 @@ if __name__ == "__main__":
     assert dependent.details is not None and dependent.details["hint"]
 
 
-def test_runtime_check_reports_the_original_cell_exception(tmp_path: Path) -> None:
+def _broken_notebook(tmp_path: Path) -> Path:
     notebook = tmp_path / "broken.py"
     notebook.write_text(
-        f"""\
+        """\
 import marimo
 
-__generated_with = "{marimo.__version__}"
+__generated_with = "0.0.0"
 app = marimo.App()
 
 
 @app.cell
 def broken():
-    raise ValueError("bad input")
+    total = int("x")
+    total
+    return (total,)
 
 
 if __name__ == "__main__":
@@ -400,22 +324,95 @@ if __name__ == "__main__":
 """,
         encoding="utf-8",
     )
-    prepare_view(notebook)
-    studio = load_studio(notebook)
-    _shell(studio, "dashboard", '<marimo-cell name="broken"></marimo-cell>')
+    return notebook
 
-    results = asyncio.run(
-        check_runtime_studio(load_studio(notebook), view_name="dashboard")
+
+def test_runtime_check_reports_the_cell_exception_the_run_raised(
+    tmp_path: Path,
+) -> None:
+    notebook = _broken_notebook(tmp_path)
+    prepare_view(notebook)
+    _shell(
+        load_studio(notebook), "dashboard", '<marimo-cell name="broken"></marimo-cell>'
     )
-    failure = next(result for result in results if result.status == "fail")
+    (broken,) = inspect_notebook(notebook).cells
+    runner = Runner(cells={broken.ref: failed("ValueError: bad input")})
+
+    failure = _failures(_check_runtime(load_studio(notebook), runner))[
+        "runtime-cell:broken"
+    ]
+
+    assert failure.code == "cell-execution-error"
+    assert failure.message == "ValueError: bad input"
+
+
+def test_runtime_check_reports_a_value_whose_producer_failed(
+    tmp_path: Path,
+) -> None:
+    notebook = _broken_notebook(tmp_path)
+    prepare_view(notebook)
+    _shell(load_studio(notebook), "dashboard", '<span mo-value="total"></span>')
+    (broken,) = inspect_notebook(notebook).cells
+    runner = Runner(
+        cells={broken.ref: failed("ValueError: bad input")},
+        values={
+            ValueRequest(ReadSpec("total", accept=PAGE_VALUE)): ValueFailure(
+                "missing", "The running notebook binds no variable 'total'"
+            )
+        },
+    )
+
+    failure = _failures(_check_runtime(load_studio(notebook), runner))[
+        "runtime-value:total"
+    ]
 
     assert failure.code == "cell-execution-error"
     assert "ValueError: bad input" in failure.message
 
 
+def test_runtime_check_reports_a_variable_the_running_notebook_lacks(
+    notebook_path: Path,
+) -> None:
+    prepare_view(notebook_path)
+    _shell(load_studio(notebook_path), "dashboard", '<span mo-value="doubled"></span>')
+    runner = Runner(
+        values={
+            ValueRequest(ReadSpec("doubled", accept=PAGE_VALUE)): ValueFailure(
+                "missing", "The running notebook binds no variable 'doubled'"
+            )
+        }
+    )
+
+    failure = _failures(_check_runtime(load_studio(notebook_path), runner))[
+        "runtime-value:doubled"
+    ]
+
+    assert failure.code == "missing-variable"
+    assert failure.details is not None and "Restore" in failure.details["hint"]
+
+
+def test_runtime_check_reports_a_cell_the_running_notebook_does_not_hold(
+    notebook_path: Path,
+) -> None:
+    prepare_view(notebook_path)
+    _shell(
+        load_studio(notebook_path),
+        "dashboard",
+        '<marimo-cell name="result"></marimo-cell>',
+    )
+
+    failure = _failures(_check_runtime(load_studio(notebook_path), Runner()))[
+        "runtime-cell:result"
+    ]
+
+    assert failure.code == "cell-runtime-incomplete"
+    assert (
+        failure.details is not None and "Save the notebook" in failure.details["hint"]
+    )
+
+
 def test_runtime_check_ignores_plain_document_routes(
     notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     prepare_view(notebook_path)
     studio = load_studio(notebook_path)
@@ -424,26 +421,11 @@ def test_runtime_check_ignores_plain_document_routes(
         "dashboard",
         '<a href="./_marimo-studio/views/dashboard/cells/result">Load result</a>',
     )
-    captured: dict[str, object] = {}
+    runner = Runner()
 
-    async def probe(*_: object, **kwargs: object) -> RuntimeProbe:
-        captured.update(kwargs)
-        return RuntimeProbe(
-            cells={},
-            values=ValueReadResult(values={}, errors={}),
-            outputs=OutputRenderResult(outputs={}, errors={}),
-        )
+    results = _check_runtime(load_studio(notebook_path), runner, view_name="dashboard")
 
-    monkeypatch.setattr(
-        checks_module,
-        "create_worker_runtime_probe",
-        lambda: probe,
-    )
-    results = asyncio.run(
-        check_runtime_studio(load_studio(notebook_path), view_name="dashboard")
-    )
-
-    assert captured["cell_ids"] == ()
+    assert runner.requested == ()
     assert [result.name for result in results] == ["runtime"]
     assert results[0].status == "pass"
 
@@ -463,15 +445,70 @@ def test_selected_view_check_isolated_from_other_templates(
     assert any(result.status == "fail" for result in all_views.checks)
 
 
-@pytest.mark.native_process
-def test_runtime_check_passes_json_values_from_the_worker(notebook_path: Path) -> None:
+def test_runtime_check_passes_a_value_the_run_reads(notebook_path: Path) -> None:
     prepare_view(notebook_path)
     studio = load_studio(notebook_path)
     _shell(studio, "dashboard", '<span mo-value="doubled"></span>')
+    (_, producer) = inspect_notebook(notebook_path).cells
 
-    results = asyncio.run(
-        check_runtime_studio(load_studio(notebook_path), view_name="dashboard")
+    results = _check_runtime(
+        load_studio(notebook_path),
+        Runner(cells={producer.ref: completed()}),
+        view_name="dashboard",
     )
 
     value = next(result for result in results if result.name == "runtime-value:doubled")
-    assert value.status == "pass"
+    assert (value.status, value.message) == (
+        "pass",
+        "Value resolved as application/json",
+    )
+
+
+class Omitting(Runner):
+    """A runner that answers no read it was asked for."""
+
+    async def __call__(
+        self,
+        path: Path,
+        *,
+        values: Collection[ValueRequest] = (),
+        timeout: float = 60.0,
+    ) -> NotebookRun:
+        return NotebookRun(self.cells, {})
+
+
+class Crashing(Runner):
+    async def __call__(
+        self,
+        path: Path,
+        *,
+        values: Collection[ValueRequest] = (),
+        timeout: float = 60.0,
+    ) -> NotebookRun:
+        raise RuntimeError("the runner broke")
+
+
+def test_runtime_check_reports_a_read_the_run_omitted(notebook_path: Path) -> None:
+    prepare_view(notebook_path)
+    _shell(
+        load_studio(notebook_path),
+        "dashboard",
+        '<span mo-value="doubled"></span><marimo-output value="x"></marimo-output>',
+    )
+
+    failures = _failures(_check_runtime(load_studio(notebook_path), Omitting()))
+
+    assert failures["runtime-value:doubled"].code == "missing-value-response"
+    assert failures["runtime-output:x"].code == "missing-output-response"
+
+
+def test_runtime_check_reports_a_runner_failure(notebook_path: Path) -> None:
+    prepare_view(notebook_path)
+    _shell(load_studio(notebook_path), "dashboard", '<span mo-value="doubled"></span>')
+
+    (failure,) = _check_runtime(load_studio(notebook_path), Crashing())
+
+    assert (failure.code, failure.message) == (
+        "runtime-check-failed",
+        "Notebook runtime check failed: the runner broke",
+    )

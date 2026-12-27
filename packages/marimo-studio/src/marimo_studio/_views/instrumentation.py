@@ -13,8 +13,7 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
-from marimo_studio._artifacts.limits import ARTIFACT_OUTPUT_BUDGET
-from marimo_studio._filesystem.budgets import BUILD_INPUT_BUDGET
+from marimo_studio._filesystem.budgets import ARTIFACT_OUTPUT_BUDGET, BUILD_INPUT_BUDGET
 from marimo_studio._filesystem.files import FileTree
 from marimo_studio._views.records import DiagnosticsError
 from marimo_studio.errors import MarimoStudioError

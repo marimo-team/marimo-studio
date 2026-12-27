@@ -5,8 +5,10 @@ dynamic projection targets. Use the selected project's adapters and types.
 
 ## Consume live values
 
-`mo-value` exposes the current value as `host.marimoValue` and publishes later
-values through `marimo-value-updated`. JSON-compatible Python values become
+`mo-value` accepts a declared value name from `view.toml` (such as
+`order-counts`) or a selector (such as `metrics.total`). It exposes the
+current value as `host.marimoValue` and publishes later values through
+`marimo-value-updated`. JSON-compatible Python values become
 their corresponding browser values. An eager dataframe that the active Python
 environment can write as Arrow IPC becomes a shared
 [Flechette `Table`](https://github.com/uwdata/flechette). Treat the table as
@@ -26,10 +28,8 @@ code needs a plain array. Copy an array
 from `toArray()` before sorting or writing to it, because it can be the table's
 own array.
 
-64-bit integers read as numbers in the Python and Browser runtimes, and reading
-a value beyond `Number.MAX_SAFE_INTEGER` throws. A Prepared export reads them as
-`bigint`, and `bigint + 1` throws `TypeError`. Convert non-null values with
-`Number()` in code that runs in both, because `Number(null)` is `0`.
+64-bit integers read as numbers, and reading a value beyond
+`Number.MAX_SAFE_INTEGER` throws.
 
 Read columns for charts, tables, and aggregates. `table.toArray()` and
 `table.get(index)` build one object per row: on a 1,000,000-row table in
@@ -39,33 +39,39 @@ so keep the result. The
 [value codecs reference](https://marimo-team.github.io/marimo-studio/reference/projections#value-codecs)
 has the column table.
 
-React and Svelte starter helpers export `getMarimoDataSource(table)`. It returns
-the table's codec, fingerprint, and shared Arrow IPC bytes under
-`MARIMO_DATA_SOURCE = Symbol.for("marimo-studio.data-source")`. Treat those
-bytes as immutable, or copy them before mutating them.
+Page code follows a value with `notebook.follow(name, listener)` from the
+`marimo-studio` module. The listener gets the value's `status`, `value`,
+`revision`, `freshness`, and `error` now and after each change. `status` uses the
+words of a host's `data-state`, and `value` stays the same object until the value
+changes. The React starters wrap it as `useNotebookValue(name)`, the Svelte
+starter as the `notebookValue(name)` store, and Notebook Kit as the
+`notebookValue(name)` generator. Keep an explicit `mo-value` host in authored
+source, or a `[values.NAME]` entry in `view.toml`, so the view may read the name.
+A host and a follower of one value share one read.
 
-React starters export `MarimoTable` with `useMarimoValue`. Svelte starters
-export the same table contract with `observeMarimoValue`. The React hook's
-`error` and the Svelte and HTML helpers' `onError` receive the host's
-`{ selector, code, message, hint }` error. Keep the explicit `mo-value` host in
-authored source so provider inspection can authorize the selector.
+`table[DATA_SOURCE]`, with `DATA_SOURCE` imported from `marimo-studio`, holds a
+table's codec, fingerprint, and shared Arrow IPC bytes. Copy the bytes before
+mutating them.
+
+A host whose cell was edited or whose inputs changed since it ran stays
+`data-state="ready"` and carries `data-freshness="outdated"` with
+`data-freshness-reason` `replaced`, `updated`, or `edited`.
 
 Materialize lazy or remote dataframe queries in the notebook before projecting
-them. Pandas may require PyArrow. WebAssembly notebooks need browser-compatible
-dataframe and Arrow writer packages. A projected dataframe must encode within
-64 MiB of Arrow IPC in every runtime. The values a view projects from one cell
-share 1,000,000 bytes of JSON and 128 MiB of Arrow, or 64 MiB of Arrow in the
-Browser runtime. Any other value travels as JSON within 1,000,000 bytes.
+them. The notebook's kernel needs PyArrow, or another Arrow writer, to read a
+dataframe as Arrow. A projected dataframe must encode within 64 MiB of Arrow
+IPC. Any other value travels as JSON within 1,000,000 bytes.
 Filter, aggregate, or split larger tables into separate notebook values, then
 select one at runtime as described in [Select targets](#select-targets).
 
 ## Select targets
 
-The alias returned by `workspace.bind()` becomes an accepted value for
-`<marimo-cell name="...">`. `alias` and `target` are not authored projection
-attributes. Literal `name`, `value`, and `mo-value` selectors need no wildcard.
+`<marimo-cell name="...">` takes the name of a notebook cell's function.
+Literal `name`, `value`, and `mo-value` selectors need no wildcard.
 Add `data-marimo-allow="*"` when runtime code intentionally selects a target
-that the provider cannot enumerate from source.
+that the provider cannot enumerate from source. `view export` refuses a view
+with a wildcard host, because an export records only the values the page
+declares.
 
 When a table exceeds the 64 MiB Arrow limit, publish a compact index
 table plus a dictionary of per-item frames with string keys, such as
@@ -84,8 +90,7 @@ const select = (key) =>
 
 Keep the key as a column in each frame so the view can match arriving rows to
 the current selection. A wildcard host resolves its target while the notebook
-runs, so serve it with the Python runtime or export it with `--runtime wasm`.
-For a Prepared export, author one host per item.
+runs.
 
 Views change notebook state through native marimo controls. Project a
 control's cell with `<marimo-cell>`, and keep other selection state in the
@@ -97,10 +102,9 @@ notebook already defines the intended value.
 
 ## Connect custom results to their producers
 
-Apply these conventions while authoring every view, even when Lens is not
-installed, so adding Lens exposes named targets and their source context.
-Keep metadata on authored regions and projection hosts, outside native marimo
-output subtrees.
+The `data-marimo-lens-*` attributes name each custom result, the notebook
+inputs it shows, and the source that renders it. Keep metadata on authored
+regions and projection hosts, outside native marimo output subtrees.
 
 Custom JavaScript rendering must consume live projections, handle their
 updates, and declare every kernel input:
@@ -110,13 +114,11 @@ updates, and declare every kernel input:
   unique, stable HTML IDs in the same document. Include every input, including
   shared inputs used through JS transforms. References must point directly to
   mounted `mo-value`, `marimo-output`, or `marimo-cell` hosts. Missing or duplicate
-  IDs make the result unavailable to Lens. Never fabricate runtime metadata.
+  IDs leave the result without its inputs. Never fabricate runtime metadata.
 - Annotate individual metrics, rows, charts, and report pages. Prefer narrow
   selectors such as `summary.events`. Bind dynamic selectors and source IDs to
   the state that renders the result. Use `data-marimo-allow="*"` for selectors
-  the provider cannot bound at build time. Unbounded selectors require Server
-  or Browser runtime (`--runtime wasm` for export). Prepared exports need finite
-  authored targets.
+  the provider cannot bound at build time.
 - Link browser-only aggregates to their actual kernel inputs and label the
   browser calculation. Canvas and PDF picking is limited to the chart or page
   unless the renderer supplies finer DOM targets.

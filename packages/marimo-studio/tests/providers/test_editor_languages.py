@@ -6,17 +6,17 @@ import json
 from importlib.metadata import entry_points
 from pathlib import Path
 
-from marimo_studio._workspace.project_manifest import VIEW_MANIFEST_DOCUMENT
-from marimo_studio.view_providers._builtin import (
+from marimo_studio._providers.builtin import (
     deno_obsnotebook,
     deno_react,
     deno_svelte,
     quarto,
 )
-from marimo_studio.view_providers._builtin.latex import LATEX
-from marimo_studio.view_providers._builtin.typst import TYPST
-from marimo_studio.view_providers._host import conformance
-from marimo_studio.view_providers._host.registry import ENTRY_POINT_GROUP
+from marimo_studio._providers.builtin.latex import LATEX
+from marimo_studio._providers.builtin.typst import TYPST
+from marimo_studio._providers.host import conformance
+from marimo_studio._providers.host.registry import ENTRY_POINT_GROUP
+from marimo_studio._workspace.project_manifest import VIEW_MANIFEST_DOCUMENT
 
 # Source's language test loads every language in this fixture.
 _FIXTURE = (

@@ -1,9 +1,8 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js";
 import Shower from "https://cdn.jsdelivr.net/npm/@shower/core@3.6.0/lib/shower.js";
+import { connect } from "marimo-studio";
 
 const canvas = document.querySelector("#field-canvas");
-const source = document.querySelector("#athlete-data");
-const sportSelectionSource = document.querySelector("#sport-selection");
 const dataStatus = document.querySelector("#data-status");
 const athleteCredit = document.querySelector("#athlete-credit");
 const athleteName = document.querySelector("#athlete-name");
@@ -23,6 +22,7 @@ const palette = {
   faint: [0.08, 0.09, 0.11],
 };
 
+let roster;
 let rows = [];
 let layouts;
 let points;
@@ -90,18 +90,6 @@ const raycaster = new THREE.Raycaster();
 raycaster.params.Points.threshold = 0.16;
 const pointer = new THREE.Vector2(2, 2);
 let pointerVisible = false;
-
-const observeMarimoValue = (host, { onValue, onError = () => {} }) => {
-  const sync = (event) => onValue(event.detail.value);
-  const fail = (event) => onError(event.detail);
-  host.addEventListener("marimo-value-updated", sync);
-  host.addEventListener("marimo-value-error", fail);
-  if (host.marimoValue !== undefined) onValue(host.marimoValue);
-  return () => {
-    host.removeEventListener("marimo-value-updated", sync);
-    host.removeEventListener("marimo-value-error", fail);
-  };
-};
 
 const seeded = (index, salt = 0) => {
   let value = Math.imul(index + 1, 0x9e3779b1) ^ salt;
@@ -355,16 +343,16 @@ const setMode = (mode) => {
 };
 
 const resize = () => {
-  const width = innerWidth;
-  const height = innerHeight;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
-  const narrow = width <= 760;
-  field.position.set(narrow ? 0 : 3.2, narrow ? 3.05 : 0, 0);
-  field.scale.setScalar(narrow ? 0.44 : 1);
-  material.size = narrow ? 0.15 : 0.075;
+  const narrow = width <= 760 || getComputedStyle(canvas).position === "static";
+  field.position.set(narrow ? 0 : 3.2, 0, 0);
+  field.scale.setScalar(narrow ? 0.88 * Math.min(camera.aspect, 1) : 1);
+  material.size = narrow ? 0.14 : 0.075;
   requestRender();
 };
 
@@ -474,6 +462,23 @@ for (const host of document.querySelectorAll("marimo-cell, marimo-output")) {
   host.addEventListener("keydown", (event) => event.stopPropagation());
 }
 
+// Shower turns a one-finger touchstart into a chapter change. Chapter text
+// scrolls on short screens and its sport control opens the native picker.
+document.querySelector(".slides").addEventListener("touchstart", (event) => {
+  if (event.touches.length === 1) event.stopPropagation();
+}, { passive: true });
+
+const formatCount = (host, value) => {
+  if (Number.isInteger(value)) host.textContent = numberFormat.format(value);
+};
+const slides = document.querySelector(".slides");
+slides.addEventListener("marimo-value-updated", (event) => {
+  formatCount(event.target, event.detail.value);
+});
+for (const host of slides.querySelectorAll("[mo-value]")) {
+  formatCount(host, host.marimoValue);
+}
+
 const shower = new Shower({ containerSelector: "#app-shell" });
 const updateControls = () => {
   const index = Math.max(0, shower.activeSlideIndex);
@@ -535,21 +540,21 @@ const failData = () => {
   dataStatus.textContent = "Roster unavailable";
   dataStatus.dataset.ready = "false";
 };
-const stopSelection = observeMarimoValue(sportSelectionSource, {
-  onValue: (value) => {
+const lifetime = new AbortController();
+const { signal } = lifetime;
+connect().then((page) => {
+  page.follow("athlete_summary.selection", ({ value }) => {
+    if (value === undefined) return;
     selectedSport = String(value);
     if (!rows.length || !layouts) return;
     layouts.set("sports", sportsLayout());
     if (activeMode === "sports") beginTransition("sports");
-  },
-});
-const stopValue = observeMarimoValue(source, {
-  onValue: (value) => {
-    if (!value || typeof value.toArray !== "function") {
-      failData();
-      return;
-    }
-    rows = value.toArray();
+  }, { signal });
+  page.follow("athlete_facts", ({ value, error }) => {
+    if (error) failData();
+    if (value === undefined || value === roster) return;
+    roster = value;
+    rows = typeof value?.toArray === "function" ? value.toArray() : [];
     if (!rows.length) {
       failData();
       return;
@@ -558,22 +563,21 @@ const stopValue = observeMarimoValue(source, {
     dataStatus.textContent = `${numberFormat.format(rows.length)} athletes`;
     dataStatus.dataset.ready = "true";
     setMode(activeMode);
-  },
-  onError: failData,
-});
+  }, { signal });
+}, failData);
 
 resize();
-addEventListener("resize", resize);
+const canvasResize = new ResizeObserver(resize);
+canvasResize.observe(canvas);
 document.querySelector("#app-shell")?.setAttribute("data-ready", "");
 
 addEventListener(
   "pagehide",
   () => {
-    stopValue();
-    stopSelection();
+    lifetime.abort();
     if (animationFrame !== undefined) cancelAnimationFrame(animationFrame);
     animationFrame = undefined;
-    removeEventListener("resize", resize);
+    canvasResize.disconnect();
     reducedMotion.removeEventListener("change", updateMotionPreference);
     points?.geometry.dispose();
     orbitGuides.children.forEach((ring) => ring.geometry.dispose());

@@ -3,23 +3,23 @@ from __future__ import annotations
 import compileall
 import importlib
 import sys
+from dataclasses import replace
 from importlib import resources
 from pathlib import Path, PurePosixPath
 
-import marimo
 import pytest
 
 from marimo_studio import inspect_notebook
+from marimo_studio._providers.builtin.deno_react import provider as react_provider
+from marimo_studio._providers.builtin.vanilla import provider as vanilla_provider
 from marimo_studio._views.catalog import starters as installed_starters
-from marimo_studio._views.starter_context import starter_context
+from marimo_studio._views.creation_plan import starter_context
 from marimo_studio.view_providers import (
     PackagedStarter,
     ProviderStarter,
     StarterMarkers,
     create_starter,
 )
-from marimo_studio.view_providers._builtin.deno_react import provider as react_provider
-from marimo_studio.view_providers._builtin.vanilla import provider as vanilla_provider
 
 from ..provider_test_support import provider_starter_context
 
@@ -83,6 +83,25 @@ def test_builtin_starter_reads_resources_from_its_leaf_package(
     )
 
     assert plan.files == {PurePosixPath("index.html"): b"default"}
+
+
+def test_starters_place_a_shared_file_in_the_new_view(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    package = _fixture_package(
+        tmp_path,
+        monkeypatch,
+        {"default/__init__.py": "", "default/files/index.html": "default"},
+    )
+    types = PurePosixPath("src/types.d.ts")
+    info = replace(_starter(), documents=(PurePosixPath("index.html"), types))
+    text = "STARTER_VIEW_TITLE_HTML stays as written\n"
+    starter = PackagedStarter(info=info, package=package, shared={types: text})
+
+    plan = create_starter((starter,), info, provider_starter_context(tmp_path))
+
+    assert plan.files[types] == text.encode()
 
 
 def test_builtin_starter_preserves_binary_files(
@@ -243,10 +262,10 @@ def test_reveal_starter_uses_markdown_title_and_notebook_cells(
 ) -> None:
     notebook = tmp_path / "research_notes.py"
     notebook.write_text(
-        f'''\
+        '''\
 import marimo
 
-__generated_with = "{marimo.__version__}"
+__generated_with = "0.0.0"
 app = marimo.App()
 
 @app.cell
@@ -275,7 +294,6 @@ if __name__ == "__main__":
     )
     context = starter_context(
         inspect_notebook(notebook, include_code=True),
-        None,
         "slides",
     )
     starter = next(item for item in react_provider.starters() if item.key == "reveal")
@@ -292,10 +310,10 @@ def test_output_cells_exclude_the_transitive_disabled_closure(
 ) -> None:
     notebook = tmp_path / "disabled.py"
     notebook.write_text(
-        f'''\
+        """\
 import marimo
 
-__generated_with = "{marimo.__version__}"
+__generated_with = "0.0.0"
 app = marimo.App()
 
 @app.cell(disabled=True)
@@ -317,12 +335,11 @@ def independent():
 
 if __name__ == "__main__":
     app.run()
-''',
+""",
         encoding="utf-8",
     )
     context = starter_context(
         inspect_notebook(notebook, include_code=True),
-        None,
         "dashboard",
     )
 
@@ -352,7 +369,7 @@ def test_vanilla_starter_labels_the_page_with_the_notebook_title(
         f"""\
 import marimo
 
-__generated_with = "{marimo.__version__}"
+__generated_with = "0.0.0"
 app = {app}
 
 @app.cell
@@ -367,7 +384,6 @@ if __name__ == "__main__":
     )
     context = starter_context(
         inspect_notebook(notebook, include_code=True),
-        None,
         "dashboard",
     )
     starter = next(
@@ -421,7 +437,7 @@ def test_builtin_starter_settings_shape_their_documents(
     expected: str,
 ) -> None:
     provider = importlib.import_module(
-        f"marimo_studio.view_providers._builtin.{module}"
+        f"marimo_studio._providers.builtin.{module}"
     ).provider
     starter = provider.starters()[0]
 

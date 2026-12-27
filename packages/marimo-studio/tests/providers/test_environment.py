@@ -8,15 +8,15 @@ from pathlib import Path
 import pytest
 from packaging.specifiers import Specifier, SpecifierSet
 
-from marimo_studio._views.api import prepare_view
-from marimo_studio._views.remove import delete_view
-from marimo_studio._workspace import load_studio
-from marimo_studio._workspace.metadata import read_notebook_metadata
-from marimo_studio.errors import ConfigurationError
-from marimo_studio.view_providers._host.package_policy import (
+from marimo_studio._providers.host.identity import (
     BUILTIN_PROVIDER_REQUIREMENTS,
 )
-from marimo_studio.view_providers._host.registry import ProviderRegistry
+from marimo_studio._providers.host.registry import ProviderRegistry
+from marimo_studio._views.create import prepare_view
+from marimo_studio._views.remove import delete_view
+from marimo_studio._workspace.config import load_studio
+from marimo_studio._workspace.metadata import read_notebook_metadata
+from marimo_studio.errors import ConfigurationError
 
 from ..provider_test_support import (
     ProviderStub,

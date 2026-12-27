@@ -1,0 +1,14 @@
+{
+  "type": "urn:marimo-studio:problem:view-generation-conflict",
+  "title": "View changed",
+  "status": 412,
+  "detail": "View 'report' changed.",
+  "view": {
+    "name": "report",
+    "etag": "a41b7d",
+    "provider": "vanilla",
+    "default": true,
+    "url": "/report/",
+    "revision": "sha256:5d2e0c11"
+  }
+}

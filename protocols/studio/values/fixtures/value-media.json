@@ -1,0 +1,15 @@
+{
+  "variable_id": "v-metrics",
+  "revision": {
+    "execution_id": "e12",
+    "update": 0
+  },
+  "accepted": "application/json",
+  "value": {
+    "kind": "media",
+    "media": {
+      "mimetype": "application/json",
+      "data": "{\"total\": 42, \"rows\": [1, 2, 3]}"
+    }
+  }
+}

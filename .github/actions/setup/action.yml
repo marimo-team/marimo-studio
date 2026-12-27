@@ -1,0 +1,73 @@
+name: Set up the workspace
+description: >-
+  Install Node.js and pnpm from package.json, the scripts package, and uv with
+  Python. The full workspace also installs every package and syncs the Python
+  environment.
+
+inputs:
+  workspace:
+    description: >-
+      "full" for the whole workspace and Python environment, "scripts" for the
+      scripts package that runs the repository commands in scripts/, or
+      "python" for that package and the protocol package, which Python tests
+      read.
+    default: full
+  python-version:
+    description: Python version for uv.
+    default: "3.12"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Socket Firewall
+      if: runner.os != 'Windows'
+      uses: socketdev/action@ba6de6cc0565af1f42295590380973573297e31f # v1.3.2
+      with:
+        mode: firewall-free
+        firewall-version: "1.16.1"
+
+    - name: Set up Vite+
+      uses: voidzero-dev/setup-vp@3754dd7dbdb32bd8f6d28b6043de13ad3a75f21f # v1.21.1
+      with:
+        node-version-file: package.json
+        version: 1.7.0
+        cache: true
+        run-install: false
+
+    # Node.js 26 ships without Corepack, which provides the pnpm version that
+    # package.json pins. The Windows runner image preinstalls a yarn shim that
+    # Corepack replaces.
+    - name: Enable pnpm
+      shell: bash
+      run: |
+        ${{ runner.os != 'Windows' && 'sfw ' || '' }}npm install --global ${{ runner.os == 'Windows' && '--force ' || '' }}corepack@0.36.0
+        corepack enable pnpm
+
+    # pnpm builds marimo's protocol packages from its repository, two at a time.
+    # The `pnpm_config` settings reach those builds. Each fetches what it needs
+    # and not marimo's whole workspace, and trusts the lockfile of marimo's
+    # release tag, while `--no-trust-lockfile` checks Studio's own. Corepack
+    # gives each build the pnpm version that marimo names, where pnpm 11 and
+    # Vite+ let both write it to the store at once.
+    - name: Install the packages
+      shell: bash
+      env:
+        pnpm_config_recursive_install: "false"
+        pnpm_config_trust_lockfile: "true"
+        pnpm_config_fetch_retries: "5"
+      run: >-
+        ${{ runner.os != 'Windows' && 'sfw ' || '' }}corepack pnpm install --frozen-lockfile --no-trust-lockfile
+        --filter '${{ inputs.workspace == 'full' && '*' || '@marimo-studio/scripts' }}'
+        ${{ inputs.workspace == 'python' && '--filter @marimo-studio/protocol' || '' }}
+
+    - name: Set up uv and Python
+      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      with:
+        enable-cache: true
+        cache-dependency-glob: uv.lock
+        python-version: ${{ inputs.python-version }}
+
+    - name: Sync the Python environment
+      if: inputs.workspace == 'full'
+      shell: bash
+      run: uv sync --locked

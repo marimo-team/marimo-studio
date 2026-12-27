@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "erasableSyntaxOnly": true,
+    "exactOptionalPropertyTypes": true
+  },
+  "include": [
+    "scripts",
+    "src/Client.ts",
+    "src/Operations.ts",
+    "src/Studio.ts",
+    "src/Workspace.ts",
+    "src/experimental",
+    "src/internal",
+    "tests/host",
+    "tests/workspace"
+  ]
+}

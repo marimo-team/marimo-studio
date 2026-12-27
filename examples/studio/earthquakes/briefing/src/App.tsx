@@ -14,7 +14,7 @@ import {
   SelectionSlide,
   TempoSlide,
 } from "./components/BriefingSlides.tsx";
-import { useMarimoValue } from "./lib/use-marimo-value.ts";
+import { useNotebookValue } from "./lib/use-notebook-value.ts";
 
 const deckConfig = {
   autoAnimateDuration: 0.8,
@@ -34,15 +34,14 @@ const deckConfig = {
   width: 1440,
 } as const;
 
-const portraitReaderQuery = "(max-width: 56rem) and (orientation: portrait)";
-const subscribeToPortraitReader = (onChange: () => void) => {
-  const media = globalThis.matchMedia(portraitReaderQuery);
+const readerQuery = "(max-width: 56rem)";
+const subscribeToReader = (onChange: () => void) => {
+  const media = globalThis.matchMedia(readerQuery);
   media.addEventListener("change", onChange);
   return () => media.removeEventListener("change", onChange);
 };
-const portraitReaderSnapshot = () =>
-  globalThis.matchMedia(portraitReaderQuery).matches;
-const serverPortraitReaderSnapshot = () => false;
+const readerSnapshot = () => globalThis.matchMedia(readerQuery).matches;
+const serverReaderSnapshot = () => false;
 
 const LessonSlides = (
   { model }: { model: ReturnType<typeof createBriefingModel> },
@@ -59,19 +58,15 @@ const LessonSlides = (
 );
 
 export const App = () => {
-  const analysisProjection = useMarimoValue<SeismicAnalysis>(
+  const { error, value: analysis } = useNotebookValue<SeismicAnalysis>(
     "seismic_analysis",
   );
-  const model = useMemo(
-    () => createBriefingModel(analysisProjection.value),
-    [analysisProjection.value],
-  );
-  const loading = analysisProjection.value === undefined &&
-    !analysisProjection.error;
-  const usePortraitReader = useSyncExternalStore(
-    subscribeToPortraitReader,
-    portraitReaderSnapshot,
-    serverPortraitReaderSnapshot,
+  const model = useMemo(() => createBriefingModel(analysis), [analysis]);
+  const loading = analysis === undefined && !error;
+  const useReader = useSyncExternalStore(
+    subscribeToReader,
+    readerSnapshot,
+    serverReaderSnapshot,
   );
 
   return (
@@ -82,7 +77,6 @@ export const App = () => {
         hidden
         id="analysis-data"
         mo-value="seismic_analysis"
-        ref={analysisProjection.hostRef}
       />
 
       <span id="briefing-events" hidden mo-value="seismic_analysis.events" />
@@ -100,7 +94,7 @@ export const App = () => {
             </div>
           )
           : null}
-        {analysisProjection.error
+        {error
           ? (
             <p className="deck-error" role="alert">
               The seismic analysis could not be loaded. Reload the page to
@@ -109,7 +103,7 @@ export const App = () => {
           )
           : null}
 
-        {model.analysis && usePortraitReader
+        {model.analysis && useReader
           ? (
             <div className="briefing-reader">
               <header className="reader-header">

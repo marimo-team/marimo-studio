@@ -10,6 +10,7 @@ from typing import cast
 import tomlkit
 
 from marimo_studio._filesystem.files import FileTree
+from marimo_studio._host.grant import ViewCapability, parse_view_capabilities
 from marimo_studio._workspace.locations import (
     ARTIFACT_DIRECTORY,
     VIEW_MANIFEST,
@@ -24,6 +25,7 @@ from marimo_studio.view_providers import (
 )
 from marimo_studio.view_providers._validation import validate_provider_key
 
+VIEW_MANIFEST_SCHEMA = 2
 VIEW_MANIFEST_PATH = PurePosixPath(VIEW_MANIFEST)
 VIEW_MANIFEST_DOCUMENT = SourceDocument(
     VIEW_MANIFEST_PATH,
@@ -67,20 +69,42 @@ def decode_view_provider(data: dict[str, object], source: Path) -> str:
     return provider
 
 
-def decode_view_manifest(
-    data: dict[str, object],
-    source: Path,
-) -> tuple[str, dict[str, JsonValue]]:
-    """Return the provider and explicit options from one manifest."""
-    unknown = sorted(set(data) - {"schema", "provider", "options"})
+@dataclass(frozen=True)
+class ViewManifest:
+    """The contents of one ``view.toml``.
+
+    ``capabilities`` lists what the view's page may do with its notebook, and
+    an empty list makes a read-only view. The ``values`` and ``rules`` the
+    manifest declares load with their files when the view builds.
+    """
+
+    provider: str
+    options: dict[str, JsonValue]
+    capabilities: tuple[ViewCapability, ...]
+
+
+def decode_view_manifest(data: dict[str, object], source: Path) -> ViewManifest:
+    """Read one manifest, rejecting any field or schema Studio does not write."""
+    unknown = sorted(
+        set(data) - {"schema", "provider", "capabilities", "options", "values", "rules"}
+    )
     if unknown:
         raise ConfigurationError(
             f"Unsupported view manifest field {unknown[0]!r} in {source}"
         )
     schema = data.get("schema")
-    if type(schema) is not int or schema != 1:
-        raise ConfigurationError(f"schema must be 1 in {source}")
+    if type(schema) is not int or schema != VIEW_MANIFEST_SCHEMA:
+        raise ConfigurationError(f"schema must be {VIEW_MANIFEST_SCHEMA} in {source}")
     provider = decode_view_provider(data, source)
+    if "capabilities" not in data:
+        raise ConfigurationError(
+            f"capabilities is required in {source}. List what the view's page "
+            "does with its notebook, or [] for a read-only view."
+        )
+    try:
+        capabilities = parse_view_capabilities(data["capabilities"])
+    except ValueError as error:
+        raise ConfigurationError(f"{error} in {source}") from error
     raw_options = data.get("options", {})
     if not isinstance(raw_options, dict):
         raise ConfigurationError(f"options must be a TOML table in {source}")
@@ -89,18 +113,20 @@ def decode_view_manifest(
         for key, item in raw_options.items()
         if isinstance(key, str)
     }
-    return provider, options
+    return ViewManifest(provider, options, capabilities)
 
 
 def encode_view_manifest(
     provider: str,
+    capabilities: tuple[ViewCapability, ...],
     options: dict[str, JsonValue] | None = None,
 ) -> str:
     """Serialize one core-owned view manifest."""
     validate_provider_key(provider, field="provider")
     document = tomlkit.document()
-    document["schema"] = 1
+    document["schema"] = VIEW_MANIFEST_SCHEMA
     document["provider"] = provider
+    document["capabilities"] = list(capabilities)
     if options:
         document["options"] = options
     return tomlkit.dumps(document)
@@ -112,9 +138,12 @@ class CatalogProject(ViewProject):
 
     Providers receive the ``ViewProject`` fields. ``locations`` stays with
     Studio, which keeps build receipts, revisions, and pins in ``artifacts``.
+    ``capabilities`` comes from ``view.toml`` and reaches the published
+    artifact's manifest.
     """
 
     locations: CatalogLocations
+    capabilities: tuple[ViewCapability, ...]
 
     @property
     def artifacts(self) -> Path:
@@ -142,12 +171,13 @@ def load_view_project(root: Path, *, locations: CatalogLocations) -> CatalogProj
         ) from error
     if not present:
         raise ConfigurationError(f"View project manifest is missing: {manifest}")
-    provider, options = decode_view_manifest(read_toml(manifest), manifest)
+    decoded = decode_view_manifest(read_toml(manifest), manifest)
     return CatalogProject(
         name=root.name,
         root=root.absolute(),
         manifest=manifest.absolute(),
-        provider=provider,
-        options=options,
+        provider=decoded.provider,
+        options=decoded.options,
         locations=locations,
+        capabilities=decoded.capabilities,
     )

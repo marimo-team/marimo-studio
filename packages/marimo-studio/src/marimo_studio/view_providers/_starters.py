@@ -49,11 +49,17 @@ class PackagedStarter:
     markers, such as ``STARTER_CELLS``. Every starter can also use
     ``STARTER_NOTEBOOK_LABEL_HTML``, ``STARTER_VIEW_TITLE_HTML``,
     ``STARTER_NOTEBOOK_LABEL_JSON``, and ``STARTER_VIEW_TITLE_JSON``.
+
+    ``shared`` holds text files that several starters place in a new view, by
+    their path in it. ``create_starter()`` writes them as they are.
     """
 
     info: ProviderStarter
     package: str
     markers: Callable[[StarterContext], StarterMarkers] = _no_markers
+    shared: Mapping[PurePosixPath, str] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
 
 
 def script_json(value: str) -> str:
@@ -157,6 +163,7 @@ def create_starter(
         + r")(?![\w$])"
     )
     files = _tree_files(selected, values, marker_pattern)
+    files.update({path: text.encode() for path, text in starter.shared.items()})
     missing = sorted(set(requested.documents) - files.keys())
     if missing:
         raise ValueError(

@@ -1,17 +1,15 @@
 # /// script
 # requires-python = ">=3.12,<3.15"
 # dependencies = [
-#     "marimo>=0.24.0",
+#     "marimo>=0.26.0",
 #     "polars>=1.33.1",
 #     "tzdata>=2026.3",
 # ]
 #
 # [tool.marimo-studio]
 # default = "story"
-# preserve_session = false
-# runtime = "server"
-# runtimes = ["server", "wasm", "zero-python"]
-# show_cell_logs = false
+# host = "server"
+# hosts = ["server", "browser", "snapshot"]
 # ///
 
 import marimo
@@ -129,17 +127,19 @@ def event_controls(mo, seismic_parameters):
         step=seismic_parameters["magnitude_step"],
         value=seismic_parameters["catalog_minimum_magnitude"],
         label="Minimum magnitude",
+        full_width=True,
         show_value=True,
     )
     review_status = mo.ui.dropdown(
         options=["All statuses", *events["status"].cast(str).unique().sort().to_list()],
         value="All statuses",
         label="Review status",
+        full_width=True,
     )
+    _field = {"flex": "1 1 16rem", "min-width": "0"}
     mo.hstack(
-        [minimum_magnitude, review_status],
+        [minimum_magnitude.style(_field), review_status.style(_field)],
         wrap=True,
-        widths="equal",
     )
     return minimum_magnitude, review_status
 
@@ -187,7 +187,7 @@ def magnitude_reference_control(mo, seismic_parameters):
     comparison_magnitude = mo.ui.slider(
         start=seismic_parameters["catalog_minimum_magnitude"],
         stop=seismic_parameters["maximum_magnitude"],
-        step=seismic_parameters["magnitude_step"],
+        step=0.5,
         value=seismic_parameters["comparison_default"],
         label="Comparison magnitude",
         show_value=True,
@@ -425,11 +425,12 @@ def frequency_magnitude_relation(events, math, mo, pl, seismic_parameters):
 
 
 @app.cell
-def frequency_threshold_control(frequency_model, mo, seismic_parameters):
+def frequency_threshold_control(frequency_model, math, mo, seismic_parameters):
+    _step = 0.5
     frequency_threshold = mo.ui.slider(
         start=frequency_model["fit_minimum"],
-        stop=frequency_model["fit_maximum"],
-        step=seismic_parameters["magnitude_step"],
+        stop=math.floor(frequency_model["fit_maximum"] / _step) * _step,
+        step=_step,
         value=seismic_parameters["frequency_default"],
         label="Magnitude threshold",
         show_value=True,

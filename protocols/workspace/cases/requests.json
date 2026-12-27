@@ -1,0 +1,80 @@
+[
+  {
+    "name": "a minimal view creation",
+    "schema": "CreateViewRequest",
+    "body": {
+      "name": "draft",
+      "starter": "vanilla:default"
+    },
+    "valid": true
+  },
+  {
+    "name": "a view creation with an unknown member",
+    "schema": "CreateViewRequest",
+    "body": {
+      "name": "draft",
+      "starter": "vanilla:default",
+      "provider": "vanilla"
+    },
+    "valid": false
+  },
+  {
+    "name": "a view creation without a starter",
+    "schema": "CreateViewRequest",
+    "body": {
+      "name": "draft"
+    },
+    "valid": false
+  },
+  {
+    "name": "a setting that is a number",
+    "schema": "CreateViewRequest",
+    "body": {
+      "name": "draft",
+      "starter": "vanilla:default",
+      "settings": {
+        "columns": 3
+      }
+    },
+    "valid": false
+  },
+  {
+    "name": "an empty view update",
+    "schema": "UpdateViewRequest",
+    "body": {},
+    "valid": true
+  },
+  {
+    "name": "a view update that unsets the default",
+    "schema": "UpdateViewRequest",
+    "body": {
+      "default": false
+    },
+    "valid": false
+  },
+  {
+    "name": "a view update with an unknown member",
+    "schema": "UpdateViewRequest",
+    "body": {
+      "title": "Summary"
+    },
+    "valid": false
+  },
+  {
+    "name": "an empty document",
+    "schema": "WriteDocumentRequest",
+    "body": {
+      "content": ""
+    },
+    "valid": true
+  },
+  {
+    "name": "a document write with its revision in the body",
+    "schema": "WriteDocumentRequest",
+    "body": {
+      "content": "x",
+      "revision": "sha256:1"
+    },
+    "valid": false
+  }
+]

@@ -9,10 +9,19 @@ from typing import Any, cast
 
 import pytest
 
+import marimo_studio._providers.host.registry as providers_module
 import marimo_studio._views.catalog as catalog_module
-import marimo_studio.view_providers._host as providers_module
+from marimo_studio._processes.cancellation import provider_cancellation
+from marimo_studio._processes.operation import (
+    ProviderCancellation,
+    ProviderCommandError,
+)
 from marimo_studio._processes.supervisor import ProcessCleanupError
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._providers.host.registry import (
+    ProviderCandidate,
+    ProviderRegistry,
+)
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio.errors import ConfigurationError
 from marimo_studio.view_providers import (
     BuildInput,
@@ -24,11 +33,6 @@ from marimo_studio.view_providers import (
     Size,
     SourceLocation,
     ViewProject,
-)
-from marimo_studio.view_providers._host.registry import (
-    ProviderCandidate,
-    ProviderRegistry,
-    provider_key,
 )
 
 from ..helpers import catalog_project
@@ -172,14 +176,12 @@ def test_registry_probes_starters_concurrently_and_caches_successes() -> None:
 
 
 def test_provider_keys_come_from_distribution_and_registration() -> None:
-    assert provider_key("Acme_Views", "report") == "acme-views/report"
-
     rogue = ProviderStub("marimo-studio/vanilla", "vanilla")
     registry = ProviderRegistry(
-        (candidate("vanilla", rogue, distribution="other-package"),)
+        (candidate("vanilla", rogue, distribution="Acme_Views"),)
     )
 
-    assert registry.ids == ("other-package/vanilla",)
+    assert registry.ids == ("acme-views/vanilla",)
 
 
 def test_async_provider_operations_are_rejected_at_discovery() -> None:
@@ -336,6 +338,47 @@ def test_provider_catalog_failures_recover_in_the_same_process(
     assert diagnostic.error is None
 
 
+def test_a_cancelled_availability_check_keeps_the_provider_version() -> None:
+    provider = ProviderStub("example/versioned", "default")
+    cast(Any, provider).availability = lambda: ProviderAvailability(True, "1.2")
+    registry = ProviderRegistry((candidate("versioned", provider),))
+    installed = registry.get(registry.ids[0])
+    installed.availability()
+    known = installed.provenance()
+    cancellation = ProviderCancellation()
+
+    def cancelled() -> ProviderAvailability:
+        cancellation.cancel()
+        raise ProviderCommandError("The provider command was cancelled")
+
+    cast(Any, provider).availability = cancelled
+    with (
+        provider_cancellation(cancellation),
+        pytest.raises(ProviderCommandError, match="cancelled"),
+    ):
+        installed.availability()
+
+    assert installed.provenance() == known
+
+
+def test_a_cancelled_starter_listing_raises_in_place_of_listing_none() -> None:
+    provider = ProviderStub("example/starting", "default")
+    registry = ProviderRegistry((candidate("starting", provider),))
+    installed = registry.get(registry.ids[0])
+    cancellation = ProviderCancellation()
+
+    def cancelled() -> tuple[Any, ...]:
+        cancellation.cancel()
+        raise ProviderCommandError("The provider command was cancelled")
+
+    cast(Any, provider).starters = cancelled
+    with (
+        provider_cancellation(cancellation),
+        pytest.raises(ProviderCommandError, match="cancelled"),
+    ):
+        installed.starters()
+
+
 @pytest.mark.parametrize("operation", ("availability", "starters"))
 def test_provider_catalog_surfaces_process_cleanup_failure(operation: str) -> None:
     provider = ProviderStub("example/cleanup", "default")
@@ -374,7 +417,7 @@ def test_provider_project_operations_surface_process_cleanup_failure(
         installed.key,
         {},
     )
-    project.manifest.write_text("schema = 1\n", encoding="utf-8")
+    project.manifest.write_text("schema = 2\n", encoding="utf-8")
     project.root.joinpath("index.html").write_text(
         "<!doctype html><html></html>",
         encoding="utf-8",
@@ -411,7 +454,7 @@ def test_public_build_surfaces_provider_process_cleanup_failure(
     monkeypatch: pytest.MonkeyPatch,
     boundary: str,
 ) -> None:
-    import marimo_studio.view_providers._host as providers_module
+    import marimo_studio._providers.host.registry as providers_module
     from marimo_studio._views.build import build_view_project_sync
     from marimo_studio._workspace.project_manifest import encode_view_manifest
 
@@ -425,7 +468,7 @@ def test_public_build_surfaces_provider_process_cleanup_failure(
         ViewProject("dashboard", root, root / "view.toml", installed.key, {})
     )
     project.manifest.write_text(
-        encode_view_manifest(installed.key),
+        encode_view_manifest(installed.key, ()),
         encoding="utf-8",
     )
     project.root.joinpath("index.html").write_text(
@@ -471,7 +514,7 @@ def _render_build(tmp_path: Path, output_sizes: object) -> tuple[Any, BuildReque
     root = tmp_path / "view"
     root.mkdir()
     project = ViewProject("dashboard", root, root / "view.toml", installed.key, {})
-    project.manifest.write_text("schema = 1\n", encoding="utf-8")
+    project.manifest.write_text("schema = 2\n", encoding="utf-8")
     project.root.joinpath("index.html").write_text(
         "<!doctype html><html></html>", encoding="utf-8"
     )
@@ -566,7 +609,7 @@ def test_malformed_project_results_fail_at_the_provider_boundary(
         installed.key,
         {},
     )
-    project.manifest.write_text("schema = 1\n", encoding="utf-8")
+    project.manifest.write_text("schema = 2\n", encoding="utf-8")
     project.root.joinpath("index.html").write_text(
         "<!doctype html><html></html>",
         encoding="utf-8",

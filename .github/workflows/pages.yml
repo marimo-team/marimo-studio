@@ -17,54 +17,38 @@ jobs:
   changes:
     name: Changes
     runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
+    timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
       pull-requests: read
-      actions: read
     outputs:
-      documentation: ${{ steps.selection.outputs.documentation }}
-      pages: ${{ steps.selection.outputs.pages }}
-      site: ${{ steps.selection.outputs.site }}
+      contracts: ${{ steps.validation.outputs.contracts }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Select validation from the comparison base
-        id: pr-validation
+
+      # Main builds the complete site whenever it changes. A pull request
+      # builds it only when it changes the site or its examples.
+      - name: Select validation
+        id: validation
         uses: ./.github/actions/pr-validation
         with:
           workflow: pages.yml
           reuse: "false"
           pending: changed
-
-      - name: Classify changed files
-        id: filter
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        with:
-          token: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.token || '' }}
-          filters: .github/filters.yml
-          predicate-quantifier: some-with-excludes
-        if: steps.pr-validation.outputs.mode == 'changed'
-      - name: Select required contracts
-        id: selection
-        env:
-          VALIDATION_MODE: ${{ steps.pr-validation.outputs.mode }}
-          VALIDATION_EVENT: ${{ github.event_name }}
-          VALIDATION_FILTERS: '["documentation","pages"]'
-          # Main builds the complete site whenever it changes. A pull request
-          # builds it only when it changes the site or its examples.
-          DEFERRED_FILTERS: '{"site":{"filter":"pages","escalate":"docs_site"}}'
-          PATH_FILTERS_JSON: ${{ toJSON(steps.filter.outputs) }}
-        run: node .github/actions/pr-validation/select.ts
+          contracts: '["documentation","pages"]'
+          deferred: '{"site":{"filter":"pages","escalate":"docs_site"}}'
 
   documentation:
     name: Documentation contracts
     needs: changes
     if: >-
-      github.event_name == 'workflow_dispatch' || needs.changes.outputs.documentation == 'true' ||
-      needs.changes.outputs.pages == 'true'
+      fromJSON(needs.changes.outputs.contracts).documentation ||
+      fromJSON(needs.changes.outputs.contracts).pages
     runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
     timeout-minutes: 15
     steps:
@@ -73,8 +57,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up JavaScript workspace
-        uses: ./.github/actions/setup-js
+      - name: Set up the workspace
+        uses: ./.github/actions/setup
 
       - name: Check documentation formatting
         run: >-
@@ -83,149 +67,27 @@ jobs:
           packages/marimo-studio/README.md skills/marimo-studio
 
       - name: Lint documentation sources
-        run: pnpm exec vp lint apps/docs
+        run: pnpm exec effect-tsgo vp lint apps/docs
 
       - name: Lint example frontend sources
         run: pnpm exec oxlint examples --no-ignore
 
       - name: Type-check documentation sources
         run: >-
-          pnpm exec vp check --no-fmt --no-lint apps/docs/.vitepress apps/docs/scripts
-
-      - name: Set up uv and Python
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.pages == 'true'
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: uv.lock
-          python-version: "3.12"
+          pnpm exec effect-tsgo vp check --no-fmt --no-lint apps/docs/.vitepress apps/docs/scripts
 
       - name: Test documented Python contracts
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.pages == 'true'
+        if: fromJSON(needs.changes.outputs.contracts).pages
         run: >-
-          ./scripts/python-test.sh --profile standard --python 3.12 --
+          node scripts/test-python.ts --profile standard --python 3.12 --
           packages/marimo-studio/tests/cli/test_documentation_examples.py
-
-  smoke:
-    name: Example export smoke
-    needs: changes
-    if: >-
-      github.event_name == 'pull_request' && needs.changes.outputs.pages == 'true' &&
-      needs.changes.outputs.site != 'true'
-    runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
-    timeout-minutes: 20
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up uv and Python
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: uv.lock
-          cache-suffix: documentation-examples
-          python-version: "3.12"
-
-      - name: Set up JavaScript workspace
-        uses: ./.github/actions/setup-js
-        with:
-          prepare-marimo-frontend: "true"
-
-      - name: Build browser assets
-        run: make build
-
-      - name: Export the smoke examples
-        run: pnpm --filter @marimo-studio/docs examples:smoke
-
-  examples:
-    name: Examples (${{ matrix.family }})
-    needs: changes
-    if: needs.changes.outputs.site == 'true'
-    runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        family: [quadratic-programs, athletes, earthquakes, occupancy]
-    env:
-      MARIMO_EXPORT_REPOSITORY: ${{ github.workspace }}/.cache/marimo-export-repository
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Restore prepared notebook states
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.MARIMO_EXPORT_REPOSITORY }}
-          key: marimo-export-v1-${{ runner.os }}-${{ hashFiles('uv.lock') }}-${{ matrix.family }}-${{ github.sha }}
-          restore-keys: |
-            marimo-export-v1-${{ runner.os }}-${{ hashFiles('uv.lock') }}-${{ matrix.family }}-
-
-      # Prepared notebook states are keyed by the resolved path of each
-      # notebook's uv environment. These jobs keep their own uv cache so later
-      # runs restore the same environments and reuse those states.
-      - name: Set up uv and Python
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: uv.lock
-          cache-suffix: documentation-examples
-          python-version: "3.12"
-
-      - name: Set up JavaScript workspace
-        uses: ./.github/actions/setup-js
-        with:
-          prepare-marimo-frontend: "true"
-
-      # Quarto and Tectonic render the Quarto and LaTeX example views.
-      - name: Set up pixi
-        uses: ./.github/actions/setup-pixi
-        with:
-          tex-cache: ${{ matrix.family == 'occupancy' && 'examples-occupancy' || '' }}
-
-      - name: Build browser assets
-        run: make build
-
-      # A first compile downloads every TeX package the paper uses, which can
-      # outlast the build's command budget, so fetch them before the export.
-      - name: Fetch TeX packages
-        if: matrix.family == 'occupancy'
-        run: pixi run --locked ./scripts/fetch-tex-packages.sh
-
-      - name: Export the example family
-        run: >-
-          pixi run --locked pnpm --filter @marimo-studio/docs examples:build --family ${{ matrix.family }}
-
-      - name: Upload the exported family
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: docs-examples-${{ matrix.family }}
-          path: apps/docs/public/examples
-          include-hidden-files: true
-          retention-days: 1
-          if-no-files-found: error
-
-      - name: Upload example timings
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: documentation-example-timings-${{ matrix.family }}
-          path: apps/docs/.vitepress/cache/example-timings.json
-          retention-days: 7
-          if-no-files-found: warn
 
   build:
     name: Site
-    needs: [changes, examples]
-    if: needs.changes.outputs.site == 'true'
+    needs: changes
+    if: fromJSON(needs.changes.outputs.contracts).site
     runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
-    timeout-minutes: 15
-    outputs:
-      publish: ${{ steps.latest.outputs.publish }}
+    timeout-minutes: 45
     permissions:
       contents: read
       pages: read
@@ -236,15 +98,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up JavaScript workspace
-        uses: ./.github/actions/setup-js
+      - name: Set up the workspace
+        uses: ./.github/actions/setup
 
-      - name: Download the exported families
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      # The LaTeX and Quarto example views export with pixi's Tectonic and Quarto.
+      - name: Set up pixi
+        uses: ./.github/actions/setup-pixi
         with:
-          pattern: docs-examples-*
-          path: apps/docs/public/examples
-          merge-multiple: true
+          tex-cache: pages
 
       - name: Configure GitHub Pages
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -254,36 +115,19 @@ jobs:
       - name: Build documentation
         env:
           BASE_PATH: ${{ steps.pages.outputs.base_path }}
-        run: pnpm --filter @marimo-studio/docs site:build
-
-      - name: Confirm this commit is still the tip of main
-        id: latest
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        env:
-          COMMIT_SHA: ${{ github.sha }}
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          latest_sha="$(gh api "repos/$REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
-          if [[ ! "$latest_sha" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
-            echo "The current main commit could not be resolved." >&2
-            exit 1
-          fi
-          if [[ "$latest_sha" == "$COMMIT_SHA" ]]; then
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Skipping deployment because main advanced to $latest_sha."
-          fi
+        run: pnpm docs:build
 
       - name: Upload GitHub Pages artifact
-        if: steps.latest.outputs.publish == 'true'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           include-hidden-files: true
           path: apps/docs/.vitepress/dist
+
   deploy:
-    if: needs.build.outputs.publish == 'true' && needs.documentation.result == 'success'
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      needs.build.result == 'success' && needs.documentation.result == 'success'
     needs:
       - build
       - documentation
@@ -301,11 +145,7 @@ jobs:
       pages: write
       id-token: write
     steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
+      # A newer main commit deploys its own build, so an older one stops here.
       - name: Confirm this commit is still the tip of main
         id: latest
         env:
@@ -344,35 +184,10 @@ jobs:
   gate:
     name: Documentation gate
     if: always()
-    needs: [changes, documentation, smoke, examples, build, deploy]
+    needs: [changes, documentation, build, deploy]
     runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
     timeout-minutes: 1
     steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
       - name: Confirm documentation results
-        env:
-          CHANGES: ${{ needs.changes.result }}
-          DOCUMENTATION_REQUIRED: ${{ github.event_name == 'workflow_dispatch' ||
-            needs.changes.outputs.documentation == 'true' || needs.changes.outputs.pages == 'true'
-            }}
-          DOCUMENTATION: ${{ needs.documentation.result }}
-          SMOKE_REQUIRED: ${{ github.event_name == 'pull_request' &&
-            needs.changes.outputs.pages == 'true' && needs.changes.outputs.site != 'true' }}
-          SMOKE: ${{ needs.smoke.result }}
-          SITE_REQUIRED: ${{ needs.changes.outputs.site == 'true' }}
-          EXAMPLES: ${{ needs.examples.result }}
-          BUILD: ${{ needs.build.result }}
-          DEPLOY_REQUIRED: ${{ needs.build.outputs.publish == 'true' && needs.documentation.result == 'success' }}
-          DEPLOY: ${{ needs.deploy.result }}
-        run: |
-          scripts/check-workflow-results.sh \
-            Changes true "$CHANGES" \
-            Documentation "$DOCUMENTATION_REQUIRED" "$DOCUMENTATION" \
-            Smoke "$SMOKE_REQUIRED" "$SMOKE" \
-            Examples "$SITE_REQUIRED" "$EXAMPLES" \
-            Build "$SITE_REQUIRED" "$BUILD" \
-            Deploy "$DEPLOY_REQUIRED" "$DEPLOY"
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

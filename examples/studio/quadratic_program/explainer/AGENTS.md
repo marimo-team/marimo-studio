@@ -29,25 +29,24 @@ column's Markdown, the two controls, the figures, the solution summary, and the
 takeaways. Keep, reorder, group, or replace those hosts as the page design
 develops. Cell names remain stable Studio targets for the notebook cells.
 
-The starter defines `observeMarimoValue` inside the `index.html` module script.
-Keep it inline or move it to a JavaScript file referenced directly from the
-entry document. Use it when page JavaScript consumes a notebook value or eager
-dataframe. Keep the corresponding `mo-value` host in authored HTML so Studio
-can inspect and authorize its selector.
+When page JavaScript consumes a notebook value or eager dataframe, follow it with
+the `marimo-studio` module. `follow` calls its listener with the value's state
+now and after each change. Keep a `mo-value` host for the value in authored HTML
+so Studio can inspect and authorize its selector. The host and the listener
+share one read.
 
 ```html
 <span id="rows-data" hidden mo-value="rows"></span>
 ```
 
 ```js
-const source = document.querySelector("#rows-data");
-if (source) {
-  const stop = observeMarimoValue(source, {
-    onValue: (rows) => renderRows(rows),
-    onError: (error) => renderError(error.message),
-  });
-  window.addEventListener("pagehide", stop, { once: true });
-}
+import { connect } from "marimo-studio";
+
+const notebook = await connect();
+notebook.follow("rows", ({ status, value, error }) => {
+  if (status === "ready") renderRows(value);
+  if (status === "error") renderError(error.message);
+});
 ```
 
 Eager dataframes arrive as a shared Flechette `Table`. Use
@@ -58,11 +57,10 @@ needs row objects.
 
 ## Add dependencies
 
-`index.html` links the Inter and Newsreader stylesheets from jsDelivr, and its
-inline `<style>` holds the page's tokens and layout. The fonts require browser
-network access and a hosting content security policy with `style-src` and
-`font-src` access to jsDelivr. The stylesheet's fallback fonts keep the page
-readable without them.
+The inline stylesheet in `index.html` sets the page layout and loads Geist
+from jsDelivr. The fonts require network access and a hosting content security
+policy that allows `font-src` access to jsDelivr. The system font provides
+the fallback. `controls.css` styles the native radio group and slider on phones.
 
 Import browser-ready ESM modules at the top of the module script. Prefer a
 versioned URL for maintained project source:
@@ -133,9 +131,10 @@ native output subtrees. Follow the installed Studio skill's
 `references/projections.md` for the shared contract:
 
 ```python
-import marimo_studio
+import agent_plugins
 
-print(marimo_studio.agent.skill().file("references/projections.md").read_text())
+skill = agent_plugins.locate("marimo-studio").skill("marimo-studio")
+print(skill.file("references/projections.md").read_text())
 ```
 
 ## Maintain project ignore rules

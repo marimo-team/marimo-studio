@@ -7,8 +7,10 @@ from importlib.metadata import distribution, metadata
 import pytest
 from packaging.requirements import Requirement
 
-from marimo_studio.view_providers._host import provider_registry
-from marimo_studio.view_providers._host.registry import ENTRY_POINT_GROUP
+from marimo_studio._providers.host.registry import (
+    ENTRY_POINT_GROUP,
+    provider_registry,
+)
 
 pytestmark = pytest.mark.supported_python
 

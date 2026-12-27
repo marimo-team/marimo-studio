@@ -13,7 +13,6 @@ from threading import Barrier
 from types import SimpleNamespace
 from typing import Any
 
-import marimo
 import pytest
 
 import marimo_studio._views.create as create_module
@@ -22,13 +21,13 @@ import marimo_studio._workspace.transactions as workspace_transactions
 from marimo_studio import inspect_notebook
 from marimo_studio._filesystem.errors import UnsafePathError
 from marimo_studio._filesystem.files import Expectation, FileTree, Version
-from marimo_studio._views.api import create_view, prepare_view
-from marimo_studio._views.inspection import inspect_view_project_sync
+from marimo_studio._providers.builtin.vanilla import provider as vanilla_provider
+from marimo_studio._views.create import create_view, prepare_view
+from marimo_studio._views.project_inspection import inspect_view_project_sync
 from marimo_studio._views.records import ViewChoices
 from marimo_studio._views.remove import delete_view
-from marimo_studio._views.resolve import resolve_studio
-from marimo_studio._workspace import load_studio
 from marimo_studio._workspace.config import (
+    load_studio,
     load_studio_definition,
     validate_view_name,
 )
@@ -37,7 +36,11 @@ from marimo_studio._workspace.metadata import (
     configured_notebook_source,
     read_notebook_metadata,
 )
-from marimo_studio._workspace.models import StudioDefinition, StudioWorkspace
+from marimo_studio._workspace.models import (
+    StudioDefinition,
+    StudioWorkspace,
+    WorkspaceInitializationError,
+)
 from marimo_studio._workspace.mutation_lock import view_mutation_lock
 from marimo_studio._workspace.view_owners import load_view_owner, view_owner_path
 from marimo_studio.errors import (
@@ -47,9 +50,7 @@ from marimo_studio.errors import (
     ViewExistsError,
     ViewNotFoundError,
 )
-from marimo_studio.errors._internal import WorkspaceInitializationError
 from marimo_studio.view_providers import StarterPlan
-from marimo_studio.view_providers._builtin.vanilla import provider as vanilla_provider
 
 from ..helpers import empty_notebook_source
 from ._workspace_lifecycle_support import (
@@ -95,9 +96,7 @@ def test_view_setup_configures_the_notebook_and_creates_each_view(
     assert f"marimo-studio=={version('marimo-studio')}" in document["dependencies"]
     assert notebook_path.read_text(encoding="utf-8").endswith(original)
     assert re.search(r"<h1[^>]*>\s*Dashboard\s*</h1>", document_source)
-    assert set(document["tool"]["marimo-studio"]["cells"]) == {"cell-2"}
-    assert set(resolve_studio(studio).aliases) == {"cell-2"}
-    assert '<marimo-cell name="cell-2"></marimo-cell>' in document_source
+    assert '<marimo-cell name="result"></marimo-cell>' in document_source
     dashboard = studio.views["dashboard"].root
     sentinel = dashboard / "sentinel.txt"
     sentinel.write_bytes(b"preserve existing view")
@@ -109,24 +108,14 @@ def test_view_setup_configures_the_notebook_and_creates_each_view(
     assert report.joinpath("index.html").is_file()
 
 
-def test_view_setup_writes_no_alias_table_for_named_cells(tmp_path: Path) -> None:
-    notebook = tmp_path / "analysis.py"
-    notebook.write_text(
-        f'import marimo\n__generated_with = "{marimo.__version__}"\n'
-        "app = marimo.App()\n\n\n"
-        "@app.cell\n"
-        "def total():\n"
-        "    total = 42\n"
-        "    total\n"
-        "    return (total,)\n",
-        encoding="utf-8",
-    )
+def test_a_new_view_declares_the_capabilities_its_starter_page_uses(
+    notebook_path: Path,
+) -> None:
+    prepare_view(notebook_path)
 
-    prepare_view(notebook)
+    project = load_studio(notebook_path).views["dashboard"]
 
-    header = notebook.read_text(encoding="utf-8").partition("\n# ///\n")[0]
-    assert "[tool.marimo-studio]" in header
-    assert "[tool.marimo-studio.cells]" not in header
+    assert project.capabilities == ("run", "controls", "values")
 
 
 @pytest.mark.skipif(
@@ -579,42 +568,6 @@ def test_project_notebook_edit_before_transaction_is_preserved(
     assert not tuple(default_view_root(notebook_path).glob("*/view.toml"))
 
 
-def test_project_alias_removed_during_starter_planning_stays_removed(
-    notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    cell = inspect_notebook(notebook_path).cells[1]
-    pyproject = notebook_path.parent / "pyproject.toml"
-    alias = f'summary = {{ ref = "{cell.ref}" }}\n'
-    pyproject.write_text(
-        f'''\
-[tool.marimo-studio]
-notebook = "{notebook_path.name}"
-default = "dashboard"
-
-[tool.marimo-studio.cells]
-{alias}''',
-        encoding="utf-8",
-    )
-    create = vanilla_provider.create
-
-    def remove_alias_after_planning(starter, context):
-        plan = create(starter, context)
-        pyproject.write_text(
-            pyproject.read_text(encoding="utf-8").replace(alias, ""),
-            encoding="utf-8",
-        )
-        return plan
-
-    monkeypatch.setattr(vanilla_provider, "create", remove_alias_after_planning)
-
-    with pytest.raises(ConfigurationError, match="Studio configuration changed"):
-        prepare_view(notebook_path)
-
-    assert load_studio_definition(pyproject).cells == {}
-    assert not tuple(default_view_root(notebook_path).glob("*/view.toml"))
-
-
 def test_view_directory_created_before_transaction_is_preserved(
     notebook_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -818,7 +771,7 @@ def test_new_view_exposes_page_instructions_and_notebook_cells(
         ("AGENTS.md", "markdown", "edit"),
     ]
     assert [(site.kind, site.targets) for site in inspection.sites] == [
-        ("cell", ("cell-2",)),
+        ("cell", ("result",)),
     ]
 
 
@@ -842,7 +795,7 @@ def test_setup_preserves_crlf_preamble_and_notebook_body(tmp_path: Path) -> None
     source = (
         "#!/usr/bin/env python\r\n"
         "# -*- coding: utf-8 -*-\r\n"
-        f'import marimo\r\n__generated_with = "{marimo.__version__}"\r\n'
+        'import marimo\r\n__generated_with = "0.0.0"\r\n'
         "app = marimo.App()\r\n"
         "@app.cell\r\n"
         "def _():\r\n"
@@ -868,7 +821,7 @@ def test_repeated_setup_preserves_crlf_metadata(tmp_path: Path) -> None:
         '# dependencies = ["marimo-studio"]\r\n'
         "# ///\r\n"
         "\r\n"
-        f'import marimo\r\n__generated_with = "{marimo.__version__}"\r\n'
+        'import marimo\r\n__generated_with = "0.0.0"\r\n'
         "app = marimo.App()\r\n"
         "@app.cell\r\n"
         "def _():\r\n"
@@ -965,8 +918,6 @@ dependencies = ["marimo-studio==1.2.3"]
 [tool.marimo-studio]
 notebook = "notebooks/{notebook.name}"
 default = "executive"
-
-[tool.marimo-studio.cells]
 """,
         encoding="utf-8",
     )
@@ -978,8 +929,6 @@ default = "executive"
     assert studio.config_path == pyproject
     assert studio.default_view == "executive"
     assert set(studio.views) == {"executive"}
-    assert set(studio.cells) == {"cell-2"}
-    assert set(resolve_studio(studio).aliases) == {"cell-2"}
     assert studio.view_root == notebook_dir / "studio" / notebook.stem
     assert notebook.read_bytes() == original
 

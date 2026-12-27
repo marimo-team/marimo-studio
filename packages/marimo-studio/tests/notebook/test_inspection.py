@@ -2,18 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 from pathlib import Path
 from textwrap import indent
-from time import monotonic
 from types import SimpleNamespace
-from typing import Any
 
-import marimo
 import pytest
 
-import marimo_studio._notebook.inspection as inspection_module
 from marimo_studio import inspect_notebook
 from marimo_studio._filesystem import settle
 from marimo_studio._notebook.cell_refs import (
@@ -22,7 +17,6 @@ from marimo_studio._notebook.cell_refs import (
 )
 from marimo_studio._notebook.inspection import (
     inspect_notebook_result,
-    inspect_runtime,
     select_cells,
 )
 from marimo_studio.errors import (
@@ -32,39 +26,6 @@ from marimo_studio.errors import (
 )
 
 from ..helpers import empty_notebook_source
-
-
-def _write_single_cell_notebook(
-    path: Path,
-    body: str,
-) -> None:
-    path.write_text(
-        f'''\
-import marimo
-
-__generated_with = "{marimo.__version__}"
-app = marimo.App()
-
-@app.cell
-def _(mo):
-{indent(body, "    ")}
-
-if __name__ == "__main__":
-    app.run()
-''',
-        encoding="utf-8",
-    )
-
-
-def _inspect_with_symbolic_budget(
-    notebook: Path,
-    budget: int,
-    monkeypatch: pytest.MonkeyPatch,
-) -> Any:
-    from marimo_studio._notebook import output_prediction
-
-    monkeypatch.setattr(output_prediction, "_POSSIBLE_OUTPUT_WORK_BUDGET", budget)
-    return inspect_notebook(notebook).cells[0]
 
 
 def test_inspection_accepts_a_canonical_empty_notebook(tmp_path: Path) -> None:
@@ -83,15 +44,22 @@ def _cell(body: str, *, refs: str = "") -> str:
 
 
 @pytest.mark.parametrize(
-    ("source", "summary"),
+    ("source", "summary", "line"),
     [
         (
             _APP + 'app._unparsable_cell(r"""\nx = (\n""", name="_")\n' + _RUN_GUARD,
             "The notebook cell at line 6 contains invalid code.",
+            6,
         ),
         (
             _APP + _cell("42x = 1\nreturn") + _RUN_GUARD,
-            "Marimo cannot parse analysis.py near line 7.",
+            "analysis.py has a syntax error at line 9.",
+            9,
+        ),
+        (
+            _APP + "x = 1\n" + _cell("y = 1") + _RUN_GUARD,
+            "analysis.py is not a readable Marimo notebook near line 6.",
+            6,
         ),
         (
             _APP
@@ -99,6 +67,7 @@ def _cell(body: str, *, refs: str = "") -> str:
             + _cell("x = 2\nreturn (x,)")
             + _RUN_GUARD,
             "More than one notebook cell defines the same name.",
+            12,
         ),
         (
             _APP
@@ -106,22 +75,26 @@ def _cell(body: str, *, refs: str = "") -> str:
             + _cell("b = a\nreturn (b,)", refs="a")
             + _RUN_GUARD,
             "Notebook cells depend on each other in a cycle.",
+            7,
         ),
         (
             'print("hello")\n',
             "analysis.py is not a Marimo notebook.",
+            None,
         ),
         (
             "",
             "analysis.py has no Marimo cells.",
+            None,
         ),
     ],
-    ids=["unparsable", "syntax", "duplicate", "cycle", "script", "empty"],
+    ids=["unparsable", "syntax", "statement", "duplicate", "cycle", "script", "empty"],
 )
 def test_inspection_names_the_notebook_source_problem(
     tmp_path: Path,
     source: str,
     summary: str,
+    line: int | None,
 ) -> None:
     notebook = tmp_path / "analysis.py"
     notebook.write_text(source, encoding="utf-8")
@@ -131,6 +104,11 @@ def test_inspection_names_the_notebook_source_problem(
 
     assert raised.value.public_message() == summary
     assert raised.value.public_hint
+    assert raised.value.diagnostic_details()["source"] == (
+        {"path": str(notebook.resolve())}
+        if line is None
+        else {"path": str(notebook.resolve()), "line": line}
+    )
 
 
 def test_inspection_waits_for_a_save_paused_partway_through_writing(
@@ -175,7 +153,7 @@ def test_inspection_builds_graph_without_executing_cells(
     assert output.references == ("x",)
     assert output.upstream == (producer.ref,)
     assert producer.downstream == (output.ref,)
-    assert output.has_output_expression is True
+    assert output.may_display_output is True
     assert producer.kind == output.kind == "cell"
     assert producer.markdown is None
     assert output.code is None
@@ -190,7 +168,9 @@ def test_inspection_can_return_complete_cell_code(notebook_path: Path) -> None:
     assert spec.cells[1].preview == spec.cells[1].code
 
 
-def test_cell_spec_serializes_the_possible_output_signal(notebook_path: Path) -> None:
+def test_cell_spec_serializes_whether_a_cell_may_display_output(
+    notebook_path: Path,
+) -> None:
     output = inspect_notebook(notebook_path).cells[1]
 
     assert output.may_display_output is True
@@ -273,10 +253,10 @@ async def async_result():
 def test_inspection_exposes_literal_marimo_markdown(tmp_path: Path) -> None:
     notebook = tmp_path / "markdown.py"
     notebook.write_text(
-        f'''\
+        '''\
 import marimo
 
-__generated_with = "{marimo.__version__}"
+__generated_with = "0.0.0"
 app = marimo.App(app_title="Notebook title")
 
 @app.cell
@@ -305,674 +285,63 @@ if __name__ == "__main__":
     assert spec.cells[1].markdown == "# Evidence report\n\nCurrent results."
 
 
-def test_inspection_reports_possible_marimo_output_paths(tmp_path: Path) -> None:
-    # Each case exercises a distinct symbolic execution decision. Equivalent
-    # spellings and repeated control-flow shapes belong to the parser suites.
-    cases = (
-        ("visible-expression", 'mo.md("shown")\nreturn', False, True),
-        ("semicolon-suppressed-expression", 'mo.md("hidden");\nreturn', False, False),
-        (
-            "marimo-sql",
-            'result = mo.sql("SELECT 1")\nreturn (result,)',
-            False,
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param('mo.md("shown")', True, id="final-expression"),
+        pytest.param('mo.md("hidden");', False, id="final-semicolon"),
+        pytest.param("None", False, id="final-none"),
+        pytest.param("value = 1", False, id="assignment"),
+        pytest.param('rows = mo.sql("SELECT 1")', True, id="sql"),
+        pytest.param(
+            'rows = mo.sql("SELECT 1", output=False)', False, id="sql-output-off"
+        ),
+        pytest.param('mo.output.append("shown")\nvalue = 1', True, id="append"),
+        pytest.param('mo.output.replace("shown")\nvalue = 1', True, id="replace"),
+        pytest.param(
+            'mo.output.replace_at_index("shown", 0)\nvalue = 1',
             True,
+            id="replace-at-index",
         ),
-        (
-            "marimo-sql-output-disabled",
-            'result = mo.sql("SELECT 1", output=False)\nreturn (result,)',
-            False,
-            False,
-        ),
-        (
-            "output-append",
-            'mo.output.append("shown")\nvalue = 1\nreturn (value,)',
-            False,
+        pytest.param(
+            'for _ in range(2):\n    marimo.output.append("shown")',
             True,
+            id="nested-call",
         ),
-        (
-            "output-replace",
-            'mo.output.replace("shown")\nvalue = 1\nreturn (value,)',
-            False,
+        pytest.param(
+            'def emit():\n    mo.output.append("shown")\nvalue = 1',
             True,
+            id="call-in-function",
         ),
-        (
-            "output-replace-at-index",
-            'mo.output.replace_at_index("shown", 0)\nvalue = 1\nreturn (value,)',
-            False,
-            True,
-        ),
-        (
-            "unused-callback",
-            'def emit():\n    mo.output.append("hidden")\nreturn (emit,)',
-            False,
-            False,
-        ),
-        (
-            "invoked-callback",
-            (
-                "def emit():\n"
-                '    mo.output.append("shown")\n'
-                "emit()\n"
-                "value = 1\n"
-                "return (emit, value)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "lazy-generator",
-            (
-                'events = (mo.output.append("hidden") for _ in range(1))\n'
-                "return (events,)"
-            ),
-            False,
-            False,
-        ),
-        (
-            "consumed-generator",
-            (
-                'events = (mo.output.append("shown") for _ in range(1))\n'
-                "values = tuple(events)\n"
-                "return (events, values)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "for-consumed-generator",
-            (
-                'events = (mo.output.append("shown") for _ in range(1))\n'
-                "for event in events:\n"
-                "    value = event\n"
-                "return (events, value)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "iter-next-consumed-generator",
-            (
-                'events = (mo.output.append("shown") for _ in range(1))\n'
-                "iterator = iter(events)\n"
-                "value = next(iterator)\n"
-                "return (events, iterator, value)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "consumed-named-generator",
-            (
-                "def events():\n"
-                '    yield mo.output.append("shown")\n'
-                "values = tuple(events())\n"
-                "return (events, values)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "immediate-lambda",
-            '(lambda: mo.output.append("shown"))()\nreturn',
-            False,
-            True,
-        ),
-        (
-            "lazy-lambda-generator",
-            (
-                "events = (lambda: "
-                '(mo.output.append("hidden") for _ in range(1)))()\n'
-                "return (events,)"
-            ),
-            False,
-            False,
-        ),
-        (
-            "consumed-lambda-generator",
-            (
-                "events = (lambda: "
-                '(mo.output.append("shown") for _ in range(1)))()\n'
-                "values = tuple(events)\n"
-                "return (events, values)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "captured-default",
-            (
-                "def emit():\n"
-                '    mo.output.append("shown")\n'
-                "def invoke(callback=emit):\n"
-                "    callback()\n"
-                "emit = lambda: None\n"
-                "invoke()\n"
-                "return (emit, invoke)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "unreachable-after-return",
-            (
-                "def events():\n"
-                "    return ()\n"
-                '    return (mo.output.append("hidden") for _ in range(1))\n'
-                "values = tuple(events())\n"
-                "return (events, values)"
-            ),
-            False,
-            False,
-        ),
-        (
-            "exhaustive-match-return",
-            (
-                "def events():\n"
-                "    match 1:\n"
-                "        case _:\n"
-                "            return ()\n"
-                '    return (mo.output.append("hidden") for _ in range(1))\n'
-                "values = tuple(events())\n"
-                "return (events, values)"
-            ),
-            False,
-            False,
-        ),
-        (
-            "finally-overrides-deferred-return",
-            (
-                "def finally_events():\n"
-                "    try:\n"
-                '        return (mo.output.append("hidden") for _ in range(1))\n'
-                "    finally:\n"
-                "        return ()\n"
-                "finally_source = finally_events()\n"
-                "finally_values = tuple(finally_source)\n"
-                "return (finally_events, finally_source, finally_values)"
-            ),
-            False,
-            False,
-        ),
-        (
-            "loop-control",
-            ('for _ in range(1):\n    break\n    mo.output.append("hidden")\nreturn'),
-            False,
-            False,
-        ),
-        (
-            "branch-binding",
-            (
-                "def run(flag):\n"
-                "    def emit():\n"
-                '        mo.output.append("shown")\n'
-                "    def quiet():\n"
-                "        return\n"
-                "    if flag:\n"
-                "        emit = quiet\n"
-                "        return\n"
-                "    emit()\n"
-                "run(False)\n"
-                "value = 1\n"
-                "return (run, value)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "match-binding",
-            (
-                "def emit():\n"
-                '    mo.output.append("shown")\n'
-                "match 0:\n"
-                "    case 1 as emit:\n"
-                "        pass\n"
-                "    case _:\n"
-                "        emit()\n"
-                "value = 1\n"
-                "return (emit, value)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "try-handler-binding",
-            (
-                "def emit():\n"
-                '    mo.output.append("shown")\n'
-                "def quiet():\n"
-                "    return\n"
-                "callback = quiet\n"
-                "try:\n"
-                "    callback = emit\n"
-                "    raise RuntimeError\n"
-                "except RuntimeError:\n"
-                "    callback()\n"
-                "value = 1\n"
-                "return (callback, emit, quiet, value)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "finally-binding",
-            (
-                "def emit():\n"
-                '    mo.output.append("shown")\n'
-                "def run():\n"
-                "    try:\n"
-                "        return ()\n"
-                "    finally:\n"
-                "        emit()\n"
-                "run()\n"
-                "value = 1\n"
-                "return (emit, run, value)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "shadowed-marimo",
-            (
-                "class Output:\n"
-                "    def append(self, value):\n"
-                "        return value\n"
-                "class FakeMarimo:\n"
-                "    output = Output()\n"
-                "def invoke(mo):\n"
-                '    mo.output.append("hidden")\n'
-                "invoke(FakeMarimo())\n"
-                "value = 1\n"
-                "return (FakeMarimo, Output, invoke, value)"
-            ),
-            False,
-            False,
-        ),
-        (
-            "operation-alias",
-            (
-                "append = mo.output.append\n"
-                'append("shown")\n'
-                "value = 1\n"
-                "return (append, value)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "imported-operation",
-            (
-                "from marimo import output\n"
-                'output.append("shown")\n'
-                "value = 1\n"
-                "return (output, value)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "consumed-enumerate",
-            (
-                'events = (mo.output.append("shown") for _ in range(1))\n'
-                "values = tuple(enumerate(events))\n"
-                "return (events, values)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "consumed-map",
-            'values = tuple(map(mo.output.append, ["shown"]))\nreturn (values,)',
-            False,
-            True,
-        ),
-        (
-            "consumed-filter",
-            'values = tuple(filter(mo.output.append, ["shown"]))\nreturn (values,)',
-            False,
-            True,
-        ),
-        (
-            "consumed-zip-secondary-source",
-            (
-                'events = (mo.output.append("shown") for _ in range(1))\n'
-                "values = tuple(zip([1], events))\n"
-                "return (events, values)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "zero-iteration-rebinding",
-            (
-                'events = (mo.output.append("shown") for _ in range(1))\n'
-                "for _ in ():\n"
-                "    events = ()\n"
-                "values = tuple(events)\n"
-                "return (events, values)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "zero-iteration-while-rebinding",
-            (
-                'events = (mo.output.append("shown") for _ in range(1))\n'
-                "while False:\n"
-                "    events = ()\n"
-                "values = tuple(events)\n"
-                "return (events, values)"
-            ),
-            False,
-            True,
-        ),
-        (
-            "unawaited-async-generator",
-            (
-                "async def events():\n"
-                '    mo.output.append("hidden")\n'
-                "    yield 1\n"
-                "value = anext(events())\n"
-                "return (events, value)"
-            ),
-            False,
-            False,
-        ),
-        (
-            "shadowed-anext",
-            (
-                "async def shadowed_events():\n"
-                '    mo.output.append("hidden")\n'
-                "    yield 1\n"
-                "async def anext(iterator):\n"
-                "    return iterator\n"
-                "shadowed_iterator = shadowed_events()\n"
-                "shadowed_value = await anext(shadowed_iterator)\n"
-                "return (anext, shadowed_events, shadowed_iterator, shadowed_value)"
-            ),
-            True,
-            False,
-        ),
-        (
-            "awaited-async-generator",
-            (
-                "async def events():\n"
-                '    mo.output.append("shown")\n'
-                "    yield 1\n"
-                "value = await anext(events())\n"
-                "return (events, value)"
-            ),
-            True,
-            True,
-        ),
-    )
-
-    def isolated_cell_body(
-        index: int,
-        name: str,
-        body: str,
-        async_cell: bool,
-    ) -> str:
-        if index < 2 or name in {
-            "finally-overrides-deferred-return",
-            "shadowed-anext",
-        }:
-            return body
-        declaration = "async def" if async_cell else "def"
-        await_call = "await " if async_cell else ""
-        return (
-            f"{declaration} case_{index}():\n"
-            f"{indent(body, '    ')}\n"
-            f"result_{index} = {await_call}case_{index}()\n"
-            "return"
-        )
-
-    rendered_cells = "\n\n".join(
-        f"@app.cell\n{'async def' if async_cell else 'def'} _(mo):\n"
-        f"{indent(isolated_cell_body(index, name, body, async_cell), '    ')}"
-        for index, (name, body, async_cell, _expected) in enumerate(cases)
-    )
-    notebook = tmp_path / "display.py"
+        pytest.param("output = []\noutput.append(1)\nvalue = 1", False, id="list"),
+    ],
+)
+def test_inspection_reports_cells_that_may_display_output(
+    tmp_path: Path, body: str, expected: bool
+) -> None:
+    notebook = tmp_path / "analysis.py"
     notebook.write_text(
-        f'''\
-import marimo
+        _APP + _cell(f"{body}\nreturn", refs="mo") + _RUN_GUARD, encoding="utf-8"
+    )
 
-__generated_with = "{marimo.__version__}"
-app = marimo.App()
+    (cell,) = inspect_notebook(notebook).cells
 
-{rendered_cells}
+    assert cell.may_display_output is expected
 
-if __name__ == "__main__":
-    app.run()
-''',
+
+def test_a_reusable_function_displays_no_output(tmp_path: Path) -> None:
+    notebook = tmp_path / "analysis.py"
+    notebook.write_text(
+        _APP
+        + '\n@app.function\ndef emit(mo):\n    mo.output.append("shown")\n'
+        + _RUN_GUARD,
         encoding="utf-8",
     )
-    cells = inspect_notebook(notebook).cells
-    assert len(cells) == len(cases)
 
-    for (name, _body, _async_cell, expected), cell in zip(
-        cases,
-        cells,
-        strict=True,
-    ):
-        assert cell.may_display_output is expected, name
+    (cell,) = inspect_notebook(notebook).cells
 
-
-def test_inspection_conservatively_falls_back_at_the_symbolic_budget(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    notebook = tmp_path / "small-budget.py"
-    _write_single_cell_notebook(
-        notebook,
-        "value = 1\nreturn (value,)",
-    )
-    cell = _inspect_with_symbolic_budget(notebook, 1, monkeypatch)
-
-    assert not cell.has_output_expression
-    assert cell.may_display_output
-
-
-def test_inspection_charges_repeated_wide_call_scopes(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    notebook = tmp_path / "wide-call-scopes.py"
-    unreachable = "\n".join(
-        f"    unreachable_{index} = {index}" for index in range(100)
-    )
-    repeated_calls = "\n".join("wide_scope()" for _index in range(20))
-    _write_single_cell_notebook(
-        notebook,
-        f"def wide_scope():\n    return\n{unreachable}\n\n"
-        f"{repeated_calls}\nvalue = 1\nreturn (value,)",
-    )
-    cell = _inspect_with_symbolic_budget(notebook, 1_500, monkeypatch)
-
-    assert cell.may_display_output
-
-
-def test_inspection_charges_scope_copies_before_branch_allocation(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    notebook = tmp_path / "wide-match.py"
-    bindings = "\n".join(f"bound_{index} = {index}" for index in range(30))
-    cases = "\n".join(f"    case {index}:\n        pass" for index in range(20))
-    _write_single_cell_notebook(
-        notebook,
-        f"{bindings}\nmatch 0:\n{cases}\n    case _:\n        pass\n"
-        "value = 1\nreturn (value,)",
-    )
-    cell = _inspect_with_symbolic_budget(notebook, 500, monkeypatch)
-
-    assert cell.may_display_output
-
-
-def test_inspection_charges_repeated_alternative_scans(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    notebook = tmp_path / "callback-alternatives.py"
-    callbacks = "\n\n".join(
-        f"def alternative_{index}():\n    return" for index in range(16)
-    )
-    cases = "\n".join(
-        f"    case {index}:\n        selected_callback = alternative_{index}"
-        for index in range(15)
-    )
-    repeated_calls = "\n".join("selected_callback()" for _index in range(20))
-    _write_single_cell_notebook(
-        notebook,
-        f"{callbacks}\n\nmatch 0:\n{cases}\n    case _:\n"
-        f"        selected_callback = alternative_15\n{repeated_calls}\n"
-        "value = 1\nreturn (value,)",
-    )
-    cell = _inspect_with_symbolic_budget(notebook, 1_500, monkeypatch)
-
-    assert cell.may_display_output
-
-
-def test_inspection_charges_deep_scope_lookups(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    notebook = tmp_path / "deep-scope-lookups.py"
-    unresolved_calls = "\n".join("    unresolved_name()" for _index in range(20))
-    functions = [f"def depth_0():\n{unresolved_calls}"]
-    for depth in range(1, 21):
-        functions.append(f"def depth_{depth}():\n    depth_{depth - 1}()")
-    _write_single_cell_notebook(
-        notebook,
-        "\n\n".join(functions) + "\n\ndepth_20()\nvalue = 1\nreturn (value,)",
-    )
-    cell = _inspect_with_symbolic_budget(notebook, 1_000, monkeypatch)
-
-    assert cell.may_display_output
-
-
-def test_inspection_charges_control_flow_summaries(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    notebook = tmp_path / "control-flow-summaries.py"
-    control_flow = "return"
-    for _depth in range(60):
-        control_flow = f"if True:\n{indent(control_flow, '    ')}"
-    repeated_calls = "\n".join("control_chain()" for _index in range(20))
-    _write_single_cell_notebook(
-        notebook,
-        f"def control_chain():\n{indent(control_flow, '    ')}\n\n"
-        f"{repeated_calls}\nvalue = 1\nreturn (value,)",
-    )
-    cell = _inspect_with_symbolic_budget(notebook, 1_000, monkeypatch)
-
-    assert cell.may_display_output
-
-
-def test_inspection_charges_cross_scope_try_collectors(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    notebook = tmp_path / "cross-scope-try-collectors.py"
-    deepest_statements = "\n".join(
-        f"    deepest_{index} = {index}" for index in range(50)
-    )
-    functions = [f"def try_depth_0():\n{deepest_statements}"]
-    for depth in range(1, 16):
-        functions.append(
-            f"def try_depth_{depth}():\n"
-            "    try:\n"
-            f"        try_depth_{depth - 1}()\n"
-            "    finally:\n"
-            "        pass"
-        )
-    _write_single_cell_notebook(
-        notebook,
-        "\n\n".join(functions) + "\n\ntry_depth_15()\nvalue = 1\nreturn (value,)",
-    )
-    cell = _inspect_with_symbolic_budget(notebook, 1_500, monkeypatch)
-
-    assert cell.may_display_output
-
-
-def test_inspection_stops_after_a_wide_sql_output_call(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    notebook = tmp_path / "wide-visible-sql.py"
-    keywords = ",\n".join(f"        keyword_{index}={index}" for index in range(50))
-    repeated_calls = "\n".join("wide_visible_sql()" for _index in range(50))
-    _write_single_cell_notebook(
-        notebook,
-        "def wide_visible_sql():\n"
-        "    mo.sql(\n"
-        '        "SELECT 1",\n'
-        f"{keywords},\n"
-        "    )\n\n"
-        f"{repeated_calls}\nvalue = 1\nreturn (value,)",
-    )
-    cell = _inspect_with_symbolic_budget(notebook, 1_000, monkeypatch)
-
-    assert cell.may_display_output
-
-
-def test_inspection_charges_wide_deferred_adapters(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    notebook = tmp_path / "wide-deferred-adapter.py"
-    sources = ", ".join("[1]" for _index in range(50))
-    repeated_consumers = "\n".join("tuple(wide_map)" for _index in range(20))
-    _write_single_cell_notebook(
-        notebook,
-        "def quiet_map_callback(*values):\n"
-        "    return values\n\n"
-        f"wide_map = map(quiet_map_callback, {sources})\n"
-        f"{repeated_consumers}\nvalue = 1\n"
-        "return (quiet_map_callback, value, wide_map)",
-    )
-    cell = _inspect_with_symbolic_budget(notebook, 1_000, monkeypatch)
-
-    assert cell.may_display_output
-
-
-def test_inspection_bounds_branching_symbolic_calls(tmp_path: Path) -> None:
-    notebook = tmp_path / "branching-calls.py"
-    unreachable = "\n".join(
-        f"    unreachable_{index} = {index}" for index in range(500)
-    )
-    functions = [f"def level_0():\n    return\n{unreachable}"]
-    for level in range(1, 11):
-        functions.append(
-            f"def level_{level}():\n    level_{level - 1}()\n    level_{level - 1}()"
-        )
-    _write_single_cell_notebook(
-        notebook,
-        "\n\n".join(functions) + "\n\nlevel_10()\nvalue = 1\nreturn (value,)",
-    )
-
-    started = monotonic()
-    cell = inspect_notebook(notebook).cells[0]
-    elapsed = monotonic() - started
-
-    assert elapsed < 5
-    assert cell.may_display_output
-
-
-def test_inspection_bounds_retained_try_scopes(tmp_path: Path) -> None:
-    notebook = tmp_path / "try-scopes.py"
-    assignments = "\n".join(f"    value_{index} = {index}" for index in range(500))
-    _write_single_cell_notebook(
-        notebook,
-        f"try:\n{assignments}\nfinally:\n    pass\nvalue = 1\nreturn (value,)",
-    )
-
-    started = monotonic()
-    cell = inspect_notebook(notebook).cells[0]
-    elapsed = monotonic() - started
-
-    assert elapsed < 5
-    assert cell.may_display_output
+    assert cell.kind == "function"
+    assert not cell.may_display_output
 
 
 def test_notebook_revision_tracks_provider_visible_source_locations(
@@ -990,12 +359,12 @@ def test_notebook_revision_tracks_provider_visible_source_locations(
     assert updated.cells[0].source.start_line == original.cells[0].source.start_line + 1
 
 
-def test_inspection_selects_output_expression_cells_before_applying_the_limit(
+def test_inspection_selects_cells_that_may_display_output_before_applying_the_limit(
     notebook_path: Path,
 ) -> None:
     spec = inspect_notebook(notebook_path)
 
-    selected = select_cells(spec, output_expressions=True, limit=1)
+    selected = select_cells(spec, may_display_output=True, limit=1)
 
     assert selected == (spec.cells[1],)
 
@@ -1026,7 +395,7 @@ def test_inspection_includes_complete_upstream_context(
     selected = select_cells(
         spec,
         selectors=(1,),
-        output_expressions=True,
+        may_display_output=True,
         context="upstream",
         limit=1,
     )
@@ -1052,93 +421,6 @@ def test_selected_inspection_attaches_code_only_to_result_cells(
         result.cells[0].code_sha256
     )
     assert all(cell.code is None for cell in result.notebook.cells)
-
-
-def test_runtime_inspection_requests_only_selected_cells_and_values(
-    notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    captured: dict[str, object] = {}
-
-    async def probe(_path: Path, **options: object) -> Any:
-        captured.update(options)
-        return object()
-
-    monkeypatch.setattr(inspection_module, "create_runtime_probe", lambda: probe)
-    result = asyncio.run(
-        inspect_runtime(
-            notebook_path,
-            include_code=True,
-            selectors=(1,),
-        )
-    )
-
-    assert captured["cell_ids"] == (result.cells[0].runtime_id,)
-    assert captured["value_selector_groups"] == (result.cells[0].definitions,)
-    assert all(cell.code is None for cell in result.notebook.cells)
-
-
-def test_runtime_inspection_rejects_a_change_after_static_selection(
-    notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    capture = inspection_module.capture_notebook_source_generation
-
-    def change_then_capture(path: Path, source_revision: str) -> Any:
-        path.write_text(
-            path.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8"
-        )
-        return capture(path, source_revision)
-
-    called = False
-
-    async def probe(_path: Path, **_options: object) -> Any:
-        nonlocal called
-        called = True
-        return object()
-
-    monkeypatch.setattr(
-        inspection_module,
-        "capture_notebook_source_generation",
-        change_then_capture,
-    )
-    monkeypatch.setattr(inspection_module, "create_runtime_probe", lambda: probe)
-
-    with pytest.raises(ConfigurationError, match="changed during inspection"):
-        asyncio.run(inspect_runtime(notebook_path, selectors=(1,)))
-    assert called is False
-
-
-def test_runtime_inspection_rejects_a_change_during_execution(
-    notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def probe(path: Path, **_options: object) -> Any:
-        path.write_text(
-            path.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8"
-        )
-        return object()
-
-    monkeypatch.setattr(inspection_module, "create_runtime_probe", lambda: probe)
-
-    with pytest.raises(ConfigurationError, match="changed during inspection"):
-        asyncio.run(inspect_runtime(notebook_path, selectors=(1,)))
-
-
-def test_runtime_inspection_rejects_an_aba_change_during_execution(
-    notebook_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def probe(path: Path, **_options: object) -> object:
-        source = path.read_text(encoding="utf-8")
-        path.write_text(source + "\n# transient change\n", encoding="utf-8")
-        path.write_text(source, encoding="utf-8")
-        return object()
-
-    monkeypatch.setattr(inspection_module, "create_runtime_probe", lambda: probe)
-
-    with pytest.raises(ConfigurationError, match="changed during inspection"):
-        asyncio.run(inspect_runtime(notebook_path, selectors=(1,)))
 
 
 def test_cell_fingerprint_survives_marimo_string_formatting() -> None:
@@ -1202,58 +484,3 @@ def test_inspecting_a_markdown_notebook_names_the_file_and_the_conversion(
     message = str(raised.value)
     assert str(notebook.resolve()) in message
     assert "marimo convert" in message
-
-
-@pytest.mark.parametrize(
-    ("tail", "expected"),
-    [
-        pytest.param("await _pending", True, id="awaited"),
-        pytest.param("_alias = _pending\nawait _alias", True, id="awaited-alias"),
-        pytest.param("await asyncio.gather(_pending)", True, id="gathered"),
-        pytest.param(
-            "await asyncio.wait_for(_pending, timeout=1)", True, id="wait-for"
-        ),
-        pytest.param(
-            "await asyncio.gather(_emit(mo.output))", True, id="gathered-call"
-        ),
-        pytest.param("_done = True", False, id="unawaited"),
-        pytest.param("_pending = None\n_done = True", False, id="rebound"),
-    ],
-)
-def test_starter_output_cells_follow_awaited_local_coroutines(
-    tmp_path: Path,
-    tail: str,
-    expected: bool,
-) -> None:
-    from marimo_studio.view_providers import StarterCellTarget, StarterContext
-
-    body = (
-        "async def _emit(output):\n"
-        "    output.append('visible output')\n"
-        "_pending = _emit(mo.output)\n"
-        f"{tail}\n"
-        "_done = True\n"
-        "return"
-    )
-    notebook = tmp_path / "analysis.py"
-    notebook.write_text(
-        _APP
-        + _cell("import marimo as mo\nreturn (mo,)")
-        + f"\n@app.cell\nasync def summary(mo):\n{indent(body, '    ')}\n"
-        + _RUN_GUARD,
-        encoding="utf-8",
-    )
-    spec = inspect_notebook(notebook)
-    context = StarterContext(
-        "dashboard",
-        notebook.name,
-        spec,
-        {
-            cell.ref: StarterCellTarget(cell.ref, cell.name or f"cell_{cell.index}")
-            for cell in spec.cells
-        },
-        title="Dashboard",
-    )
-    assert [cell.target for cell in context.output_cells] == (
-        ["summary"] if expected else []
-    )

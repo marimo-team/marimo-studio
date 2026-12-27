@@ -9,6 +9,7 @@ from marimo_studio._artifacts.repository import (
     read_artifact_revision,
     read_profile_state,
 )
+from marimo_studio._providers.host.registry import ProviderRegistry
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._workspace.project_manifest import (
     CatalogProject,
@@ -33,7 +34,6 @@ from marimo_studio.view_providers import (
     copy_inputs,
     render_page,
 )
-from marimo_studio.view_providers._host.registry import ProviderRegistry
 
 from ..artifact_test_support import manifest_path, read_json, write_json
 from ..helpers import catalog_project
@@ -115,7 +115,9 @@ def _project(
     root = tmp_path / "card"
     root.mkdir()
     key = registry.ids[0]
-    root.joinpath("view.toml").write_text(encode_view_manifest(key), encoding="utf-8")
+    root.joinpath("view.toml").write_text(
+        encode_view_manifest(key, ()), encoding="utf-8"
+    )
     root.joinpath(TEMPLATE).write_text(template, encoding="utf-8")
     root.joinpath(SUMMARY).write_text("Summary", encoding="utf-8")
     return catalog_project(ViewProject("card", root, root / "view.toml", key, {}))

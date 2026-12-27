@@ -1,0 +1,16 @@
+{
+  "type": "urn:marimo-studio:problem:source-conflict",
+  "title": "Source changed",
+  "status": 412,
+  "detail": "index.html changed on disk.",
+  "document": {
+    "id": "report/index.html",
+    "view": "report",
+    "path": "index.html",
+    "language": "html",
+    "access": "edit",
+    "label": null,
+    "revision": "sha256:77aa01",
+    "content": "<!doctype html>\n<h1>Revenue</h1>\n"
+  }
+}

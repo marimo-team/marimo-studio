@@ -1,152 +1,174 @@
 import json
-import subprocess
 from html.parser import HTMLParser
 
 import pytest
 
-from marimo_studio._delivery.html import runtime_document
+from marimo_studio._delivery.pages.html import runtime_document
+from marimo_studio.errors import ViewProjectError
+
+REVISION = "sha256:5d2e0c11"
+
+
+class _Scripts(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: list[tuple[dict[str, str | None], str]] = []
+        self._open: dict[str, str | None] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "script":
+            self._open = dict(attrs)
+            self.found.append((self._open, ""))
+
+    def handle_data(self, data: str) -> None:
+        if self._open is not None:
+            attributes, text = self.found[-1]
+            self.found[-1] = (attributes, text + data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "script":
+            self._open = None
+
+
+class _Root(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.attributes: list[tuple[str, str | None]] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "html" and self.attributes is None:
+            self.attributes = attrs
+
+
+def root_of(document: str) -> dict[str, str | None] | None:
+    """The attributes of the `<html>` element as a browser reads them: the
+    first value of each name."""
+    parser = _Root()
+    parser.feed(document)
+    if parser.attributes is None:
+        return None
+    attributes: dict[str, str | None] = {}
+    for name, value in parser.attributes:
+        attributes.setdefault(name, value)
+    return attributes
+
+
+def scripts_of(document: str) -> list[tuple[dict[str, str | None], str]]:
+    parser = _Scripts()
+    parser.feed(document)
+    return parser.found
 
 
 @pytest.mark.parametrize("line_ending", ["\n", "\r\n", "\r\r\n", "\u2028\n"])
-def test_runtime_injection_preserves_shell_attributes_across_line_endings(
-    line_ending: str,
-) -> None:
+def test_the_runtime_loads_before_authored_head_scripts(line_ending: str) -> None:
     source = line_ending.join(
         [
             "<!doctype html>",
             "<html>",
-            '<head><meta charset="utf-8"><title>Report</title></head>',
-            "<body>",
-            '<main id="app-shell" class="report"></main>',
-            '<a id="following">Next</a>',
-            "</body></html>",
+            '<head lang="en"><script src="site_libs/quarto.js"></script></head>',
+            '<body><main id="app-shell"></main></body>',
+            "</html>",
         ]
     )
-    rendered = runtime_document(
-        source,
-        root_url="./",
-        support_url="support.json",
-        assets_url="assets",
-        dev=False,
-        revision="revision",
-        runtime="wasm",
-        runtime_explicit=False,
-        replay=False,
-        renewal_token=None,
-        filename="notebook.py",
-        marimo_version="0.24.2",
-    )
-    shells: list[dict[str, str | None]] = []
 
-    class Parser(HTMLParser):
-        def handle_starttag(
-            self, tag: str, attrs: list[tuple[str, str | None]]
-        ) -> None:
-            attributes = dict(attrs)
-            if attributes.get("id") == "app-shell":
-                shells.append(attributes)
-
-    Parser().feed(rendered)
-    assert len(shells) == 1
-    assert shells[0]["class"] == "report"
-    assert "data-marimo-lens-scope" in shells[0]
-
-
-def _rendered_head_scripts(head: str) -> list[str]:
-    rendered = runtime_document(
-        f"<!doctype html><html><head>{head}</head>"
-        '<body><main id="app-shell"></main></body></html>',
-        root_url="./",
-        support_url="support.json",
-        assets_url="assets",
-        dev=False,
-        revision="revision",
-        runtime="server",
-        runtime_explicit=False,
-        replay=False,
-        renewal_token=None,
-        filename="notebook.py",
-        marimo_version="0.24.2",
-    )
-    scripts: list[str] = []
-
-    class Parser(HTMLParser):
-        def __init__(self) -> None:
-            super().__init__()
-            self.inline = False
-
-        def handle_starttag(
-            self, tag: str, attrs: list[tuple[str, str | None]]
-        ) -> None:
-            if tag == "script":
-                values = dict(attrs)
-                self.inline = values.get("src") is None
-                if not self.inline:
-                    scripts.append(f"src:{values['src']}")
-
-        def handle_data(self, data: str) -> None:
-            if self.inline and data.strip():
-                scripts.append(data)
-
-        def handle_endtag(self, tag: str) -> None:
-            if tag == "script":
-                self.inline = False
-
-    Parser().feed(rendered)
-    return scripts
-
-
-def test_the_storage_fallback_runs_before_authored_head_scripts() -> None:
-    scripts = _rendered_head_scripts('<script src="site_libs/quarto.js"></script>')
-
-    fallback = next(
-        index for index, item in enumerate(scripts) if "localStorage" in item
-    )
-    assert fallback < scripts.index("src:site_libs/quarto.js")
-    assert "<" not in scripts[fallback]
-
-
-def test_the_worker_fallback_runs_before_authored_head_scripts() -> None:
-    scripts = _rendered_head_scripts('<script src="vendor/map-worker.js"></script>')
-
-    fallback = next(
-        index
-        for index, item in enumerate(scripts)
-        if "__MARIMO_STUDIO_WORKER_ERRORS__" in item
-    )
-    assert fallback < scripts.index("src:vendor/map-worker.js")
-    assert "<" not in scripts[fallback]
-
-
-@pytest.mark.requires_node
-def test_the_storage_fallback_behaves_like_storage_in_strict_code() -> None:
-    (fallback,) = (
-        item for item in _rendered_head_scripts("") if "localStorage" in item
-    )
-    program = (
-        '"use strict";'
-        "const window = {};"
-        "Object.defineProperty(window, 'localStorage', {configurable: true,"
-        " get() { throw new Error('SecurityError'); }});"
-        f"{fallback}"
-        "const storage = window.localStorage;"
-        "storage.setItem('theme', 'dark');"
-        "storage.color = 1;"
-        "delete storage.missing;"
-        "console.log(JSON.stringify([storage.getItem('theme'), storage.color,"
-        " storage.length, Object.keys(storage), 'theme' in storage,"
-        " storage.key(1)]));"
+    (import_map, _), (module, _), (authored, _) = scripts_of(
+        runtime_document(source, REVISION, root="./")
     )
 
-    completed = subprocess.run(
-        ["node", "-e", program], capture_output=True, check=True, text=True
+    assert import_map["type"] == "importmap"
+    assert (module["type"], module["src"]) == (
+        "module",
+        "./../_studio/assets/runtime.js",
+    )
+    assert authored["src"] == "site_libs/quarto.js"
+
+
+def test_the_import_map_resolves_marimo_studio_to_the_runtime() -> None:
+    document = runtime_document(
+        '<!doctype html><html><head></head><body><main id="app-shell"></main>'
+        "</body></html>",
+        REVISION,
+        root="./",
     )
 
-    assert json.loads(completed.stdout) == [
-        "dark",
-        "1",
-        2,
-        ["theme", "color"],
-        True,
-        "color",
-    ]
+    (_, imports), _ = scripts_of(document)
+
+    assert json.loads(imports) == {
+        "imports": {"marimo-studio": "./../_studio/assets/runtime.js"}
+    }
+
+
+def test_a_document_without_a_head_is_refused() -> None:
+    with pytest.raises(ViewProjectError):
+        runtime_document("<p>loose</p>", REVISION, root="./")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        '<!doctype html>\n<html lang="en"><head></head><body></body></html>',
+        "<!doctype html>\n<HTML><head></head><body></body></HTML>",
+    ],
+    ids=["html", "upper case"],
+)
+def test_the_document_names_its_revision_on_html(source: str) -> None:
+    root = root_of(runtime_document(source, REVISION, root="./"))
+
+    assert root is not None
+    assert root["data-marimo-studio-revision"] == REVISION
+
+
+def test_the_revision_takes_precedence_over_an_authored_one() -> None:
+    source = (
+        '<!doctype html><html data-marimo-studio-revision="forged">'
+        "<head></head><body></body></html>"
+    )
+
+    root = root_of(runtime_document(source, REVISION, root="./"))
+
+    assert root is not None
+    assert root["data-marimo-studio-revision"] == REVISION
+
+
+def test_a_document_without_html_gets_one_with_its_revision() -> None:
+    document = runtime_document(
+        "<head><title>t</title></head><p>body</p>", REVISION, root="./"
+    )
+
+    root = root_of(document)
+
+    assert root == {
+        "data-marimo-studio-revision": REVISION,
+        "data-marimo-studio-root": "./",
+    }
+    assert scripts_of(document)[0][0]["type"] == "importmap"
+
+
+def test_the_document_names_the_variable_each_declared_value_reads() -> None:
+    document = runtime_document(
+        "<!doctype html><html><head></head><body></body></html>",
+        REVISION,
+        root="./",
+        variables={"order-counts": "orders", "north": 'rows"'},
+    )
+
+    root = root_of(document)
+
+    assert root is not None
+    assert json.loads(root["data-marimo-studio-values"] or "") == {
+        "north": 'rows"',
+        "order-counts": "orders",
+    }
+
+
+def test_a_view_that_declares_no_values_names_none() -> None:
+    root = root_of(
+        runtime_document(
+            "<!doctype html><html><head></head><body></body></html>",
+            REVISION,
+            root="./",
+        )
+    )
+
+    assert root is not None
+    assert "data-marimo-studio-values" not in root

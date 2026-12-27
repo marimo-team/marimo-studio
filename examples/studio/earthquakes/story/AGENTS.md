@@ -22,24 +22,24 @@ responsive story behavior.
 `index.html` observes the complete `events` table and mounts the notebook's
 `weekly_conclusion` cell. The four story filters remain local to the page.
 
-`index.html` defines `observeMarimoValue` inside its module script. Use it when
-page JavaScript consumes a notebook value or eager dataframe. Keep the
-corresponding `mo-value` host in authored HTML so Studio can inspect and
-authorize its selector.
+When page JavaScript consumes a notebook value or eager dataframe, follow it with
+the `marimo-studio` module. `follow` calls its listener with the value's state
+now and after each change. Keep a `mo-value` host for the value in authored HTML
+so Studio can inspect and authorize its selector. The host and the listener
+share one read.
 
 ```html
 <span id="rows-data" hidden mo-value="rows"></span>
 ```
 
 ```js
-const source = document.querySelector("#rows-data");
-if (source) {
-  const stop = observeMarimoValue(source, {
-    onValue: (rows) => renderRows(rows),
-    onError: (error) => renderError(error.message),
-  });
-  window.addEventListener("pagehide", stop, { once: true });
-}
+import { connect } from "marimo-studio";
+
+const notebook = await connect();
+notebook.follow("rows", ({ status, value, error }) => {
+  if (status === "ready") renderRows(value);
+  if (status === "error") renderError(error.message);
+});
 ```
 
 Eager dataframes arrive as a shared Flechette `Table`. Use

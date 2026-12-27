@@ -1,0 +1,23 @@
+{
+  "documents": [
+    {
+      "id": "report/view.toml",
+      "view": "report",
+      "path": "view.toml",
+      "language": "toml",
+      "access": "edit",
+      "label": null,
+      "revision": "sha256:9a1f20"
+    },
+    {
+      "id": "report/index.html",
+      "view": "report",
+      "path": "index.html",
+      "language": "html",
+      "access": "edit",
+      "label": null,
+      "revision": "sha256:e3b0c442"
+    }
+  ],
+  "diagnostics": []
+}

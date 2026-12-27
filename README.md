@@ -22,31 +22,28 @@
   <a href="https://pypi.org/project/marimo-studio/"><img alt="Python 3.10 through 3.14" src="https://img.shields.io/badge/python-3.10%E2%80%933.14-blue.svg"></a>
 </p>
 
-**Turn your marimo notebook into any document.** Use your
-[marimo](https://marimo.io/) notebook's outputs as building blocks. Place a
-chart, a table, or a single number in a web page, a slide deck, or a paper, and
-keep all of your Python in the notebook.
+**Design what readers see. Keep the analysis in [marimo](https://marimo.io/).**
+Lay out any page around your notebook with the web and document tools you
+already know. Placed results stay in step with the notebook, and the page ships
+live or as static files.
 
-Each document is a view: an ordinary project in its own folder beside the
-notebook, which you or a coding agent can edit with any tool. A view places a
-whole cell with its controls, one output such as a figure, or a value that you
-format yourself. Pages stay live, so changing a control updates every result
-that reads it, and PDFs compile again with the new values. Every result traces
-back to the notebook cell that computed it.
-
-You can start from HTML, React, Svelte, Reveal.js, Observable Notebook Kit,
-Quarto, Typst, or LaTeX, and bring any other framework, template, or build tool
-with a
-[view provider](https://marimo-team.github.io/marimo-studio/guide/view-providers),
-a Python package.
+Each page is a **view**: an ordinary project folder beside the notebook that
+you or a coding agent can edit with any tool. Views place whole cells, single
+outputs, or values by name, and readers drive the notebook's controls from the
+page. Publish a view as static files with recorded control states, or serve it
+with a private notebook session for each reader. Starters include HTML, React,
+Svelte, [Quarto](https://quarto.org/), [Typst](https://typst.app/), and
+[LaTeX](https://www.latex-project.org/), and a Python
+[view provider](https://marimo-team.github.io/marimo-studio/guide/view-providers)
+adds any other build tool.
 
 > [!NOTE]
 > Studio is experimental and changing rapidly. Pin `marimo-studio` and
 > third-party view providers in saved projects.
 
-## Outputs as building blocks
+## Notebook results on a page
 
-Two cells from a notebook that solves an optimization problem:
+Two cells from a notebook that solves a quadratic program:
 
 ```python
 @app.cell
@@ -62,7 +59,7 @@ def level_curves(bowl, draw_problem, region, solution):
     return (problem_figure,)
 ```
 
-An HTML page places the figure and the optimal value:
+An HTML page places the figure and the optimal value by name:
 
 ```html
 <marimo-output value="problem_figure"></marimo-output>
@@ -78,7 +75,7 @@ A Typst report places the same two results in a PDF:
 The optimal value is #marimo_value("solution.value", default: 0).
 ```
 
-The notebook computes both results, and each view places them in its own
+The notebook computes both results, and each view renders them in its own
 format:
 
 <p align="center">
@@ -88,86 +85,92 @@ format:
   </picture>
 </p>
 
-The page shows the figure as marimo renders it. The PDF draws it as a vector
-graphic at the width the Typst source places it.
+The page shows the figure with marimo's own output renderer. The PDF draws it
+as a vector graphic at the width the Typst source specifies.
 
-[What is Studio?](https://marimo-team.github.io/marimo-studio/what-is-studio)
-explains the model,
+Read [What is Studio?](https://marimo-team.github.io/marimo-studio/what-is-studio)
+for what Studio adds over a custom host-protocol client,
 [How Studio works](https://marimo-team.github.io/marimo-studio/how-studio-works)
-shows how a page receives your notebook's results, and the
+for the gateway and overlay model, and
 [Quadratic programs](https://marimo-team.github.io/marimo-studio/examples/quadratic-programs)
-example shows both views next to the notebook.
+to inspect both views beside the notebook.
 
 ## Get started
 
-Paste this request into Claude Code, Codex, or another terminal agent:
+Open a marimo notebook with Studio using [uv](https://docs.astral.sh/uv/):
+
+```console
+uvx marimo-studio open analysis.py --marimo "uv run --no-project --with marimo==0.26.0 marimo"
+```
+
+`open` attaches to a running marimo host that serves the notebook, or starts
+`marimo edit --headless` with `--marimo` (add `--with <pkg>` for packages the
+notebook imports), and prints a Studio link. Open the link, click **Add view**,
+choose **HTML document**, and edit the view beside Preview.
+
+Install `marimo-studio` beside marimo to open the Studio shell in a dock inside
+marimo's own editor:
+
+```console
+uv run --no-project --with marimo==0.26.0 --with marimo-studio marimo edit analysis.py
+```
+
+To build views with a coding agent, paste this request into Claude Code, Codex,
+or another terminal agent:
 
 ```text
 Run `uvx --with marimo-studio agent-plugins read marimo-studio` and create
 a scrollytelling report and a slide deck explaining calculus basics.
 ```
 
-The agent reads the instructions Studio ships for coding agents, starts a
-notebook with Studio, writes the calculus in Python cells, then builds both
-views and shows them beside the notebook. [uv](https://docs.astral.sh/uv/)
-supplies `uvx`.
-
-To work by hand, open one of your marimo notebooks with Studio:
-
-```console
-uvx --with marimo-studio marimo edit analysis.py --sandbox --watch
-```
-
-Click **Add view** in the toolbar, choose **HTML document**, and create the
-view. Notebook and Preview open side by side. Edit the view's files in Studio's
-Source pane or in your own editor, and Preview rebuilds when you save.
-
-![Notebook, Preview, and view source in Studio](apps/docs/public/screenshots/studio-develop.png)
-
-[Getting started](https://marimo-team.github.io/marimo-studio/guide/getting-started) walks through a first view,
-[Author with a coding agent](https://marimo-team.github.io/marimo-studio/guide/coding-agents) covers working
-with an agent, and
-[Select results with Lens](https://marimo-team.github.io/marimo-studio/guide/lens) points the agent at any part
-of a view, down to a figure inside a PDF.
+[Getting started](https://marimo-team.github.io/marimo-studio/guide/getting-started)
+builds a first view step by step, and
+[Work with coding agents](https://marimo-team.github.io/marimo-studio/guide/coding-agents)
+covers the agent workflow.
 
 ## Examples
 
-Each example notebook backs four views:
+Each example notebook ships with four views:
 
-- [Quadratic programs](https://marimo-team.github.io/marimo-studio/examples/quadratic-programs): a Reveal.js
-  lecture, an HTML explainer, a Svelte and D3 lab, and a Typst report.
-- [Rio 2016 athletes](https://marimo-team.github.io/marimo-studio/examples/athletes): an HTML overview, a Mosaic
-  explorer, a Three.js presentation, and a Quarto paper.
-- [Earthquake watch](https://marimo-team.github.io/marimo-studio/examples/earthquakes): an Observable Plot story,
-  a MapLibre operations map, a Reveal.js briefing, and a Quarto bulletin.
-- [Building occupancy](https://marimo-team.github.io/marimo-studio/examples/occupancy): a Notebook Kit monitor, a
-  PDF field report, a LaTeX journal paper, and a Recharts model review.
+- [Quadratic programs](https://marimo-team.github.io/marimo-studio/examples/quadratic-programs):
+  a Reveal.js lecture, an HTML explainer, a Svelte and D3 lab, and a Typst
+  report.
+- [Rio 2016 athletes](https://marimo-team.github.io/marimo-studio/examples/athletes):
+  an HTML overview, a Mosaic explorer, a Three.js presentation, and a Quarto
+  paper.
+- [Earthquake watch](https://marimo-team.github.io/marimo-studio/examples/earthquakes):
+  an Observable Plot story, a MapLibre operations map, a Reveal.js briefing,
+  and a Quarto bulletin.
+- [Building occupancy](https://marimo-team.github.io/marimo-studio/examples/occupancy):
+  a Notebook Kit monitor, a pdfcn PDF report, a LaTeX journal paper, and a
+  Recharts model review.
 
-D3, Mosaic, Three.js, MapLibre, Observable Plot, and Recharts run in the
-views' own code and draw the values those views read from the notebook. A
-page can load any JavaScript library the same way.
+## Serve or export a view
 
-## Run or export a view
-
-Serve the notebook's views as a live Python app:
-
-```console
-uvx --with marimo-studio marimo run analysis.py --sandbox
-```
-
-Or export the `dashboard` view as a static site:
+Serve live views to readers behind a password, with one marimo host per reader:
 
 ```console
-uvx marimo-studio view export dashboard --target analysis.py --output dist/dashboard
+uvx marimo-studio serve analysis.py --token-password-file password.txt \
+  --marimo "uv run --no-project --with marimo==0.26.0 marimo"
 ```
 
-The export runs the notebook on your machine, saves the results for each state
-the view prepares, and leaves the notebook source out of the site. Views can
-also run Python in your reader's browser.
-[Run or export a view](https://marimo-team.github.io/marimo-studio/guide/run-and-share) compares the options.
+Or export the `dashboard` view as a folder of static files:
+
+```console
+uvx marimo-studio view export dashboard --target analysis.py --output dist/dashboard \
+  --marimo "uv run --no-project --with marimo==0.26.0 marimo"
+```
+
+An export records each state listed in `states.yaml` as a
+[marimo-export](https://marimo-team.github.io/marimo-export/) recording and
+keeps the notebook source private. Setting `host = "browser"` in the notebook's
+Studio configuration runs the notebook in each reader's browser with Pyodide
+instead. See [Export a view](https://marimo-team.github.io/marimo-studio/guide/export)
+and [Serve views to readers](https://marimo-team.github.io/marimo-studio/guide/serve).
 
 ## Documentation
 
+[Overview](https://marimo-team.github.io/marimo-studio/what-is-studio) ·
 [Guide](https://marimo-team.github.io/marimo-studio/guide/) ·
 [Examples](https://marimo-team.github.io/marimo-studio/examples/) ·
 [Reference](https://marimo-team.github.io/marimo-studio/reference/) ·

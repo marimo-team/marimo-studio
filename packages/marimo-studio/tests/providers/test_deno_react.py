@@ -9,16 +9,17 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._providers.builtin import _deno
+from marimo_studio._providers.builtin._deno import cache as _deno_cache
+from marimo_studio._providers.builtin._deno import runtime as _deno_runtime
+from marimo_studio._providers.builtin.deno_react import build as _react_build
+from marimo_studio._providers.builtin.deno_react import provider as react_provider
+from marimo_studio._providers.host.registry import provider_registry
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio.view_providers._artifact_sites import artifact_sites
-from marimo_studio.view_providers._builtin import _deno
-from marimo_studio.view_providers._builtin._deno import cache as _deno_cache
-from marimo_studio.view_providers._builtin._deno import runtime as _deno_runtime
-from marimo_studio.view_providers._builtin.deno_react import build as _react_build
-from marimo_studio.view_providers._builtin.deno_react import provider as react_provider
-from marimo_studio.view_providers._host import provider_registry
 
 from ..deno_provider_test_support import build_provider as _build
+from ..deno_provider_test_support import import_runtime, runtime_imports
 from ..deno_provider_test_support import inspect_provider as _inspect
 from ..deno_provider_test_support import project as _project
 from ..deno_provider_test_support import projection_targets as _projection_targets
@@ -184,7 +185,7 @@ def test_react_default_starter_declares_notebook_cell_targets(
     inspection = _inspect(react_provider, project)
 
     assert [(site.kind, site.targets) for site in inspection.sites] == [
-        ("cell", ("cell-2",)),
+        ("cell", ("result",)),
     ]
 
 
@@ -311,23 +312,20 @@ def test_react_starter_types_projections(
     root, project = _project(tmp_path, react_provider, "marimo-studio/react")
     (root / "src" / "App.tsx").write_text(
         """/// <reference path="./marimo-studio.d.ts" />
+import type { MarimoTable } from "marimo-studio";
 
-import {
-  getMarimoDataSource,
-  type MarimoTable,
-  useMarimoValue,
-} from "./lib/use-marimo-value.ts";
+import { useNotebookValue } from "./lib/use-notebook-value.ts";
 
 type Row = { id: string; label: string };
 
 export const App = () => {
-  const { error, hostRef, value } = useMarimoValue<MarimoTable<Row>>("rows");
-  const sourceBytes = getMarimoDataSource(value)?.bytes.byteLength;
+  const { error, value } = useNotebookValue<MarimoTable<Row>>("rows");
+  const labels = value?.getChild("label")?.toArray();
   return (
     <main>
-      <span ref={hostRef} hidden mo-value="rows" />
+      <span hidden mo-value="rows" />
       <output>
-        {error ? error.message : value?.get(0)?.label ?? sourceBytes ?? 0}
+        {error ? error.message : labels?.[0] ?? value?.numRows ?? 0}
       </output>
       <marimo-cell name="summary" />
       <marimo-output value="rows" />
@@ -431,7 +429,7 @@ def test_reveal_starter_builds_a_deck_from_notebook_cells(
     )
 
     assert [(site.kind, site.targets) for site in inspection.sites] == [
-        ("cell", ("cell-2",)),
+        ("cell", ("result",)),
     ]
     assert report.document is not None
 
@@ -884,3 +882,28 @@ def test_react_function_body_var_shadows_outer_targets_before_its_declaration(
         "}\n"
     )
     assert _react_targets(tmp_path, source) == "*"
+
+
+@pytest.mark.skipif(
+    not _deno.deno_availability().available,
+    reason="marimo-studio[deno] is unavailable",
+)
+def test_react_build_keeps_the_page_runtime_import(tmp_path: Path) -> None:
+    tmp_path.joinpath("analysis.py").write_text(
+        no_display_notebook_source(),
+        encoding="utf-8",
+    )
+    root, project = _project(tmp_path, react_provider, "marimo-studio/react")
+    import_runtime(root / "src" / "main.tsx")
+    inspection = _inspect(react_provider, project)
+    files = root / ".artifacts" / ".staging" / "runtime" / "files"
+    files.mkdir(parents=True)
+
+    report = _build(
+        react_provider,
+        provider_build_request(project, inspection, files, profile="production"),
+    )
+
+    assert report.diagnostics == ()
+    assert report.document is not None
+    assert len(runtime_imports(files)) == 1

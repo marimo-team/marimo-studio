@@ -1,16 +1,14 @@
 # /// script
 # requires-python = ">=3.12,<3.15"
 # dependencies = [
-#     "marimo>=0.24.0",
+#     "marimo>=0.26.0",
 #     "polars>=1.33.1",
 # ]
 #
 # [tool.marimo-studio]
 # default = "overview"
-# preserve_session = false
-# runtime = "server"
-# runtimes = ["server", "wasm", "zero-python"]
-# show_cell_logs = false
+# host = "server"
+# hosts = ["server", "browser", "snapshot"]
 # ///
 
 import marimo
@@ -341,17 +339,17 @@ def scaling(math, pl, selected_athletes, sport):
 def scaling_relation(mo, scaling):
     def _line(label, fit):
         if fit["beta"] is None:
-            return rf"\text{{{label}}} &: \ \text{{fewer than 10 measured athletes}}"
+            return rf"n_{{\text{{{label}}}}} &< 10"
         return (
             rf"\widehat{{\log w}}_{{\text{{{label}}}}} &= {fit['alpha']}"
             rf" + {fit['beta']}\,\log h"
-            rf" \qquad (R^2 = {fit['r_squared']})"
+            rf" \\ R^2_{{\text{{{label}}}}} &= {fit['r_squared']}"
         )
 
     mo.md(
         "$$\n\\begin{aligned}\n"
         + _line("women", scaling["women"])
-        + r" \\"
+        + r" \\[0.5em]"
         + "\n"
         + _line("men", scaling["men"])
         + "\n\\end{aligned}\n$$"

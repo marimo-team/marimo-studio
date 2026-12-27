@@ -6,12 +6,12 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from marimo_studio._views.inspection import (
+from marimo_studio._providers.builtin.vanilla import provider
+from marimo_studio._views.project_inspection import (
     inspect_view_project_sync,
     inspection_request,
 )
 from marimo_studio.view_providers import ProviderCommandError
-from marimo_studio.view_providers._builtin.vanilla import provider
 
 from ..provider_test_support import provider_build_request
 from ._vanilla_test_support import _project
@@ -59,6 +59,7 @@ def test_vanilla_publishes_direct_local_css_and_javascript(tmp_path: Path) -> No
         ("styles/app.css", "file"),
         ("scripts/app.js", "file"),
         ("view.toml", "file"),
+        ("states.yaml", "file"),
     }
     assert report.document == PurePosixPath("index.html")
     assert (files / "styles" / "app.css").read_bytes() == styles.read_bytes()
@@ -242,6 +243,7 @@ def test_vanilla_exposes_instructions_outside_the_build_inputs(tmp_path: Path) -
     assert {(item.path.as_posix(), item.kind) for item in inspection.inputs} == {
         ("index.html", "file"),
         ("view.toml", "file"),
+        ("states.yaml", "file"),
     }
     assert report.document == PurePosixPath("index.html")
     assert [
@@ -278,3 +280,37 @@ def test_vanilla_build_requires_every_declared_input(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match=r"build input is unavailable: index\.html"):
         provider.build(request)
+
+
+def test_vanilla_publishes_page_code_that_imports_the_page_runtime(
+    tmp_path: Path,
+) -> None:
+    project = _project(tmp_path)
+    source = project.root / "index.html"
+    inline = 'import { connect } from "marimo-studio";\nconnect();\n'
+    source.write_text(
+        source.read_text(encoding="utf-8").replace(
+            "</head>",
+            f"""<script type="module">{inline}</script>
+            <script type="module" src="./app.js"></script>
+            </head>""",
+        ),
+        encoding="utf-8",
+    )
+    script = project.root / "app.js"
+    script.write_text(
+        'export { connect } from "marimo-studio";\n'
+        'const runtime = await import("marimo-studio");\n'
+        "runtime.connect();\n",
+        encoding="utf-8",
+    )
+
+    inspection = inspect_view_project_sync(project)
+    files = project.root / ".artifacts" / ".staging" / "runtime" / "files"
+    files.mkdir(parents=True)
+    report = provider.build(provider_build_request(project, inspection, files))
+
+    assert inspection.diagnostics == ()
+    assert report.document == PurePosixPath("index.html")
+    assert inline in (files / "index.html").read_text(encoding="utf-8")
+    assert (files / "app.js").read_bytes() == script.read_bytes()

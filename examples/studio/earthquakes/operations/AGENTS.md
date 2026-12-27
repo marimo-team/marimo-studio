@@ -21,19 +21,27 @@ selected-event detail panel.
 - `src/marimo-studio.d.ts` types the Studio custom elements and attributes for
   React. Keep the reference at the top of `src/App.tsx`. Extend application
   types in a separate declaration when the page introduces its own elements.
-- `src/lib/use-marimo-value.ts` adapts an explicit `mo-value` host into React
-  state. Keep the host in JSX so Studio can inspect and authorize its selector.
+- `src/page-api.d.ts` declares the parts of the `marimo-studio` page API this
+  project uses. Add a declaration from the
+  [page API reference](https://marimo-team.github.io/marimo-studio/reference/page-api)
+  before using another part.
+- `src/lib/use-notebook-value.ts` follows a notebook value as React state: its
+  `status`, `value`, `freshness`, and `error`. Keep a `mo-value` host in JSX for
+  each value, so Studio can inspect and authorize its selector. The host and the
+  hook share one read.
 
 ```tsx
-import { type MarimoTable, useMarimoValue } from "./lib/use-marimo-value.ts";
+import type { MarimoTable } from "marimo-studio";
+
+import { useNotebookValue } from "./lib/use-notebook-value.ts";
 
 type Row = { id: string; label: string };
 
-const { hostRef, value: rows } = useMarimoValue<MarimoTable<Row>>("rows");
+const { value: rows } = useNotebookValue<MarimoTable<Row>>("rows");
 
 return (
   <>
-    <span ref={hostRef} hidden mo-value="rows" />
+    <span hidden mo-value="rows" />
     <output>{rows?.numRows ?? 0}</output>
   </>
 );
@@ -44,11 +52,10 @@ indicates a missing declaration reference or an invalid attribute.
 
 Eager dataframes arrive as a shared `MarimoTable` backed by Flechette. Use
 [https://github.com/uwdata/flechette](https://github.com/uwdata/flechette) as
-the table API reference. Keep data columnar with `getChild()`, `select()`, and
-`toColumns()`. Call `toArray()` when a component needs row objects.
+the table API reference. Read a column with `getChild()`, and call `toArray()`
+when a component needs row objects.
 
-Treat the table as immutable. `getMarimoDataSource(table)` returns its codec,
-fingerprint, and shared Arrow IPC bytes. Copy the bytes before mutating them.
+Treat the table as immutable.
 
 ## Add dependencies
 

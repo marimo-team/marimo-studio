@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from marimo_studio.view_providers._javascript import (
+from marimo_studio._providers.builtin.vanilla._javascript import (
     JavaScriptDependency,
     javascript_dependencies,
 )

@@ -9,22 +9,22 @@ from typing import Any
 
 import pytest
 
-from marimo_studio.errors import ConfigurationError
-from marimo_studio.view_providers import (
-    ProviderStarter,
-    SettingChoice,
-    StarterSetting,
-)
-from marimo_studio.view_providers._host.operations.codec import (
+from marimo_studio._providers.host.operations.codec import (
     starter_context_from_payload,
     starter_context_payload,
     starters_from_payload,
     starters_payload,
 )
-from marimo_studio.view_providers._host.starters import (
+from marimo_studio._providers.host.starters import (
     resolve_starter_settings,
     validate_starters,
     validate_view_title,
+)
+from marimo_studio.errors import ConfigurationError
+from marimo_studio.view_providers import (
+    ProviderStarter,
+    SettingChoice,
+    StarterSetting,
 )
 
 from ..provider_test_support import provider_starter_context

@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 from pathlib import Path
 
 import click
 
-from marimo_studio._authoring.workspace import starters as installed_starters
 from marimo_studio._cli.catalog_output import render_starter
 from marimo_studio._cli.diagnostics import json_option
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.output import echo_json
 from marimo_studio._cli.targets import resolve_tools_notebook
+from marimo_studio._processes.cancellation import run_provider_operation
+from marimo_studio._views.catalog import starters as installed_starters
 
 
 @click.command("starters", cls=ColoredCommand)
@@ -28,7 +30,7 @@ from marimo_studio._cli.targets import resolve_tools_notebook
 def starters(target: Path | None, json_output: bool) -> None:
     """List installed starting points for new views."""
     notebook = resolve_tools_notebook(target) if target is not None else None
-    records = asyncio.run(installed_starters(notebook))
+    records = asyncio.run(run_provider_operation(partial(installed_starters, notebook)))
     if json_output:
         echo_json(
             {

@@ -1,101 +1,92 @@
-import type { Starter } from "@marimo-studio/protocol/provider-catalog";
-import type { RuntimeConfig } from "@marimo-studio/protocol/runtime-config";
-import type { ViewBuildState } from "@marimo-studio/protocol/view-project";
-import type { CreateViewRequest, ViewList } from "@marimo-studio/protocol/views";
+/** Workspace records and streams from `protocols/workspace/fixtures/`. @module */
+import * as View from "@marimo-studio/protocol/View";
+import * as Api from "@marimo-studio/protocol/Workspace";
+import { Schema } from "effect";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
-export const unbuiltView: ViewBuildState = {
-  schema: 1,
-  profile: "development",
-  phase: "unbuilt",
-  project_revision: null,
-  artifact_revision: null,
-  diagnostics: [],
-  duration_ms: null,
-};
+import * as State from "../src/State.ts";
 
-export const starter: Starter = {
-  schema: 1,
-  id: "marimo-studio/vanilla:default",
-  provider: "marimo-studio/vanilla",
-  title: "HTML",
-  summary: "One browser-native document.",
-  documents: ["index.html"],
-  availability: { available: true, version: null, reason: null, action: null },
-  format: null,
-  icon: null,
-  preview: null,
-  homepage: null,
-  requirement: null,
-  settings: [],
-};
+const root = join(import.meta.dirname, "../../../protocols/workspace/fixtures");
+const text = (name: string) => readFileSync(join(root, name), "utf8");
 
-export const componentStarter: Starter = {
-  ...starter,
-  id: "acme-views/component:default",
-  provider: "acme-views/component",
-  title: "Component project",
-  documents: ["src/App.tsx", "src/index.html"],
-};
+/** The fixture `name`, decoded with `schema`. */
+export const read = <T, E>(schema: Schema.Codec<T, E>, name: string): T =>
+  Schema.decodeUnknownSync(schema)(JSON.parse(text(name)));
 
-export const viewGeneration = (index: number): string => index.toString(16).padStart(64, "0");
+/** The fixture `name` with `fields` replaced, as the wire carries them. */
+const record =
+  <T, E extends object>(schema: Schema.Codec<T, E>, name: string) =>
+  (fields: Partial<E> = {}): T =>
+    Schema.decodeUnknownSync(schema)({
+      ...Schema.encodeSync(schema)(read(schema, name)),
+      ...fields,
+    });
 
-export const viewOwner = {
-  catalog_generation: viewGeneration(0),
-  view_generation: viewGeneration(1),
-};
+export const view = record(View.View, "view.json");
+export const workspace = record(Api.Workspace, "workspace.json");
+export const document = record(Api.Document, "document.json");
+export const content = record(Api.DocumentContent, "document-content.json");
+export const build = record(Api.Build, "build-failed.json");
 
-export const viewList = (
-  names: readonly string[],
-  defaultView = names[0] ?? "dashboard",
-  starters: readonly Starter[] = [starter],
-  defaultStarter = "marimo-studio/vanilla:default",
-  generations: Readonly<Record<string, string>> = {},
-): ViewList => ({
-  schema: 1,
-  generation: viewGeneration(0),
-  default_view: defaultView,
-  default_starter: defaultStarter,
-  view_root: "studio/analysis",
-  persistence: null,
-  views: names.map((name, index) => ({
-    generation: generations[name] ?? viewGeneration(index + 1),
-    name,
-  })),
-  starters: [...starters],
-});
+/** An event as the gateway writes it, with `data` as decoded JSON. */
+export interface WireEvent {
+  readonly event: string;
+  readonly id?: string | undefined;
+  readonly data: unknown;
+}
 
-export const symbolicRuntimeFields: Pick<
-  RuntimeConfig,
-  "projectionTargets" | "projectionPolicy" | "sites" | "runtimeBindings"
-> = {
-  projectionTargets: {
-    cells: {},
-    variables: {},
-  },
-  sites: [],
-  projectionPolicy: {
-    maxActiveInstances: 512,
-    maxUniqueCellTargets: 256,
-    maxUniqueOutputTargets: 100,
-    maxUniqueValueTargets: 100,
-    maxTargetBytes: 4_096,
-    maxPathSteps: 64,
-    maxInstanceIdBytes: 256,
-  },
-  runtimeBindings: { cellRefs: {} },
-};
+/** A frame as a capture holds it, with `id` only when the frame has one. */
+interface Frame {
+  event: string;
+  id?: string;
+  data: unknown;
+}
 
-export const STARTER_PREVIEW_URL = "http://studio.test/_marimo-studio/starters/preview";
+const decodeEvent = Schema.decodeUnknownSync(Api.ClientStreamEvent);
 
-export const createViewRequest = (
-  name: string,
-  starterId: string,
-  catalogGeneration: string,
-): CreateViewRequest => ({
-  catalog_generation: catalogGeneration,
-  name,
-  starter: starterId,
-  title: null,
-  settings: {},
-  make_default: false,
-});
+/** The frames of an SSE capture in the fixtures. */
+export function frames(name: string): Array<WireEvent> {
+  return text(name)
+    .split(/\n\n+/)
+    .map((frame) => frame.split("\n").filter((line) => line !== "" && !line.startsWith(":")))
+    .filter((lines) => lines.length > 0)
+    .map((lines) => {
+      const field = (key: string) =>
+        lines
+          .find((line) => line.startsWith(`${key}:`))
+          ?.slice(key.length + 1)
+          .trim();
+      const frame: Frame = {
+        event: field("event") ?? "message",
+        data: JSON.parse(field("data") ?? "null"),
+      };
+      const id = field("id");
+      if (id !== undefined) {
+        frame.id = id;
+      }
+      return frame;
+    });
+}
+
+/** Fold wire events into a state, starting from `state`. */
+export const fold = (events: ReadonlyArray<WireEvent>, state = State.initial()): State.State =>
+  events.map((event) => decodeEvent(event)).reduce(State.reduce, state);
+
+/** The records of a workspace snapshot. */
+export interface Snapshot {
+  readonly cursor?: string;
+  readonly workspace?: State.Workspace;
+  readonly views?: ReadonlyArray<State.View>;
+  readonly documents?: ReadonlyArray<State.Document>;
+  readonly builds?: ReadonlyArray<State.Build>;
+}
+
+/** A snapshot of `views` and their records, ending in `ready` with `cursor`. */
+export const snapshot = (records: Snapshot): Array<WireEvent> => [
+  { event: "workspace", data: { workspace: records.workspace ?? workspace() } },
+  ...(records.views ?? [view()]).map((item) => ({ event: "view", data: { view: item } })),
+  ...(records.documents ?? []).map((item) => ({ event: "document", data: { document: item } })),
+  ...(records.builds ?? []).map((item) => ({ event: "build", data: { build: item } })),
+  { event: "ready", id: records.cursor ?? "c-1", data: {} },
+];

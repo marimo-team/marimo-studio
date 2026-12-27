@@ -1,4 +1,4 @@
-"""Attach Studio export identity to owned and marimo-export progress."""
+"""Report the steps of one static view export."""
 
 from __future__ import annotations
 
@@ -6,35 +6,32 @@ import math
 from dataclasses import dataclass
 from typing import Literal, TypeAlias
 
-from marimo_export.progress import ProgressEvent
-
-from marimo_studio._delivery.portability import StaticRuntime
-
+StaticHost: TypeAlias = Literal["snapshot", "browser"]
 StaticExportStepKind: TypeAlias = Literal[
     "build_started",
     "build_finished",
+    "record_started",
+    "state_recorded",
+    "record_finished",
     "bundle_started",
     "bundle_finished",
-    "preflight_started",
-    "preflight_finished",
-    "commit_started",
 ]
 _STEP_KINDS = frozenset(
     {
         "build_started",
         "build_finished",
+        "record_started",
+        "state_recorded",
+        "record_finished",
         "bundle_started",
         "bundle_finished",
-        "preflight_started",
-        "preflight_finished",
-        "commit_started",
     }
 )
 
 
 @dataclass(frozen=True, slots=True)
 class StaticExportStep:
-    """One Studio-owned build, validation, or commit step."""
+    """One build, recording, or bundling step of an export."""
 
     kind: StaticExportStepKind
     completed: int | None = None
@@ -80,37 +77,21 @@ class StaticExportStep:
         }
 
 
-StaticExportEvent: TypeAlias = ProgressEvent | StaticExportStep
-
-
 @dataclass(frozen=True, slots=True)
 class StaticExportProgress:
-    """One Studio export identity wrapped around its owning progress event."""
+    """One export step of a view, for one static host."""
 
     view: str
-    runtime: StaticRuntime
-    event: StaticExportEvent
+    host: StaticHost
+    event: StaticExportStep
 
     def __post_init__(self) -> None:
         if not isinstance(self.view, str) or not self.view:
             raise ValueError("static export progress view must be non-empty")
-        if self.runtime not in {"zero-python", "wasm"}:
-            raise ValueError("static export progress runtime is invalid")
-        if not isinstance(self.event, (ProgressEvent, StaticExportStep)):
-            raise TypeError(
-                "static export progress event must be ProgressEvent or StaticExportStep"
-            )
-
-    @classmethod
-    def from_export(
-        cls,
-        event: ProgressEvent,
-        *,
-        view: str,
-        runtime: StaticRuntime,
-    ) -> StaticExportProgress:
-        """Attach Studio identity to a marimo-export progress event."""
-        return cls(view, runtime, event)
+        if self.host not in {"snapshot", "browser"}:
+            raise ValueError("static export progress host is invalid")
+        if not isinstance(self.event, StaticExportStep):
+            raise TypeError("static export progress event must be a StaticExportStep")
 
     @classmethod
     def from_step(
@@ -118,16 +99,16 @@ class StaticExportProgress:
         kind: StaticExportStepKind,
         *,
         view: str,
-        runtime: StaticRuntime,
+        host: StaticHost,
         completed: int | None = None,
         total: int | None = None,
         elapsed_seconds: float | None = None,
         message: str | None = None,
     ) -> StaticExportProgress:
-        """Create one Studio-owned progress step with export identity."""
+        """Create one export step for a view and host."""
         return cls(
             view,
-            runtime,
+            host,
             StaticExportStep(
                 kind,
                 completed=completed,
@@ -140,12 +121,7 @@ class StaticExportProgress:
     def to_dict(self) -> dict[str, object]:
         return {
             "view": self.view,
-            "runtime": self.runtime,
-            "source": (
-                "marimo-export"
-                if isinstance(self.event, ProgressEvent)
-                else "marimo-studio"
-            ),
+            "host": self.host,
             "event": self.event.to_dict(),
         }
 
@@ -153,17 +129,8 @@ class StaticExportProgress:
         """Render one concise human progress line."""
         event = self.event
         label = event.kind.replace("_", " ").capitalize()
-        if isinstance(event, ProgressEvent) and event.state is not None:
-            label += f": {event.state}"
         if event.completed is not None and event.total is not None:
             label += f" ({event.completed}/{event.total})"
-        if isinstance(event, ProgressEvent) and event.cache is not None:
-            label += (
-                f" | authored {event.cache.authored_hits} hit, "
-                f"{event.cache.authored_misses} miss"
-                f" | projections {event.cache.projection_hits} hit, "
-                f"{event.cache.projection_misses} miss"
-            )
         if event.elapsed_seconds is not None:
             label += f" | {event.elapsed_seconds:.3f}s"
         if event.message:
@@ -172,8 +139,8 @@ class StaticExportProgress:
 
 
 __all__ = [
-    "StaticExportEvent",
     "StaticExportProgress",
     "StaticExportStep",
     "StaticExportStepKind",
+    "StaticHost",
 ]

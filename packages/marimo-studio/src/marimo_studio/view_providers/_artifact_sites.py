@@ -8,6 +8,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
+from marimo_studio._host.values import DATA_ACCEPT, DISPLAY_ACCEPT
 from marimo_studio.view_providers._records import (
     ProjectInspection,
     ProjectionKind,
@@ -164,6 +165,17 @@ def read_sites(
 ) -> tuple[ArtifactSite, ...]:
     """Return the sites the render of ``render`` reads, in declaration order."""
     return tuple(site for site in sites if site.render == render)
+
+
+def read_accept(site: ArtifactSite) -> tuple[str, ...]:
+    """The media types ``site`` reads its targets in, in order: a render read
+    its own list, a page value host ``DATA_ACCEPT``, and a page output host
+    its ``accept`` or ``DISPLAY_ACCEPT``."""
+    if site.render is not None:
+        return site.accept
+    if site.kind == "value":
+        return DATA_ACCEPT
+    return site.accept or DISPLAY_ACCEPT
 
 
 def output_accept(sites: Iterable[ArtifactSite]) -> dict[str, tuple[str, ...]]:

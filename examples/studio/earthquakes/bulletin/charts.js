@@ -134,8 +134,9 @@ const drawGutenberg = (target, frequency) => {
           x: "fit_maximum",
           y: (row) => 10 ** (row.intercept - row.b_value * row.fit_maximum),
           text: (row) => `b = ${row.b_value.toFixed(2)} · R² = ${row.r_squared.toFixed(2)}`,
-          dx: 8,
-          textAnchor: "start",
+          dx: target.clientWidth < 560 ? -8 : 8,
+          dy: 8,
+          textAnchor: target.clientWidth < 560 ? "end" : "start",
           fill: magma,
           fontWeight: 600,
         }),
@@ -196,7 +197,8 @@ const renderAll = () => Object.keys(renderers).forEach(render);
 for (const host of document.querySelectorAll("[data-source]")) {
   const name = host.dataset.source;
   const update = (value) => {
-    latest[name] = name === "events" ? value.toArray() : value;
+    // Lists of records arrive as Arrow tables. The charts and table take rows.
+    latest[name] = typeof value?.toArray === "function" ? value.toArray() : value;
     render(name);
   };
   host.addEventListener("marimo-value-updated", (event) => update(event.detail.value));
@@ -208,6 +210,6 @@ new ResizeObserver(([entry]) => {
   const next = Math.round(entry.contentRect.width);
   if (next !== width) {
     width = next;
-    renderAll();
+    requestAnimationFrame(renderAll);
   }
 }).observe(document.querySelector("#days-chart"));

@@ -1,0 +1,8 @@
+default_state: default
+states:
+  default: {}
+matrix:
+  size: [1, 2, 3]
+  color:
+    - [red]
+    - [blue]

@@ -1,3 +1,19 @@
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: optional;
+  src: url("https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5/files/inter-latin-wght-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Newsreader Variable";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: optional;
+  src: url("https://cdn.jsdelivr.net/npm/@fontsource-variable/newsreader@5/files/newsreader-latin-wght-normal.woff2") format("woff2");
+}
+
 :root {
   --paper: #faf9f6;
   --ink: #1b1d22;
@@ -74,6 +90,7 @@ h1 {
 }
 
 .instrument {
+  container-type: inline-size;
   align-self: start;
   display: grid;
   gap: clamp(0.75rem, 3vh, 2rem);
@@ -253,11 +270,17 @@ h1 {
   white-space: nowrap;
 }
 
-/* Two walls can hold the solution at once. Reserve both lines so the control
-   underneath keeps its place as the direction turns. */
+/* Two walls can hold the solution at once. Two fixed rows keep the control
+   underneath in place as the direction turns, whatever the subscripts and
+   dual labels on each line need. */
 .readout .held {
   display: grid;
-  min-height: 2.6em;
+  grid-template-rows: repeat(2, 1.3em);
+}
+
+.readout .held > span {
+  line-height: 1.3em;
+  white-space: nowrap;
 }
 
 .readout em {
@@ -276,6 +299,7 @@ h1 {
 }
 
 .chart {
+  min-height: calc(clamp(72px, 20cqw, 132px) + 125px);
   min-width: 0;
 }
 
@@ -350,7 +374,8 @@ h1 {
       "instrument"
       "panel";
     grid-template-columns: minmax(0, 1fr);
-    row-gap: 2rem;
+    padding-block: 1.75rem;
+    row-gap: 1.5rem;
   }
 
   .masthead {
@@ -358,6 +383,8 @@ h1 {
   }
 
   .instrument {
+    grid-template-rows: auto auto;
+    gap: 1rem;
     height: auto;
     min-height: 0;
     position: static;
@@ -366,5 +393,31 @@ h1 {
   .stage {
     aspect-ratio: 1;
     max-height: 80svh;
+  }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  :host(marimo-radio) .mo-label {
+    display: flex;
+    width: 100%;
+  }
+
+  :host(marimo-radio) [role="radiogroup"] {
+    align-self: stretch;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 0.5rem;
+  }
+
+  :host(marimo-radio) [role="radiogroup"] > div {
+    align-items: center;
+  }
+
+  :host(marimo-radio) [role="radio"] + label {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-height: 44px;
+    font-size: 1rem;
+    touch-action: manipulation;
   }
 }

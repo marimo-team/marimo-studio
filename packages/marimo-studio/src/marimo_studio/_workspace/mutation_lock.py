@@ -1,11 +1,14 @@
-"""Serialize one view's cross-process filesystem mutations."""
+"""Serialize workspace and notebook mutations across processes."""
 
 from __future__ import annotations
 
+import hashlib
 import os
+import stat
+import tempfile
 import threading
-from collections.abc import Generator, Iterator
-from contextlib import ExitStack, contextmanager
+from collections.abc import Collection, Generator
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from weakref import WeakValueDictionary
 
@@ -111,7 +114,7 @@ def _mutation_lock(
 
 
 @contextmanager
-def workspace_catalog_lock(view_root: Path) -> Iterator[None]:
+def workspace_catalog_lock(view_root: Path) -> Generator[None]:
     """Lock the configured view catalog before acquiring individual views."""
     root = view_root.absolute()
     catalog = root / ".locks" / ".catalog.lock"
@@ -125,7 +128,7 @@ def workspace_catalog_lock(view_root: Path) -> Iterator[None]:
 
 
 @contextmanager
-def view_mutation_lock(view_root: Path, view_name: str) -> Iterator[None]:
+def view_mutation_lock(view_root: Path, view_name: str) -> Generator[None]:
     """Lock one view name outside its replaceable project directory.
 
     Acquire this after the workspace catalog lock when a transaction changes
@@ -138,7 +141,7 @@ def view_mutation_lock(view_root: Path, view_name: str) -> Iterator[None]:
 
 
 @contextmanager
-def artifact_lease_lock(view_root: Path, view_name: str) -> Iterator[None]:
+def artifact_lease_lock(view_root: Path, view_name: str) -> Generator[None]:
     """Block artifact lease creation while a view tree is replaced."""
     if VIEW_PATTERN.fullmatch(view_name) is None:
         raise ConfigurationError(f"Invalid Studio view name {view_name!r}")
@@ -149,7 +152,7 @@ def artifact_lease_lock(view_root: Path, view_name: str) -> Iterator[None]:
 @contextmanager
 def view_build_lock(
     view_root: Path, view_name: str, *, blocking: bool = True
-) -> Iterator[bool]:
+) -> Generator[bool]:
     """Serialize builds with removal and rename while authored files stay writable.
 
     Yields ``False`` when ``blocking`` is false and a build holds the lock.
@@ -183,3 +186,62 @@ def view_retirement_lock(
         # Wait for the build owner before retrying the ordered transaction.
         with view_build_lock(view_root, view_name):
             pass
+
+
+def _notebook_lock_directory() -> Path:
+    """Return the current user's private directory of notebook lock files.
+
+    The directory sits in the system temporary directory, so locking a
+    notebook writes nothing beside it. A shared temporary directory holds one
+    directory per user, which only that user may own and enter.
+    """
+    owner = f"-{os.getuid()}" if os.name == "posix" else ""
+    directory = Path(tempfile.gettempdir()).resolve() / f"marimo-studio{owner}-locks"
+    try:
+        directory.mkdir(mode=0o700, exist_ok=True)
+        state = directory.lstat()
+    except OSError as error:
+        raise ConfigurationError(
+            f"Could not create the notebook lock directory {directory}: "
+            f"{error.strerror or type(error).__name__}"
+        ) from error
+    if is_link(state) or not stat.S_ISDIR(state.st_mode):
+        raise ConfigurationError(
+            f"Notebook lock directory must be a regular directory: {directory}"
+        )
+    if os.name == "posix" and (
+        state.st_uid != os.getuid() or stat.S_IMODE(state.st_mode) & 0o077
+    ):
+        raise ConfigurationError(
+            f"Notebook lock directory must be private to its owner: {directory}"
+        )
+    return directory
+
+
+@contextmanager
+def notebook_file_lock(path: Path) -> Generator[None]:
+    """Hold the lock for one notebook until the block exits.
+
+    Every Studio process that writes the notebook locks the same file, named
+    by the SHA-256 digest of the notebook's resolved path. The file stays in
+    place between writes.
+    """
+    notebook = os.fsencode(path.expanduser().resolve())
+    directory = _notebook_lock_directory()
+    lock = directory / f"{hashlib.sha256(notebook).hexdigest()}.lock"
+    with FileTree(directory).lock(lock):
+        yield
+
+
+def notebook_write_lock(
+    notebook: Path,
+    writes: Collection[Path],
+) -> AbstractContextManager[None]:
+    """Return the notebook's write lock when ``writes`` rewrites ``notebook``.
+
+    Studio takes it inside the workspace catalog lock and never the other way
+    around, so two transactions cannot deadlock on the pair.
+    """
+    if notebook not in writes:
+        return nullcontext()
+    return notebook_file_lock(notebook)

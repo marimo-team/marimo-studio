@@ -26,14 +26,15 @@ from marimo_studio._artifacts.inputs import (
     build_input_state,
     project_revision_snapshot,
 )
-from marimo_studio._artifacts.limits import BUILD_INPUT_BUDGET
+from marimo_studio._filesystem.budgets import BUILD_INPUT_BUDGET
 from marimo_studio._filesystem.errors import (
     ConcurrentChangeError,
     FileTooLargeError,
     UnsafePathError,
 )
 from marimo_studio._filesystem.files import ConditionalWriteError, FileTree, Version
-from marimo_studio._views.inspection import (
+from marimo_studio._providers.host.registry import provider_registry
+from marimo_studio._views.project_inspection import (
     inspect_view_project_sync,
     project_provenance,
 )
@@ -48,7 +49,11 @@ from marimo_studio._workspace.generation import (
     provider_free_catalog_generation,
     view_name_generation,
 )
-from marimo_studio._workspace.models import StudioDefinition, StudioWorkspace
+from marimo_studio._workspace.models import (
+    StudioDefinition,
+    StudioWorkspace,
+    WorkspaceInitializationError,
+)
 from marimo_studio._workspace.mutation_lock import (
     view_mutation_lock,
     workspace_catalog_lock,
@@ -60,7 +65,10 @@ from marimo_studio._workspace.project_manifest import (
     decode_view_manifest,
     decode_view_provider,
 )
-from marimo_studio._workspace.view_owners import ensure_present_view_owner
+from marimo_studio._workspace.view_owners import (
+    ensure_present_view_owner,
+    require_view_generations,
+)
 from marimo_studio.errors import (
     ConfigurationError,
     MarimoStudioError,
@@ -72,7 +80,6 @@ from marimo_studio.errors import (
     ViewGenerationConflictError,
     WorkspaceGenerationConflictError,
 )
-from marimo_studio.errors._internal import WorkspaceInitializationError
 from marimo_studio.view_providers import (
     ProjectInspection,
     ViewProject,
@@ -80,7 +87,6 @@ from marimo_studio.view_providers import (
 from marimo_studio.view_providers import (
     SourceDocument as SourceDocumentSpec,
 )
-from marimo_studio.view_providers._host import provider_registry
 
 SOURCE_DOCUMENT_MAX_BYTES = BUILD_INPUT_BUDGET.max_file_bytes
 
@@ -407,10 +413,7 @@ def _validate_view_manifest(
     manifest = root / VIEW_MANIFEST_PATH.name
     try:
         document = tomlkit.parse(content)
-        provider, _options = decode_view_manifest(
-            document.unwrap(),
-            manifest,
-        )
+        provider = decode_view_manifest(document.unwrap(), manifest).provider
         if expected_provider is not None and provider != expected_provider:
             raise SourceValidationError(
                 "A view keeps one provider. Create another view with the "
@@ -850,4 +853,90 @@ def _authorization_inputs_match(
         expected.files[path] == current.files[path]
         for path in expected.paths
         if path != target
+    )
+
+
+def read_document(
+    notebook: Path,
+    view: str,
+    path: str | PurePosixPath,
+    *,
+    expected_catalog_generation: str | None = None,
+    expected_generation: str | None = None,
+) -> ViewDocument:
+    """Read one authorized document and its current revision."""
+
+    name = str(path)
+    if PurePosixPath(name) == VIEW_MANIFEST_PATH:
+        if expected_catalog_generation is not None or expected_generation is not None:
+            admit_source_owner(
+                notebook,
+                view,
+                expected_catalog_generation=expected_catalog_generation,
+                expected_generation=expected_generation,
+            )
+        return read_view_manifest(load_studio_definition(notebook), view)
+    studio = load_studio(notebook)
+    require_view_generations(
+        studio,
+        view,
+        expected_catalog_generation=expected_catalog_generation,
+        expected_generation=expected_generation,
+    )
+    return read_source(studio, view, name)
+
+
+def read_document_with_owner(
+    notebook: Path,
+    view: str,
+    path: str | PurePosixPath,
+) -> OwnedViewDocument:
+    """Read one authorized document with its current mutation owners."""
+
+    name = str(path)
+    if PurePosixPath(name) == VIEW_MANIFEST_PATH:
+        return read_view_manifest_with_owner(
+            load_studio_definition(notebook),
+            view,
+        )
+    return read_source_with_owner(load_studio(notebook), view, name)
+
+
+def write_document(
+    notebook: Path,
+    view: str,
+    path: str | PurePosixPath,
+    content: str,
+    *,
+    expected_revision: str,
+    expected_catalog_generation: str | None = None,
+    expected_generation: str | None = None,
+) -> ViewDocument:
+    """Replace one authorized document when its revision still matches."""
+
+    name = str(path)
+    if expected_catalog_generation is not None or expected_generation is not None:
+        admit_source_owner(
+            notebook,
+            view,
+            expected_catalog_generation=expected_catalog_generation,
+            expected_generation=expected_generation,
+        )
+    if PurePosixPath(name) == VIEW_MANIFEST_PATH:
+        return write_view_manifest(
+            load_studio_definition(notebook),
+            view,
+            content,
+            expected_revision,
+            expected_catalog_generation=expected_catalog_generation,
+            expected_generation=expected_generation,
+        )
+    return write_source(
+        load_studio(notebook),
+        view,
+        name,
+        content,
+        expected_revision,
+        expected_catalog_generation=expected_catalog_generation,
+        expected_generation=expected_generation,
     )

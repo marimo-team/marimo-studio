@@ -14,11 +14,12 @@ from marimo_studio._processes.provider_runner import (
     ProviderCommandError,
     create_provider_runner,
 )
-from marimo_studio._validation.service import validate_studio
-from marimo_studio._views.api import prepare_view
+from marimo_studio._providers.builtin.typst import provider
 from marimo_studio._views.build import build_view_project_sync
-from marimo_studio._views.inspection import inspect_view_project_sync
-from marimo_studio._workspace import load_studio
+from marimo_studio._views.create import prepare_view
+from marimo_studio._views.project_inspection import inspect_view_project_sync
+from marimo_studio._views.validation.service import validate_studio
+from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.project_manifest import (
     CatalogProject,
     encode_view_manifest,
@@ -37,7 +38,6 @@ from marimo_studio.view_providers import (
     SourceLocation,
     ViewProject,
 )
-from marimo_studio.view_providers._builtin.typst import provider
 
 from ..helpers import load_standalone_project
 from ..provider_test_support import provider_starter_context, publish
@@ -80,7 +80,7 @@ def _project(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
     (root / "view.toml").write_text(
-        encode_view_manifest("marimo-studio/typst"),
+        encode_view_manifest("marimo-studio/typst", ()),
         encoding="utf-8",
     )
     if main is not None:
@@ -183,6 +183,38 @@ def test_typst_outputs_accept_pdf_then_vector_then_raster_images(
     assert [(item.target, item.source) for item in _main_render(inspection).values] == [
         ("caption", SourceLocation(MAIN, 2, 61)),
     ]
+
+
+def test_a_render_read_outside_a_declared_value_s_accept_fails_validation(
+    tmp_path: Path,
+) -> None:
+    project = _project(
+        tmp_path,
+        """#import "marimo.typ": marimo_output, marimo_value
+#figure(marimo_output("sweep"), caption: marimo_value("caption"))
+""",
+    )
+    manifest = project.root / "view.toml"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8")
+        + '\n[values.caption]\nvariable = "report"\naccept = ["text/plain"]\n'
+        + '\n[values.sweep]\nvariable = "report"\naccept = ["application/json"]\n',
+        encoding="utf-8",
+    )
+
+    diagnostics = inspect_view_project_sync(
+        load_standalone_project(project.root)
+    ).diagnostics
+
+    assert {(item.code, item.source) for item in diagnostics} == {
+        ("value-not-acceptable", SourceLocation(MAIN, 2, 9)),
+        ("value-not-acceptable", SourceLocation(MAIN, 2, 42)),
+    }
+    caption = next(item for item in diagnostics if "caption" in item.message)
+    assert caption.message == (
+        "The render of main.typ reads caption in application/json, and "
+        "[values.caption] in view.toml accepts only text/plain."
+    )
 
 
 def test_typst_cells_are_read_by_name(tmp_path: Path) -> None:
@@ -581,18 +613,9 @@ def test_static_validation_checks_the_values_a_render_reads(
         encoding="utf-8",
     )
 
-    async def unused_runtime(*_args: object, **_kwargs: object) -> tuple[()]:
-        return ()
+    report = asyncio.run(validate_studio(load_studio(notebook_path)))
 
-    run = asyncio.run(
-        validate_studio(
-            load_studio(notebook_path),
-            level="static",
-            runtime_checker=unused_runtime,
-        )
-    )
-
-    assert {issue.target for issue in run.report.issues if issue.view == "report"} == {
+    assert {issue.target for issue in report.issues if issue.view == "report"} == {
         "missing_total"
     }
 

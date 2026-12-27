@@ -6,11 +6,8 @@ Conda packages under ``[tool.pixi.dependencies]``, such as ``tectonic``,
 install their executables there. Provider calls for that notebook search the
 environment's executable directories before ``PATH``.
 
-Studio installs the environment only where the user chose it. A process Marimo
-runs with the pixi sandbox backend uses it for every notebook, because the
-sandbox ignores an enclosing Python project. A Studio command uses it for the
-standalone notebook it targets, and runs a project's notebook in that
-project's environment.
+A Studio command installs the environment for the standalone notebook it
+targets, and runs a project's notebook in that project's environment.
 """
 
 from __future__ import annotations
@@ -20,7 +17,7 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -31,6 +28,7 @@ from marimo_studio._processes.operation import ProviderCommandError
 from marimo_studio._processes.supervisor import ProcessCleanupError, ProcessSupervisor
 from marimo_studio._processes.tools import NO_TOOLS, ProviderTools, provider_tools
 from marimo_studio._workspace.metadata import read_notebook_metadata
+from marimo_studio._workspace.pixi_environment import PixiScriptEnvironments
 from marimo_studio._workspace.python_project import project_environment
 from marimo_studio.errors import ConfigurationError, DependencyError
 
@@ -62,18 +60,13 @@ _ENVIRONMENTS: dict[Path, _Environment] = {}
 
 
 @contextmanager
-def command_installs() -> Iterator[None]:
+def command_installs() -> Generator[None]:
     """Let provider calls in a Studio command install their notebook's environment."""
     token = _COMMAND_INSTALLS.set(True)
     try:
         yield
     finally:
         _COMMAND_INSTALLS.reset(token)
-
-
-def commands_install_tools() -> bool:
-    """Return whether this context runs a Studio command that installs tools."""
-    return _COMMAND_INSTALLS.get()
 
 
 def _pixi_metadata(notebook: Path) -> Mapping[str, object] | None:
@@ -96,11 +89,6 @@ def _standalone(notebook: Path) -> bool:
         return project_environment(notebook) is None
     except (DependencyError, OSError):
         return False
-
-
-def declares_pixi_environment(notebook: Path) -> bool:
-    """Return whether a standalone notebook's metadata describes a pixi environment."""
-    return _standalone(notebook) and _pixi_metadata(notebook) is not None
 
 
 def _revision(metadata: Mapping[str, object]) -> str:
@@ -130,9 +118,7 @@ def _install(notebook: Path) -> tuple[str, ...]:
     Raises ``DependencyError`` when pixi is missing or the install fails, and
     ``ProviderCommandError`` when the provider call is cancelled.
     """
-    from marimo_studio._composition import create_script_environments
-
-    install = create_script_environments().install(notebook)
+    install = PixiScriptEnvironments().install(notebook)
     supervisor = ProcessSupervisor()
     cancellation = current_provider_cancellation()
     unregister = cancellation.register(supervisor.cancel) if cancellation else None
@@ -168,21 +154,14 @@ def _install(notebook: Path) -> tuple[str, ...]:
 def notebook_provider_tools(notebook: Path) -> ProviderTools:
     """Return the tools the notebook's pixi metadata provides to provider calls.
 
-    Returns no directories for a notebook without ``[tool.pixi]`` metadata and
-    where the user has not chosen its pixi environment. A failed install leaves
-    the directories empty and names the failure in ``ProviderTools.problem``.
+    Returns no directories outside a Studio command, for a notebook without
+    ``[tool.pixi]`` metadata, and for a notebook that a Python project owns. A
+    failed install leaves the directories empty and names the failure in
+    ``ProviderTools.problem``.
     """
     metadata = _pixi_metadata(notebook)
-    if metadata is None:
+    if metadata is None or not _COMMAND_INSTALLS.get() or not _standalone(notebook):
         return NO_TOOLS
-    if _COMMAND_INSTALLS.get():
-        if not _standalone(notebook):
-            return NO_TOOLS
-    else:
-        from marimo_studio._composition import create_script_environments
-
-        if not create_script_environments().selected():
-            return NO_TOOLS
     path = notebook.resolve()
     revision = _revision(metadata)
     identity = f"{path}\0{revision}"
@@ -216,7 +195,7 @@ def notebook_provider_tools(notebook: Path) -> ProviderTools:
 
 
 @contextmanager
-def notebook_tools(notebook: Path | None) -> Iterator[None]:
+def notebook_tools(notebook: Path | None) -> Generator[None]:
     """Search the notebook's pixi environment first for provider calls.
 
     ``None`` leaves provider calls on ``PATH``, for work that serves no notebook.

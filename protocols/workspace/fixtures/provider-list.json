@@ -1,0 +1,28 @@
+{
+  "providers": [
+    {
+      "key": "vanilla",
+      "title": "HTML",
+      "summary": "Plain HTML, CSS, and JavaScript.",
+      "requirement": null,
+      "availability": {
+        "available": true,
+        "version": "1.2.0",
+        "reason": null,
+        "action": null
+      }
+    },
+    {
+      "key": "typst",
+      "title": "Typst",
+      "summary": "Typeset documents.",
+      "requirement": "Typst 0.13+",
+      "availability": {
+        "available": false,
+        "version": null,
+        "reason": "typst is not installed",
+        "action": "Install typst"
+      }
+    }
+  ]
+}

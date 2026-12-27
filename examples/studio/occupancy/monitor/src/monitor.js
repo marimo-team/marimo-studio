@@ -87,7 +87,7 @@ export const occupancyChart = (rows, width) => {
   const compact = width < 600;
   const chart = Plot.plot({
     width: chartWidth(width),
-    height: compact ? Math.max(180, rows.length * 32 + 58) : 230,
+    height: compact ? 282 : 230,
     marginLeft: compact ? 54 : 58,
     marginRight: compact ? 46 : 20,
     style,

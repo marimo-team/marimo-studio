@@ -4,16 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from functools import partial
 from pathlib import Path
 from typing import BinaryIO
 
 import click
 
-from marimo_studio._authoring.view import (
-    inspect_view,
-    read_document_with_owner,
-    write_document,
-)
 from marimo_studio._cli.diagnostics import json_option, run_in_environment
 from marimo_studio._cli.environment import (
     EnvironmentTarget,
@@ -33,7 +29,14 @@ from marimo_studio._cli.output import (
     render_view_inspection,
 )
 from marimo_studio._cli.targets import resolve_environment_target, resolve_notebook
-from marimo_studio._views.sources import admit_source_owner, source_path
+from marimo_studio._processes.cancellation import run_provider_operation
+from marimo_studio._views.inspect import inspect_notebook_view
+from marimo_studio._views.sources import (
+    admit_source_owner,
+    read_document_with_owner,
+    source_path,
+    write_document,
+)
 from marimo_studio._workspace.config import load_studio_definition
 from marimo_studio._workspace.project_manifest import (
     VIEW_MANIFEST_PATH,
@@ -83,14 +86,14 @@ def inspect(
         # inspection reports it as a repair record from this environment.
         if not _manifest_unreadable(notebook, view_name):
             raise
-    result = asyncio.run(inspect_view(notebook, view_name))
+    result = asyncio.run(inspect_notebook_view(notebook, view_name))
     if json_output:
         echo_json(result.to_dict())
         return
     render_view_inspection(result)
 
 
-@click.command("read", cls=ColoredCommand)
+@click.command("read", cls=ColoredCommand, hidden=True)
 @view_name_argument
 @click.argument("path")
 @target_option
@@ -116,14 +119,15 @@ def read(
     environment = resolve_environment_target(target, notebook)
     if document_path != VIEW_MANIFEST_PATH:
         _bootstrap_provider_environment(environment)
-    snapshot = asyncio.run(read_document_with_owner(notebook, view_name, document_path))
+    operation = partial(read_document_with_owner, notebook, view_name, document_path)
+    snapshot = asyncio.run(run_provider_operation(operation))
     if json_output:
         echo_json({"schema": 1, **snapshot.to_dict()})
         return
     render_view_document(snapshot.document)
 
 
-@click.command("write", cls=ColoredCommand)
+@click.command("write", cls=ColoredCommand, hidden=True)
 @view_name_argument
 @click.argument("path")
 @target_option
@@ -185,17 +189,17 @@ def write(
     )
     if document_path != VIEW_MANIFEST_PATH:
         _bootstrap_provider_environment(environment)
-    document = asyncio.run(
-        write_document(
-            notebook,
-            view_name,
-            document_path,
-            read_source_input(source),
-            expected_revision=expected_revision,
-            expected_catalog_generation=catalog_generation,
-            expected_generation=view_generation,
-        )
+    operation = partial(
+        write_document,
+        notebook,
+        view_name,
+        document_path,
+        read_source_input(source),
+        expected_revision=expected_revision,
+        expected_catalog_generation=catalog_generation,
+        expected_generation=view_generation,
     )
+    document = asyncio.run(run_provider_operation(operation))
     if json_output:
         echo_json({"schema": 1, **document.to_dict()})
         return

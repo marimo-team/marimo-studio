@@ -29,7 +29,6 @@ from marimo_studio._filesystem.paths import (
     validate_portable_path_component,
 )
 from marimo_studio._filesystem.settle import while_unchanged
-from marimo_studio._notebook.records import CellRef
 from marimo_studio._workspace.generation import (
     directory_generation,
     view_generation,
@@ -48,13 +47,13 @@ from marimo_studio._workspace.metadata import (
     updated_notebook_config_source,
 )
 from marimo_studio._workspace.models import (
-    ALIAS_PATTERN,
     PYPROJECT_NAME,
     RESERVED_VIEW_NAMES,
     VIEW_NAME_MAX_BYTES,
     VIEW_PATTERN,
     StudioDefinition,
     StudioWorkspace,
+    WorkspaceInitializationError,
 )
 from marimo_studio._workspace.mutation_lock import workspace_catalog_lock
 from marimo_studio._workspace.project_manifest import (
@@ -68,21 +67,20 @@ from marimo_studio.errors import (
     InvalidViewNameError,
     WorkspaceGenerationConflictError,
 )
-from marimo_studio.errors._internal import WorkspaceInitializationError
 
 _COMMON_CONFIG_FIELDS = frozenset(
     {
-        "cells",
         "default",
-        "preserve_session",
-        "runtime",
-        "runtimes",
-        "show_cell_logs",
+        "host",
+        "hosts",
         "state_dir",
         "view_root",
     }
 )
-_SUPPORTED_RUNTIMES = frozenset({"server", "wasm", "zero-python"})
+_SUPPORTED_HOSTS = ("browser", "server", "snapshot")
+# A snapshot replays states recorded at export, so it serves exports and
+# cannot be the default host.
+_DEFAULT_HOSTS = ("browser", "server")
 _WORKSPACE_MATERIALIZATION_LIMIT = 8
 
 
@@ -123,26 +121,22 @@ def validate_view_name(name: str) -> str:
     return name
 
 
-def _runtime_id(value: object, field: str) -> str:
-    if not isinstance(value, str) or value not in _SUPPORTED_RUNTIMES:
-        raise ConfigurationError(
-            f"{field} must be one of: {', '.join(sorted(_SUPPORTED_RUNTIMES))}"
-        )
+def _host(value: object, field: str, supported: tuple[str, ...]) -> str:
+    if not isinstance(value, str) or value not in supported:
+        raise ConfigurationError(f"{field} must be one of: {', '.join(supported)}")
     return value
 
 
-def _runtimes(data: Mapping[str, Any]) -> tuple[str, tuple[str, ...]]:
-    default = _runtime_id(data.get("runtime", "server"), "runtime")
-    if default == "zero-python":
-        raise ConfigurationError("runtime must be one of: server, wasm")
-    raw = data.get("runtimes", [default])
+def _hosts(data: Mapping[str, Any]) -> tuple[str, tuple[str, ...]]:
+    default = _host(data.get("host", "server"), "host", _DEFAULT_HOSTS)
+    raw = data.get("hosts", [default])
     if not isinstance(raw, list) or not raw:
-        raise ConfigurationError("runtimes must be a non-empty array")
-    values = tuple(_runtime_id(value, "runtimes entries") for value in raw)
+        raise ConfigurationError("hosts must be a non-empty array")
+    values = tuple(_host(value, "hosts entries", _SUPPORTED_HOSTS) for value in raw)
     if len(set(values)) != len(values):
-        raise ConfigurationError("runtimes must not contain duplicates")
+        raise ConfigurationError("hosts must not contain duplicates")
     if default not in values:
-        raise ConfigurationError("runtime must be present in runtimes")
+        raise ConfigurationError("host must be present in hosts")
     return default, values
 
 
@@ -478,35 +472,7 @@ def _studio_definition(
         raise ConfigurationError(
             f"The default view in {config_path} is invalid. {error}"
         ) from error
-    default_runtime, runtimes = _runtimes(data)
-    preserve_session = data.get("preserve_session", False)
-    if not isinstance(preserve_session, bool):
-        raise ConfigurationError("preserve_session must be a boolean")
-    show_cell_logs = data.get("show_cell_logs", True)
-    if not isinstance(show_cell_logs, bool):
-        raise ConfigurationError("show_cell_logs must be a boolean")
-    raw_cells = data.get("cells", {})
-    if not isinstance(raw_cells, dict):
-        raise ConfigurationError("cells must be a TOML table")
-    cells: dict[str, CellRef] = {}
-    for alias, value in raw_cells.items():
-        if not isinstance(alias, str) or not ALIAS_PATTERN.fullmatch(alias):
-            raise ConfigurationError(f"Invalid cell alias: {alias}")
-        if not isinstance(value, dict):
-            raise ConfigurationError(f"Cell binding {alias} must be a TOML table")
-        unknown_binding_fields = sorted(set(value) - {"ref"})
-        if unknown_binding_fields:
-            raise ConfigurationError(
-                f"Unsupported field {unknown_binding_fields[0]!r} "
-                f"in cell binding {alias!r}"
-            )
-        raw_ref = value.get("ref")
-        if not isinstance(raw_ref, str):
-            raise ConfigurationError(f"Cell binding {alias} must contain a ref string")
-        try:
-            cells[alias] = CellRef.parse(raw_ref)
-        except ValueError as error:
-            raise ConfigurationError(f"Invalid binding for {alias}: {error}") from error
+    default_host, hosts = _hosts(data)
     config_generation = hashlib.sha256(
         repr(
             (
@@ -516,11 +482,8 @@ def _studio_definition(
                 view_root,
                 data.get("state_dir"),
                 default_view,
-                default_runtime,
-                runtimes,
-                preserve_session,
-                show_cell_logs,
-                tuple(sorted(cells.items())),
+                default_host,
+                hosts,
                 _provider_dependency_requirements(data),
             )
         ).encode("utf-8")
@@ -532,11 +495,8 @@ def _studio_definition(
         notebook=notebook,
         locations=locations,
         default_view=default_view,
-        default_runtime=default_runtime,
-        runtimes=runtimes,
-        preserve_session=preserve_session,
-        cells=cells,
-        show_cell_logs=show_cell_logs,
+        default_host=default_host,
+        hosts=hosts,
         config_generation=config_generation,
     )
 
@@ -637,11 +597,8 @@ def materialize_studio_workspace(
         notebook=definition.notebook,
         locations=definition.locations,
         default_view=definition.default_view,
-        default_runtime=definition.default_runtime,
-        runtimes=definition.runtimes,
-        preserve_session=definition.preserve_session,
-        cells=definition.cells,
-        show_cell_logs=definition.show_cell_logs,
+        default_host=definition.default_host,
+        hosts=definition.hosts,
         config_generation=definition.config_generation,
         views=views,
         view_generations=view_generations,

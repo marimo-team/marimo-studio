@@ -25,16 +25,16 @@ from marimo_studio._processes.cancellation import (
     ProviderOperationControl,
     provider_cancellation,
 )
+from marimo_studio._providers.host.registry import provider_registry
 from marimo_studio._views.build import build_view_project
 from marimo_studio._views.build import publish_view as publish_artifact_lease
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio._workspace.project_manifest import CatalogProject
 from marimo_studio.view_providers import (
     BuildInput,
     BuildRequest,
     BuildResult,
 )
-from marimo_studio.view_providers._host import provider_registry
 
 from ..artifact_test_support import change_document, publish_artifact
 from ..artifact_test_support import project as make_project

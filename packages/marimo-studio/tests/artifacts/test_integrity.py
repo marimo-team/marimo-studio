@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import replace
 from importlib.metadata import EntryPoint
@@ -16,11 +16,6 @@ import marimo_studio._artifacts.inputs as artifact_inputs
 import marimo_studio._artifacts.repository as artifact_repository
 import marimo_studio._views.build as build_module
 from marimo_studio._artifacts.inputs import project_revision
-from marimo_studio._artifacts.limits import (
-    ARTIFACT_OUTPUT_BUDGET,
-    BUILD_INPUT_BUDGET,
-    FileBudget,
-)
 from marimo_studio._artifacts.paths import artifact_root
 from marimo_studio._artifacts.repository import (
     read_artifact_revision,
@@ -28,9 +23,20 @@ from marimo_studio._artifacts.repository import (
     read_published_artifact,
 )
 from marimo_studio._artifacts.retention import lease_published_artifact
+from marimo_studio._filesystem.budgets import (
+    ARTIFACT_OUTPUT_BUDGET,
+    BUILD_INPUT_BUDGET,
+    FileBudget,
+)
 from marimo_studio._filesystem.files import FileTree
+from marimo_studio._providers.builtin.vanilla import provider as vanilla_provider
+from marimo_studio._providers.host.registry import (
+    ProviderCandidate,
+    ProviderRegistry,
+    provider_registry,
+)
 from marimo_studio._views.build import publish_view as publish_artifact_lease
-from marimo_studio._views.inspection import inspection_request
+from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio._workspace.project_manifest import CatalogProject
 from marimo_studio.errors import ConfigurationError, ViewProjectError
 from marimo_studio.view_providers import (
@@ -44,12 +50,6 @@ from marimo_studio.view_providers import (
     ProviderStarter,
     StarterContext,
     StarterPlan,
-)
-from marimo_studio.view_providers._builtin.vanilla import provider as vanilla_provider
-from marimo_studio.view_providers._host import provider_registry
-from marimo_studio.view_providers._host.registry import (
-    ProviderCandidate,
-    ProviderRegistry,
 )
 
 from ..artifact_test_support import (
@@ -186,7 +186,7 @@ def test_project_revision_rejects_a_sparse_input_before_reading_payloads(
         root: Path,
         path: Path,
         label: str,
-    ) -> Iterator[tuple[Any, os.stat_result]]:
+    ) -> Generator[tuple[Any, os.stat_result]]:
         with verified_secure_file(root, path, label) as (_stream, state):
 
             class PayloadTrap:
@@ -230,7 +230,7 @@ def test_artifact_document_budget_is_checked_before_its_payload_is_read(
             self.stream.close()
 
     @contextmanager
-    def trapped_reader(tree: FileTree, path: Path) -> Iterator[tuple[Any, Any]]:
+    def trapped_reader(tree: FileTree, path: Path) -> Generator[tuple[Any, Any]]:
         with reader(tree, path) as (stream, state):
             yield PayloadTrap(stream), state
 

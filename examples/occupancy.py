@@ -1,7 +1,7 @@
 # /// script
 # requires-python = ">=3.12,<3.15"
 # dependencies = [
-#     "marimo>=0.24.0",
+#     "marimo>=0.26.0",
 #     "matplotlib>=3.10.8",
 #     "numpy>=2.4.3",
 #     "polars>=1.33.1",
@@ -9,10 +9,8 @@
 #
 # [tool.marimo-studio]
 # default = "monitor"
-# preserve_session = false
-# runtime = "server"
-# runtimes = ["server", "wasm", "zero-python"]
-# show_cell_logs = false
+# host = "server"
+# hosts = ["server", "browser", "snapshot"]
 #
 # [tool.pixi.workspace]
 # channels = ["conda-forge"]

@@ -1342,20 +1342,25 @@ textarea {
   }
 }
 
-@media (max-width: 56rem) and (orientation: portrait) {
-  .briefing-reader {
-    width: 100%;
-    height: 100%;
-    overflow-x: hidden;
-    overflow-y: auto;
-    padding-right: max(0.75rem, env(safe-area-inset-right));
-    padding-bottom: env(safe-area-inset-bottom);
-    padding-left: max(0.75rem, env(safe-area-inset-left));
-    background: #f0f2f0;
-    overscroll-behavior-y: contain;
+@media (max-width: 56rem) {
+  html,
+  body,
+  #app-shell,
+  .deck-shell {
+    height: auto;
+    overflow: visible;
+  }
+
+  .deck-shell {
+    min-height: 100dvh;
+  }
+
+  html {
     scroll-padding-top: calc(3rem + env(safe-area-inset-top));
-    scroll-snap-type: y proximity;
-    -webkit-overflow-scrolling: touch;
+  }
+
+  .briefing-reader {
+    padding-bottom: env(safe-area-inset-bottom);
   }
 
   .reader-header {
@@ -1367,7 +1372,7 @@ textarea {
     gap: 0.75rem;
     align-items: center;
     justify-content: space-between;
-    padding: env(safe-area-inset-top) 0.5rem 0;
+    padding: env(safe-area-inset-top) max(1rem, env(safe-area-inset-right)) 0 max(1rem, env(safe-area-inset-left));
     border-bottom: 1px solid var(--line-dark);
     background: rgb(240 242 240 / 97%);
     color: var(--ink-soft);
@@ -1385,18 +1390,15 @@ textarea {
 
   .briefing-reader > section {
     display: block;
-    min-height: calc(100svh - 3rem - env(safe-area-inset-top));
-    padding: 0.75rem 0;
-    scroll-margin-top: calc(3rem + env(safe-area-inset-top));
-    scroll-snap-align: start;
+    border-bottom: 1px solid var(--line);
   }
 
   .briefing-reader .briefing-slide {
     width: 100%;
     height: auto;
-    min-height: calc(100svh - 4.5rem - env(safe-area-inset-top));
+    min-height: 0;
     gap: 1rem;
-    padding: 1.5rem 1rem 2rem;
+    padding: 1.75rem max(1.125rem, env(safe-area-inset-right)) 2rem max(1.125rem, env(safe-area-inset-left));
     overflow: visible;
   }
 
@@ -1492,7 +1494,7 @@ textarea {
 
   .briefing-reader .lesson-range input {
     min-height: 2.75rem;
-    touch-action: manipulation;
+    touch-action: pan-y;
   }
 
   .briefing-reader .lesson-range-bounds {
@@ -1500,31 +1502,60 @@ textarea {
   }
 
   .briefing-reader .lesson-select select {
-    min-height: 2.75rem;
+    height: 2.75rem;
     touch-action: manipulation;
   }
 
+  .briefing-reader .lesson-equations {
+    flex-wrap: nowrap;
+    gap: 1rem;
+    font-size: 1.125rem;
+  }
+
   .briefing-reader .ratio-proof {
+    container-type: inline-size;
+    min-width: 0;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto;
   }
 
   .briefing-reader .ratio-equation {
     grid-column: 1 / -1;
   }
 
-  .briefing-reader .ratio-result strong {
-    font-size: clamp(3rem, 14vw, 4.75rem);
+  .briefing-reader .ratio-result {
+    grid-row: span 3;
+    grid-template-rows: subgrid;
   }
 
-  .briefing-reader .frequency-figure,
-  .briefing-reader .impact-figure {
-    min-height: 19rem;
+  .briefing-reader .ratio-result strong {
+    font-size: clamp(2rem, 12cqi, 4.75rem);
   }
 
   .briefing-reader .frequency-figure svg,
   .briefing-reader .impact-figure svg {
     height: auto;
-    min-height: 17rem;
+  }
+
+  .briefing-reader :is(.plot-tick, .plot-axis-title, .frequency-selection-label),
+  .briefing-reader .impact-annotation text {
+    font-size: 22px;
+  }
+
+  .briefing-reader .plot-axis-title {
+    font-size: 19px;
+  }
+
+  .briefing-reader .atlas-region-label {
+    font-size: 18px;
+  }
+
+  .briefing-reader .atlas-annotation-place {
+    font-size: 22px;
+  }
+
+  .briefing-reader .atlas-annotation-value {
+    font-size: 34px;
   }
 
   .briefing-reader .frequency-notes {
@@ -1546,7 +1577,7 @@ textarea {
   }
 }
 
-@media (min-width: 44rem) and (max-width: 56rem) and (orientation: portrait) {
+@media (min-width: 44rem) and (max-width: 56rem) {
   .briefing-reader .briefing-slide {
     padding: 2.25rem;
   }

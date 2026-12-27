@@ -5,6 +5,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   documentationExampleFamilies as families,
   documentationExamplePages,
+  documentationExampleSource as source,
   documentationExampleWall as wall,
 } from "../../../examples.ts";
 
@@ -21,7 +22,10 @@ const columns = Array.from({ length: columnCount }, (_, index) => {
   return {
     pages: documentationExamplePages(family).map((page) => ({
       ...page,
-      href: withBase(`/examples/${family.slug}?view=${page.key}`),
+      // A notebook card opens the notebook's source, and a view card its embed.
+      href: page.notebook
+        ? `${source.repository}/blob/${source.revision}/${family.notebook}`
+        : withBase(`/examples/${family.slug}?view=${page.key}`),
       src: withBase(`/thumbnails/${page.path}.webp`),
     })),
     // 0 for the middle pair, 1 for the pair around it, and so on.

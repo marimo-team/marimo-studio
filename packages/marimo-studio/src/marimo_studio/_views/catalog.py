@@ -8,6 +8,9 @@ from contextvars import Context, copy_context
 from pathlib import Path
 from typing import Protocol
 
+from marimo_studio._providers.host.identity import starter_id
+from marimo_studio._providers.host.registry import provider_registry
+from marimo_studio._providers.host.starters import starter_preview_media_type
 from marimo_studio._views.records import Starter, StarterPreview
 from marimo_studio._workspace.tools import notebook_tools
 from marimo_studio.errors import StarterNotFoundError
@@ -18,9 +21,6 @@ from marimo_studio.view_providers import (
     StarterSetting,
     ViewProvider,
 )
-from marimo_studio.view_providers._host import provider_registry
-from marimo_studio.view_providers._host.identity import starter_id
-from marimo_studio.view_providers._host.starters import starter_preview_media_type
 
 _AVAILABILITY_WORKERS = 8
 

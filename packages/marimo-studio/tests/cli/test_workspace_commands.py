@@ -11,12 +11,8 @@ import pytest
 from click import unstyle
 from click.testing import CliRunner
 
-from marimo_studio._cli import cli
-from marimo_studio._views.api import prepare_view
-from marimo_studio._workspace import load_studio
-
-from ..helpers import write_marimohub_context
-from .commands_test_support import _passthrough_uv, _run_cli
+from marimo_studio._cli.main import cli
+from marimo_studio._views.create import prepare_view
 
 
 def test_status_reports_the_exact_requirement_for_first_view_creation(
@@ -50,26 +46,12 @@ def test_status_reports_the_exact_requirement_for_first_view_creation(
     assert json.loads(machine.stdout)["launch_requirements"] == [requirement]
 
 
-def test_status_human_output_includes_configuration_runtime_and_aliases(
+def test_status_human_output_includes_configuration_and_hosts(
     notebook_path: Path,
 ) -> None:
     prepare_view(notebook_path)
-    runner = CliRunner()
-    bound = runner.invoke(
-        cli,
-        [
-            "notebook",
-            "bind",
-            "summary",
-            "--target",
-            str(notebook_path),
-            "--cell",
-            "1",
-        ],
-    )
-    assert bound.exit_code == 0, bound.output
 
-    result = runner.invoke(cli, ["status", "--target", str(notebook_path)])
+    result = CliRunner().invoke(cli, ["status", "--target", str(notebook_path)])
 
     output = unstyle(result.output)
     assert result.exit_code == 0, result.output
@@ -77,38 +59,8 @@ def test_status_human_output_includes_configuration_runtime_and_aliases(
     assert f"views {notebook_path.parent / 'studio' / 'analysis'}" in output
     state = notebook_path.parent / "__marimo__" / "studio" / "analysis"
     assert f"build state {state}" in output
-    assert "runtime server" in output
-    assert "runtimes server" in output
-    assert "aliases" in output
-    assert "summary cell:" in output
-
-
-def test_status_text_reports_what_a_hub_session_saves(
-    notebook_path: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    write_marimohub_context(tmp_path, monkeypatch, persistence_mode="source")
-
-    result = CliRunner().invoke(cli, ["status", "--target", str(notebook_path)])
-
-    assert result.exit_code == 0, result.output
-    assert "persistence source" in unstyle(result.output)
-
-
-def test_root_help_launches_marimo_with_the_exact_studio_distribution() -> None:
-    result = CliRunner().invoke(
-        cli,
-        ["--help"],
-        prog_name="marimo-studio",
-        terminal_width=120,
-    )
-
-    assert result.exit_code == 0, result.output
-    assert (
-        f"uvx --with marimo-studio=={version('marimo-studio')} "
-        "marimo edit analysis.py --sandbox --watch"
-    ) in unstyle(result.output)
+    assert "host server" in output
+    assert "hosts server" in output
 
 
 def test_root_help_fits_an_80_column_terminal() -> None:
@@ -123,10 +75,23 @@ def test_root_help_fits_an_80_column_terminal() -> None:
     assert result.exit_code == 0, result.output
     assert all(len(line) <= 80 for line in output.splitlines()), output
     assert "doctor    Check frontend integrations and starting points.\n" in output
-    assert (
-        f"    uvx --with marimo-studio=={version('marimo-studio')} "
-        "marimo edit analysis.py --sandbox --watch\n"
-    ) in output
+
+
+def test_view_help_lists_authoring_commands() -> None:
+    result = CliRunner().invoke(cli, ["view", "--help"])
+
+    assert result.exit_code == 0, result.output
+    _, commands = unstyle(result.output).split("Commands:\n")
+    listed = {line.split()[0] for line in commands.splitlines() if line.strip()}
+    assert listed == {
+        "build",
+        "create",
+        "default",
+        "export",
+        "inspect",
+        "remove",
+        "rename",
+    }
 
 
 @pytest.mark.parametrize(
@@ -138,7 +103,6 @@ def test_root_help_fits_an_80_column_terminal() -> None:
         ["view", "read", "--help"],
         ["view", "write", "--help"],
         ["view", "build", "--help"],
-        ["view", "export", "--help"],
         ["validate", "--help"],
     ),
 )
@@ -151,108 +115,3 @@ def test_provider_command_help_explains_saved_environment_bootstrap(
     output = unstyle(result.output)
     assert "target's saved views and Python metadata" in output
     assert "filesystem, environment, and network authority" in output
-
-
-def test_cli_bind_updates_the_shared_cell_registry(
-    notebook_path: Path,
-) -> None:
-    prepare_view(notebook_path)
-    runner = CliRunner()
-
-    bound = runner.invoke(
-        cli,
-        [
-            "notebook",
-            "bind",
-            "summary",
-            "--target",
-            str(notebook_path),
-            "--cell",
-            "1",
-            "--json",
-        ],
-    )
-
-    assert bound.exit_code == 0, bound.output
-    payload = json.loads(bound.stdout)
-    assert payload["alias"] == "summary"
-    assert set(payload["cell"]) == {
-        "index",
-        "name",
-        "ref",
-        "runtime_id",
-        "source",
-    }
-    assert str(load_studio(notebook_path).cells["summary"]) == payload["cell"]["ref"]
-
-    by_ref = runner.invoke(
-        cli,
-        [
-            "notebook",
-            "bind",
-            "summary-ref",
-            "--target",
-            str(notebook_path),
-            "--cell",
-            payload["cell"]["ref"],
-            "--json",
-        ],
-    )
-    assert by_ref.exit_code == 0, by_ref.output
-    assert json.loads(by_ref.stdout)["cell"]["ref"] == payload["cell"]["ref"]
-
-
-@pytest.mark.native_process
-def test_cli_inspect_runtime_reports_mime_and_json_values(
-    notebook_path: Path,
-    runtime_assets: Path,
-) -> None:
-    result = _run_cli(
-        runtime_assets,
-        "notebook",
-        "inspect",
-        "--target",
-        str(notebook_path),
-        "--runtime",
-        "--json",
-    )
-
-    assert result.returncode == 0, result.stderr
-    payload = json.loads(result.stdout)
-    assert payload["cells"][1]["runtime"]["status"] == "idle"
-    assert payload["cells"][1]["runtime"]["outputs"][-1]["mimetype"] == "text/html"
-    assert payload["runtime"]["values"] == {"doubled": 4, "x": 2}
-
-
-@pytest.mark.skipif(os.name == "nt", reason="The re-entry probe uses a POSIX shim")
-@pytest.mark.native_process
-def test_cli_runtime_inspection_preserves_json_across_environment_reentry(
-    notebook_path: Path,
-    runtime_assets: Path,
-) -> None:
-    root = notebook_path.parent
-    (root / "pyproject.toml").write_text(
-        '[project]\nname = "inspection-probe"\nversion = "0.0.0"\n',
-        encoding="utf-8",
-    )
-    _passthrough_uv(root, emit_process_output=True)
-
-    result = _run_cli(
-        runtime_assets,
-        "notebook",
-        "inspect",
-        "--target",
-        str(notebook_path),
-        "--runtime",
-        "--json",
-        bootstrapped=False,
-        environment={"PATH": f"{root}{os.pathsep}{os.environ['PATH']}"},
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["runtime"]["values"] == {"doubled": 4, "x": 2}
-    assert "forged_result" in result.stderr
-    assert "forged-uv-error" in result.stderr
-    events = [json.loads(line) for line in result.stderr.splitlines()]
-    assert all(event["event"] == "diagnostic" for event in events)
-    assert all(event["code"] == "process-output" for event in events)

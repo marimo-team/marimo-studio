@@ -19,11 +19,12 @@ from typing import Protocol
 
 from marimo_export.wire import canonical_json_bytes, parse_canonical_json
 
+from marimo_studio._artifacts.retention import ArtifactIntegrityError
 from marimo_studio._filesystem.budgets import FileBudget, FileBudgetTracker
 from marimo_studio._processes.provider_runner import create_provider_runner
+from marimo_studio._providers.regions import admit_regions
 from marimo_studio._views.records import DiagnosticsError
 from marimo_studio.errors import ConfigurationError, MarimoStudioError
-from marimo_studio.errors._internal import ArtifactIntegrityError
 from marimo_studio.view_providers import (
     JsonValue,
     ProjectDiagnostic,
@@ -35,7 +36,6 @@ from marimo_studio.view_providers import (
     Representation,
 )
 from marimo_studio.view_providers._artifact_sites import ArtifactSite
-from marimo_studio.view_providers._regions import admit_regions
 from marimo_studio.view_providers._targets import MAX_RENDER_FILES
 
 # A render may encode a video, so it runs longer than one compile.
@@ -193,30 +193,14 @@ def read_accept(
     }
 
 
-def absent_reads(
-    sites: tuple[ArtifactSite, ...],
-    values: Mapping[str, object],
-    outputs: Mapping[str, Representation],
-    cells: Mapping[str, Representation],
-) -> list[str]:
-    """Return the targets one render reads that have no current result."""
-    present = {"value": values, "output": outputs, "cell": cells}
-    return sorted(
-        target
-        for site in sites
-        for target in site.targets or ()
-        if target not in present[site.kind]
-    )
-
-
 def canonical_values(
     values: Mapping[str, object],
 ) -> tuple[dict[str, JsonValue], bytes]:
     """Return render values as portable JSON data and its canonical bytes.
 
-    Portable JSON spells numbers as JavaScript does, so a Python kernel, a
-    browser runtime, and a prepared export that produce the same number render
-    the same files and share one bundle.
+    Portable JSON spells numbers as JavaScript does, so a live notebook and a
+    `snapshot` export that produce the same number render the same files and
+    share one bundle.
     """
     normalized: dict[str, JsonValue] = {}
     for target, value in values.items():

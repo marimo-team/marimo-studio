@@ -8,13 +8,13 @@ import { test } from "vite-plus/test";
 
 interface SelectionOptions {
   readonly event?: string;
-  readonly names?: readonly string[];
+  readonly names?: ReadonlyArray<string>;
   readonly deferred?: Readonly<Record<string, DeferredRule>>;
   readonly deferredJson?: string;
 }
 
 interface DeferredRule {
-  readonly filter: string | readonly string[];
+  readonly filter: string | ReadonlyArray<string>;
   readonly escalate: string;
 }
 
@@ -25,7 +25,7 @@ const select = async (
   filters: Readonly<Record<string, string>>,
   {
     event = "pull_request",
-    names = ["python_contracts", "main_browser"],
+    names = ["python_contracts", "frontend_contracts"],
     deferred,
     deferredJson = deferred === undefined ? undefined : JSON.stringify(deferred),
   }: SelectionOptions = {},
@@ -45,7 +45,8 @@ const select = async (
         PATH_FILTERS_JSON: JSON.stringify(filters),
       },
     });
-    const selected = existsSync(output) ? await readFile(output, "utf8") : "";
+    const line = existsSync(output) ? await readFile(output, "utf8") : "";
+    const selected: unknown = line === "" ? undefined : JSON.parse(line.replace(/^contracts=/, ""));
     return { selected, status: result.status };
   } finally {
     await rm(directory, { force: true, recursive: true });
@@ -53,75 +54,78 @@ const select = async (
 };
 
 test("changed-file validation selects the affected contracts", async () => {
-  assert.deepEqual(await select("changed", { python_contracts: "true", main_browser: "false" }), {
-    status: 0,
-    selected: "python_contracts=true\nmain_browser=false\n",
-  });
+  assert.deepEqual(
+    await select("changed", { python_contracts: "true", frontend_contracts: "false" }),
+    {
+      status: 0,
+      selected: { python_contracts: true, frontend_contracts: false },
+    },
+  );
 });
 
 test("full validation selects every contract when path classification was skipped", async () => {
   assert.deepEqual(await select("full", {}), {
     status: 0,
-    selected: "python_contracts=true\nmain_browser=true\n",
+    selected: { python_contracts: true, frontend_contracts: true },
   });
 });
 
 test("exact-tree reuse skips work covered by successful evidence", async () => {
   assert.deepEqual(await select("reuse", {}), {
     status: 0,
-    selected: "python_contracts=false\nmain_browser=false\n",
+    selected: { python_contracts: false, frontend_contracts: false },
   });
 });
 
 test("incomplete classification publishes no partial requirements", async () => {
   const result = await select("changed", { python_contracts: "true" });
   assert.notEqual(result.status, 0);
-  assert.equal(result.selected, "");
+  assert.equal(result.selected, undefined);
 });
 
 test("unknown validation modes fail closed", async () => {
   const result = await select("unknown", {});
   assert.notEqual(result.status, 0);
-  assert.equal(result.selected, "");
+  assert.equal(result.selected, undefined);
 });
 
 const platforms = { platforms: { filter: "python_contracts", escalate: "platform_sensitive" } };
 
 test("a pull request defers platform contracts unless an escalation path changed", async () => {
   const options = { names: [], deferred: platforms };
-  assert.equal(
+  assert.deepEqual(
     (await select("changed", { python_contracts: "true", platform_sensitive: "false" }, options))
       .selected,
-    "platforms=false\n",
+    { platforms: false },
   );
-  assert.equal(
+  assert.deepEqual(
     (await select("changed", { python_contracts: "true", platform_sensitive: "true" }, options))
       .selected,
-    "platforms=true\n",
+    { platforms: true },
   );
-  assert.equal(
+  assert.deepEqual(
     (await select("changed", { python_contracts: "false", platform_sensitive: "true" }, options))
       .selected,
-    "platforms=false\n",
+    { platforms: false },
   );
 });
 
 test("a main push runs deferred contracts for its changed paths", async () => {
   const options = { event: "push", names: [], deferred: platforms };
-  assert.equal(
+  assert.deepEqual(
     (await select("changed", { python_contracts: "true", platform_sensitive: "false" }, options))
       .selected,
-    "platforms=true\n",
+    { platforms: true },
   );
-  assert.equal(
+  assert.deepEqual(
     (await select("changed", { python_contracts: "false", platform_sensitive: "true" }, options))
       .selected,
-    "platforms=false\n",
+    { platforms: false },
   );
 });
 
 test("exact-tree reuse still runs deferred contracts after merge", async () => {
-  assert.equal(
+  assert.deepEqual(
     (
       await select(
         "reuse",
@@ -129,25 +133,24 @@ test("exact-tree reuse still runs deferred contracts after merge", async () => {
         { event: "push", deferred: platforms },
       )
     ).selected,
-    "python_contracts=false\nmain_browser=false\nplatforms=true\n",
+    { python_contracts: false, frontend_contracts: false, platforms: true },
   );
 });
 
 test("full validation selects deferred contracts on a pull request", async () => {
-  assert.equal(
-    (await select("full", {}, { names: [], deferred: platforms })).selected,
-    "platforms=true\n",
-  );
+  assert.deepEqual((await select("full", {}, { names: [], deferred: platforms })).selected, {
+    platforms: true,
+  });
 });
 
 test("deferred contracts cannot reuse a pull request output name", async () => {
   const result = await select(
     "changed",
-    { python_contracts: "true", main_browser: "true", platform_sensitive: "true" },
-    { deferred: { main_browser: platforms.platforms } },
+    { python_contracts: "true", frontend_contracts: "true", platform_sensitive: "true" },
+    { deferred: { frontend_contracts: platforms.platforms } },
   );
   assert.notEqual(result.status, 0);
-  assert.equal(result.selected, "");
+  assert.equal(result.selected, undefined);
 });
 
 test("a deferred contract selects when any of its filters matched", async () => {
@@ -162,13 +165,12 @@ test("a deferred contract selects when any of its filters matched", async () => 
     platform_control: "true",
     platform_sensitive: "true",
   };
-  assert.equal(
-    (await select("changed", filters, { names: [], deferred })).selected,
-    "platforms=true\n",
-  );
-  assert.equal(
+  assert.deepEqual((await select("changed", filters, { names: [], deferred })).selected, {
+    platforms: true,
+  });
+  assert.deepEqual(
     (await select("changed", filters, { event: "push", names: [], deferred })).selected,
-    "platforms=true\n",
+    { platforms: true },
   );
 });
 
@@ -187,7 +189,7 @@ test("a deferred contract fails closed when one of its filters is missing", asyn
     },
   );
   assert.notEqual(result.status, 0);
-  assert.equal(result.selected, "");
+  assert.equal(result.selected, undefined);
 });
 
 test("malformed deferred rules fail closed", async () => {
@@ -203,10 +205,10 @@ test("malformed deferred rules fail closed", async () => {
   ]) {
     const result = await select(
       "changed",
-      { python_contracts: "true", main_browser: "false", platform_sensitive: "true" },
+      { python_contracts: "true", frontend_contracts: "false", platform_sensitive: "true" },
       { deferredJson },
     );
     assert.notEqual(result.status, 0, deferredJson);
-    assert.equal(result.selected, "", deferredJson);
+    assert.equal(result.selected, undefined, deferredJson);
   }
 });

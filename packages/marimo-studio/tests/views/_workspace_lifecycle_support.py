@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from marimo_studio._views.api import prepare_view
+from marimo_studio._views.create import prepare_view
 from marimo_studio.authoring import Workspace, open_workspace
 
 
@@ -28,7 +28,7 @@ def _write_before_transaction(
     content: str,
 ):
     @contextmanager
-    def wrapped(*args: Any, **kwargs: Any) -> Iterator[None]:
+    def wrapped(*args: Any, **kwargs: Any) -> Generator[None]:
         path.write_text(content, encoding="utf-8")
         with transaction(*args, **kwargs):
             yield
