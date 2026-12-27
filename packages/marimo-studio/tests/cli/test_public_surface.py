@@ -30,6 +30,7 @@ PARITY = (
     (studio_authoring.View, "hold_publication", ("view", "hold")),
     (studio_authoring.View, "release_publication", ("view", "release")),
     (studio_authoring.View, "build", ("view", "build")),
+    (studio_authoring.Workspace, "export", ("view", "export")),
     (studio_authoring.View, "export", ("view", "export")),
     (studio_authoring.View, "validate", ("validate",)),
     (studio_authoring.View, "make_default", ("view", "default")),
@@ -38,6 +39,8 @@ PARITY = (
 )
 # Commands that serve the Studio API until interrupted, not authoring steps.
 SERVING = frozenset({("demo",), ("open",), ("serve",)})
+# Finds what `--attach` can name, for a person to choose from.
+LISTING = {("notebook", "list")}
 
 
 def _leaf_paths(
@@ -56,7 +59,9 @@ def _leaf_paths(
 def test_python_and_cli_authoring_operations_stay_in_parity() -> None:
     for owner, member, _path in PARITY:
         assert callable(getattr(owner, member))
-    assert _leaf_paths(cli) - SERVING == {path for _owner, _member, path in PARITY}
+    assert _leaf_paths(cli) - SERVING - LISTING == {
+        path for _owner, _member, path in PARITY
+    }
 
 
 def test_authoring_has_resolvable_annotations() -> None:
@@ -213,7 +218,13 @@ def test_view_provider_hooks_keep_their_parameters() -> None:
 
 # Providers construct these records positionally, so field order is public.
 _RECORD_FIELDS = {
-    providers.ProjectionSite: ("kind", "targets", "source", "offset", "accept"),
+    providers.ProjectionSite: (
+        "kind",
+        "targets",
+        "source",
+        "offset",
+        "accept",
+    ),
     providers.RenderOutput: ("target", "source", "accept"),
     providers.RenderValue: ("target", "source"),
     providers.RenderCell: ("target", "source", "accept"),

@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import secrets
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -45,6 +45,7 @@ from marimo_studio._artifacts.records import (
     ArtifactPublication,
     ArtifactRevision,
     ArtifactRevisionSnapshot,
+    ArtifactSource,
     ArtifactTemplate,
     ViewArtifact,
     ViewBuildState,
@@ -75,7 +76,6 @@ from marimo_studio._filesystem.files import (
     FileTree,
     TreeVersion,
 )
-from marimo_studio._host.values import NO_VALUES, Values
 from marimo_studio._processes.cancellation import ProviderOperationControl
 from marimo_studio._providers.host.identity import ProviderProvenance
 from marimo_studio._workspace.project_manifest import CatalogProject
@@ -402,11 +402,10 @@ def prepare_artifact_publication(
     started: float,
     *,
     template: TemplateCandidate | None,
-    declared: Values = NO_VALUES,
+    sources: Mapping[str | None, ArtifactSource],
 ) -> PreparedArtifactPublication:
     """Validate and copy one candidate before its receipt transaction.
-    `declared` holds the values and rules the snapshot's `view.toml`
-    declares."""
+    `sources` holds what the snapshot's `view.toml` declares per notebook."""
     tree = FileTree(artifact_base(project))
     publication_root = candidate.generation_root / "publication"
     try:
@@ -450,9 +449,8 @@ def prepare_artifact_publication(
             document.as_posix(),
             files,
             sites,
-            project.capabilities,
+            sources,
             template_record,
-            declared,
         )
     except (OSError, ConfigurationError, ViewProjectError) as error:
         record_build_failure(

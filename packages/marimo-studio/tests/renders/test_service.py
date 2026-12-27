@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,12 +14,15 @@ import anyio
 import pytest
 
 from marimo_studio._artifacts.retention import ArtifactLease
+from marimo_studio._host.errors import Conflict, HostError, Unreachable
 from marimo_studio._protocol import workspace
 from marimo_studio._providers.builtin.typst import provider
+from marimo_studio._renders.capture import RenderSource
 from marimo_studio._renders.service import Renders, Session
 from marimo_studio._views.create import prepare_view
 from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace_api.development import Development
+from marimo_studio._workspace_api.feed import Rendered
 
 from ..capabilities.values_support import FakeValueReader
 from ..upstream.support import FakeHost
@@ -56,7 +60,8 @@ async def served(notebook_path: Path, tmp_path: Path) -> AsyncIterator[Served]:
         FakeHost(tmp_path) as host,
     ):
         notebook = Notebook(host, FakeValueReader())
-        async with Renders(host, notebook.reader, notebook.id, development) as renders:
+        source = RenderSource(host, notebook.reader, notebook.id)
+        async with Renders(development, lambda _: nullcontext(source)) as renders:
             await notebook.start()
             await notebook.produce(1)
             yield Served(development, renders, notebook, main)
@@ -122,12 +127,90 @@ async def test_a_rebuilt_template_renders_in_the_session_of_the_new_revision(
     assert after != before
 
 
+async def test_a_render_keeps_its_files_until_its_notebook_is_back(
+    served: Served, tmp_path: Path
+) -> None:
+    """The notebook's host dies. While none answers, the page hears of no
+    failure, and the files change once another host serves the notebook."""
+    held = [served.notebook]
+    refused: list[HostError] = []
+    records: list[workspace.Render] = []
+
+    @asynccontextmanager
+    async def opened(_source: str | None) -> AsyncGenerator[RenderSource]:
+        if refused:
+            raise refused.pop(0)
+        notebook = held[-1]
+        yield RenderSource(notebook.host, notebook.reader, notebook.id)
+
+    def heard(change: object) -> None:
+        if isinstance(change, Rendered):
+            records.append(change.render)
+
+    async with (
+        Renders(served.development, opened) as renders,
+        FakeHost(tmp_path) as host,
+        renders.acquire("paper") as session,
+    ):
+        assert session is not None
+        before = await ready(served.development, session)
+        back = Notebook(host, FakeValueReader())
+        await back.start()
+        await back.produce(2)
+        held.append(back)
+        refused += [Unreachable("Connection refused"), Unreachable("Still starting")]
+        with served.development.feed.observe(heard):
+            await served.notebook.host.aclose()
+            with anyio.fail_after(DEADLINE):
+                while not records or not isinstance(
+                    records[-1].state, workspace.RenderReady
+                ):
+                    await anyio.sleep(0.01)
+            waiting = [item for item in records[:-1]]
+            assert [type(item.state) for item in waiting] == [workspace.RenderRendering]
+            assert waiting[0].bundle is not None and waiting[0].bundle.id == before
+            assert records[-1].bundle is not None
+            assert records[-1].bundle.id != before
+
+        refused.append(Conflict("Another notebook took its place."))
+        records.clear()
+        with served.development.feed.observe(heard):
+            await host.aclose()
+            with anyio.fail_after(DEADLINE):
+                while not any(
+                    isinstance(item.state, workspace.RenderFailed) for item in records
+                ):
+                    await anyio.sleep(0.01)
+
+    failed = next(
+        item.state for item in records if isinstance(item.state, workspace.RenderFailed)
+    )
+    assert "Another notebook took its place." in failed.diagnostics[0].message
+
+
 async def test_pages_of_one_revision_share_its_session(served: Served) -> None:
     async with (
         served.renders.acquire("paper") as first,
         served.renders.acquire("paper") as second,
     ):
         assert first is second
+
+
+async def test_a_reader_hears_only_the_renders_of_their_own_notebook(
+    served: Served,
+) -> None:
+    """Readers of one view share its feed, and each has renders of their own."""
+    source = RenderSource(
+        served.notebook.host, served.notebook.reader, served.notebook.id
+    )
+    async with (
+        Renders(served.development, lambda _: nullcontext(source)) as others,
+        served.renders.acquire("paper") as own,
+        others.acquire("paper") as other,
+    ):
+        assert own is not None and other is not None
+        assert [own.carries(record) for record in own.records()] == [True]
+        assert [own.carries(record) for record in other.records()] == [False]
 
 
 async def test_a_view_without_renders_has_no_session(

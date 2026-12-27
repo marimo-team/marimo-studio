@@ -552,17 +552,22 @@ async def test_open_runs_nothing_in_a_notebook_marimo_already_serves(
     assert processes_of(state) == []
 
 
-def test_open_prints_what_attach_takes(capsys: pytest.CaptureFixture[str]) -> None:
+def test_open_prints_the_editor_and_attach_text_of_each_notebook(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     with click.Context(cli):
         render_served(
-            "http://127.0.0.1:4100/api/marimo/v1",
-            Path("record.json"),
             "http://127.0.0.1:4101/open",
             [],
-            attach=NotebookRef("host-1", "nb-1"),
+            editors={None: "http://a/", "lab": "http://b/"},
+            attach={None: NotebookRef("host-1", "nb-1"), "lab": NotebookRef("b", "nb")},
+            api="http://127.0.0.1:4100/api/marimo/v1",
+            record=Path("record.json"),
         )
 
-    assert "  attach host-1/nb-1\n" in unstyle(capsys.readouterr().out)
+    printed = unstyle(capsys.readouterr().out)
+    assert "  notebook http://a/\n  notebook lab http://b/\n" in printed
+    assert "  attach host-1/nb-1\n  attach lab=b/nb\n" in printed
 
 
 @posix

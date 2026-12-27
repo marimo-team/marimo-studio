@@ -59,6 +59,19 @@ _URL = re.compile(rb"(http://localhost:[0-9]+)\?access_token=([A-Za-z0-9_-]+)")
 _APP_URL = re.compile(rb"(http://localhost:[0-9]+)")
 
 
+def editor_command(notebook: Path, port: int) -> list[str]:
+    # Concurrent editors can announce the same default port before either binds it.
+    return [
+        *MARIMO_WITH_STUDIO,
+        "edit",
+        str(notebook),
+        "--headless",
+        "--port",
+        str(port),
+        "--skip-update-check",
+    ]
+
+
 async def printed(process: Process, url: re.Pattern[bytes]) -> re.Match[bytes]:
     """The first match of `url` in what marimo prints."""
     assert process.stdout is not None
@@ -159,16 +172,17 @@ def frame_ancestors(response: httpx.Response) -> str:
 @pytest.mark.anyio
 @pytest.mark.marimo_host
 @pytest.mark.xdist_group("marimo-host")
-async def test_marimos_editor_opens_studio_for_its_notebook(tmp_path: Path) -> None:
+async def test_marimos_editor_opens_studio_for_its_notebook(
+    tmp_path: Path, free_tcp_port: int
+) -> None:
     notebook = tmp_path / "analysis.py"
     notebook.write_text(SMALL, encoding="utf-8")
     prepare_view(notebook, "dashboard")
     state = tmp_path / "state"
-    command = [*MARIMO_WITH_STUDIO, "edit", str(notebook), "--headless"]
 
     with anyio.fail_after(DEADLINE):
         async with await anyio.open_process(
-            [*command, "--skip-update-check"],
+            editor_command(notebook, free_tcp_port),
             env=environment(state),
             cwd=tmp_path,
             stdin=subprocess.DEVNULL,
@@ -246,16 +260,15 @@ async def test_marimos_editor_opens_studio_for_its_notebook(tmp_path: Path) -> N
 @pytest.mark.marimo_host
 @pytest.mark.xdist_group("marimo-host")
 async def test_opening_the_panel_leaves_cells_that_have_not_run_to_the_author(
-    tmp_path: Path,
+    tmp_path: Path, free_tcp_port: int
 ) -> None:
     notebook = tmp_path / "analysis.py"
     notebook.write_text(SMALL, encoding="utf-8")
     state = tmp_path / "state"
-    command = [*MARIMO_WITH_STUDIO, "edit", str(notebook), "--headless"]
 
     with anyio.fail_after(DEADLINE):
         async with await anyio.open_process(
-            [*command, "--skip-update-check"],
+            editor_command(notebook, free_tcp_port),
             env=environment(state),
             cwd=tmp_path,
             stdin=subprocess.DEVNULL,
@@ -296,6 +309,7 @@ async def test_opening_the_panel_leaves_cells_that_have_not_run_to_the_author(
 @pytest.mark.xdist_group("marimo-host")
 async def test_opening_the_panel_leaves_a_notebook_the_editor_ran_alone(
     tmp_path: Path,
+    free_tcp_port: int,
 ) -> None:
     notebook = tmp_path / "analysis.py"
     notebook.write_text(SMALL, encoding="utf-8")
@@ -304,11 +318,10 @@ async def test_opening_the_panel_leaves_a_notebook_the_editor_ran_alone(
         "[tool.marimo.runtime]\nauto_instantiate = true\n", encoding="utf-8"
     )
     state = tmp_path / "state"
-    command = [*MARIMO_WITH_STUDIO, "edit", str(notebook), "--headless"]
 
     with anyio.fail_after(DEADLINE):
         async with await anyio.open_process(
-            [*command, "--skip-update-check"],
+            editor_command(notebook, free_tcp_port),
             env=environment(state),
             cwd=tmp_path,
             stdin=subprocess.DEVNULL,
@@ -347,12 +360,21 @@ async def test_opening_the_panel_leaves_a_notebook_the_editor_ran_alone(
 @pytest.mark.anyio
 @pytest.mark.marimo_host
 @pytest.mark.xdist_group("marimo-host")
-async def test_marimo_run_serves_its_app_without_studio(tmp_path: Path) -> None:
+async def test_marimo_run_serves_its_app_without_studio(
+    tmp_path: Path, free_tcp_port: int
+) -> None:
     notebook = tmp_path / "analysis.py"
     notebook.write_text(SMALL, encoding="utf-8")
     prepare_view(notebook, "dashboard")
     state = tmp_path / "state"
-    command = [*MARIMO_WITH_STUDIO, "run", str(notebook), "--headless"]
+    command = [
+        *MARIMO_WITH_STUDIO,
+        "run",
+        str(notebook),
+        "--headless",
+        "--port",
+        str(free_tcp_port),
+    ]
 
     with anyio.fail_after(DEADLINE):
         async with await anyio.open_process(

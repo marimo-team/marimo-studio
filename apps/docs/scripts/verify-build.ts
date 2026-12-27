@@ -108,12 +108,16 @@ const verifyExport = async (root: string, name: string): Promise<void> => {
   for (const reference of localReferences(document)) {
     check(await isFile(join(root, reference)), `${name} references a missing file: ${reference}`);
   }
-  const recordingPath = /\bdata-marimo-studio-snapshot="([^"]+)"/.exec(document)?.[1];
+  const sources = /\bdata-marimo-studio-sources="([^"]+)"/.exec(document)?.[1] ?? "{}";
+  // SAFETY: the export writes this attribute as `Entry.SOURCES` describes.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const entries = JSON.parse(sources.replaceAll(/&#34;|&quot;/g, '"')) as {
+    readonly [name: string]: { readonly snapshot?: string; readonly browser?: string };
+  };
+  const source = entries[""];
+  const recordingPath = source?.snapshot;
   if (recordingPath === undefined) {
-    check(
-      document.includes("data-marimo-studio-browser"),
-      `${name} names neither a recording nor a browser host`,
-    );
+    check(source?.browser !== undefined, `${name} names neither a recording nor a browser host`);
     return;
   }
   const recordingFile = join(root, recordingPath, "recording.json");

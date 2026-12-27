@@ -290,7 +290,7 @@ def test_catalog_generation_tracks_default_without_replacing_views(
     def select_executive(config: MutableMapping[str, Any]) -> None:
         config["default"] = "executive"
 
-    update_notebook_config(studio.notebook, select_executive)
+    update_notebook_config(studio.path, select_executive)
     after = load_studio(studio.notebook)
 
     assert after.catalog_generation != before.catalog_generation

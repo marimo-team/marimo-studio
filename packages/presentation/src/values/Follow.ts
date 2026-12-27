@@ -11,10 +11,10 @@ import { DATA_ACCEPT } from "@marimo-studio/protocol/experimental/ValueNames";
 import { Effect } from "effect";
 
 import type { MarimoValue, ValueOptions, ValueState } from "../api.ts";
-import type { Connection } from "../Connection.ts";
 import type { Fail, Problem } from "../problems.ts";
+import type { Resolved } from "../Sources.ts";
 import type { Decoded } from "./Decode.ts";
-import type { Declared, Target } from "./Target.ts";
+import type { Target } from "./Target.ts";
 
 import { ARROW, ARROW_LIMIT, copy, JSON_LIMIT, JSON_TYPE } from "./Decode.ts";
 import * as Driver from "./Driver.ts";
@@ -45,22 +45,33 @@ const same = (a: ValueState, b: ValueState): boolean =>
   a.error?.message === b.error?.message;
 
 /**
- * Call `listener` with the state of the value `name` names, first in a later
+ * Call `listener` with the state of the value `resolved` names, first in a later
  * task and then whenever it changes, until the returned function stops it.
  */
 export function follow(options: {
-  readonly connection: Connection;
-  readonly declared: Declared;
-  readonly name: string;
+  /** The notebook and name of the value, or why the page has none. */
+  readonly resolved: Resolved;
   readonly codec: ValueOptions["codec"];
   readonly listener: (state: ValueState) => void;
   readonly fail: Fail;
 }): () => void {
-  const { connection, declared, name, listener, fail } = options;
-  const resolved = rootOf(declared, name);
-  const { accept, limit } = request(options.codec);
-  const lease = connection.hold();
+  const { resolved, listener, fail } = options;
   let stopped = false;
+  if ("failure" in resolved) {
+    const { failure } = resolved;
+    queueMicrotask(() => {
+      if (!stopped) {
+        listener({ status: "error", error: fail(failure) });
+      }
+    });
+    return () => {
+      stopped = true;
+    };
+  }
+  const { source, target: name } = resolved;
+  const variable = rootOf(source.declared, name);
+  const { accept, limit } = request(options.codec);
+  const lease = source.connection.hold();
   let state: Lifecycle.State = Lifecycle.initial;
   let value: MarimoValue = null;
   let reported: ValueState = { status: "connecting" };
@@ -106,18 +117,18 @@ export function follow(options: {
   };
 
   const invalid: Target | null =
-    resolved.kind === "invalid" ? { kind: "unavailable", failure: resolved } : null;
+    variable.kind === "invalid" ? { kind: "unavailable", failure: variable } : null;
   lease.run(
     Reads.Service.use((reads) =>
       Driver.follow<Decoded>({
-        root: resolved.kind === "root" ? resolved.root : "",
+        root: variable.kind === "root" ? variable.root : "",
         override: (target) => invalid ?? target,
         fold: (message) => {
           const step = Lifecycle.transition(state, message);
           state = step.state;
           return step.effects;
         },
-        read: (key, attempt) => reads.value({ key, attempt, name, accept, limit }),
+        read: (key) => reads.value({ key, name, accept, limit }),
         perform: (effects) => Effect.sync(() => perform(effects)),
       }),
     ),

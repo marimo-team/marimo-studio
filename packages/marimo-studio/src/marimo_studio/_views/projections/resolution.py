@@ -189,7 +189,7 @@ def _site_for(
 
 
 def _authorize_target(site: ArtifactSite, target: str) -> None:
-    if site.targets is not None and target not in site.targets:
+    if not isinstance(site.targets, str) and target not in site.targets:
         raise ProjectionResolutionError(
             "projection-target-not-allowed",
             f"Projection target {target!r} is not allowed by the {site.kind} host "
@@ -200,7 +200,7 @@ def _authorize_target(site: ArtifactSite, target: str) -> None:
 def validate_artifact_site(site: ArtifactSite) -> None:
     """Validate one provider-owned site before it enters a presentation."""
     targets = site.targets
-    if targets is None:
+    if isinstance(targets, str):
         return
     if (
         not targets
@@ -368,7 +368,7 @@ def projection_targets(
     all_cells = False
     all_variables = False
     for site in sites:
-        if site.targets is None:
+        if isinstance(site.targets, str):
             if site.kind == "cell":
                 all_cells = True
             else:

@@ -79,9 +79,8 @@ const json = (data: string, update = 0): Notebook.Value => ({
   content: { kind: "media", media: { mimetype: "application/json", data } },
 });
 
-const read = (attempt = 0): Reads.Read => ({
+const read = (): Reads.Read => ({
   key: keyOf(0),
-  attempt,
   name: "metrics.total",
   accept: ["application/json"],
   limit: 1000,
@@ -158,17 +157,24 @@ layer(reads, { buildPerTest: true })("shared reads", (it) => {
     }),
   );
 
-  it.effect("each retry is a read of its own", () =>
+  it.effect("pins the request and rejects a success for another variable or revision", () =>
     Effect.gen(function* () {
       const fetches = yield* Fetches;
-      const first = yield* hold(read(0));
-      yield* Deferred.succeed((yield* Queue.take(fetches.next)).value, json("41"));
-      yield* first.answer;
-
-      yield* hold(read(1));
-      yield* Queue.take(fetches.next);
-
-      assert.strictEqual(fetches.all.length, 2);
+      for (const reply of [json("43", 1), { ...json("41"), variableId: S.ItemId.make("v2") }]) {
+        const holder = yield* hold(read());
+        const fetch = yield* Queue.take(fetches.next);
+        assert.deepStrictEqual(fetch.request.expected, {
+          variableId: S.ItemId.make("v1"),
+          revision: { execution_id: "e1", update: 0 },
+        });
+        yield* Deferred.succeed(fetch.value, reply);
+        const answer = yield* holder.answer;
+        assert.isFalse(answer.ok);
+        if (!answer.ok) {
+          assert.strictEqual(answer.failure.code, "value-changed");
+        }
+        yield* holder.release;
+      }
     }),
   );
 });
@@ -176,9 +182,8 @@ layer(reads, { buildPerTest: true })("shared reads", (it) => {
 /**
  * Two hosts of one variable, each driving its own lifecycle over the shared
  * reads, and the notebook that answers their reads. The variable changes
- * before the stream announces its record, and a read can answer one update
- * behind the record it was asked for, as a read that reached the runtime
- * before the update did.
+ * before the stream announces its record, so an answer can carry another
+ * revision than the host observed.
  */
 const Command = Schema.Union([
   Schema.TaggedStruct("Observe", { host: Schema.Literals([0, 1]) }),
@@ -191,15 +196,11 @@ type Command = typeof Command.Type;
 /** Let every fiber the last step woke run until it waits again. */
 const settle = Effect.repeat(Effect.yieldNow, { times: 20 });
 
-/** The update a read is for, which a host names its read by. */
-const updateOf = (request: Notebook.ValueRead) => Number(request.name.split("@")[1]);
-
-/** Which fetch an answer came from, and whether it answered behind its record. */
-const Source = Schema.Struct({ fetch: Schema.Number, behind: Schema.Boolean });
-const sourceOf = (answer: Lifecycle.Answer<Decoded>) =>
-  answer.ok && answer.payload.codec === "json-v1"
-    ? Schema.decodeUnknownSync(Source)(answer.payload.value)
-    : null;
+interface ObservedHost {
+  readonly inbox: Queue.Queue<Lifecycle.Message<Decoded>>;
+  state: Lifecycle.State;
+  shown: Extract<Decoded, { codec: "json-v1" }>["value"];
+}
 
 const holds = Effect.fnUntraced(function* (commands: ReadonlyArray<Command>) {
   const service = yield* Reads.Service;
@@ -213,36 +214,38 @@ const holds = Effect.fnUntraced(function* (commands: ReadonlyArray<Command>) {
     () =>
       Effect.gen(function* () {
         const inbox = yield* Queue.unbounded<Lifecycle.Message<Decoded>>();
-        const host = {
+        const host: ObservedHost = {
           inbox,
           state: Lifecycle.initial,
-          // The fetches behind the answers this host took, by update.
-          behind: new Map<number, Set<number>>(),
+          shown: null,
         };
         yield* Effect.forkScoped(
           drive<Decoded>(inbox, {
             fold: (message) => {
-              const source = message._tag === "Answered" ? sourceOf(message.answer) : null;
-              if (message._tag === "Answered" && source?.behind) {
-                const ids = host.behind.get(message.key.update) ?? new Set();
-                host.behind.set(message.key.update, ids.add(source.fetch));
-              }
               const step = Lifecycle.transition(host.state, message);
               host.state = step.state;
               return step.effects;
             },
-            read: (key, attempt) =>
+            read: (key) =>
               Effect.suspend(() => {
                 started.set(key.update, (started.get(key.update) ?? 0) + 1);
                 return service.value({
                   key,
-                  attempt,
-                  name: `v1@${key.update}`,
+                  name: "metrics",
                   accept: ["application/json"],
                   limit: 1000,
                 });
               }),
-            perform: () => Effect.void,
+            perform: (effects) =>
+              Effect.sync(() => {
+                for (const effect of effects) {
+                  if (effect._tag === "Show" && effect.payload.codec === "json-v1") {
+                    host.shown = effect.payload.value;
+                  } else if (effect._tag === "Clear") {
+                    host.shown = null;
+                  }
+                }
+              }),
           }),
         );
         return host;
@@ -264,37 +267,21 @@ const holds = Effect.fnUntraced(function* (commands: ReadonlyArray<Command>) {
         return Effect.void;
       }
       fetch.answered = true;
-      const asked = updateOf(fetch.request);
+      const asked = fetch.request.expected?.revision.update ?? 0;
       const update = behind && asked > 0 ? asked - 1 : changed;
-      const id = fetches.all.indexOf(fetch);
-      return Deferred.succeed(
-        fetch.value,
-        json(JSON.stringify({ fetch: id, behind: update < asked }), update),
-      );
+      return Deferred.succeed(fetch.value, json(String(update), update));
     });
-  // Each host reads an update at most once per attempt.
-  const bounded = () =>
-    [...started.values()].every((count) => count <= (Lifecycle.RETRIES + 1) * hosts.length);
+  const bounded = () => [...started.values()].every((count) => count <= hosts.length);
   const consistent = () =>
     bounded() &&
-    hosts.every(({ state, behind }) => {
-      if (Lifecycle.phase(state) === "ready") {
-        if (state.shown === null || state.target.kind !== "bound") {
-          return false;
-        }
-        if (!sameKey(state.shown.key, state.target.key)) {
-          return false;
-        }
-      }
-      // A host gives up on a value only after RETRIES + 1 reads of it answered behind.
-      if (state.failed?.failure.code === "value-changed") {
-        const key = state.failed.key;
-        if (key === null || (behind.get(key.update)?.size ?? 0) <= Lifecycle.RETRIES) {
-          return false;
-        }
-      }
-      return true;
-    });
+    hosts.every(
+      ({ state, shown }) =>
+        (state.shown === null ? shown === null : shown === state.shown.key.update) &&
+        (Lifecycle.phase(state) !== "ready" ||
+          (state.shown !== null &&
+            state.target.kind === "bound" &&
+            sameKey(state.shown.key, state.target.key))),
+    );
 
   for (const command of commands) {
     switch (command._tag) {
@@ -333,7 +320,7 @@ const holds = Effect.fnUntraced(function* (commands: ReadonlyArray<Command>) {
 
 describe("hosts sharing reads", () => {
   it.effect.prop(
-    "each host shows its record's value or gives up after its own retries",
+    "each host shows values that match the record it read",
     [Schema.Array(Command).check(Schema.isMaxLength(24))],
     ([commands]) => holds(commands).pipe(Effect.provide(reads), Effect.scoped),
     { arbitrary: { runs: 300, size: 30 } },

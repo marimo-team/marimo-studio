@@ -15,7 +15,10 @@ from marimo_studio.view_providers._records import (
     ProjectionSite,
     SourceLocation,
 )
-from marimo_studio.view_providers._targets import validate_projection_target
+from marimo_studio.view_providers._targets import (
+    validate_reference,
+    validate_wildcard,
+)
 from marimo_studio.view_providers._validation import parse_accept
 
 _USAGE_HINT = (
@@ -136,19 +139,22 @@ def built_host_site(
             "projection-target-missing", f"{subject} requires a non-empty {noun}."
         )
     try:
-        target = validate_projection_target(kind, target)
+        target = validate_reference(kind, target)
     except ValueError as error:
         return problem(
             "projection-target-invalid", f"Invalid {subject} {noun}: {error}"
         )
     allow = _text(attributes, "data-marimo-allow")
-    if allow not in (None, "*"):
-        return problem(
-            "projection-wildcard-invalid",
-            'data-marimo-allow must be the literal "*".',
-            'Add data-marimo-allow="*" to a projection host whose selector page '
-            "JavaScript changes at runtime.",
-        )
+    if allow is not None:
+        try:
+            validate_wildcard(allow)
+        except ValueError as error:
+            return problem(
+                "projection-wildcard-invalid",
+                f"{error}.",
+                "Set it on a projection host whose selector page JavaScript changes "
+                "at runtime.",
+            )
     try:
         accept = parse_accept(kind, _text(attributes, "accept"))
     except ValueError as error:
@@ -158,7 +164,11 @@ def built_host_site(
             'List image types, such as accept="image/svg+xml image/png".',
         )
     return ProjectionSite(
-        kind, "*" if allow == "*" else (target,), source, offset, accept
+        kind,
+        allow or (target,),
+        source,
+        offset,
+        accept,
     )
 
 

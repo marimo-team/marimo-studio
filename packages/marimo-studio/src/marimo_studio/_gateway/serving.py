@@ -1,4 +1,4 @@
-"""`ServingGateway`: the views of one notebook, served to readers.
+"""`ServingGateway`: the views of a workspace, served to readers.
 
 `marimo-studio serve` answers readers on one origin, below an optional base
 path:
@@ -11,9 +11,9 @@ path:
 | `/_studio/assets/...` | Studio's packaged browser assets |
 | `/<view>/...` | The view's pages, files, and API (see `_gateway.viewing`) |
 
-Every reader has a runtime of their own: a marimo host on a private copy of
-the notebook, which `ReaderNotebooks` starts when the reader opens a view
-and reclaims once they leave. A reader is a browser session. When
+Every reader has notebooks of their own: marimo hosts on private copies, which
+`ReaderNotebooks` starts when the reader opens a view and reclaims once they
+leave. Readers share a source `serve` recorded. A reader is a browser session. When
 `serve` holds a password, a request without a session opens the login
 page, which posts the password once and receives the session cookie. A
 client address that sends `LOGIN_ATTEMPTS` wrong passwords within
@@ -42,11 +42,15 @@ import math
 import secrets
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import msgspec
 
+from marimo_studio._delivery.pages.html import Navigation
 from marimo_studio._gateway import pages
 from marimo_studio._gateway.files import Assets
 from marimo_studio._gateway.intake import Intake
@@ -54,7 +58,11 @@ from marimo_studio._gateway.origin import Public
 from marimo_studio._gateway.problems import send_problem
 from marimo_studio._gateway.protocol.api import Upstream
 from marimo_studio._gateway.protocol.relay import PING_INTERVAL
-from marimo_studio._gateway.viewing import Claim, Target, ViewOrigin, redirect
+from marimo_studio._gateway.viewing import (
+    Claim,
+    ViewOrigin,
+    redirect,
+)
 from marimo_studio._host.capability import (
     Disconnected,
     Message,
@@ -66,6 +74,8 @@ from marimo_studio._host.capability import (
 from marimo_studio._host.errors import Full
 from marimo_studio._host.grant import GRANTED_BY, VIEW_OPERATIONS
 from marimo_studio._protocol import protocol
+from marimo_studio._renders.recorded import SharedRecordings
+from marimo_studio._renders.service import Renders
 from marimo_studio._upstream.port import ReaderId, ReaderNotebooks
 from marimo_studio._workspace_api.port import Views
 
@@ -170,9 +180,18 @@ class _Failures:
         return self._times.setdefault(address, deque())
 
 
+@dataclass(frozen=True)
+class Notebooks:
+    """The notebooks one browser reads through a workspace's pages: `claim`
+    holds one by its source, and `renders` renders the pages from them."""
+
+    claim: Claim
+    renders: Renders
+
+
 class ServingGateway:
     """Serve the views `views` publishes to readers at `public`, each reader
-    on a runtime `readers` gives them.
+    on the notebooks `readers` gives them, with the shared `recordings`.
 
     `base` is the path prefix a reverse proxy keeps, such as `/occupancy`,
     or the empty string. `home` is the view `/` opens. `password`, when
@@ -189,17 +208,24 @@ class ServingGateway:
         self,
         views: Views,
         assets: Path,
-        readers: ReaderNotebooks[Upstream],
+        readers: ReaderNotebooks[Notebooks],
         *,
         public: Public,
         base: str,
         home: str,
         password: str | None,
+        recordings: SharedRecordings | None = None,
+        navigation: Callable[[], Navigation | None] = lambda: None,
         ping: float = PING_INTERVAL,
         now: Callable[[], float] = time.monotonic,
     ) -> None:
         self._views = ViewOrigin(
-            views, Assets(assets), ping=ping, operations=READER_OPERATIONS
+            views,
+            Assets(assets),
+            ping=ping,
+            operations=READER_OPERATIONS,
+            recordings=recordings,
+            navigation=navigation,
         )
         self._readers = readers
         self._public = public
@@ -230,7 +256,7 @@ class ServingGateway:
         if raw == HEALTH_PATH:
             await _send_health(scope, send)
             return
-        target = Target.of(raw)
+        target = self._views.target(raw)
         reading = scope["method"] in _READS
         refused = self._public.refusal(scope, navigation=reading and not target.fetched)
         if refused is not None:
@@ -259,10 +285,10 @@ class ServingGateway:
             reader, cookie = self.sessions.issue()
             send = _with_cookie(send, cookie)
         if reading and not target.fetched and self._views.is_published_page(target):
-            # Opening a view starts the reader's runtime while the page and
-            # its files load, so its first API request waits the least.
             try:
-                await self._readers.start(reader)
+                # A page that reads only recordings needs no notebook.
+                if self._views.live_sources(target.segment):
+                    await self._readers.start(reader)
             except Full:
                 await pages.send_page(
                     send,
@@ -277,7 +303,8 @@ class ServingGateway:
             receive,
             send,
             target,
-            claim=_claim(self._readers, reader),
+            claim=partial(_claim, self._readers, reader),
+            renders=partial(_renders, self._readers, reader),
             framing=(),
         )
 
@@ -340,8 +367,24 @@ class ServingGateway:
         await send({"type": "http.response.body", "body": b""})
 
 
-def _claim(readers: ReaderNotebooks[Upstream], reader: ReaderId) -> Claim:
-    return lambda: readers.claim(reader)
+@asynccontextmanager
+async def _claim(
+    readers: ReaderNotebooks[Notebooks], reader: ReaderId, source: str | None
+) -> AsyncGenerator[Upstream]:
+    """Hold the reader's place while a page uses one of their notebooks."""
+    async with (
+        readers.claim(reader) as notebooks,
+        notebooks.claim(source) as upstream,
+    ):
+        yield upstream
+
+
+@asynccontextmanager
+async def _renders(
+    readers: ReaderNotebooks[Notebooks], reader: ReaderId
+) -> AsyncGenerator[Renders]:
+    async with readers.claim(reader) as notebooks:
+        yield notebooks.renders
 
 
 def _with_cookie(send: Send, cookie: bytes) -> Send:

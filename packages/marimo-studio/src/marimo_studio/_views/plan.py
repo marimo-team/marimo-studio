@@ -1,7 +1,8 @@
 """`states.yaml`: the recording plan a view's export follows.
 
-A view project may hold `states.yaml` beside `view.toml`. It is a
-marimo-export recording plan:
+A view project may hold `states.yaml` beside `view.toml`, and
+`states.NAME.yaml` for each notebook it reads by name. Each is a marimo-export
+recording plan:
 
 ```yaml
 default_state: default
@@ -23,13 +24,13 @@ the view's hosts show, so a view's plan names no `reads` and no `outputs`.
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import yaml
 from marimo_export import RecordingPlan
 from marimo_export.errors import SpecError
 
-from marimo_studio._providers.host._shapes import STATES_PATH
+from marimo_studio._providers.host._shapes import plan_path
 from marimo_studio.errors import ViewProjectError
 from marimo_studio.view_providers import ProjectDiagnostic, SourceLocation
 
@@ -39,14 +40,14 @@ class PlanError(ViewProjectError):
 
     code = "prepared-states-invalid"
 
-    def __init__(self, message: str, line: int = 1) -> None:
-        self.location = SourceLocation(STATES_PATH, line, 1)
+    def __init__(self, message: str, line: int = 1, *, path: Path) -> None:
+        self.location = SourceLocation(PurePosixPath(path.name), line, 1)
         super().__init__(
-            f"{STATES_PATH}: {message}",
-            source=STATES_PATH.as_posix(),
+            f"{path}:{line}: {message}",
+            source=path,
             line=line,
             column=1,
-            hint="Fix states.yaml as the marimo-export recording plan reference "
+            hint=f"Fix {path.name} as the marimo-export recording plan reference "
             "describes, then build the view again.",
         )
         self.summary = message
@@ -70,21 +71,29 @@ _VIEW_OWNED = {
 """The plan keys a view project decides elsewhere, and what to do instead."""
 
 
-def load_plan(root: Path) -> RecordingPlan | None:
-    """The recording plan of the view project at `root`, or None without a
-    `states.yaml`. Raises `PlanError` for a symlink, an invalid plan, or
-    entries outside the view's recording contract. A key the view decides
-    elsewhere fails before the plan resolves any file it names."""
-    path = root / STATES_PATH.name
+def load_plan(root: Path, *, source: str | None = None) -> RecordingPlan | None:
+    """Read the recording plan the view at `root` has for `source`. A missing
+    plan selects the notebook defaults. Raises `PlanError` for a symlink, an
+    invalid plan, or entries outside the view's recording contract. A key the
+    view decides elsewhere fails before the plan resolves any file it names."""
+    name = plan_path(source)
+    path = root / name
     if path.is_symlink():
-        raise PlanError("states.yaml is a symlink")
+        raise PlanError("Expected a regular file, found a symlink", path=path)
     if not path.exists():
         return None
     _refuse_view_owned(path)
     try:
-        return RecordingPlan.from_file(path)
+        plan = RecordingPlan.from_file(path)
     except SpecError as error:
-        raise PlanError(str(error).replace(str(path), STATES_PATH.name)) from None
+        raise PlanError(str(error).replace(str(path), name.name), path=path) from None
+    if source is not None and plan.include_code:
+        raise PlanError(
+            "The recording of a named notebook keeps its code private. Remove "
+            "include_code.",
+            path=path,
+        )
+    return plan
 
 
 def _refuse_view_owned(path: Path) -> None:
@@ -100,4 +109,4 @@ def _refuse_view_owned(path: Path) -> None:
     for key, _value in document.value:
         message = _VIEW_OWNED.get(key.value) if isinstance(key.value, str) else None
         if message is not None:
-            raise PlanError(message, key.start_mark.line + 1)
+            raise PlanError(message, key.start_mark.line + 1, path=path)

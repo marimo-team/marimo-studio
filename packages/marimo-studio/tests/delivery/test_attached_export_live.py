@@ -118,8 +118,8 @@ async def exported(book: Running, view: str, output: Path) -> dict[str, Any]:
         [
             STUDIO,
             *("view", "export", view, "--target", str(book.notebook)),
-            *("--output", str(output), "--json"),
-            *("--attach", str(book.reference)),
+            *("--output", str(output), "--json", "--attach"),
+            str(book.reference),
         ],
         env=book.environment,
         check=False,
@@ -169,6 +169,11 @@ async def test_a_running_notebook_exports_as_its_page_shows_it(tmp_path: Path) -
     for frame in frames:
         if frame.event != "ready":
             record = json.loads(frame.data).get(frame.event, {})
+            # A page shows neither, so a recording leaves them out.
+            if frame.event == "variable":
+                record["preview"] = None
+            if frame.event == "document":
+                record["app_config"] = {}
             received[frame.event, record.get("id", "")] = record
     state = open_recording(tmp_path / "site").state()
     recorded = {}

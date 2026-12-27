@@ -65,7 +65,7 @@ def test_output_projection_binds_to_the_defining_cell(notebook_path: Path) -> No
     )
     assert (
         projection.producer
-        == resolve_studio(load_studio(notebook_path)).notebook.cells[1].ref
+        == resolve_studio(load_studio(notebook_path)).notebooks[None].cells[1].ref
     )
     assert projection.source.line > 0
 

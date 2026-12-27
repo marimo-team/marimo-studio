@@ -1,13 +1,18 @@
 """`Renders`: render each served view's renders while its pages follow it.
 
-A view page's stream acquires the renders of the revision its view serves.
-The first acquisition of a revision starts a **session**: it copies the
-revision's render template out of its publication once, follows the
-notebook's stream, and runs one `RenderLoop` per render the revision
-declares. The session ends when its last page leaves, when the view stops
-serving that revision, or when the gateway closes. Each record a loop
-publishes reaches the feed as a `Rendered` change for that view and
-revision, so the view's stream sends it to those pages alone.
+A view page's stream acquires the renders of the revision its view serves,
+in the recorded states the page shows. The first acquisition starts a
+**session**: it copies the revision's render template out of its publication
+once, follows the stream of each notebook its renders read, and runs one
+`RenderLoop` per render. The session ends when its last page leaves, when the
+view stops serving that revision, or when the gateway closes. Each record a
+loop publishes reaches the feed as a `Rendered` change of that session, so the
+view's stream sends it to those pages alone.
+
+A render reads any mix of notebooks. Each loop follows the ones it reads
+through a `Group` and combines what it captured from each. A notebook with a
+recording contributes the results captured in the state the page shows, and
+nothing runs for it.
 
 Renders run the provider's `render()` in a worker thread under the provider
 process budget, from a private copy of the template. The files land in
@@ -23,89 +28,114 @@ import logging
 import secrets
 import shutil
 import tempfile
-from collections.abc import AsyncGenerator, Collection, Hashable, Mapping
-from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from collections.abc import AsyncGenerator, Callable, Hashable, Iterable, Mapping
+from contextlib import (
+    AbstractAsyncContextManager,
+    AsyncExitStack,
+    asynccontextmanager,
+    suppress,
+)
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path, PurePosixPath
-from urllib.parse import quote
+from types import MappingProxyType
+from typing import TypeAlias
 
 import anyio
 import anyio.abc
-import msgspec
 
 from marimo_studio._artifacts.records import ViewArtifact
 from marimo_studio._artifacts.retention import ArtifactIntegrityError, ArtifactLease
-from marimo_studio._capabilities.values.port import ValueReader
-from marimo_studio._processes.cancellation import (
-    current_provider_cancellation,
-    run_provider_operation,
+from marimo_studio._host.errors import HostError, Refused, Rejected, Unsupported
+from marimo_studio._processes.cancellation import run_provider_operation
+from marimo_studio._protocol import workspace
+from marimo_studio._renders.capture import (
+    Captured,
+    Inputs,
+    Reads,
+    RenderSource,
+    capture,
+    combine,
+    render_reads,
+    signature,
 )
-from marimo_studio._processes.operation import ProviderCancellation
-from marimo_studio._protocol import protocol, workspace
-from marimo_studio._providers.host.registry import provider_registry
-from marimo_studio._renders.capture import Inputs, Reads, capture, signature
 from marimo_studio._renders.loop import RenderLoop
-from marimo_studio._renders.results import Results
+from marimo_studio._renders.recorded import RecordedReads
+from marimo_studio._renders.results import RETRY, Changes, Group, Results
+from marimo_studio._renders.run import bundle_record, render_files
 from marimo_studio._renders.store import Bundles, StoredFile
-from marimo_studio._upstream.port import UpstreamHost
-from marimo_studio._views.records import DiagnosticsError
-from marimo_studio._views.renders import (
-    RenderBundle,
-    canonical_values,
-    render_key,
-    renderer_missing,
-    run_render,
-)
-from marimo_studio._workspace.tools import notebook_tools
+from marimo_studio._views.renders import RenderBundle, canonical_values, render_key
 from marimo_studio._workspace_api.feed import Removed, Rendered
 from marimo_studio._workspace_api.port import Published, Views
 from marimo_studio._workspace_api.records import diagnostic_record
 from marimo_studio.errors import ConfigurationError, MarimoStudioError
-from marimo_studio.view_providers import JsonValue, ProjectDiagnostic
+from marimo_studio.view_providers import ProjectDiagnostic
 from marimo_studio.view_providers._artifact_sites import read_sites
-
-RENDERS_PATH = "/_studio/renders/"
-"""The path below a view's root that serves rendered files, as
-`<bundle id>/<file path>`."""
 
 _LOGGER = logging.getLogger(__name__)
 
 
+OpenSource = Callable[[str | None], AbstractAsyncContextManager[RenderSource | None]]
+"""Hold a notebook a view reads, by its source, or None for the notebook the
+view sits beside. Yields None when its values cannot be read."""
+
+States: TypeAlias = Mapping[str | None, str]
+"""The recorded state a page shows of each source that has a recording."""
+
+
+@dataclass(eq=False)
+class _Notebook:
+    """What the renders of one session know of a notebook they read. `source`
+    is set while the notebook is held."""
+
+    results: Results
+    source: RenderSource | None = None
+
+    async def capture(self, reads: Reads) -> Captured:
+        assert self.source is not None
+        return await capture(
+            self.results, self.source.reader, self.source.notebook_id, reads
+        )
+
+
 @dataclass(eq=False)
 class Session:
-    """The renders of view `view` at `revision` while its pages follow them."""
+    """The renders of view `view` at `revision`, in the recorded `states` its
+    pages show, while they follow them."""
 
     view: str
     revision: str
+    states: frozenset[tuple[str | None, str]]
     artifact: ViewArtifact
     lease: ArtifactLease | None
-    results: Results
+    changes: Changes = field(default_factory=Changes)
+    notebooks: dict[str | None, _Notebook] = field(default_factory=dict)
     loops: dict[PurePosixPath, RenderLoop] = field(default_factory=dict)
     holders: int = 0
     scope: anyio.CancelScope = field(default_factory=anyio.CancelScope)
     template: Path | None = None
 
+    @property
+    def key(self) -> tuple[object, ...]:
+        return self.view, self.revision, self.states
+
     def records(self) -> list[Rendered]:
         """The current record of each render, as the view's stream snapshot
         carries them."""
-        return [
-            Rendered(self.view, self.revision, loop.record)
-            for loop in self.loops.values()
-        ]
+        return [Rendered(self, loop.record) for loop in self.loops.values()]
 
     def carries(self, change: object) -> bool:
         """Whether `change` is a record of this session's renders."""
-        return (
-            isinstance(change, Rendered)
-            and change.view == self.view
-            and change.revision == self.revision
-        )
+        return isinstance(change, Rendered) and change.session is self
 
 
 class Renders:
-    """The renders of the views `views` serves for notebook `notebook_id` on
-    `upstream`, read through `reader`.
+    """The renders of the views `views` serves, from the notebooks
+    `open_source` holds while a page follows a render that reads them.
+
+    `recorded` holds what the renders of each view with recordings read from
+    them, by view and source. A render that reads nothing else was made with
+    the recordings, so it does not run here.
 
     Owner: the composition, which enters it before the gateway serves and
     leaves it after the gateway closes. Leaving ends every session, stops
@@ -115,19 +145,18 @@ class Renders:
 
     def __init__(
         self,
-        upstream: UpstreamHost,
-        reader: ValueReader,
-        notebook_id: protocol.NotebookId,
         views: Views,
+        open_source: OpenSource,
+        *,
+        recorded: Mapping[str, Mapping[str | None, RecordedReads]] | None = None,
     ) -> None:
-        self._upstream = upstream
-        self._reader = reader
-        self._notebook_id = notebook_id
         self._views = views
-        self._sessions: dict[tuple[str, str], Session] = {}
-        # The last bundle each render of a view showed, by revision, so a
+        self._open_source = open_source
+        self._recorded = recorded or {}
+        self._sessions: dict[tuple[object, ...], Session] = {}
+        # The last bundle each render of a session showed, by its key, so a
         # session that starts again shows it while it renders.
-        self._shown: dict[tuple[str, str, PurePosixPath], workspace.RenderBundle] = {}
+        self._shown: dict[tuple[object, ...], workspace.RenderBundle] = {}
         self._stack = AsyncExitStack()
         self._tasks: anyio.abc.TaskGroup | None = None
         self._root: Path | None = None
@@ -158,40 +187,6 @@ class Renders:
                     partial(shutil.rmtree, self._root, ignore_errors=True)
                 )
 
-    async def settled(
-        self, view: str, executions: Mapping[str, str]
-    ) -> dict[PurePosixPath, workspace.Render]:
-        """The record of each render of view `view` once every one has
-        rendered the results its notebook shows with `executions`, the
-        latest execution of each cell by cell id.
-
-        A page of the view must hold its renders, and the revision it holds
-        is the one that renders. Raises `ConfigurationError` when no page
-        holds the view's renders.
-        """
-        served = self._views.served(view)
-        session = (
-            self._sessions.get((view, served.artifact.artifact_revision))
-            if isinstance(served, Published)
-            else None
-        )
-        if session is None:
-            raise ConfigurationError(f"No page holds the renders of {view}")
-        results = session.results
-
-        def caught_up() -> bool:
-            return results.settled and all(
-                (latest := results.latest(cell)) is not None and latest.id == execution
-                for cell, execution in executions.items()
-            )
-
-        # The renders read the notebook through a stream of their own, which
-        # may trail the one `executions` came from.
-        await results.until(caught_up)
-        for loop in session.loops.values():
-            await loop.idle()
-        return {source: loop.record for source, loop in session.loops.items()}
-
     def open_file(
         self, view: str, bundle_id: str, path: PurePosixPath
     ) -> StoredFile | None:
@@ -201,13 +196,24 @@ class Renders:
         return self._store.open_file(view, bundle_id, path)
 
     @asynccontextmanager
-    async def acquire(self, name: str) -> AsyncGenerator[Session | None]:
-        """Hold the renders of the revision view `name` serves for the body.
+    async def acquire(
+        self, name: str, states: States = MappingProxyType({})
+    ) -> AsyncGenerator[Session | None]:
+        """Hold the renders of the revision view `name` serves for the body,
+        with its recorded sources in `states`. A source `states` leaves out
+        shows its default state.
 
         Yields None when the view serves no publication or its revision
-        declares no renders.
+        declares no renders that run here. Raises `ConfigurationError` for a
+        state no recording of the view holds.
         """
-        session = await self._join(name)
+        recorded = self._recorded.get(name, {})
+        selected = {source: reads.default for source, reads in recorded.items()}
+        for source, state in states.items():
+            if source not in recorded or state not in recorded[source].states:
+                raise ConfigurationError(f"No recording holds the state {state!r}")
+            selected[source] = state
+        session = await self._join(name, frozenset(selected.items()))
         if session is None:
             yield None
             return
@@ -218,20 +224,28 @@ class Renders:
             if session.holders == 0:
                 self._stop(session)
 
-    async def _join(self, name: str) -> Session | None:
+    async def _join(
+        self, name: str, states: frozenset[tuple[str | None, str]]
+    ) -> Session | None:
         while not self._closing and self._tasks is not None:
             served = self._views.served(name)
-            if not isinstance(served, Published) or not _renders(served.artifact):
+            if not isinstance(served, Published) or not self.live(
+                name, served.artifact
+            ):
                 return None
-            key = (name, served.artifact.artifact_revision)
-            session = self._sessions.get(key)
+            revision = served.artifact.artifact_revision
+            session = self._sessions.get((name, revision, states))
             if session is None:
                 lease = await self._views.lease(name)
                 if lease is None:
                     return None
-                current = lease.artifact.artifact_revision == key[1]
-                if current and not self._closing and key not in self._sessions:
-                    session = self._start(name, lease)
+                current = lease.artifact.artifact_revision == revision
+                if (
+                    current
+                    and not self._closing
+                    and (name, revision, states) not in self._sessions
+                ):
+                    session = self._start(name, lease, states)
                 else:
                     with anyio.CancelScope(shield=True):
                         await anyio.to_thread.run_sync(lease.close)
@@ -244,36 +258,57 @@ class Renders:
             return session
         return None
 
-    def _start(self, view: str, lease: ArtifactLease) -> Session:
+    def _start(
+        self,
+        view: str,
+        lease: ArtifactLease,
+        states: frozenset[tuple[str | None, str]],
+    ) -> Session:
         assert self._tasks is not None
         artifact = lease.artifact
-        revision = artifact.artifact_revision
-        session = Session(
-            view,
-            revision,
-            artifact,
-            lease,
-            Results(self._upstream, self._notebook_id),
-        )
-        assert artifact.template is not None
-        for source in artifact.template.renders:
-            reads = Reads.of(read_sites(artifact.sites, source), artifact.declared)
-            session.loops[source] = RenderLoop(
-                source.as_posix(),
-                session.results,
-                partial(signature, session.results, reads),
-                partial(capture, session.results, self._reader, reads),
-                partial(self._render, session, source),
-                partial(self._publish, session, source),
-                bundle=self._shown.get((view, revision, source)),
+        session = Session(view, artifact.artifact_revision, states, artifact, lease)
+        shown = dict(states)
+        for render in self.live(view, artifact):
+            fixed: dict[str | None, Callable[[], Captured]] = {}
+            reads: dict[str | None, Reads] = {}
+            for source in artifact.renders[render]:
+                if source in shown:
+                    recorded = self._recorded[view][source]
+                    fixed[source] = partial(recorded.read, shown[source], render)
+                    continue
+                if source not in session.notebooks:
+                    session.notebooks[source] = _Notebook(Results(session.changes))
+                reads[source] = render_reads(artifact, render, source)
+            results = {source: session.notebooks[source].results for source in reads}
+            # A view over one notebook has no name to tell it apart by.
+            several = len(artifact.sources) > 1
+            group = {source if several else None: results[source] for source in reads}
+            session.loops[render] = RenderLoop(
+                render.as_posix(),
+                Group(session.changes, group),
+                partial(_signature, results, reads),
+                partial(_capture, session, render, reads, fixed),
+                partial(self._render, session, render),
+                partial(self._publish, session, render),
+                bundle=self._shown.get((*session.key, render)),
             )
-        self._sessions[view, revision] = session
+        self._sessions[session.key] = session
         self._tasks.start_soon(self._run, session)
         return session
 
+    def live(self, view: str, artifact: ViewArtifact) -> tuple[PurePosixPath, ...]:
+        """The renders of `artifact` that run here: every one but those made
+        with the recordings of the view."""
+        recorded = self._recorded.get(view)
+        return tuple(
+            render
+            for render, sources in artifact.renders.items()
+            if recorded is None or any(source not in recorded for source in sources)
+        )
+
     def _stop(self, session: Session) -> None:
-        if self._sessions.get((session.view, session.revision)) is session:
-            del self._sessions[session.view, session.revision]
+        if self._sessions.get(session.key) is session:
+            del self._sessions[session.key]
         session.scope.cancel()
 
     async def _run(self, session: Session) -> None:
@@ -283,9 +318,10 @@ class Renders:
                 async with anyio.create_task_group() as tasks:
                     tasks.start_soon(self._follow_served, session)
                     if await self._checkout(session):
-                        tasks.start_soon(session.results.follow)
-                        for loop in session.loops.values():
-                            tasks.start_soon(loop.run)
+                        for source, notebook in session.notebooks.items():
+                            tasks.start_soon(self._follow_notebook, source, notebook)
+                        for render in session.loops:
+                            tasks.start_soon(self._run_loop, session, render)
         except (MarimoStudioError, OSError) as error:
             _LOGGER.warning("Studio stopped rendering %s: %s", session.view, error)
         finally:
@@ -297,6 +333,56 @@ class Renders:
                     await anyio.to_thread.run_sync(
                         partial(shutil.rmtree, session.template, ignore_errors=True)
                     )
+
+    async def _follow_notebook(self, name: str | None, notebook: _Notebook) -> None:
+        """Hold the notebook of source `name` and follow its results, for the
+        renders that read it.
+
+        A notebook that goes away is opened again with the delays its stream
+        reconnects with, and meanwhile the renders keep their files, as the
+        page's hosts keep their results. They fail with the reason when the
+        page's hosts hear one: when Studio or the host refuses the notebook.
+        """
+        results = notebook.results
+        attempt = 0
+        while True:
+            try:
+                async with self._open_source(name) as source:
+                    if source is None:
+                        results.fail("Its host offers no way to read its values.")
+                    else:
+                        notebook.source = source
+                        results.fail(None)
+                        started = anyio.current_time()
+                        await results.follow(source.host, source.notebook_id)
+                        if anyio.current_time() - started > RETRY[-1]:
+                            attempt = 0
+            except (Refused, Rejected, Unsupported) as error:
+                results.fail(str(error))
+            except (HostError, MarimoStudioError) as error:
+                _LOGGER.info("Studio opens %s again: %s", name or "a notebook", error)
+            await anyio.sleep(RETRY[min(attempt, len(RETRY) - 1)])
+            attempt += 1
+
+    async def _run_loop(self, session: Session, render: PurePosixPath) -> None:
+        """Run one render's loop, again once a notebook it reads changed after a
+        read that a host refused."""
+        loop = session.loops[render]
+        while True:
+            try:
+                await loop.run()
+            except (HostError, MarimoStudioError) as error:
+                self._fail(
+                    session,
+                    (render,),
+                    ProjectDiagnostic(
+                        "render-results-unavailable",
+                        "error",
+                        f"Studio could not read the results {render} renders. {error}",
+                        "Run the notebook again.",
+                    ),
+                )
+            await loop.moved(loop.results.epoch)
 
     async def _checkout(self, session: Session) -> bool:
         """Copy the revision's template once, then release the publication,
@@ -312,26 +398,35 @@ class Renders:
         except ArtifactIntegrityError as error:
             with suppress(OSError, ConfigurationError):
                 await anyio.to_thread.run_sync(lease.record_corruption, error)
-            failure = ProjectDiagnostic(
-                error.code,
-                "error",
-                str(error),
-                "Rebuild the view, then reload the page.",
+            self._fail(
+                session,
+                session.loops,
+                ProjectDiagnostic(
+                    error.code,
+                    "error",
+                    str(error),
+                    "Rebuild the view, then reload the page.",
+                ),
             )
-            for source, loop in session.loops.items():
-                record = workspace.Render(
-                    source=workspace.RenderSource(source.as_posix()),
-                    state=workspace.RenderFailed(
-                        diagnostics=(diagnostic_record(failure),)
-                    ),
-                    bundle=loop.record.bundle,
-                )
-                loop.record = record
-                self._publish(session, source, record)
             return False
         finally:
             with anyio.CancelScope(shield=True):
                 await anyio.to_thread.run_sync(lease.close)
+
+    def _fail(
+        self,
+        session: Session,
+        renders: Iterable[PurePosixPath],
+        failure: ProjectDiagnostic,
+    ) -> None:
+        for source in renders:
+            loop = session.loops[source]
+            loop.record = workspace.Render(
+                source=workspace.RenderSource(source.as_posix()),
+                state=workspace.RenderFailed(diagnostics=(diagnostic_record(failure),)),
+                bundle=loop.record.bundle,
+            )
+            self._publish(session, source, loop.record)
 
     async def _follow_served(self, session: Session) -> None:
         """End the session once its view no longer serves its revision."""
@@ -360,8 +455,8 @@ class Renders:
         self, session: Session, source: PurePosixPath, record: workspace.Render
     ) -> None:
         if record.bundle is not None:
-            self._shown[session.view, session.revision, source] = record.bundle
-        self._views.feed.publish([Rendered(session.view, session.revision, record)])
+            self._shown[(*session.key, source)] = record.bundle
+        self._views.feed.publish([Rendered(session, record)])
 
     async def _render(
         self, session: Session, source: PurePosixPath, inputs: Inputs
@@ -385,96 +480,40 @@ class Renders:
                 for loop in running.loops.values()
                 if loop.record.bundle is not None
             }
-            bundle = await run_provider_operation(
-                partial(
-                    self._render_sync,
-                    session.view,
+
+            def render() -> RenderBundle:
+                files = render_files(
+                    self._views,
                     session.artifact,
                     template,
                     source,
                     values,
                     inputs,
-                    key,
-                    held,
+                    store.pending(),
                 )
-            )
+                return store.keep(session.view, key, files, held)
+
+            bundle = await run_provider_operation(render)
         return bundle_record(bundle, inputs)
 
-    def _render_sync(
-        self,
-        view: str,
-        artifact: ViewArtifact,
-        template: Path,
-        source: PurePosixPath,
-        values: Mapping[str, JsonValue],
-        inputs: Inputs,
-        key: Hashable,
-        held: Collection[str],
-    ) -> RenderBundle:
-        assert self._store is not None
-        cancellation = current_provider_cancellation() or ProviderCancellation()
-        try:
-            renderer = provider_registry().get(artifact.provider.key)
-            if not renderer.can_render:
-                raise DiagnosticsError((renderer_missing(),))
-            with notebook_tools(self._views.notebook):
-                bundle = run_render(
-                    renderer,
-                    partial(_copy_template, template),
-                    source,
-                    read_sites(artifact.sites, source),
-                    values,
-                    inputs.outputs,
-                    inputs.cells,
-                    cancellation,
-                    self._store.pending(),
-                )
-        except MarimoStudioError as error:
-            if cancellation.cancelled:
-                raise
-            raise DiagnosticsError(
-                (
-                    ProjectDiagnostic(
-                        "render-failed",
-                        "error",
-                        str(error),
-                        f"Fix {source}, then save it to render again.",
-                    ),
-                )
-            ) from error
-        return self._store.keep(view, key, bundle, held)
+
+def _signature(
+    results: Mapping[str | None, Results], reads: Mapping[str | None, Reads]
+) -> Hashable:
+    return tuple(signature(results[source], reads[source]) for source in reads)
 
 
-def _renders(artifact: ViewArtifact) -> bool:
-    return artifact.template is not None and bool(artifact.template.renders)
-
-
-def _copy_template(template: Path, destination: Path) -> None:
-    shutil.copytree(template, destination, copy_function=shutil.copyfile)
-
-
-def bundle_record(bundle: RenderBundle, inputs: Inputs) -> workspace.RenderBundle:
-    """The wire record of a stored bundle and the inputs it rendered. File
-    URLs resolve against the view's root."""
-    base = RENDERS_PATH.removeprefix("/") + bundle.id
-    return workspace.RenderBundle(
-        id=workspace.BundleId(bundle.id),
-        main=bundle.main.as_posix(),
-        preview=None if bundle.preview is None else bundle.preview.as_posix(),
-        files=tuple(
-            workspace.RenderFile(
-                path=item.path.as_posix(),
-                media_type=item.media_type,
-                size=item.size,
-                url=f"{base}/{quote(item.path.as_posix())}",
-            )
-            for item in bundle.files
-        ),
-        regions=tuple(
-            msgspec.convert(region.to_dict(), workspace.RenderRegion)
-            for region in bundle.regions
-        ),
-        warnings=tuple(diagnostic_record(item) for item in bundle.warnings),
-        absent=inputs.absent,
-        reads=inputs.reads,
-    )
+async def _capture(
+    session: Session,
+    render: PurePosixPath,
+    reads: Mapping[str | None, Reads],
+    fixed: Mapping[str | None, Callable[[], Captured]],
+) -> Inputs:
+    """Read what `render` reads from each running notebook, and combine it with
+    what recordings hold in `fixed`."""
+    captured = {
+        source: await anyio.to_thread.run_sync(read) for source, read in fixed.items()
+    }
+    for source, part in reads.items():
+        captured[source] = await session.notebooks[source].capture(part)
+    return combine(read_sites(session.artifact.sites, render), captured)

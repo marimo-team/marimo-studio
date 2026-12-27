@@ -7,10 +7,12 @@ upstream contract kit.
 from __future__ import annotations
 
 import io
+import json
 import os
 import shutil
+import signal
 from collections.abc import AsyncGenerator, AsyncIterator, MutableMapping
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -18,14 +20,19 @@ from uuid import uuid4
 import anyio
 import httpx
 import msgspec
+import psutil
 import pyarrow
 import pytest
 
+from marimo_studio import _composition
+from marimo_studio._attach import attach_host
 from marimo_studio._composition import Assembly, compose_host
+from marimo_studio._gateway.listeners import loopback_socket
 from marimo_studio._gateway.startup import Ran
 from marimo_studio._host.keys import RequestKey, new_key
 from marimo_studio._protocol import protocol
 from marimo_studio._serving import serving
+from marimo_studio._upstream.connection import start_upstream
 from marimo_studio._upstream.marimo import MarimoHost
 from marimo_studio._upstream.port import (
     Forward,
@@ -36,6 +43,7 @@ from marimo_studio._upstream.port import (
 )
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
+from ..asgi_client import client_for
 from ..capabilities.values_support import kit_notebook
 from ..helpers import update_notebook_config
 from ..live_support import (
@@ -50,7 +58,7 @@ from ..live_support import (
 )
 from ..upstream import support
 from ..upstream.support import UpstreamHostContract
-from .asgi_support import page_headers, redeem
+from .asgi_support import page_headers, published, redeem
 
 pytestmark = [
     pytest.mark.anyio,
@@ -74,7 +82,7 @@ async def served(
         Launch(command, arguments, environment(state)),
         serve=serving,
     ) as assembly:
-        assembly.record.write()
+        published(assembly).write()
         yield assembly
 
 
@@ -83,6 +91,98 @@ def workspace(root: Path) -> Path:
     directory.mkdir()
     (directory / "small.py").write_text(SMALL, encoding="utf-8")
     return directory
+
+
+async def test_widget_emulation_requires_a_notebook_file(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    async with AsyncExitStack() as stack:
+        host, _ = await stack.enter_async_context(
+            start_upstream(
+                workspace(tmp_path),
+                Launch(MARIMO, environment=environment(state)),
+            )
+        )
+        assert isinstance(host, MarimoHost)
+        editor = await stack.enter_async_context(
+            host.client.response(
+                "GET",
+                "/sse",
+                params={"file": "__new__", "session_id": uuid4().hex},
+                editor=True,
+            )
+        )
+        with anyio.fail_after(30):
+            assert (await anext(stream_frames(editor))).event != "close"
+
+        token = uuid4().hex
+        headers = {"Authorization": f"Bearer {token}"}
+        attachment = await stack.enter_async_context(attach_host(host, None))
+        listener = stack.enter_context(loopback_socket())
+        gateway = _composition._gateway(attachment, token, listener, None)
+        stack.push_async_callback(gateway.aclose)
+        async with client_for(gateway, port=gateway.origin.port) as (http, _):
+            async with http.stream(
+                "GET",
+                "/api/marimo/v1/events",
+                headers=headers,
+                params={"kinds": "notebook"},
+            ) as response:
+                with anyio.fail_after(30):
+                    frames = await support.until_ready(stream_frames(response))
+            notebooks = {
+                book.path: book
+                for frame in frames
+                if frame.event == "notebook"
+                for book in [frame.decode(protocol.NotebookMessage).notebook]
+            }
+            saved, untitled = notebooks["small.py"], notebooks[None]
+            assert "studio.widget.read" in saved.operations
+            assert "studio.widget.read" not in untitled.operations
+            assert "studio.value.read" in untitled.operations
+            denied = await http.get(
+                f"/api/marimo/v1/notebooks/{untitled.id}/runtime/studio/widgets",
+                headers=headers,
+            )
+
+    assert isinstance(
+        msgspec.json.decode(denied.content, type=protocol.Problem),
+        protocol.ForbiddenProblem,
+    )
+
+
+async def test_the_host_api_answers_after_its_host_restarts(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    notebook = workspace(tmp_path) / "small.py"
+    async with served(notebook, state) as assembly:
+        gateway = published(assembly).record
+        async with httpx.AsyncClient(
+            headers={"Authorization": f"Bearer {gateway.token}"},
+            trust_env=False,
+            timeout=60,
+        ) as http:
+
+            async def names() -> list[str]:
+                async with http.stream("GET", f"{gateway.url}/events") as response:
+                    assert response.status_code == 200, await response.aread()
+                    frames = await support.until_ready(stream_frames(response))
+                return [
+                    frame.decode(protocol.NotebookMessage).notebook.name
+                    for frame in frames
+                    if frame.event == "notebook"
+                ]
+
+            assert await names() == ["small"]
+            (host,) = [
+                record
+                for path in records_in(state)
+                if (record := json.loads(path.read_text()))["url"] != gateway.url
+            ]
+            os.kill(host["process"]["pid"], signal.SIGKILL)
+
+            with anyio.fail_after(60):
+                while psutil.pid_exists(host["process"]["pid"]):
+                    await anyio.sleep(0.1)
+                assert await names() == ["small"]
 
 
 @dataclass(frozen=True)
@@ -99,7 +199,7 @@ async def gateway_host(
     state = root / "state"
     directory = workspace(root)
     async with served(directory, state) as assembly:
-        yield GatewayHost(directory, assembly.record.record)
+        yield GatewayHost(directory, published(assembly).record)
     assert processes_of(state) == []
     assert records_in(state) == []
 
@@ -144,10 +244,9 @@ async def test_opening_a_notebook_without_a_runtime_gives_it_results(
     notebook = workspace(tmp_path) / "small.py"
     state = tmp_path / "state"
     async with served(notebook, state) as assembly:
-        assert assembly.opened is not None
         with anyio.fail_after(60):
-            outcome = await assembly.opened.wait()
-        async with MarimoHost.from_record(assembly.record.record) as client:
+            outcome = await assembly.opened[None].wait()
+        async with MarimoHost.from_record(published(assembly).record) as client:
             notebook_id = await client.resolve(notebook)
             assert notebook_id is not None
             snapshot = await client.notebook(notebook_id)
@@ -167,10 +266,9 @@ async def test_a_sandboxed_notebook_runs_once_its_environment_is_installed(
     notebook.write_text(f"# /// script\n# dependencies = []\n# ///\n{SMALL}")
     state = tmp_path / "state"
     async with served(notebook, state, arguments=("--sandbox",)) as assembly:
-        assert assembly.opened is not None
         with anyio.fail_after(300):
-            outcome = await assembly.opened.wait()
-        async with MarimoHost.from_record(assembly.record.record) as client:
+            outcome = await assembly.opened[None].wait()
+        async with MarimoHost.from_record(published(assembly).record) as client:
             notebook_id = await client.resolve(notebook)
             assert notebook_id is not None
             snapshot = await client.notebook(notebook_id)
@@ -201,13 +299,13 @@ async def test_a_notebook_whose_views_run_in_the_browser_runs_no_cells(
     update_notebook_config(notebook, in_browser)
     async with (
         served(notebook, tmp_path / "state") as assembly,
-        MarimoHost.from_record(assembly.record.record) as client,
+        MarimoHost.from_record(published(assembly).record) as client,
     ):
         notebook_id = await client.resolve(notebook)
         assert notebook_id is not None
         snapshot = await client.notebook(notebook_id)
 
-    assert assembly.opened is None
+    assert assembly.opened == {}
     assert snapshot.messages("runtime", protocol.RuntimeMessage) == ()
 
 
@@ -284,10 +382,9 @@ async def test_a_view_reads_its_declared_values_by_name_and_nothing_else(
         encoding="utf-8",
     )
     async with served(notebook, tmp_path / "state", KERNEL_MARIMO) as assembly:
-        assert assembly.opened is not None
         with anyio.fail_after(120):
-            assert isinstance(await assembly.opened.wait(), Ran)
-        async with MarimoHost.from_record(assembly.record.record) as client:
+            assert isinstance(await assembly.opened[None].wait(), Ran)
+        async with MarimoHost.from_record(published(assembly).record) as client:
             notebook_id = await client.resolve(notebook)
         (link,) = assembly.views
         base = f"/report/api/marimo/v1/notebooks/{notebook_id}/studio/values"
@@ -353,10 +450,9 @@ async def test_values_and_their_media_read_through_the_gateway_unseen(
     notebook = directory / "values.py"
     notebook.write_text(kit_notebook(VALUE_CELLS), encoding="utf-8")
     async with served(notebook, tmp_path / "state", KERNEL_MARIMO) as assembly:
-        assert assembly.opened is not None
         with anyio.fail_after(120):
-            assert isinstance(await assembly.opened.wait(), Ran)
-        record = assembly.record.record
+            assert isinstance(await assembly.opened[None].wait(), Ran)
+        record = published(assembly).record
         bearer = {"Authorization": f"Bearer {record.token}"}
         async with MarimoHost.from_record(record) as client:
             notebook_id = await client.resolve(notebook)

@@ -1,37 +1,43 @@
 # Page runtime
 
-Every view page loads `runtime.js`, the page runtime. It connects to the
-view's Studio API, defines the result hosts that place notebook results in
-the page, and exports the `marimo-studio` module that view code imports. The
-code is Effect TypeScript in four packages, and no Effect type crosses the
-page API.
+Every view loads `runtime.js` to display cell outputs, variable values, and
+rendered files. View code can also import `marimo-studio` to read results
+and send commands. The page API exposes plain JavaScript even though the
+runtime uses [Effect](https://effect.website/) internally.
 
-| Package                 | Owns                                                                                                                                  |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/notebook`     | Ports and state: `Notebook`, `Widgets`, `OutputRenderer`, the `State` reducer, `Freshness`, and `Client`, the resumable stream engine |
-| `packages/hosts`        | Transport layers that provide `HttpClient`: `Session`, `Browser`, `Snapshot`, `testing/Fake`                                          |
-| `packages/outputs`      | `OutputRenderer` adapters: `Marimo`, `Static`, and `Routed`, which picks one per media type                                           |
-| `packages/presentation` | Result hosts, the page API, readiness, and the page's composition root                                                                |
+| Package                                               | Owns                                                             |
+| ----------------------------------------------------- | ---------------------------------------------------------------- |
+| [hosts](../../packages/hosts/README.md)               | Requests to the Studio gateway, a browser kernel, or a recording |
+| [notebook](../../packages/notebook/README.md)         | Notebook state, stream recovery, commands, and widget updates    |
+| [outputs](../../packages/outputs/README.md)           | Rendering each output according to its media type                |
+| [presentation](../../packages/presentation/README.md) | Page elements, source selection, and the JavaScript API          |
 
 ## Boot
 
 The gateway inserts into each entry document an import map that resolves
 `marimo-studio` to `runtime.js`, a module script for it, and on `<html>` the
-`data-marimo-studio-revision` and `data-marimo-studio-root` attributes
-(`_delivery/pages/html.py`). A view whose `view.toml` declares values also
-carries `data-marimo-studio-values`, the variable each declared value reads,
-such as `{"order-counts":"orders"}`. `packages/presentation/src/runtime.ts` adopts the
+`data-marimo-studio-revision`, `data-marimo-studio-root`, and
+`data-marimo-studio-sources` attributes (`_delivery/pages/html.py`).
+`packages/presentation/src/runtime.ts` adopts the
 runtime stylesheet, defines `marimo-cell` and `marimo-output`, starts the
 `mo-value` hosts, and follows revisions.
 
-`packages/presentation/src/composition.ts` chooses the transport from the
-attributes that `packages/protocol/src/Entry.ts` names:
+`data-marimo-studio-sources` lists the notebooks the page reads by source name,
+with the empty name for the one the view sits beside. Each entry holds the
+variable each declared value reads, such as
+`{"values":{"order-counts":"orders"}}`, and may name where its results come
+from. `packages/presentation/src/composition.ts` gives each notebook its own
+connection, renderer, and host claims, over the transport its entry chooses:
 
-| Attribute on `<html>`         | Layer                                      |
-| ----------------------------- | ------------------------------------------ |
-| `data-marimo-studio-snapshot` | `Snapshot.layer`, loaded on demand         |
-| `data-marimo-studio-browser`  | `Browser.layer`, loaded on demand          |
-| Neither                       | `Session.layer` on `<root>/api/marimo/v1/` |
+| Entry      | Layer                                                                  |
+| ---------- | ---------------------------------------------------------------------- |
+| `snapshot` | `Snapshot.layer`, loaded on demand                                     |
+| `browser`  | `Browser.layer`, loaded on demand                                      |
+| Neither    | `Session.layer` on `<root>/api/marimo/v1/`, or below `sources/<name>/` |
+
+Hosts and page code pass the reference they were given to `resolve` in
+`Sources.ts`, which returns the notebook and the name it knows the result by.
+See [References](references.md).
 
 `Session` uses same-origin credentials and refuses redirects. `Notebook`
 learns its notebook id from the one `notebook` record on the catalog stream,
@@ -78,15 +84,17 @@ types:
 The request carries the name and the media types, never a variable id, a
 pointer, or code. A host follows the `variable` record of the variable its
 value reads, and reads again when that record's revision changes: the
-declared value's variable, which `data-marimo-studio-values` names, or the
+declared value's variable, which `data-marimo-studio-sources` names, or the
 selector's root. `notebook.value(name)` reads the same names in the one type
-its `codec` asks for. `protocols/studio/values/conformance/cases/` holds the
+its `codec` asks for. A read tied to a variable sends its revision as
+`execution_id` and `update`. The client checks the response's variable ID
+and revision before fetching a handle. `protocols/studio/values/conformance/cases/` holds the
 selector, host name, and host accept-list cases the gateway's tests read too.
 
 ## Page API
 
 `src/api.ts` is the `marimo-studio` module. `connect()` returns a `Notebook`
-with `snapshot()`, `subscribe()`, `cell()`, `run()`, `value()`, `follow()`, and
+over every notebook of the page, with `source()`, `snapshot()`, `subscribe()`, `cell()`, `run()`, `value()`, `follow()`, and
 `close()`, and failures are `StudioError` with a stable `code`.
 `src/values/Follow.ts` runs a follower on the lifecycle and shared reads of a
 `mo-value` host, on a lease of its own that stopping it releases. A follower does
@@ -117,9 +125,11 @@ unpatched, from `@marimo-team/frontend` into
 `_static/browser/renderer/`, and `Marimo.ts` loads it on the first media that
 needs it. `Routed.ts` sends plain text, JSON, and images to `Static.ts`.
 
-`Widgets.layer` in `packages/notebook/src/Widgets.ts` sends values when
-the notebook's `operations` include the widget operations and is `unavailable`
-otherwise, so controls render read-only. Edits apply optimistically and
+`Widgets.layer` in `packages/notebook/src/Widgets.ts` follows each notebook's
+current operations and runtime. Reads synchronize widget state. Writes
+enable controls, subject to the active recording's control list. A reset
+or permission change cancels work that belonged to the previous state.
+Edits apply optimistically and
 revert unless a read or runtime message confirms them within ten seconds
 (`packages/outputs/src/internal/WidgetUpdates.ts`).
 

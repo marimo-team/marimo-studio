@@ -2,14 +2,16 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/tes
 
 import type { Lease } from "../src/Connection.ts";
 
-import { Claims } from "../src/cells/Claims.ts";
 import * as Host from "../src/cells/Host.ts";
 import { Readiness } from "../src/Readiness.ts";
+import { resolver } from "../src/Sources.ts";
 import {
   edited,
   execution,
   fakeConnection,
   fakeHost,
+  fakeSource,
+  pageOf,
   output,
   run,
   snapshot,
@@ -17,7 +19,9 @@ import {
 
 const connection = fakeConnection();
 const readiness = new Readiness(document.documentElement);
-customElements.define("marimo-cell", Host.define({ connection, claims: new Claims(), readiness }));
+const source = fakeSource(connection);
+const resolve = resolver(pageOf(source));
+customElements.define("marimo-cell", Host.define({ resolve, readiness }));
 
 let lease: Lease;
 let host: ReturnType<typeof fakeHost>;

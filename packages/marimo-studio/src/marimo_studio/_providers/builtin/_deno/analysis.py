@@ -176,11 +176,9 @@ def analyze_sources(
         site = ProjectionSite(
             kind=kind,
             targets=(
-                "*"
-                if raw_targets is None
-                else tuple(cast(list[str], raw_targets))
-                if isinstance(raw_targets, list)
-                else ()
+                raw_targets
+                if isinstance(raw_targets, str)
+                else tuple(cast(list[str], raw_targets or ()))
             ),
             source=SourceLocation(path, line, column),
             offset=offset,

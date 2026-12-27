@@ -33,7 +33,7 @@ from marimo_studio._serving import serving
 from marimo_studio._upstream.port import FrameReader, Launch
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
-from ..gateway.asgi_support import page_headers, redeem
+from ..gateway.asgi_support import page_headers, published, redeem
 from ..live_support import KERNEL_MARIMO, environment
 from ..provider_test_support import provider_starter_context
 
@@ -279,7 +279,7 @@ async def opened(
             ) as host,
         ):
             assert (await redeem(http, link.url)).status_code == 204
-            page = Page(http, host, view, assembly.record.record.token, notebook)
+            page = Page(http, host, view, published(assembly).record.token, notebook)
             async with http.stream(
                 "GET", f"/{view}/_studio/events", headers=page.headers
             ) as response:

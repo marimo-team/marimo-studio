@@ -7,14 +7,18 @@ import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import PurePosixPath
 
 import anyio
 from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
 
+from marimo_studio._capabilities.values.port import ValueReader
 from marimo_studio._host.keys import new_shared_key
 from marimo_studio._protocol import protocol, workspace
-from marimo_studio._renders.capture import Inputs, Reads
+from marimo_studio._renders.capture import Inputs, Reads, capture, combine, signature
+from marimo_studio._renders.loop import RenderLoop
+from marimo_studio._renders.results import Group, Results
 from marimo_studio._views.records import DiagnosticsError
 from marimo_studio.view_providers import ProjectDiagnostic, SourceLocation
 from marimo_studio.view_providers._artifact_sites import JSON_ACCEPT, ArtifactSite
@@ -42,7 +46,32 @@ def site(
     )
 
 
-READS = Reads.of((site("value", "report.total"),))
+SITES = (site("value", "report.total"),)
+READS = Reads.of(SITES)
+
+
+def render_loop(
+    results: Results,
+    reader: ValueReader,
+    notebook_id: protocol.NotebookId,
+    provider: Provider,
+    records: Records,
+) -> RenderLoop:
+    """The loop of a render that reads `SITES` from one notebook."""
+
+    async def read() -> Inputs:
+        return combine(
+            SITES, {None: await capture(results, reader, notebook_id, READS)}
+        )
+
+    return RenderLoop(
+        SOURCE,
+        Group(results.changes, {None: results}),
+        partial(signature, results, READS),
+        read,
+        provider,
+        records,
+    )
 
 
 class Notebook:

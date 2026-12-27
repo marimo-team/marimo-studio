@@ -514,7 +514,7 @@ def inspection_from_payload(value: object) -> ProjectInspection:
         {"schema", "documents", "inputs", "sites", "diagnostics", "renders"},
         "provider inspection",
     )
-    if data["schema"] != 4:
+    if data["schema"] != 6:
         raise ValueError("Provider inspection schema is unsupported")
     return ProjectInspection(
         tuple(_source_document(item) for item in _items(data["documents"])),
@@ -672,12 +672,14 @@ def _accept(value: object, label: str) -> tuple[str, ...]:
 
 def _site(value: object) -> ProjectionSite:
     data = _record(
-        value, {"kind", "targets", "source", "offset", "accept"}, "projection site"
+        value,
+        {"kind", "targets", "source", "offset", "accept"},
+        "projection site",
     )
     raw_targets = data["targets"]
-    targets: tuple[str, ...] | Literal["*"] = (
-        "*"
-        if raw_targets == "*"
+    targets: tuple[str, ...] | str = (
+        raw_targets
+        if isinstance(raw_targets, str)
         else tuple(
             _text(item, "projection site target") for item in _items(raw_targets)
         )

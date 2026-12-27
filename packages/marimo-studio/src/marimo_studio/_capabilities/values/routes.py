@@ -20,7 +20,7 @@ from marimo_export import is_text
 from marimo_export.values import MAX_ACCEPTED_MEDIA_TYPES, normalize_accept
 from msgspec import UNSET
 
-from marimo_studio._capabilities.values.port import ValueReader
+from marimo_studio._capabilities.values.port import ValueReader, ValueUnavailable
 from marimo_studio._host import operations
 from marimo_studio._host.capability import Caller, Handler, Receive, Scope, Send
 from marimo_studio._host.errors import Forbidden, Invalid, Rejected, ValueProblem
@@ -40,7 +40,9 @@ def routes(reader: ValueReader, media: MediaStore) -> Mapping[Route, Handler]:
         parameters = scope["path_params"]
         notebook_id = protocol.NotebookId(parameters["notebook_id"])
         name = parameters["name"]
-        requested = _accepted(_query(scope).get("accept") or "")
+        query = _query(scope)
+        requested = _accepted(query.get("accept") or "")
+        expected = _revision(query)
         declared = caller.grant.values.resolve(name)
         if declared is None:
             raise Forbidden(f"This view does not declare the value {name}")
@@ -61,7 +63,7 @@ def routes(reader: ValueReader, media: MediaStore) -> Mapping[Route, Handler]:
         elif requested:
             spec = replace(spec, accept=requested)
         info, value = await reader.read(
-            notebook_id, spec, rules=caller.grant.values.rules
+            notebook_id, spec, rules=caller.grant.values.rules, revision=expected
         )
         metadata = (
             UNSET
@@ -69,11 +71,10 @@ def routes(reader: ValueReader, media: MediaStore) -> Mapping[Route, Handler]:
             else protocol.MediaMetadata(height=value.height, width=value.width)
         )
         content: protocol.ValueMedia | protocol.ValueHandle
-        variable_id = protocol.ItemId(info.variable_id)
-        revision = protocol.Revision(
-            execution_id=protocol.ExecutionId(info.revision.execution_id),
-            update=info.revision.update,
-        )
+        variable_id = info.variable_id
+        revision = info.revision
+        if expected is not None and expected != revision:
+            raise ValueUnavailable("The variable changed during the read.")
         text = _text(value.mimetype, value.bytes)
         if text is not None:
             content = protocol.ValueMedia(
@@ -131,6 +132,26 @@ def _query(scope: Scope) -> dict[str, str]:
             raise Invalid(f"{name} is given more than once")
         query[name] = value
     return query
+
+
+def _revision(query: Mapping[str, str]) -> protocol.Revision | None:
+    if "execution_id" not in query and "update" not in query:
+        return None
+    execution = query.get("execution_id")
+    update = query.get("update", "")
+    if not execution or not update:
+        raise Invalid("A revision requires both execution_id and update.")
+    if (
+        len(update) > 16
+        or not update.isascii()
+        or not update.isdecimal()
+        or (len(update) > 1 and update.startswith("0"))
+        or int(update) > 2**53 - 1
+    ):
+        raise Invalid("Use a nonnegative safe integer for update.")
+    return protocol.Revision(
+        execution_id=protocol.ExecutionId(execution), update=int(update)
+    )
 
 
 def _accepted(accept: str) -> tuple[str, ...]:

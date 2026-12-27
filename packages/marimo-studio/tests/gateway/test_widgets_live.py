@@ -29,6 +29,7 @@ from marimo_studio._upstream.port import Frame
 from ..capabilities.test_widgets_live import outputs_by_cell
 from ..capabilities.widgets_support import KIT_NOTEBOOK
 from ..live_support import WIDGET_MARIMO, widget_ids
+from .asgi_support import published
 from .test_live import served, stream_frames
 
 pytestmark = [
@@ -56,7 +57,7 @@ class Kit:
 
     @property
     def bearer(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.assembly.record.record.token}"}
+        return {"Authorization": f"Bearer {published(self.assembly).record.token}"}
 
 
 @pytest.fixture
@@ -65,10 +66,9 @@ async def kit(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[Kit]:
     notebook = root / "widgets.py"
     notebook.write_text(KIT_NOTEBOOK, encoding="utf-8")
     async with served(notebook, root / "state", WIDGET_MARIMO) as assembly:
-        assert assembly.opened is not None
         with anyio.fail_after(120):
-            assert isinstance(await assembly.opened.wait(), Ran)
-        async with MarimoHost.from_record(assembly.record.record) as client:
+            assert isinstance(await assembly.opened[None].wait(), Ran)
+        async with MarimoHost.from_record(published(assembly).record) as client:
             notebook_id = await client.resolve(notebook)
             assert notebook_id is not None
             outputs = outputs_by_cell(await client.notebook(notebook_id))
@@ -114,9 +114,12 @@ async def send(
     kit: Kit,
     request: Mapping[str, object],
     key: str | None = None,
+    *,
+    runtime_id: str | None = None,
 ) -> httpx.Response:
     return await http.post(
         f"{kit.base}/runtime/studio/widgets/send",
+        params={"runtime_id": runtime_id} if runtime_id is not None else None,
         json=request,
         headers={"Idempotency-Key": key or uuid4().hex},
     )
@@ -159,7 +162,7 @@ def doubled(value: int) -> str:
 async def run_cells(
     http: httpx.AsyncClient, kit: Kit, names: tuple[str, ...] = ()
 ) -> protocol.Run:
-    async with MarimoHost.from_record(kit.assembly.record.record) as client:
+    async with MarimoHost.from_record(published(kit.assembly).record) as client:
         cells = (await client.notebook(kit.notebook_id)).messages(
             "cell", protocol.CellMessage
         )
@@ -302,11 +305,14 @@ async def test_a_retry_changes_nothing_and_another_request_conflicts(
     assert conflict.status_code == 409
 
 
-async def test_sends_reach_the_runtime_after_a_restart(
+async def test_a_restart_refuses_the_old_runtime_and_accepts_the_new_one(
     kit: Kit, http: httpx.AsyncClient
 ) -> None:
     async with observing(http, kit) as observer:
-        await send(http, kit, {"kind": "set_values", "values": {kit.slider: 12}})
+        first = await send(
+            http, kit, {"kind": "set_values", "values": {kit.slider: 12}}
+        )
+        previous = msgspec.json.decode(first.content, type=protocol.Runtime)
         restart = await http.post(
             f"{kit.base}/runtime/restart",
             headers={"Idempotency-Key": uuid4().hex},
@@ -323,10 +329,22 @@ async def test_sends_reach_the_runtime_after_a_restart(
         )
         rerun = await run_cells(http, kit)
         await observer.until(completed(rerun.id))
-        async with MarimoHost.from_record(kit.assembly.record.record) as client:
+        async with MarimoHost.from_record(published(kit.assembly).record) as client:
             outputs = outputs_by_cell(await client.notebook(kit.notebook_id))
         slider, _model_id, _table = widget_ids(outputs)
-        response = await send(http, kit, {"kind": "set_values", "values": {slider: 70}})
+        stale = await send(
+            http,
+            kit,
+            {"kind": "set_values", "values": {slider: 91}},
+            runtime_id=previous.id,
+        )
+        assert stale.status_code == 409, stale.text
+        response = await send(
+            http,
+            kit,
+            {"kind": "set_values", "values": {slider: 70}},
+            runtime_id=replaced.id,
+        )
         await observer.until(output_of(doubled(70)))
 
     assert response.status_code == 202, response.text

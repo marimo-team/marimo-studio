@@ -40,6 +40,11 @@ data: {"render":{"source":"main.typ","state":{"status":"ready"},"bundle":{…}}}
 
 `Render` in `packages/protocol/src/Render.ts` describes the record.
 
+A page that also shows recorded notebooks names the state it shows of each in
+the query, as `?state=<source>:<state>`, and the renders combine those states
+with the running notebooks. The page opens the stream again when it shows
+another state.
+
 The stream follows the workspace stream's rules: a page that reconnects
 sends its last `id` as `Last-Event-ID` and receives `ready` alone when
 nothing changed, or `reset` and a fresh snapshot otherwise. It receives a
@@ -55,7 +60,7 @@ from contextlib import AbstractAsyncContextManager, nullcontext
 from marimo_studio._gateway.streams import send_subscription
 from marimo_studio._host.capability import Receive, Scope, Send, header
 from marimo_studio._protocol import workspace
-from marimo_studio._renders.service import Renders, Session
+from marimo_studio._renders.service import Renders, Session, States
 from marimo_studio._workspace_api.feed import Change, Record, Removed
 from marimo_studio._workspace_api.port import Views
 
@@ -67,6 +72,7 @@ async def send_view_events(
     views: Views,
     renders: Renders | None,
     name: str,
+    states: States,
     scope: Scope,
     receive: Receive,
     send: Send,
@@ -74,9 +80,10 @@ async def send_view_events(
     ping: float,
 ) -> None:
     """Stream view `name`'s record, and the records of its renders while
-    the stream is open, to its page."""
+    the stream is open, to its page. The renders show the recorded `states`
+    of its notebooks that have a recording."""
     acquired: AbstractAsyncContextManager[Session | None] = (
-        nullcontext() if renders is None else renders.acquire(name)
+        nullcontext() if renders is None else renders.acquire(name, states)
     )
     async with acquired as session:
 

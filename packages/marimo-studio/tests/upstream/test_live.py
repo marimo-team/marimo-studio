@@ -14,18 +14,13 @@ import pytest
 from marimo_export.host import HostRecord
 
 from marimo_studio._attach import attach
+from marimo_studio._capabilities.media.client import ClientFiles
 from marimo_studio._host.keys import new_key
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.connection import start_upstream
 from marimo_studio._upstream.discovery import DiscoveryLocator, read_records
 from marimo_studio._upstream.marimo import MarimoHost
-from marimo_studio._upstream.port import (
-    Credentials,
-    Forward,
-    Launch,
-    NotebookRef,
-    UpstreamHost,
-)
+from marimo_studio._upstream.port import Forward, Launch, NotebookRef, UpstreamHost
 
 from ..live_support import (
     MARIMO,
@@ -131,11 +126,12 @@ class TestLiveMarimoHost(UpstreamHostContract):
 async def test_a_managed_host_is_found_by_its_record(live: Live) -> None:
     async with live.managed() as (host, _ids):
         records = read_records(live.records)
-        credentials = host.credentials
+        assert isinstance(host, MarimoHost)
+        editor_access = host.client.editor_access
         served = await host.resolve(live.notebook)
 
     assert len(records) == 1
-    assert credentials is Credentials.EDITOR
+    assert editor_access
     assert served is not None
 
 
@@ -184,7 +180,8 @@ async def test_directory_host_reads_the_selected_notebooks_public_file(
         for notebook in reports:
             notebook_id = await host.resolve(notebook)
             assert notebook_id is not None
-            result = await host.read_public_file(
+            assert isinstance(host, MarimoHost)
+            result = await ClientFiles(host.client).read_public_file(
                 notebook_id, "public/style.css", max_bytes=64
             )
             content = f".{notebook.parent.name} {{ color: red }}".encode()
@@ -196,8 +193,9 @@ async def test_files_the_notebook_does_not_have_are_not_found(live: Live) -> Non
         assert isinstance(host, MarimoHost)
         notebook = await host.resolve(live.notebook)
         assert notebook is not None
-        output = await host.read_output_file("5-nope.txt", max_bytes=10)
-        public = await host.read_public_file(notebook, "public/nope.css", max_bytes=10)
+        files = ClientFiles(host.client)
+        output = await files.read_output_file("5-nope.txt", max_bytes=10)
+        public = await files.read_public_file(notebook, "public/nope.css", max_bytes=10)
 
     assert (output, public) == (None, None)
 
@@ -209,10 +207,11 @@ async def test_discovery_attaches_to_a_running_host(live: Live) -> None:
     ):
         assert attached is not None
         host, notebook_id = attached
-        credentials = host.credentials
+        assert isinstance(host, MarimoHost)
+        editor_access = host.client.editor_access
         ids = (notebook_id, await started.resolve(live.notebook))
 
-    assert credentials is Credentials.BEARER
+    assert not editor_access
     assert ids[0] == ids[1]
 
 
@@ -249,12 +248,13 @@ async def test_attaching_to_a_file_starts_a_host_when_none_serves_it(
     async with attach(
         live.notebook, Launch(MARIMO, environment=live.environment)
     ) as attachment:
-        started, credentials = attachment.started, attachment.host.credentials
+        assert isinstance(attachment.host, MarimoHost)
+        editor_access = attachment.host.client.editor_access
         served = await attachment.host.resolve(live.notebook)
-        alive = attachment.alive()
+        started, alive = attachment.started, attachment.alive()
 
     assert started and alive
-    assert credentials is Credentials.EDITOR
+    assert editor_access
     assert attachment.notebook == served
     assert not attachment.alive()
 
@@ -270,4 +270,5 @@ async def test_attaching_to_a_file_or_an_id_finds_the_host_that_runs(
                 assert not attachment.started
                 assert attachment.alive()
                 assert attachment.notebook == notebook_id
-                assert attachment.host.credentials is Credentials.BEARER
+                assert isinstance(attachment.host, MarimoHost)
+                assert not attachment.host.client.editor_access

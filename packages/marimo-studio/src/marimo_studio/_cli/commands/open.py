@@ -12,12 +12,17 @@ import click
 
 from marimo_studio._cli.diagnostics import diagnostics, json_option
 from marimo_studio._cli.help import ColoredCommand
-from marimo_studio._cli.options import MarimoCommand, attach_option, marimo_option
+from marimo_studio._cli.options import (
+    MarimoCommand,
+    attach_option,
+    marimo_option,
+)
 from marimo_studio._cli.output import echo_json, render_served
 from marimo_studio._cli.signals import until_signal
-from marimo_studio._composition import compose_host
+from marimo_studio._composition import Assembly, Lacking, compose_host
 from marimo_studio._serving import serving
 from marimo_studio._upstream.port import Launch, NotebookRef
+from marimo_studio._workspace.locations import STUDIO_NAME
 
 
 @click.command("open", cls=MarimoCommand)
@@ -27,7 +32,7 @@ from marimo_studio._upstream.port import Launch, NotebookRef
 @json_option
 def open_(
     notebook: Path,
-    attach: NotebookRef | None,
+    attach: dict[str | None, NotebookRef],
     command: tuple[str, ...],
     marimo_arguments: tuple[str, ...],
     json_output: bool,
@@ -39,9 +44,13 @@ def open_(
     the results the notebook has as you run it in marimo. When several running
     hosts serve NOTEBOOK, --attach selects one. Open the printed Studio link to
     work on the views. Press Ctrl+C to stop Studio.
+
+    NOTEBOOK can also be a studio.toml, or its folder, whose views read the
+    notebooks it names.
     """
     target = notebook.resolve()
-    if target.is_dir() and attach is not None:
+    folder = target.is_dir() and not (target / STUDIO_NAME).is_file()
+    if folder and attach:
         raise click.UsageError("--attach needs a notebook file.")
     anyio.run(
         partial(
@@ -49,7 +58,7 @@ def open_(
             target,
             Launch(command, marimo_arguments),
             "json" if json_output else "text",
-            reference=attach,
+            attach=attach,
         )
     )
 
@@ -87,69 +96,95 @@ def demo(json_output: bool) -> None:
     )
 
 
-_LACKING = {
-    "results": (
-        "notebook-without-results",
-        "This notebook has no results yet. Run it in marimo.",
-    ),
+_LACKING: dict[Lacking, tuple[str, str]] = {
+    "results": ("notebook-without-results", "This notebook has no results yet."),
     "runtime": (
         "notebook-without-runtime",
         "This notebook has stopped, so pages show its saved cell outputs, and "
-        "values, renders, and controls cannot work. Run it in marimo.",
+        "values, renders, and controls cannot work.",
     ),
 }
-"""What `open` warns of a running notebook, by what its views lack."""
+"""What `open` warns of a running notebook, by what its pages lack."""
+
+
+def _warn(lacking: Lacking, *, source: str | None) -> None:
+    """Warn of a notebook that waits for the author to run it in marimo."""
+    code, message = _LACKING[lacking]
+    message += " Run it in marimo."
+    if source is not None:
+        message = f"{source}: {message}"
+    if not diagnostics().emit(
+        code=code,
+        message=message,
+        severity="warning",
+        details=None if source is None else {"source": source},
+    ):
+        click.echo(message, err=True)
 
 
 async def _serve(
-    notebook: Path,
+    target: Path,
     launch: Launch,
     output: Literal["text", "demo", "json"],
     *,
-    reference: NotebookRef | None = None,
+    attach: dict[str | None, NotebookRef] | None = None,
 ) -> None:
     async with (
         until_signal() as interrupt,
-        compose_host(notebook, launch, serve=serving, reference=reference) as assembly,
+        compose_host(target, launch, serve=serving, attach=attach) as assembly,
     ):
-        await anyio.to_thread.run_sync(assembly.record.write)
-        attach = assembly.reference
+        record = assembly.record
+        if record is not None:
+            await anyio.to_thread.run_sync(record.write)
         if output == "demo":
             click.echo(f"Open Studio at {assembly.studio}")
             click.echo("Press Ctrl+C to stop. Your edits stay in studio-demo/.")
         elif output == "json":
-            echo_json(
-                {
-                    "api": assembly.url,
-                    "record": str(assembly.record.path),
-                    "origins": {"studio": assembly.studio_origin},
-                    "studio": assembly.studio,
-                    "notebook": assembly.notebook,
-                    "attach": None if attach is None else str(attach),
-                    "controls": assembly.controls,
-                    "views": [
-                        {"view": link.view, "origin": link.origin, "url": link.url}
-                        for link in assembly.views
-                    ],
-                }
-            )
+            echo_json(_opened(assembly))
         else:
-            if assembly.notebook is None and not assembly.controls:
+            if (
+                None in assembly.attached
+                and None not in assembly.editors
+                and not assembly.controls
+            ):
                 click.echo(
                     "Controls are read-only on the attached marimo host. "
                     "Stop that host and rerun this command to let Studio start marimo.",
                     err=True,
                 )
             render_served(
-                assembly.url,
-                assembly.record.path,
                 assembly.studio,
                 [(link.view, link.url) for link in assembly.views],
-                notebook=assembly.notebook,
-                attach=attach,
+                editors=assembly.editors,
+                attach=assembly.attached,
+                api=assembly.url,
+                record=None if record is None else record.path,
             )
-        if assembly.lacking is not None:
-            code, message = _LACKING[assembly.lacking]
-            if not diagnostics().emit(code=code, message=message, severity="warning"):
-                click.echo(message, err=True)
+        for source, lacking in assembly.lacking.items():
+            _warn(lacking, source=source)
         await interrupt.wait()
+
+
+def _opened(assembly: Assembly) -> dict[str, object]:
+    """What `open --json` prints. The notebooks a workspace names beside its
+    own appear when it has some."""
+    default = assembly.attached.get(None)
+    named = {
+        name: {"attach": str(reference), "notebook": assembly.editors.get(name)}
+        for name, reference in assembly.attached.items()
+        if name is not None
+    }
+    return {
+        "api": assembly.url,
+        "record": None if assembly.record is None else str(assembly.record.path),
+        "origins": {"studio": assembly.studio_origin},
+        "studio": assembly.studio,
+        "notebook": assembly.editors.get(None),
+        "attach": None if default is None else str(default),
+        **({"sources": named} if named else {}),
+        "controls": assembly.controls,
+        "views": [
+            {"view": link.view, "origin": link.origin, "url": link.url}
+            for link in assembly.views
+        ],
+    }

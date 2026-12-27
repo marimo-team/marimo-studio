@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from pathlib import Path
 
 import pytest
@@ -30,18 +30,21 @@ class Runner:
         self.touch = touch
         self.commands: list[tuple[str, ...]] = []
         self.arguments: list[tuple[str, ...]] = []
-        self.references: list[NotebookRef | None] = []
+        self.references: list[Mapping[str | None, NotebookRef]] = []
 
-    def create(self, launch: Launch, *, reference: NotebookRef | None = None) -> Runner:
+    def create(
+        self, launch: Launch, *, attach: Mapping[str | None, NotebookRef]
+    ) -> Runner:
         self.commands.append(tuple(launch.command))
         self.arguments.append(tuple(launch.arguments))
-        self.references.append(reference)
+        self.references.append(attach)
         return self
 
     async def __call__(
         self,
         path: Path,
         *,
+        source: str | None = None,
         values: Collection[ValueRequest] = (),
         timeout: float = 60.0,
     ) -> NotebookRun:
@@ -181,7 +184,7 @@ def test_attach_names_the_running_notebook_a_runtime_check_reads(
     )
 
     if flags:
-        assert runner.references == [NotebookRef("host-1", "nb-1")]
+        assert runner.references == [{None: NotebookRef("host-1", "nb-1")}]
     else:
         assert result.exit_code == 2
         assert "--attach needs --runtime" in result.output

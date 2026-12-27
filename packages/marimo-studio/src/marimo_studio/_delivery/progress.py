@@ -13,6 +13,9 @@ StaticExportStepKind: TypeAlias = Literal[
     "record_started",
     "state_recorded",
     "record_finished",
+    "render_started",
+    "state_rendered",
+    "render_finished",
     "bundle_started",
     "bundle_finished",
 ]
@@ -23,6 +26,9 @@ _STEP_KINDS = frozenset(
         "record_started",
         "state_recorded",
         "record_finished",
+        "render_started",
+        "state_rendered",
+        "render_finished",
         "bundle_started",
         "bundle_finished",
     }
@@ -31,7 +37,7 @@ _STEP_KINDS = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class StaticExportStep:
-    """One build, recording, or bundling step of an export."""
+    """One build, recording, rendering, or bundling step of an export."""
 
     kind: StaticExportStepKind
     completed: int | None = None
@@ -79,15 +85,16 @@ class StaticExportStep:
 
 @dataclass(frozen=True, slots=True)
 class StaticExportProgress:
-    """One export step of a view, for one static host."""
+    """One export step of a view, or of every view when `view` is None, for
+    one static host."""
 
-    view: str
+    view: str | None
     host: StaticHost
     event: StaticExportStep
 
     def __post_init__(self) -> None:
-        if not isinstance(self.view, str) or not self.view:
-            raise ValueError("static export progress view must be non-empty")
+        if self.view is not None and (not isinstance(self.view, str) or not self.view):
+            raise ValueError("static export progress view must be non-empty or None")
         if self.host not in {"snapshot", "browser"}:
             raise ValueError("static export progress host is invalid")
         if not isinstance(self.event, StaticExportStep):
@@ -98,14 +105,14 @@ class StaticExportProgress:
         cls,
         kind: StaticExportStepKind,
         *,
-        view: str,
+        view: str | None,
         host: StaticHost,
         completed: int | None = None,
         total: int | None = None,
         elapsed_seconds: float | None = None,
         message: str | None = None,
     ) -> StaticExportProgress:
-        """Create one export step for a view and host."""
+        """Create one export step for a view or every view, and its host."""
         return cls(
             view,
             host,

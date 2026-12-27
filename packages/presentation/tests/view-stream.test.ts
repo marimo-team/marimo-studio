@@ -115,3 +115,33 @@ test("the revision follower and the render hosts of one page share its connectio
   expect(server.closed()).toBe(1);
   await runtime.dispose();
 });
+
+test("a page that shows another recorded state follows its renders from the start", async () => {
+  let state = "lab:default";
+  let change = () => {};
+  const runtime = ManagedRuntime.make(
+    ViewServer.showing({
+      current: Effect.sync(() => [state]),
+      changed: Effect.callback<void>((resume) => {
+        change = () => resume(Effect.void);
+      }),
+    }),
+  );
+  const server = await runtime.runPromise(ViewServer.ViewServer);
+  const shown: Array<RenderRecords.Snapshot> = [];
+  const leave = RenderRecords.live(new URL("http://view.test/report/"), runtime).subscribe((next) =>
+    shown.push(next),
+  );
+  expect(await runtime.runPromise(server.connected)).toBeNull();
+  await runtime.runPromise(server.send(...snapshot));
+  await expect.poll(() => shown.at(-1)?.ready).toBe(true);
+
+  state = "lab:high";
+  change();
+
+  // A cursor would leave out the records of the state the page shows now.
+  expect(await runtime.runPromise(server.connected)).toBeNull();
+  expect(server.states()).toEqual([["lab:default"], ["lab:high"]]);
+  leave();
+  await runtime.dispose();
+});

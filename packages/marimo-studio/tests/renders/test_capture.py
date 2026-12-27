@@ -5,23 +5,22 @@ from __future__ import annotations
 
 import base64
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from functools import partial
 from pathlib import Path
 
 import anyio
 import pytest
 from marimo_export import ReadSpec, Rules, Transform
-from marimo_export.recording import MediaValue, ReadInfo
+from marimo_export.recording import MediaValue
 
+from marimo_studio._capabilities.values.port import ReadInfo
 from marimo_studio._host.values import Declared, Values
 from marimo_studio._protocol import protocol, workspace
-from marimo_studio._renders.capture import Reads, Unsettled, capture, signature
-from marimo_studio._renders.loop import RenderLoop
+from marimo_studio._renders.capture import Captured, Reads, Unsettled, capture, combine
 from marimo_studio._renders.results import Results
 
 from ..capabilities.values_support import FakeValueReader
 from ..upstream.support import FakeHost
-from .support import DEADLINE, READS, SOURCE, Notebook, Provider, Records, site
+from .support import DEADLINE, READS, Notebook, Provider, Records, render_loop, site
 
 pytestmark = pytest.mark.anyio
 
@@ -44,8 +43,11 @@ class Interrupted:
         spec: ReadSpec,
         *,
         rules: Sequence[Rules] = (),
+        revision: protocol.Revision | None = None,
     ) -> tuple[ReadInfo, MediaValue]:
-        answer = await self._reader.read(notebook_id, spec, rules=rules)
+        answer = await self._reader.read(
+            notebook_id, spec, rules=rules, revision=revision
+        )
         during, self._during = self._during, None
         if during is not None:
             await during()
@@ -65,16 +67,16 @@ async def notebook(host: FakeHost) -> Notebook:
 
 @pytest.fixture
 async def results(host: FakeHost, notebook: Notebook) -> AsyncIterator[Results]:
-    results = Results(host, notebook.id)
+    results = Results()
     async with anyio.create_task_group() as tasks:
-        tasks.start_soon(results.follow)
+        tasks.start_soon(results.follow, host, notebook.id)
         yield results
         tasks.cancel_scope.cancel()
 
 
 async def caught_up(results: Results, variable: protocol.Variable) -> None:
     with anyio.fail_after(DEADLINE):
-        await results.until(
+        await results.changes.until(
             lambda: results.settled and results.variable("report") == variable
         )
 
@@ -96,7 +98,7 @@ async def test_a_run_between_two_reads_leaves_the_capture_unsettled(
         await caught_up(results, await notebook.produce(2))
 
     with pytest.raises(Unsettled):
-        await capture(results, Interrupted(notebook.reader, rerun), READS)
+        await capture(results, Interrupted(notebook.reader, rerun), notebook.id, READS)
 
 
 async def test_the_loop_reads_again_after_a_run_between_its_reads(
@@ -110,13 +112,8 @@ async def test_the_loop_reads_again_after_a_run_between_its_reads(
 
     provider = Provider()
     records = Records()
-    loop = RenderLoop(
-        SOURCE,
-        results,
-        partial(signature, results, READS),
-        partial(capture, results, Interrupted(notebook.reader, rerun), READS),
-        provider,
-        records,
+    loop = render_loop(
+        results, Interrupted(notebook.reader, rerun), notebook.id, provider, records
     )
     async with anyio.create_task_group() as tasks:
         tasks.start_soon(loop.run)
@@ -150,29 +147,30 @@ async def test_a_capture_reads_values_outputs_and_cells_in_their_types(
     await notebook.run("producer")
     figure = f"data:image/png;base64,{base64.b64encode(PNG).decode()}"
     await notebook.show(protocol.Media(data=figure, mimetype="image/png"))
-    reads = Reads.of(
-        (
-            site("output", "chart", ("application/pdf", "image/svg+xml")),
-            site("cell", "sketch", ("image/png",)),
-            site("value", "missing"),
-        )
+    sites = (
+        site("output", "chart", ("application/pdf", "image/svg+xml")),
+        site("cell", "sketch", ("image/png",)),
+        site("value", "missing"),
     )
     with anyio.fail_after(DEADLINE):
-        await results.until(
+        await results.changes.until(
             lambda: results.settled and results.variable("chart") is not None
         )
-        await results.until(lambda: results.settled and shown(results, "sketch"))
+        await results.changes.until(
+            lambda: results.settled and shown(results, "sketch")
+        )
 
-    inputs = await capture(results, notebook.reader, reads)
+    captured = await capture(results, notebook.reader, notebook.id, Reads.of(sites))
+    inputs = combine(sites, {None: captured})
 
     assert inputs.outputs["chart"].media_type == "image/svg+xml"
     assert inputs.cells["sketch"].media_type == "image/png"
     assert inputs.cells["sketch"].data == PNG
     assert inputs.absent == ("missing",)
     assert [(read.kind, read.target, read.cell_name) for read in inputs.reads] == [
-        ("value", "missing", None),
         ("output", "chart", "producer"),
         ("cell", "sketch", "sketch"),
+        ("value", "missing", None),
     ]
 
 
@@ -208,15 +206,44 @@ async def test_a_render_reads_a_declared_value_through_its_transform_and_rules(
         },
         (Rules('def register(rules):\n    rules.data("fractions:Fraction", float)\n'),),
     )
-    reads = Reads.of((site("value", "order-totals"),), declared)
+    sites = (site("value", "order-totals"),)
     with anyio.fail_after(DEADLINE):
-        await results.until(
+        await results.changes.until(
             lambda: results.settled and results.variable("orders") is not None
         )
 
-    inputs = await capture(results, notebook.reader, reads)
+    reads = Reads.of(sites, declared)
+    captured = await capture(results, notebook.reader, notebook.id, reads)
+    inputs = combine(sites, {None: captured})
 
     assert inputs.values == {"order-totals": {"north": 1.5}}
     assert [(read.kind, read.target, read.cell_name) for read in inputs.reads] == [
         ("value", "order-totals", "producer")
+    ]
+
+
+def test_a_render_reads_the_same_name_from_two_notebooks() -> None:
+    def notebook(total: int, cell: str) -> Captured:
+        return Captured(
+            {"total": total},
+            {},
+            {},
+            {("value", "total"): (cell, cell), ("cell", "chart"): None},
+        )
+
+    inputs = combine(
+        (
+            site("value", "total"),
+            site("value", "lab:total"),
+            site("cell", "lab:chart", ("image/png",)),
+        ),
+        {None: notebook(1, "own"), "lab": notebook(2, "added")},
+    )
+
+    assert inputs.values == {"total": 1, "lab:total": 2}
+    assert inputs.absent == ("lab:chart",)
+    assert [(read.target, read.cell_name) for read in inputs.reads] == [
+        ("total", "own"),
+        ("lab:total", "added"),
+        ("lab:chart", None),
     ]

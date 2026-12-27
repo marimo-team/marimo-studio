@@ -16,7 +16,7 @@ from marimo_studio._cli.options import (
     view_name_argument,
 )
 from marimo_studio._cli.output import echo_json
-from marimo_studio._cli.targets import resolve_notebook
+from marimo_studio._cli.targets import resolve_workspace
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._views.publication_hold import (
     DEFAULT_PUBLICATION_HOLD_SECONDS,
@@ -63,7 +63,11 @@ def hold(
     when the editing process exits before release. Source files stay on disk.
     """
     operation = partial(
-        hold_view_publication, resolve_notebook(target), view_name, owner=owner, ttl=ttl
+        hold_view_publication,
+        resolve_workspace(target),
+        view_name,
+        owner=owner,
+        ttl=ttl,
     )
     result = asyncio.run(run_provider_operation(operation))
     if json_output:
@@ -83,7 +87,7 @@ def hold(
 def release(view_name: str, target: Path | None, token: str, json_output: bool) -> None:
     """Release the matching publication hold so current source builds."""
     operation = partial(
-        release_view_publication, resolve_notebook(target), view_name, token
+        release_view_publication, resolve_workspace(target), view_name, token
     )
     result = asyncio.run(run_provider_operation(operation))
     if json_output:

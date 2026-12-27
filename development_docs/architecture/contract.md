@@ -20,6 +20,7 @@ pnpm protocol:generate                                      # regenerate _protoc
 | `src/Operations.ts`                                   | `studio.value.read`, `studio.widget.send`, `studio.widget.read`, `studio.lens.read`  |
 | `src/experimental/Values.ts`, `Widgets.ts`, `Lens.ts` | One module per experimental feature, each exporting its `feature`                    |
 | `src/experimental/ValueNames.ts`                      | Selectors, the name and accept list each page host reads its value in, and `accept`  |
+| `src/Reference.ts`                                    | How a reference such as `lab:total` splits, and which notebook of a view it names    |
 | `src/Client.ts`                                       | The API as a client decodes it: stream unions end in an `UnknownEvent` member        |
 | `src/Workspace.ts`                                    | The workspace API the Studio shell uses at `/api` on the Studio origin               |
 | `src/View.ts`, `src/Render.ts`, `src/Diagnostic.ts`   | View records, the view stream at `_studio/events`, render records, diagnostics       |

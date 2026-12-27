@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/tes
 import type { Lease } from "../src/Connection.ts";
 
 import { Readiness } from "../src/Readiness.ts";
+import { resolver } from "../src/Sources.ts";
 import * as Values from "../src/values/Host.ts";
 import {
   completed,
@@ -12,6 +13,8 @@ import {
   execution,
   fakeConnection,
   fakeHost,
+  fakeSource,
+  pageOf,
   reading,
   run,
   snapshot,
@@ -20,6 +23,8 @@ import {
 
 const connection = fakeConnection();
 const readiness = new Readiness(document.documentElement);
+const source = fakeSource(connection, new Map([["order-counts", "metrics"]]));
+const resolve = resolver(pageOf(source));
 
 let lease: Lease;
 let host: ReturnType<typeof fakeHost>;
@@ -29,9 +34,8 @@ beforeEach(() => {
   lease = connection.hold();
   host = fakeHost(lease);
   stop = Values.start(document.body, {
-    connection,
+    resolve,
     readiness,
-    declared: new Map([["order-counts", "metrics"]]),
   });
 });
 
@@ -76,8 +80,9 @@ const next = (element: Element, type: string) =>
     );
   });
 
-const json = (data: string, update = 0, execution = "e1") => ({
+const json = (data: string, update = 0, execution = "e1", variableId = "v1") => ({
   kind: "media" as const,
+  variableId,
   revision: { execution_id: execution, update },
   media: { mimetype: "application/json", data },
 });
@@ -110,6 +115,7 @@ describe("mo-value hosts", () => {
     expect(request).toEqual({
       name: "metrics.total",
       accept: "application/vnd.apache.arrow.stream,application/json",
+      revision: { execution_id: "e1", update: 0 },
     });
     expect((await updated).detail).toEqual({ selector: "metrics.total", value: 42 });
     expect(total.textContent).toBe("42");
@@ -153,7 +159,7 @@ describe("mo-value hosts", () => {
     await rerun();
     await reaches(counts, "updating");
     await rebound();
-    await host.read(json('{"north":3}', 0, "e2"));
+    await host.read(json('{"north":3}', 0, "e2", "v2"));
     await reaches(counts, "ready");
     expect(counts.marimoValue).toEqual({ north: 3 });
   });
@@ -172,7 +178,7 @@ describe("mo-value hosts", () => {
 
     const updated = next(total, "marimo-value-updated");
     await rebound();
-    await host.read(json("43", 0, "e2"));
+    await host.read(json("43", 0, "e2", "v2"));
     expect((await updated).detail).toEqual({ selector: "metrics.total", value: 43 });
     expect(total.getAttribute("data-state")).toBe("ready");
   });
@@ -200,18 +206,39 @@ describe("mo-value hosts", () => {
     await vi.waitFor(() => expect(freshness()).toEqual(["outdated", "replaced"]));
   });
 
-  test("discard an answer older than their record and read again", async () => {
+  test("reject a mismatched revision and recover when the record changes", async () => {
     const total = mount("metrics.total");
     await host.connected();
     await host.send(
       ...snapshot({ operations: reading, records: [variable("v1", "e1", "metrics", 1)] }),
     );
 
-    await host.read(json("41", 0));
-    await host.read(json("42", 1));
+    const failed = next(total, "marimo-value-error");
+    await host.read(json("43", 2));
+    expect((await failed).detail).toMatchObject({ code: "value-changed" });
+    expect(total.marimoValue).toBeUndefined();
+
+    await host.send(variable("v1", "e1", "metrics", 2));
+    await host.read(json("43", 2));
 
     await reaches(total, "ready");
-    expect(total.textContent).toBe("42");
+    expect(total.textContent).toBe("43");
+  });
+
+  test("discard a pending answer after the binding is replaced", async () => {
+    const total = mount("metrics.total");
+    const updated = next(total, "marimo-value-updated");
+    await opened();
+    const old = await host.valueRead();
+    await rerun();
+    await rebound();
+    const current = await host.valueRead();
+    expect(current.revision).toEqual({ execution_id: "e2", update: 0 });
+    await old.reply(json("42"));
+    await current.reply(json("43", 0, "e2", "v2"));
+
+    expect((await updated).detail).toMatchObject({ value: 43 });
+    expect(total.textContent).toBe("43");
   });
 
   test("show their new target when mo-value changes", async () => {
@@ -314,12 +341,16 @@ describe("mo-value hosts", () => {
     expect(element.hasAttribute("aria-busy")).toBe(false);
   });
 
-  test("are forbidden in a view that may not read values", async () => {
+  test("report when the notebook source offers no value reads", async () => {
     const element = mount("metrics.total");
     const failed = next(element, "marimo-value-error");
     await opened(["runtime.run"]);
 
-    expect((await failed).detail).toMatchObject({ code: "forbidden" });
+    expect((await failed).detail).toMatchObject({
+      code: "value-unavailable",
+      message: "Notebook value reads are unavailable for this source.",
+    });
+    expect((await failed).detail).not.toHaveProperty("hint");
   });
 
   test("report an invalid selector", async () => {
@@ -378,7 +409,7 @@ describe("mo-value Lens provenance", () => {
       { ...variable("v2", "e2", "metrics"), id: "c-5" },
       run("c-6", completed),
     );
-    await host.read(json("43", 0, "e2"));
+    await host.read(json("43", 0, "e2", "v2"));
     await reaches(total, "ready");
     expect(lens(total)).toEqual({ cellId: "c2", selector: "metrics.total" });
   });

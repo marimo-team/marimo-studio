@@ -12,7 +12,7 @@ from hypothesis.stateful import Bundle, consumes, invariant, rule
 
 from marimo_studio._host.errors import Closed, Full
 from marimo_studio._upstream.port import ReaderId
-from marimo_studio._upstream.process_per_reader import ProcessPerReader
+from marimo_studio._upstream.process_per_reader import RuntimePool
 
 from ..machines import PortalMachine
 from .support import ManualClock
@@ -52,7 +52,7 @@ class ReaderPool(PortalMachine):
         self.stops = self.portal.call(anyio.Event)
         self.holding: list[Claim] = []
         self.pool = self.enter(
-            ProcessPerReader(
+            RuntimePool(
                 self.open_runtime,
                 limit=LIMIT,
                 idle=IDLE,
@@ -62,7 +62,7 @@ class ReaderPool(PortalMachine):
         )
 
     @asynccontextmanager
-    async def open_runtime(self) -> AsyncGenerator[Runtime]:
+    async def open_runtime(self, _key: str) -> AsyncGenerator[Runtime]:
         runtime = Runtime()
         self.live.append(runtime)
         self.peak = max(self.peak, len(self.live))

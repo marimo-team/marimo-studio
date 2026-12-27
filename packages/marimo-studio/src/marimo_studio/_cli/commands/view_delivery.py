@@ -22,16 +22,16 @@ from marimo_studio._cli.options import (
 )
 from marimo_studio._cli.output import echo_json, render_export
 from marimo_studio._cli.print import yellow
-from marimo_studio._cli.targets import resolve_environment_target, resolve_notebook
-from marimo_studio._composition import export_view
+from marimo_studio._cli.targets import resolve_environment_target, resolve_workspace
+from marimo_studio._composition import export_views
 from marimo_studio._delivery.recording import RECORD_TIMEOUT
 from marimo_studio._upstream.port import Launch, NotebookRef
 from marimo_studio._views.build import build_view
 from marimo_studio.view_providers import BuildProfile
 
 
-def _bootstrap_provider_environment(target: Path | None, notebook: Path) -> None:
-    environment = resolve_environment_target(target, notebook)
+def _bootstrap_provider_environment(target: Path | None, path: Path) -> None:
+    environment = resolve_environment_target(target, path)
     if provider_bootstrap_required(environment):
         raise click.exceptions.Exit(run_in_environment(environment, sys.argv[1:]))
 
@@ -59,11 +59,11 @@ def build(
     packages before provider code loads. Reviewed provider code then runs with
     the current user's filesystem, environment, and network authority.
     """
-    notebook = resolve_notebook(target)
-    _bootstrap_provider_environment(target, notebook)
+    path = resolve_workspace(target)
+    _bootstrap_provider_environment(target, path)
     result = asyncio.run(
         build_view(
-            notebook,
+            path,
             view_name,
             profile=cast(BuildProfile, profile),
         )
@@ -78,7 +78,7 @@ def build(
 
 
 @click.command("export", cls=MarimoCommand)
-@view_name_argument
+@click.argument("view_name", required=False, metavar="[VIEW]")
 @target_option
 @click.option(
     "-o",
@@ -100,17 +100,17 @@ def build(
 @marimo_option
 @json_option
 def export(
-    view_name: str,
+    view_name: str | None,
     target: Path | None,
     output: Path,
     force: bool,
     record_timeout: float,
-    attach: NotebookRef | None,
+    attach: dict[str | None, NotebookRef],
     command: tuple[str, ...],
     marimo_arguments: tuple[str, ...],
     json_output: bool,
 ) -> None:
-    """Export one view as a folder of static files.
+    """Export VIEW, or every view, as a folder of static files.
 
     Studio builds the view for production, starts marimo for the export
     alone, even when another host serves the notebook, on a private copy of
@@ -118,8 +118,9 @@ def export(
     cells, and records what the view's page reads with marimo-export's
     recorder: the notebook's cells, the outputs of the cells the page shows,
     the values its hosts declare, and its controls' values. It records them
-    again for each state the recording plan in the view's states.yaml
-    declares, setting the controls it names. The folder is a marimo-export
+    again for each state the recording plan in the view's states.yaml, or
+    states.NAME.yaml for a notebook the configuration names, declares, setting
+    the controls it names. The folder is a marimo-export
     recording with the view's page beside it, and shows those results from
     any static file server, below any path, with no Python running. A
     control the plan names switches the page to the state recorded for its
@@ -135,17 +136,18 @@ def export(
     The folder replaces OUTPUT only once it is complete. OUTPUT must be
     empty unless --force is given.
     """
-    notebook = resolve_notebook(target)
-    _bootstrap_provider_environment(target, notebook)
+    path = resolve_workspace(target)
+    _bootstrap_provider_environment(target, path)
+    launch = Launch(command, marimo_arguments)
     with activity(diagnostics(), phase="export", view=view_name) as progress:
         result = asyncio.run(
-            export_view(
-                notebook,
-                view_name,
+            export_views(
+                path,
                 output,
-                Launch(command, marimo_arguments),
+                launch,
+                view=view_name,
                 force=force,
-                reference=attach,
+                attach=attach,
                 progress=progress,
                 record_timeout=record_timeout,
             )
@@ -157,6 +159,7 @@ def export(
             message=warning.message,
             severity="warning",
             status="warn",
+            details=warning.place,
         )
     if json_output:
         echo_json(result.to_dict())

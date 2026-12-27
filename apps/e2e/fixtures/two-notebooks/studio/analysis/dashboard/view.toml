@@ -1,0 +1,6 @@
+schema = 2
+provider = "marimo-studio/vanilla"
+capabilities = ["controls", "values"]
+
+[sources.rates]
+capabilities = ["controls", "values"]

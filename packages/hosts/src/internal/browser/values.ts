@@ -65,6 +65,20 @@ interface Watch {
   readonly frames: Array<R.Frame>;
 }
 
+const decodeControl = Schema.decodeUnknownOption(
+  Schema.Union([
+    Schema.Struct({
+      op: Schema.Literal("send-ui-element-message"),
+      ui_element: Schema.String,
+      message: Schema.Struct({
+        type: Schema.Literal("marimo-ui-value-update"),
+        value: Schema.Json,
+      }),
+    }),
+    Schema.Struct({ op: Schema.Literal("remove-ui-elements"), cell_id: Schema.String }),
+  ]),
+);
+
 const decodeNotebook = Schema.decodeUnknownOption(R.NotebookData);
 const decodeRuntime = Schema.decodeUnknownOption(R.RuntimeData);
 const decodeVariable = Schema.decodeUnknownOption(R.VariableData);
@@ -101,7 +115,11 @@ export class Tracker {
   notebookId: string | undefined;
   operations: ReadonlyArray<string> = [];
   /** The `runtime` record as the host sent it, and its status. */
-  runtime: { readonly record: R.Json; readonly status: string } | undefined;
+  runtime: { readonly id: string; readonly record: R.Json; readonly status: string } | undefined;
+  // A fresh kernel-ready carries client edits. Retained kernel messages
+  // replay after it even when they predate those edits. Track their order
+  // on the subscription that starts before the page can send a command.
+  readonly kernelValues = new Map<string, R.Json>();
   readonly variables = new Map<string, R.Variable>();
   /** Done once the stream's snapshot is in, or failed when the worker never serves one. */
   readonly ready = Deferred.makeUnsafe<void, WorkerError>();
@@ -112,11 +130,26 @@ export class Tracker {
     return this.runtime !== undefined && this.runtime.status !== "ended";
   }
 
+  variable(name: string): R.Variable | undefined {
+    for (const variable of this.variables.values()) {
+      if (variable.name === name) {
+        return variable;
+      }
+    }
+    return undefined;
+  }
+
+  holds(variable: R.Variable): boolean {
+    return (
+      this.phase._tag === "Following" && this.live && this.variable(variable.name) === variable
+    );
+  }
+
   /** Follow `channel`'s notebook stream until the scope closes. */
   static readonly follow = Effect.fnUntraced(function* (channel: Channel) {
     const tracker = new Tracker();
     yield* channel
-      .subscribe("notebook", null, "notebook,runtime,variable,run,execution,output,console")
+      .subscribe("notebook", null, "notebook,runtime,variable,run,execution,output,console,marimo")
       .pipe(
         Stream.runForEach((item) =>
           Effect.sync(() =>
@@ -148,16 +181,37 @@ export class Tracker {
         const runtime = runtimeOf(frame)?.runtime;
         const record = frame.data["runtime"];
         if (runtime !== undefined && record !== undefined) {
-          this.runtime = { record, status: runtime.state.status };
+          if (this.runtime?.id !== runtime.id || runtime.state.status === "ended") {
+            this.kernelValues.clear();
+          }
+          this.runtime = { id: runtime.id, record, status: runtime.state.status };
         }
         break;
       }
       case "runtime.removed":
+        this.kernelValues.clear();
         this.runtime = undefined;
         break;
+      case "marimo": {
+        const control = Option.getOrUndefined(decodeControl(frame.data["marimo"]));
+        if (control?.op === "send-ui-element-message") {
+          this.kernelValues.set(control.ui_element, control.message.value);
+        } else if (control?.op === "remove-ui-elements") {
+          for (const id of this.kernelValues.keys()) {
+            if (id.startsWith(`${control.cell_id}-`)) {
+              this.kernelValues.delete(id);
+            }
+          }
+        }
+        break;
+      }
       case "variable": {
         const variable = variableOf(frame)?.variable;
-        if (variable !== undefined) {
+        const previous = variable === undefined ? undefined : this.variables.get(variable.id);
+        if (
+          variable !== undefined &&
+          (previous?.name !== variable.name || !sameRevision(previous.revision, variable.revision))
+        ) {
           this.variables.set(variable.id, variable);
         }
         break;
@@ -283,8 +337,11 @@ type Slice = Extract<R.Envelope, { readonly kind: "bytes" }>;
 /** A slice of another revision, so the read starts over. */
 class Changed extends Data.TaggedError("Changed") {}
 
-const sameRevision = (a: R.Revision, b: R.Revision) =>
+export const sameRevision = (a: R.Revision, b: R.Revision) =>
   a.execution_id === b.execution_id && a.update === b.update;
+
+export const revisionConflict = () =>
+  Problems.ConflictProblem.make({ detail: "The value is no longer at the requested revision." });
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 
@@ -337,6 +394,7 @@ export interface Reader {
     parsed: ReadonlyArray<string>,
     accept: ReadonlyArray<string>,
     sources: Sources,
+    pinned: boolean,
   ) => Effect.Effect<Read, ReadProblem>;
 }
 
@@ -383,21 +441,19 @@ export const reader = Effect.fnUntraced(function* (
   };
 
   const cancel = (runId: string) =>
-    newKey.pipe(
-      Effect.flatMap((key) =>
-        channel.call({
-          operation: "runtime.cancel",
-          params: { notebook_id: notebookId(), run_id: runId },
-          headers: { "idempotency-key": key },
-        }),
-      ),
-      Effect.ignore,
+    Effect.flatMap(newKey, (key) =>
+      channel.notify({
+        operation: "runtime.cancel",
+        params: { notebook_id: notebookId(), run_id: runId },
+        headers: { "idempotency-key": key },
+      }),
     );
 
   const answer = (
     variable: R.Variable,
     request: Pick<ReadProgramRequest, "tokens" | "accept" | "start">,
     revision: R.Revision | undefined,
+    pinned: boolean,
     options: ReadProgramOptions,
   ): Effect.Effect<Answer, ReadProblem | Changed> =>
     Effect.scoped(
@@ -407,6 +463,9 @@ export const reader = Effect.fnUntraced(function* (
         const watch = yield* tracker
           .watch(key, variable.id)
           .pipe(Effect.mapError((error) => internal(error.message)));
+        if (pinned && !tracker.holds(variable)) {
+          return yield* revisionConflict();
+        }
         const code = buildReadCode(
           {
             ...request,
@@ -437,6 +496,10 @@ export const reader = Effect.fnUntraced(function* (
           Effect.mapError((error) => internal(error.message)),
           Effect.onInterrupt(() => cancel(run.id)),
         );
+        if (pinned && (current !== variable || !tracker.holds(variable))) {
+          yield* cancel(run.id);
+          return yield* revisionConflict();
+        }
         if (current === undefined) {
           return yield* Problems.NotFoundProblem.make({
             detail: `Variable ${variable.id} was removed when its cell ran again`,
@@ -450,6 +513,9 @@ export const reader = Effect.fnUntraced(function* (
           Effect.mapError((error) => internal(error.message)),
           Effect.onInterrupt(() => cancel(run.id)),
         );
+        if (pinned && !tracker.holds(variable)) {
+          return yield* revisionConflict();
+        }
         const found = results(watch.frames, run.id);
         if (found === undefined) {
           return yield* internal(`The host retains no execution of run ${run.id}`);
@@ -479,9 +545,16 @@ export const reader = Effect.fnUntraced(function* (
     tokens: ReadonlyArray<string>,
     accept: ReadonlyArray<string>,
     options: ReadProgramOptions,
+    pinned: boolean,
   ): Effect.Effect<Read, ReadProblem | Changed> =>
     Effect.gen(function* () {
-      const first = yield* answer(variable, { tokens, accept, start: 0 }, undefined, options);
+      const first = yield* answer(
+        variable,
+        { tokens, accept, start: 0 },
+        undefined,
+        pinned,
+        options,
+      );
       const envelope = first.envelope;
       if (envelope === undefined) {
         // marimo replaces an output past its size limit, which a notebook
@@ -519,6 +592,7 @@ export const reader = Effect.fnUntraced(function* (
           variable,
           { tokens, accept: [envelope.mimetype], start: received },
           first.revision,
+          pinned,
           options,
         );
         const following = later.envelope;
@@ -561,8 +635,8 @@ export const reader = Effect.fnUntraced(function* (
       return { revision: first.revision, accepted: mimetype, content };
     });
 
-  const read: Reader["read"] = (variable, parsed, accept, sources) =>
-    value(variable, parsed, accept, programOptions(sources)).pipe(
+  const read: Reader["read"] = (variable, parsed, accept, sources, pinned) =>
+    value(variable, parsed, accept, programOptions(sources), pinned).pipe(
       Effect.retry({ times: RESTARTS, while: (error) => error._tag === "Changed" }),
       Effect.catchTag("Changed", () =>
         Effect.fail(

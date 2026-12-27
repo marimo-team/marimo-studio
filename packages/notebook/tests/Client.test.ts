@@ -52,7 +52,8 @@ const viewStream = (body: () => ReadableStream<Uint8Array>) =>
       reduce: (count: number) => count + 1,
       resume: (count) => count,
       value: (count) => count,
-      open: (cursor) => client.View.events({ headers: cursor === undefined ? {} : { cursor } }),
+      open: (cursor) =>
+        client.View.events({ headers: cursor === undefined ? {} : { cursor }, query: {} }),
     });
   }).pipe(
     Effect.provideService(

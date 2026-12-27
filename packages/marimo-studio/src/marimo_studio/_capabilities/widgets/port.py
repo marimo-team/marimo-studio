@@ -32,9 +32,12 @@ class WidgetChannel(Protocol):
         notebook_id: protocol.NotebookId,
         request: protocol.WidgetRequest,
         key: RequestKey,
+        *,
+        runtime_id: protocol.RuntimeId | None = None,
     ) -> protocol.Runtime:
         """Hand `request` to the runtime and return the runtime it reached.
 
+        With `runtime_id`, refuse a different runtime before submission.
         A retry with the same `key` and request within the receipt window
         returns the first answer without sending again. A failed send
         reserves nothing.

@@ -234,14 +234,15 @@ def notebook_file_lock(path: Path) -> Generator[None]:
 
 
 def notebook_write_lock(
-    notebook: Path,
+    config_path: Path,
     writes: Collection[Path],
 ) -> AbstractContextManager[None]:
-    """Return the notebook's write lock when ``writes`` rewrites ``notebook``.
+    """Return a notebook's write lock when ``writes`` rewrites the
+    configuration in its script header.
 
     Studio takes it inside the workspace catalog lock and never the other way
     around, so two transactions cannot deadlock on the pair.
     """
-    if notebook not in writes:
+    if config_path.suffix != ".py" or config_path not in writes:
         return nullcontext()
-    return notebook_file_lock(notebook)
+    return notebook_file_lock(config_path)

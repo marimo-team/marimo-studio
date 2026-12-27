@@ -69,7 +69,7 @@ class SourceChangeProducer:
         self._studio = studio
         self._view_name = view_name
         self._config_stamp = _config_stamp(studio)
-        self._notebook_stamp = _path_stamp(studio.notebook)
+        self._notebook_stamps = _notebook_stamps(studio)
         self._view_catalog = _view_catalog(studio)
         self._project: CatalogProject | None = None
         self._inspection: ProjectInspection | None = None
@@ -100,9 +100,9 @@ class SourceChangeProducer:
     def watch_plan(self) -> ProjectWatchPlan:
         """Return provider documents and bounded build-input directories."""
         files = {
-            self._studio.notebook,
             self._studio.config_path,
             self._studio.view_root,
+            *self._studio.notebooks,
             *(
                 self._studio.view_root / name / "view.toml"
                 for name, _stamp in self._view_catalog
@@ -171,8 +171,8 @@ class SourceChangeProducer:
             if project_change:
                 self._pending.append(SourceChange(kind="project", files=()))
             return SourceChange(kind="views", files=())
-        notebook_stamp = _path_stamp(self._studio.notebook)
-        notebook_change = notebook_stamp != self._notebook_stamp
+        notebook_stamps = _notebook_stamps(self._studio)
+        notebook_change = notebook_stamps != self._notebook_stamps
         config_stamp = (
             _config_stamp(self._studio)
             if notebook_change or not self._studio.uses_notebook_config
@@ -203,7 +203,7 @@ class SourceChangeProducer:
             return SourceChange(kind="views", files=())
 
         self._config_stamp = config_stamp
-        self._notebook_stamp = notebook_stamp
+        self._notebook_stamps = notebook_stamps
         self._view_catalog = view_catalog
 
         current = _tree_stamps(
@@ -250,7 +250,7 @@ class SourceChangeProducer:
         )
         self._studio = current
         self._config_stamp = _config_stamp(self._studio)
-        self._notebook_stamp = _path_stamp(self._studio.notebook)
+        self._notebook_stamps = _notebook_stamps(self._studio)
         self._view_catalog = _view_catalog(self._studio)
         if rebind_selected or _project_identity(previous) != _project_identity(
             selected
@@ -334,7 +334,7 @@ class SourceChangeProducer:
             )
             # Inspection and provenance use the tools of one environment
             # revision, as the build that consumes this input does.
-            with notebook_tools(project.locations.notebook):
+            with notebook_tools(project.tools):
                 inspection = provider.inspect(inspection_request(project))
                 provenance = provider.provenance()
             input_files, roots = _validated_inputs(project, inspection)
@@ -492,6 +492,10 @@ def _catalog_stamps(
         if kind == "root" and stamp == "directory":
             paths.add(path.absolute())
     return {path: _stat_stamp(path) for path in paths}
+
+
+def _notebook_stamps(studio: StudioWorkspace) -> tuple[_FileStamp, ...]:
+    return tuple(_optional_stamp(notebook) for notebook in studio.notebooks)
 
 
 def _config_stamp(studio: StudioWorkspace) -> _FileStamp:

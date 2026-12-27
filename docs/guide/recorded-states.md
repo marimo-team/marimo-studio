@@ -113,6 +113,12 @@ to rerun and record:
 marimo-studio view export overview --target athletes.py --output dist/overview --record-timeout 120
 ```
 
+A Typst or LaTeX view renders one PDF for each recorded state once recording
+finishes. A page renders at most 10,000. On a page whose document reads
+several sources, Studio renders every combination of their states, and an
+export over the limit names the plans to shorten. The rendered files of a page
+may take `limits.total_bytes`, 512 MiB by default.
+
 By default, the recorder caps a single state document or recorded file at
 64 MiB, the manifest at 16 MiB, and the full recording at 512 MiB. Raise a
 budget under `limits` in `states.yaml`:
@@ -122,5 +128,7 @@ limits:
   member_bytes: 134217728
 ```
 
-`marimo-studio serve` runs live Python per reader and ignores `states.yaml`
-([Serve views to readers](serve.md)).
+[`marimo-studio serve`](serve.md) gives each reader a live notebook, which needs
+no plan. A notebook with `delivery = "recorded"` is recorded in the states of its
+plan before Studio listens, and readers switch between those
+([Read several notebooks](several-notebooks.md#publish-the-views-together)).

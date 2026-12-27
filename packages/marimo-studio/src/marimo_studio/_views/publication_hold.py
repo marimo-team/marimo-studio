@@ -220,7 +220,7 @@ def release_publication_hold(
 
 
 def hold_view_publication(
-    notebook: Path,
+    path: Path,
     view: str,
     *,
     owner: str,
@@ -230,9 +230,9 @@ def hold_view_publication(
     """Retain the current publication during a bounded source-editing interval."""
 
     validate_view_name(view)
-    root = load_studio_definition(notebook).view_root
+    root = load_studio_definition(path).view_root
     with workspace_catalog_lock(root):
-        if load_studio_definition(notebook).view_root != root:
+        if load_studio_definition(path).view_root != root:
             raise WorkspaceGenerationConflictError()
         return acquire_publication_hold(
             root / view,
@@ -243,7 +243,7 @@ def hold_view_publication(
 
 
 def release_view_publication(
-    notebook: Path,
+    path: Path,
     view: str,
     token: str,
     *,
@@ -252,9 +252,9 @@ def release_view_publication(
     """Release a matching hold so current source can publish again."""
 
     validate_view_name(view)
-    root = load_studio_definition(notebook).view_root
+    root = load_studio_definition(path).view_root
     with workspace_catalog_lock(root):
-        if load_studio_definition(notebook).view_root != root:
+        if load_studio_definition(path).view_root != root:
             raise WorkspaceGenerationConflictError()
         return release_publication_hold(
             root / view,

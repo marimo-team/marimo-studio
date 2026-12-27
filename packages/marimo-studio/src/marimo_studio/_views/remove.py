@@ -85,7 +85,7 @@ def _restore_staged_view(
 
 
 def require_removable(studio: StudioWorkspace, name: str) -> None:
-    """Reject removing the only view of a notebook."""
+    """Reject removing the only view of a workspace."""
     if len(studio.views) == 1:
         raise LastViewError()
 
@@ -164,7 +164,7 @@ def _delete_view_locked(
                     f"View {name!r} changed before deletion committed"
                 )
             with (
-                notebook_write_lock(current.notebook, writes),
+                notebook_write_lock(current.config_path, writes),
                 workspace_transaction(
                     "View deletion",
                     current.root,

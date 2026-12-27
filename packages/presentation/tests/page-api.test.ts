@@ -7,6 +7,7 @@ import type { Lease } from "../src/Connection.ts";
 import { StudioError } from "../src/api.ts";
 import { open } from "../src/page.ts";
 import { Readiness } from "../src/Readiness.ts";
+import { resolver } from "../src/Sources.ts";
 import * as Values from "../src/values/Host.ts";
 import { arrowBytes } from "./arrow-fixture.ts";
 import {
@@ -14,9 +15,11 @@ import {
   edited,
   fakeConnection,
   fakeHost,
+  fakeSource,
   execution,
   notebook as record,
   output,
+  pageOf,
   reading,
   run,
   snapshot,
@@ -24,13 +27,9 @@ import {
 } from "./fake-notebook.ts";
 
 const connection = fakeConnection();
+const page = pageOf(fakeSource(connection));
 const connect = (options: RequestOptions = {}) =>
-  open(
-    connection,
-    new Map(),
-    options,
-    (problem) => new StudioError(problem.code, problem.message, problem.hint),
-  );
+  open(page, options, (problem) => new StudioError(problem.code, problem.message, problem.hint));
 
 let lease: Lease;
 let host: ReturnType<typeof fakeHost>;
@@ -217,12 +216,10 @@ describe("Notebook.run()", () => {
 });
 
 describe("Notebook.value()", () => {
-  const withMetrics = async () => {
+  const withMetrics = async (operations: ReadonlyArray<string> = reading) => {
     const pending = connect();
     await host.connected();
-    await host.send(
-      ...snapshot({ operations: reading, records: [variable("v1", "e1", "metrics")] }),
-    );
+    await host.send(...snapshot({ operations, records: [variable("v1", "e1", "metrics")] }));
     return pending;
   };
 
@@ -239,7 +236,11 @@ describe("Notebook.value()", () => {
       value: 42,
       revision: { executionId: "e1", update: 0 },
     });
-    expect(request).toEqual({ name: "metrics.total", accept: "application/json" });
+    expect(request).toEqual({
+      name: "metrics.total",
+      accept: "application/json",
+      revision: { execution_id: "e1", update: 0 },
+    });
     notebook.close();
   });
 
@@ -279,11 +280,70 @@ describe("Notebook.value()", () => {
     notebook.close();
   });
 
+  test("rejects a revision conflict at the current binding", async () => {
+    const notebook = await withMetrics();
+    try {
+      const value = notebook.value("metrics.total");
+      await Promise.all([
+        host.read({ kind: "reject", problem: Problems.ConflictProblem.make() }),
+        expect(value).rejects.toMatchObject({ code: "value-changed" }),
+      ]);
+    } finally {
+      notebook.close();
+    }
+  });
+
+  test("reads the replacement binding when a read races a rebind", async () => {
+    const notebook = await withMetrics();
+    try {
+      const value = notebook.value("metrics.total");
+      const old = await host.valueRead();
+      await host.send(variable("v1", "e1", "metrics", 1));
+      const replacement = await host.valueRead();
+      expect(replacement.revision).toEqual({ execution_id: "e1", update: 1 });
+      await old.reply({
+        kind: "media",
+        revision: { execution_id: "e1", update: 0 },
+        media: { mimetype: "application/json", data: "42" },
+      });
+      await replacement.reply({
+        kind: "media",
+        revision: { execution_id: "e1", update: 1 },
+        media: { mimetype: "application/json", data: "43" },
+      });
+      await expect(value).resolves.toEqual({
+        value: 43,
+        revision: { executionId: "e1", update: 1 },
+      });
+    } finally {
+      notebook.close();
+    }
+  });
+
   test("rejects a name no cell binds", async () => {
     const notebook = await withMetrics();
 
     await expect(notebook.value("nothing")).rejects.toMatchObject({ code: "value-missing" });
     notebook.close();
+  });
+
+  test("rejects a bound value when its source does not offer value reads", async () => {
+    const notebook = await withMetrics([]);
+    try {
+      await expect(notebook.value("metrics.total")).rejects.toMatchObject({
+        code: "value-unavailable",
+      });
+    } finally {
+      notebook.close();
+    }
+  });
+
+  test("closing the page notebook rejects its pending read", async () => {
+    const notebook = await withMetrics();
+    const value = notebook.value("metrics.total");
+    await host.valueRead();
+    notebook.close();
+    await expect(value).rejects.toMatchObject({ code: "closed" });
   });
 
   test("rejects with the signal's reason when aborted before the host answers", async () => {
@@ -306,8 +366,9 @@ describe("Notebook.follow()", () => {
     );
     return pending;
   };
-  const json = (data: string, update = 0, execution = "e1") => ({
+  const json = (data: string, update = 0, execution = "e1", variableId = "v1") => ({
     kind: "media" as const,
+    variableId,
     revision: { execution_id: execution, update },
     media: { mimetype: "application/json", data },
   });
@@ -344,7 +405,7 @@ describe("Notebook.follow()", () => {
       { ...variable("v2", "e2", "metrics"), id: "c-5" },
       run("c-6", completed),
     );
-    await host.read(json("43", 0, "e2"));
+    await host.read(json("43", 0, "e2", "v2"));
     await reaches({ status: "ready", value: 43 });
 
     const first = { value: 42, revision: { executionId: "e1", update: 0 } };
@@ -382,9 +443,8 @@ describe("Notebook.follow()", () => {
     element.setAttribute("mo-value", "metrics");
     document.body.append(element);
     const stop = Values.start(document.body, {
-      connection,
+      resolve: resolver(page),
       readiness: new Readiness(document.createElement("html")),
-      declared: new Map(),
     });
     const first = listening();
     const second = listening();
@@ -408,10 +468,14 @@ describe("Notebook.follow()", () => {
     notebook.follow("metrics.total", listener);
 
     await host.read(json("41", 0));
-    await host.read(json("42", 1));
+    await reaches({ status: "error" });
+    await host.send({ ...variable("v1", "e1", "metrics", 2), id: "c-2" });
+    await host.read(json("42", 2));
     await reaches({ status: "ready" });
 
     expect(states.map(({ status, value }) => [status, value])).toEqual([
+      ["loading", undefined],
+      ["error", undefined],
       ["loading", undefined],
       ["ready", 42],
     ]);
@@ -424,6 +488,7 @@ describe("Notebook.follow()", () => {
     const stop = notebook.follow("metrics", listener);
     const request = await host.read({
       kind: "bytes",
+      variableId: "v1",
       revision: { execution_id: "e1", update: 0 },
       mimetype: "application/vnd.apache.arrow.stream",
       bytes: arrowBytes(),

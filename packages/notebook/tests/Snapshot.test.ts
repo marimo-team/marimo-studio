@@ -64,7 +64,7 @@ const recorded = Layer.effectContext(
       send: () => Effect.succeed(null),
     };
     const unsupported = Effect.die(new Error("A recording carries no live events or commands."));
-    return Context.make(HttpClient.HttpClient, Snapshot.make(source)).pipe(
+    return Context.make(HttpClient.HttpClient, yield* Snapshot.make(source)).pipe(
       Context.add(Upstream, {
         connected: Queue.take(connections),
         send: (...events) => Deferred.succeed(stream, events).pipe(Effect.asVoid),

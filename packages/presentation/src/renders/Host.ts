@@ -16,6 +16,7 @@
  *
  * @module
  */
+import * as Reference from "@marimo-studio/protocol/Reference";
 import * as Render from "@marimo-studio/protocol/Render";
 import { Schema } from "effect";
 
@@ -55,7 +56,10 @@ const producerOf =
       cellId: found.cell_id,
       selector: found.kind === "cell" ? null : read,
     };
-    return found.cell_name === null ? producer : { ...producer, label: found.cell_name };
+    const { source } = Reference.parse(found.target);
+    return found.cell_name === null
+      ? producer
+      : { ...producer, label: Reference.format({ source, target: found.cell_name }) };
   };
 
 /** One render host's presentation and lifecycle, while its element is connected. */

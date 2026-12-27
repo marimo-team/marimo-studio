@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
-from typing import Literal
 
 from marimo_studio._views.project_inspection import inspection_request
 from marimo_studio._workspace.project_manifest import (
@@ -76,7 +75,7 @@ def projection_targets(
     document: str,
     source: str,
     extra: Mapping[str, str] | None = None,
-) -> tuple[str, ...] | Literal["*"]:
+) -> tuple[str, ...] | str:
     root, loaded = project(tmp_path, provider, provider_id)
     for relative, text in (extra or {}).items():
         path = root.joinpath(relative)

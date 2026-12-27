@@ -35,11 +35,13 @@ when the page loads.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Collection, Sequence
-from contextlib import nullcontext
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from urllib.parse import quote, unquote
 
+from marimo_studio._delivery.pages.html import Navigation
 from marimo_studio._gateway import pages
 from marimo_studio._gateway.auth import admit
 from marimo_studio._gateway.files import Assets
@@ -50,9 +52,14 @@ from marimo_studio._gateway.protocol.api import Upstream, answer
 from marimo_studio._gateway.protocol.relay import PING_INTERVAL
 from marimo_studio._gateway.protocol.surface import HOST, Surface
 from marimo_studio._gateway.session import Sessions, send_launch
-from marimo_studio._gateway.viewing import InBrowser, Target, ViewOrigin
+from marimo_studio._gateway.viewing import (
+    Claim,
+    InBrowser,
+    Rendering,
+    ViewOrigin,
+)
 from marimo_studio._host.capability import Capability, Receive, Scope, Send, header
-from marimo_studio._host.grant import Grant
+from marimo_studio._host.grant import NO_GRANT, Grant
 from marimo_studio._host.operations import API_BASE
 from marimo_studio._protocol import protocol
 from marimo_studio._renders.service import Renders
@@ -74,24 +81,30 @@ _STUDIO = "_studio"
 
 @dataclass(frozen=True)
 class ViewSite:
-    """What the gateway serves to browsers for the opened notebook.
+    """What the gateway serves to browsers for the opened workspace.
 
-    `notebook` is the upstream host's id of the notebook, `views` its views,
-    and `assets` the directory of Studio's browser assets. `framing` holds
+    `notebook` is the upstream host's id of the default notebook, `views` the
+    workspace's views, and `assets` the directory of Studio's browser assets.
+    `claim`, when given, holds the notebook of any source for one request, so a
+    host that restarted serves the next one. Without it pages read the gateway's
+    upstream. `framing` holds
     the loopback ports of the pages that may frame the views' pages: the
     Studio shell's, and marimo's editor's when the shell runs in it. A
     browser checks every frame around a page against its policy, so each
     one is named. `renders`, when given,
     renders each view's renders while its pages follow its stream.
-    `browser`, when given, runs the notebook in each view's page.
+    `browser`, when given, runs its notebooks in each view's page, and
+    `navigation` names the bar the pages show.
     """
 
-    notebook: str
+    notebook: str | None
     views: Views
     assets: Path
     framing: tuple[int, ...] = ()
     renders: Renders | None = None
     browser: InBrowser | None = None
+    claim: Claim | None = None
+    navigation: Callable[[], Navigation | None] = lambda: None
 
     def ancestors(self, name: str) -> tuple[str, ...]:
         """The origins at loopback name `name` that may frame the views'
@@ -105,8 +118,9 @@ class Gateway:
     `offered` is the upstream host's advertised `operations`. Each capability
     serves its routes, and `grant` bounds what a client holding `token` may
     call on the host surface. `port` is the loopback port of the host
-    surface, which a request's `Host` header must name. `site`, when given,
-    lets `view` serve each view of the opened notebook on an origin of its
+    surface, which a request's `Host` header must name. A gateway without an
+    `upstream` serves no host surface. `site`, when given,
+    lets `view` serve each view of the opened workspace on an origin of its
     own, and each view's grant comes from the manifest of the publication
     it serves. `ping` is the silence in seconds after which a relayed stream
     receives a `: ping` comment.
@@ -119,24 +133,27 @@ class Gateway:
 
     def __init__(
         self,
-        upstream: UpstreamHost,
+        upstream: UpstreamHost | None,
         *,
-        offered: Collection[str],
+        offered: Collection[str] = (),
         capabilities: Sequence[Capability] = (),
-        grant: Grant,
-        token: str,
-        port: int,
+        grant: Grant = NO_GRANT,
+        token: str = "",
+        port: int = 0,
         site: ViewSite | None = None,
         ping: float = PING_INTERVAL,
     ) -> None:
-        self._upstream = Upstream(
-            upstream,
-            frozenset(offered),
-            tuple(capabilities),
-            notebook=None if site is None else site.notebook,
-            renders=None if site is None else site.renders,
+        self._upstream = (
+            None
+            if upstream is None
+            else Upstream(
+                upstream,
+                frozenset(offered),
+                tuple(capabilities),
+                notebook=None if site is None else site.notebook,
+            )
         )
-        self._host = Surface(HOST, self._upstream.access(grant), own=self._upstream.own)
+        self._grant = grant
         self._site = site
         self._token = token
         self._ping = ping
@@ -151,6 +168,7 @@ class Gateway:
                 Assets(site.assets),
                 ping=ping,
                 browser=site.browser,
+                navigation=site.navigation,
             )
 
     def view(
@@ -171,14 +189,21 @@ class Gateway:
         app = LoopbackView(
             name,
             port,
-            site=self._site,
+            ancestors=self._site.ancestors,
             pages=self._pages,
-            upstream=self._upstream,
+            claim=self._claim,
+            renders=partial(nullcontext, self._site.renders),
             closed=self._views.discard,
             elsewhere=elsewhere,
         )
         self._views.add(app)
         return app
+
+    def _claim(self, source: str | None) -> AbstractAsyncContextManager[Upstream]:
+        if self._site is not None and self._site.claim is not None:
+            return self._site.claim(source)
+        assert self._upstream is not None
+        return nullcontext(self._upstream)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         await self._intake.run(self._answer, scope, receive, send)
@@ -192,7 +217,9 @@ class Gateway:
 
     async def _answer(self, scope: Scope, receive: Receive, send: Send) -> None:
         raw = bytes(scope.get("raw_path") or scope["path"].encode()).decode("latin-1")
-        if raw != API_BASE and not raw.startswith(f"{API_BASE}/"):
+        if self._upstream is None or (
+            raw != API_BASE and not raw.startswith(f"{API_BASE}/")
+        ):
             await send_problem(send, protocol.NotFoundProblem(detail="No such route"))
             return
         refused = admit(scope, token=self._token, port=self.origin.port)
@@ -205,15 +232,16 @@ class Gateway:
             await send_problem(send, refused, challenge)
             return
         relative = raw.removeprefix(API_BASE) or "/"
-        await answer(
-            self._upstream,
-            self._host,
-            scope,
-            receive,
-            send,
-            relative,
-            ping=self._ping,
-        )
+        async with self._claim(None) as upstream:
+            await answer(
+                upstream,
+                Surface(HOST, upstream.access(self._grant), own=upstream.own),
+                scope,
+                receive,
+                send,
+                relative,
+                ping=self._ping,
+            )
 
 
 class LoopbackView:
@@ -235,18 +263,20 @@ class LoopbackView:
         name: str,
         port: int,
         *,
-        site: ViewSite,
+        ancestors: Callable[[str], tuple[str, ...]],
         pages: ViewOrigin,
-        upstream: Upstream,
+        claim: Claim,
+        renders: Rendering,
         closed: Callable[[LoopbackView], None],
         elsewhere: Elsewhere | None,
     ) -> None:
         self.name = name
         self.origin = Origin(port)
         self.sessions = Sessions()
-        self._site = site
+        self._ancestors = ancestors
         self._pages = pages
-        self._upstream = upstream
+        self._claim = claim
+        self._renders = renders
         self._closed = closed
         self._elsewhere = elsewhere
         self._intake = Intake()
@@ -269,10 +299,10 @@ class LoopbackView:
 
     async def _answer(self, scope: Scope, receive: Receive, send: Send) -> None:
         name = loopback_name(scope)
-        framing = self._site.ancestors(name)
+        framing = self._ancestors(name)
         ancestors = " ".join(framing) or "'self'"
         raw = bytes(scope.get("raw_path") or scope["path"].encode()).decode("latin-1")
-        target = Target.of(raw)
+        target = self._pages.target(raw)
         opening = raw == OPEN_PATH
         reading = scope["method"] in _READS
         refused = self.origin.refusal(
@@ -286,7 +316,7 @@ class LoopbackView:
         if opening:
             if (
                 _launched_view(scope) != self.name
-                or self._site.views.served(self.name) is None
+                or self._pages.views.served(self.name) is None
             ):
                 await pages.send_page(send, 404, pages.NOT_FOUND, ancestors=ancestors)
                 return
@@ -330,7 +360,8 @@ class LoopbackView:
             receive,
             send,
             target,
-            claim=lambda: nullcontext(self._upstream),
+            claim=self._claim,
+            renders=self._renders,
             framing=framing,
         )
 

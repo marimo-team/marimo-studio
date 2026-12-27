@@ -9,6 +9,7 @@
     "./Diagnostic": "./src/Diagnostic.ts",
     "./Entry": "./src/Entry.ts",
     "./Operations": "./src/Operations.ts",
+    "./Reference": "./src/Reference.ts",
     "./Render": "./src/Render.ts",
     "./Studio": "./src/Studio.ts",
     "./experimental/Lens": "./src/experimental/Lens.ts",

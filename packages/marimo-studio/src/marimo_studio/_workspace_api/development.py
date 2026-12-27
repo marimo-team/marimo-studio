@@ -1,4 +1,4 @@
-"""`Development`: keep a notebook's views built while the gateway serves them.
+"""`Development`: keep a workspace's views built while the gateway serves them.
 
 The development loop owns, for each view, the source change producer that
 polls its build inputs, the lease of the publication its page serves, its
@@ -40,7 +40,9 @@ from marimo_studio._views.publication_hold import read_publication_hold
 from marimo_studio._views.records import DiagnosticsError
 from marimo_studio._views.sources import SOURCE_DOCUMENT_MAX_BYTES
 from marimo_studio._workspace.config import discover_studio
+from marimo_studio._workspace.locations import STUDIO_NAME
 from marimo_studio._workspace.models import (
+    PYPROJECT_NAME,
     StudioWorkspace,
     WorkspaceInitializationError,
 )
@@ -112,29 +114,30 @@ class _Built:
 
 
 class Development:
-    """The views of `notebook`, built and served while the context is open.
+    """The views of the workspace `path` names, built and served while the
+    context is open.
 
-    Entering discovers the notebook's views, leases each one's publication,
-    builds each view that has none, and returns once those builds end. It
-    then follows changes until the context closes. `watching` makes the
-    watcher, or None to follow changes only through `refresh`. `editor` opens
-    the notebook in marimo's editor, and every workspace record names it.
+    Entering discovers the views, leases each one's publication, builds each
+    view that has none, and returns once those builds end. It then follows
+    changes until the context closes. `watching` makes the watcher, or None to
+    follow changes only through `refresh`. `editor` opens the notebook in
+    marimo's editor, and every workspace record names it.
 
-    Owner: the composition that serves the notebook. Leaving cancels builds,
+    Owner: the composition that serves the workspace. Leaving cancels builds,
     stops the watcher, and releases every lease. `refresh`, `retiring`, and
     `lease` raise `ConfigurationError` once leaving has begun.
     """
 
     def __init__(
         self,
-        notebook: Path,
+        path: Path,
         *,
         watching: Watching | None = None,
         feed: Feed | None = None,
         settle: float = SETTLE,
         editor: str | None = None,
     ) -> None:
-        self.notebook = notebook
+        self.path = path
         self.editor = editor
         self.feed = feed or Feed()
         self._watching = watching
@@ -161,9 +164,9 @@ class Development:
     async def __aenter__(self) -> Development:
         try:
             self._stack.push_async_callback(self._release)
-            self._studio = await anyio.to_thread.run_sync(_discover, self.notebook)
+            self._studio = await anyio.to_thread.run_sync(_discover, self.path)
             self._workspace = await anyio.to_thread.run_sync(
-                workspace_of, self.notebook, self._studio, self.editor
+                workspace_of, self.path, self._studio, self.editor
             )
             tasks = await self._stack.enter_async_context(anyio.create_task_group())
             self._stack.callback(tasks.cancel_scope.cancel)
@@ -244,6 +247,15 @@ class Development:
             "Wait for its build to finish, then reload the page.",
         )
 
+    @property
+    def studio(self) -> StudioWorkspace | None:
+        """The workspace as last loaded, or None before it has a view."""
+        return self._studio
+
+    def tools(self, source: str | None) -> Path | None:
+        found = None if self._studio is None else self._studio.sources.get(source)
+        return None if found is None else found.notebook
+
     async def lease(self, name: str) -> ArtifactLease | None:
         """A lease of the publication view `name` serves, for one response.
 
@@ -311,13 +323,13 @@ class Development:
 
     async def _reload(self) -> None:
         try:
-            studio = await anyio.to_thread.run_sync(_discover, self.notebook)
+            studio = await anyio.to_thread.run_sync(_discover, self.path)
         except ConfigurationError as error:
             _LOGGER.warning("Studio keeps the last valid view catalog: %s", error)
             return
         before = {name: self._view_record(view) for name, view in self._views.items()}
         record = await anyio.to_thread.run_sync(
-            workspace_of, self.notebook, studio, self.editor
+            workspace_of, self.path, studio, self.editor
         )
         names = set() if studio is None else set(studio.views) - self._retiring
         # Every view the loop keeps belongs to the catalog it now holds.
@@ -594,12 +606,10 @@ class Development:
 
     def _plan(self) -> ProjectWatchPlan:
         if not self._views:
-            # A notebook without views is configured by editing it, or a
-            # pyproject.toml beside it.
-            return ProjectWatchPlan(
-                files=(self.notebook, self.notebook.parent / "pyproject.toml"),
-                roots=(),
-            )
+            # A workspace without views is configured by editing the file that
+            # names it, or a configuration beside it.
+            beside = (self.path.parent / name for name in (PYPROJECT_NAME, STUDIO_NAME))
+            return ProjectWatchPlan(files=(self.path, *beside), roots=())
         plans = [view.producer.watch_plan for view in self._views.values()]
         return ProjectWatchPlan(
             files=tuple(
@@ -618,9 +628,9 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _discover(notebook: Path) -> StudioWorkspace | None:
+def _discover(path: Path) -> StudioWorkspace | None:
     try:
-        return discover_studio(notebook)
+        return discover_studio(path)
     except WorkspaceInitializationError:
         return None
 

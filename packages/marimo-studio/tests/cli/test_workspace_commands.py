@@ -59,8 +59,27 @@ def test_status_human_output_includes_configuration_and_hosts(
     assert f"views {notebook_path.parent / 'studio' / 'analysis'}" in output
     state = notebook_path.parent / "__marimo__" / "studio" / "analysis"
     assert f"build state {state}" in output
-    assert "host server" in output
-    assert "hosts server" in output
+    assert [line.strip() for line in output.splitlines() if "host" in line] == [
+        "host server"
+    ]
+
+
+def test_status_names_the_default_of_several_hosts(notebook_path: Path) -> None:
+    prepare_view(notebook_path)
+    source = notebook_path.read_text(encoding="utf-8")
+    notebook_path.write_text(
+        source.replace(
+            "# [tool.marimo-studio]\n",
+            "# [tool.marimo-studio]\n"
+            '# host = "browser"\n# hosts = ["server", "browser"]\n',
+        ),
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(cli, ["status", "--target", str(notebook_path)])
+
+    assert result.exit_code == 0, result.output
+    assert "hosts server, browser (default)" in unstyle(result.output)
 
 
 def test_root_help_fits_an_80_column_terminal() -> None:

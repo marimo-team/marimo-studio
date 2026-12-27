@@ -23,6 +23,7 @@ from marimo_studio._protocol import workspace
 from marimo_studio._providers.host.identity import DEFAULT_STARTER_ID
 from marimo_studio._views.catalog import starter_preview, starters
 from marimo_studio._views.create import create_view
+from marimo_studio._views.creation_plan import new_view_tools
 from marimo_studio._views.default_view import set_default_view
 from marimo_studio._views.provider_diagnostics import diagnose_providers
 from marimo_studio._views.records import ViewChoices
@@ -67,8 +68,8 @@ def _given(value: T | UnsetType) -> T | None:
 
 
 class Authoring:
-    """The operations of the workspace API for the notebook `development`
-    serves.
+    """The operations of the workspace API for the workspace
+    `development` serves.
 
     Owner: the composition, beside the development loop it uses. Safe for
     concurrent calls: the authoring services serialize their commits with
@@ -77,7 +78,7 @@ class Authoring:
 
     def __init__(self, development: Development) -> None:
         self._development = development
-        self._notebook: Path = development.notebook
+        self._path: Path = development.path
 
     @property
     def feed(self) -> Feed:
@@ -103,7 +104,7 @@ class Authoring:
 
     async def providers(self) -> workspace.ProviderList:
         report = await run_provider_operation(
-            partial(diagnose_providers, notebook=self._notebook)
+            partial(diagnose_providers, notebook=new_view_tools(self._path))
         )
         records = (provider_record(provider) for provider in report.providers)
         return workspace.ProviderList(
@@ -111,7 +112,9 @@ class Authoring:
         )
 
     async def starters(self) -> workspace.StarterList:
-        installed = await run_provider_operation(partial(starters, self._notebook))
+        installed = await run_provider_operation(
+            partial(starters, new_view_tools(self._path))
+        )
         return workspace.StarterList(
             starters=tuple(starter_record(starter) for starter in installed),
             default_starter=workspace.StarterId(DEFAULT_STARTER_ID),
@@ -133,7 +136,7 @@ class Authoring:
     async def read_document(self, name: str, path: str) -> workspace.DocumentContent:
         relative = source_path(path)
         document = await run_provider_operation(
-            partial(read_document, self._notebook, name, relative)
+            partial(read_document, self._path, name, relative)
         )
         return content_record(name, document, self._development.label(name, relative))
 
@@ -151,7 +154,7 @@ class Authoring:
         try:
             operation = partial(
                 write_document,
-                self._notebook,
+                self._path,
                 name,
                 path,
                 content,
@@ -178,7 +181,7 @@ class Authoring:
         try:
             operation = partial(
                 create_view,
-                self._notebook,
+                self._path,
                 request.name,
                 starter=request.starter,
                 choices=ViewChoices(
@@ -204,7 +207,7 @@ class Authoring:
                 async with self._development.retiring(name):
                     studio = await run_provider_operation(
                         lambda: rename_view(
-                            load_studio(self._notebook), name, new_name, owner=owner
+                            load_studio(self._path), name, new_name, owner=owner
                         )
                     )
                 target = new_name
@@ -214,7 +217,7 @@ class Authoring:
             if _given(request.default):
                 await run_provider_operation(
                     lambda: set_default_view(
-                        load_studio_definition(self._notebook), target, owner=owner
+                        load_studio_definition(self._path), target, owner=owner
                     )
                 )
         except (ViewGenerationConflictError, WorkspaceGenerationConflictError) as error:
@@ -227,13 +230,13 @@ class Authoring:
         try:
             async with self._development.retiring(name):
                 await run_provider_operation(
-                    lambda: delete_view(load_studio(self._notebook), name, owner=owner)
+                    lambda: delete_view(load_studio(self._path), name, owner=owner)
                 )
         except (ViewGenerationConflictError, WorkspaceGenerationConflictError) as error:
             raise StaleView(str(error), await self._current_view(name)) from None
 
     async def _owner(self, name: str, etag: str) -> PresentViewOwner:
-        studio = await anyio.to_thread.run_sync(load_studio, self._notebook)
+        studio = await anyio.to_thread.run_sync(load_studio, self._path)
         generation = studio.view_generations.get(name)
         if generation is None:
             raise ViewNotFoundError(name)
@@ -252,7 +255,7 @@ class Authoring:
 
     async def _current_view(self, name: str) -> workspace.View | None:
         try:
-            studio = await anyio.to_thread.run_sync(load_studio, self._notebook)
+            studio = await anyio.to_thread.run_sync(load_studio, self._path)
         except MarimoStudioError:
             return None
         return self._fresh_view(studio, name)
@@ -260,12 +263,12 @@ class Authoring:
     async def _current_workspace(self) -> workspace.Workspace:
         try:
             studio: StudioWorkspace | None = await anyio.to_thread.run_sync(
-                load_studio, self._notebook
+                load_studio, self._path
             )
         except MarimoStudioError:
             studio = None
         return await anyio.to_thread.run_sync(
-            workspace_of, self._notebook, studio, self._development.editor
+            workspace_of, self._path, studio, self._development.editor
         )
 
     async def _current_document(

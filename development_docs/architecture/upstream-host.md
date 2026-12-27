@@ -2,19 +2,19 @@
 
 `marimo_studio._upstream` is how Studio reaches a marimo host: one connection
 per host, a search of the running hosts, managed hosts, and reader hosts for
-`serve`. Everything above it (the gateway, capabilities, renders, and runtime
-checks) reaches marimo only through the ports in `_upstream/port.py`. Its
-adapters speak HTTP through the host client of
+`serve`. The gateway uses the protocol connection in `_upstream/port.py`. Each
+capability owns the extra operations it needs. The adapters use the host
+client supplied by
 [marimo-export](https://github.com/marimo-team/marimo-export),
 `marimo_export.host`, from the release that [Upstream
 relationship](../upstream.md#the-marimo-export-pin) describes.
 
 ## Ports
 
-| Port              | Contract                                                                                                                                                                                                                                                                                                                                                             |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `UpstreamHost`    | One connection. `forward` carries a request and returns any reply. `events` opens a stream that delivers the snapshot up to `ready`, then live frames. `catalog`, `notebook`, `resolve`, `start_runtime`, `run`, `execute`, and `follow_run` wrap stable operations. `read_output_file` and `read_public_file` read notebook resources with the editor access token. |
-| `ReaderNotebooks` | `start` and `claim` a host for one reader. Raises `Full` when every place is taken                                                                                                                                                                                                                                                                                   |
+| Port              | Contract                                                                                                                                                                                                                                                             |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UpstreamHost`    | One connection. `forward` carries a request and returns any reply. `events` opens a stream that delivers the snapshot up to `ready`, then live frames. `catalog`, `notebook`, `resolve`, `start_runtime`, `run`, `execute`, and `follow_run` wrap stable operations. |
+| `ReaderNotebooks` | `start` and `claim` a host for one reader. Raises `Full` when every place is taken                                                                                                                                                                                   |
 
 An `UpstreamHost` never reconnects. It raises `Rejected` for a problem below
 500, and `Unreachable`, `TimedOut`, or `Closed` otherwise. These come from
@@ -32,22 +32,23 @@ queue behind cell runs.
 
 ## Credentials
 
-`Credentials` in `_upstream/port.py` names what a connection holds:
+A discovered host supplies a bearer token for `/api/marimo/v1`. A source
+can attach by host and notebook ID even when the notebook has no file,
+source code, or running kernel. The attachment owns its connection. The
+process that started the host owns the runtime and the host process.
 
-- `BEARER`: the token from the host's discovery record. It opens the host API
-  at `/api/marimo/v1` and nothing else.
-- `EDITOR`: the bearer token plus the server access token. It also opens
-  `/sse`, `/api/kernel/*`, and `/@file/`, which widget emulation and output
-  files need. Accessing `editor` raises `Unsupported` on a `BEARER`
-  connection.
+A managed marimo host also supplies an editor access token. The composition
+root uses `HostClient.editor_access` to install editor capabilities.
+`ClientFiles` implements the media capability's `NotebookFiles` port for
+`/@file/` and `/public/`. Widget emulation uses the editor's kernel routes.
 
 ## Adapters
 
 | Adapter            | File                        | Behavior                                                                                                                                                                                                                                                                            |
 | ------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MarimoHost`       | `marimo.py`                 | Wraps a `HostClient` for a loopback host. Forwards requests and streams as bytes, sends `Marimo-Attachment-Identity` on its own streams, strips client auth, cookie, and host headers. The client refuses redirects and cookies and mints request keys with Studio's private prefix |
-| `DiscoveryLocator` | `discovery.py`              | Reads `hosts-v1` records in marimo's state directory with `discover_hosts` and connects with `BEARER` to the one host that serves a file or a `NotebookRef`                                                                                                                         |
-| `ProcessPerReader` | `process_per_reader.py`     | One managed host per reader on a private copy of the notebook directory. See [Reader serving](serving.md)                                                                                                                                                                           |
+| `DiscoveryLocator` | `discovery.py`              | Reads trusted `hosts-v1` catalogs, lists their notebooks, and connects to the one host that serves a file or a `NotebookRef`                                                                                                                                                        |
+| `RuntimePool`      | `process_per_reader.py`     | Holds a runtime per key: a source under `open`, a reader and then a source under `serve`. See [Reader serving](serving.md)                                                                                                                                                          |
 | `FakeHost`         | `tests/upstream/support.py` | Scripts the `host` record, operations, and frames, and records forwards. Tests only                                                                                                                                                                                                 |
 
 `attach` in `_attach.py` searches the running hosts before it starts one that
@@ -67,9 +68,10 @@ POSIX. `discover_hosts` trusts a record only when its directory and file belong
 to the user with no group or other permission bits, it opens without following
 symlinks, stays under 64 KiB, matches the schema, names a loopback URL, and
 names a live process whose start time matches. `DiscoveryLocator` probes
-trusted records concurrently within five seconds (`PROBE_TIMEOUT`) and skips a
-host whose catalog fails to decode with the generated protocol models. Once one
-host matches, the others have one more second (`PROBE_GRACE`). A path several
+the trusted records that may serve a wanted notebook concurrently within five
+seconds (`PROBE_TIMEOUT`) and skips a host whose catalog fails to decode with
+the generated protocol models. Once every wanted notebook has a host, the others
+have one more second (`PROBE_GRACE`). A path several
 hosts serve raises `SelectionError` with their IDs. A search by path passes
 over Studio's own gateways, whose records are named `GATEWAY_NAME`, because
 each relays a notebook another host runs.
@@ -78,8 +80,8 @@ each relays a notebook another host runs.
 
 `start_upstream` wraps the client from marimo-export's
 [`open_host`](https://github.com/marimo-team/marimo-export) in a `MarimoHost`
-with `EDITOR` credentials. `PrivateCopy` serves a copy of the notebook's
-folder instead. The launcher waits up to 60 seconds for the owned
+with editor access. `PrivateCopy` serves a copy of the notebook's folder
+instead. The launcher waits up to 60 seconds for the owned
 process to publish its discovery record and serve the notebook catalog,
 reporting startup failures with a redacted tail of child output. Leaving the
 context closes the client, stops the process tree, and cleans up the
@@ -88,12 +90,30 @@ discovery record and any private notebook copy.
 Notebook ids change when a host restarts. Studio stores notebook paths and
 resolves the id on every attach.
 
+`compose_host` attaches to every source the views read before it opens the page
+origins, from `--attach` or from the running host that serves the source's
+file. A source a view starts to read later attaches on its first request, and a
+source whose `notebook` changed requires the author to reopen the workspace.
+Studio starts a managed host for a file no host serves, and runs cells only
+there. `Assembly.lacking` names each source whose
+running notebook has no results or no live runtime, and `open` warns of it.
+
+`view export` and `serve` run a source's file on a private copy, whichever
+hosts run. They read a running host only for a source `--attach` names, under the
+rules of [a running notebook's export](export.md#a-running-notebook). Studio
+refuses a `states.<source>.yaml` that sets controls, since recording those
+states would move the author's controls.
+
+Every file starts its own `marimo edit` with the same `--marimo` command and
+arguments, so `-- --sandbox` gives each source the environment its script
+header declares.
+
 ## Lifecycle
 
 `compose_host` enters the attachment on its exit stack before the development
 loop and the gateway. Leaving closes those first, then the attachment's
 renders, capabilities, connection, and the process Studio started. A reader host
-closes when `ProcessPerReader` reclaims it.
+closes when `RuntimePool` reclaims it.
 
 ## Extend
 

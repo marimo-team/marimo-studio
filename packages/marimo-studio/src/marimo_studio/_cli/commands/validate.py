@@ -26,14 +26,13 @@ from marimo_studio._cli.options import (
 )
 from marimo_studio._cli.output import echo_json, render_validation
 from marimo_studio._cli.targets import (
-    load_studio_target,
     resolve_environment_target,
-    resolve_notebook,
+    resolve_workspace,
 )
 from marimo_studio._composition import create_notebook_runner
 from marimo_studio._upstream.port import Launch, NotebookRef
-from marimo_studio._views.validation.notebook import validate_notebook
 from marimo_studio._views.validation.records import ValidationLevel
+from marimo_studio._views.validation.workspace import validate_workspace
 
 
 @click.command("validate", cls=MarimoCommand)
@@ -55,7 +54,7 @@ def validate(
     target: Path | None,
     level: str,
     runtime_timeout: float,
-    attach: NotebookRef | None,
+    attach: dict[str | None, NotebookRef],
     command: tuple[str, ...],
     json_output: bool,
     marimo_arguments: tuple[str, ...],
@@ -75,24 +74,22 @@ def validate(
     packages before provider code loads. Reviewed provider code then runs with
     the current user's filesystem, environment, and network authority.
     """
-    if attach is not None and level != "runtime":
+    if attach and level != "runtime":
         raise click.UsageError("--attach needs --level runtime.")
-    notebook = resolve_notebook(target)
-    environment = resolve_environment_target(target, notebook)
+    path = resolve_workspace(target)
+    environment = resolve_environment_target(target, path)
     if provider_bootstrap_required(environment):
         raise click.exceptions.Exit(run_in_environment(environment, sys.argv[1:]))
-    studio = load_studio_target(target)
     with activity(diagnostics(), phase=f"validate:{level}", view=view_name):
         report = asyncio.run(
-            validate_notebook(
-                studio.notebook,
+            validate_workspace(
+                path,
                 level=cast(ValidationLevel, level),
                 view=view_name,
                 runtime_timeout=runtime_timeout,
                 run_notebook=(
                     create_notebook_runner(
-                        Launch(command, marimo_arguments),
-                        reference=attach,
+                        Launch(command, marimo_arguments), attach=attach
                     )
                     if level == "runtime"
                     else None

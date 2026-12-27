@@ -30,6 +30,7 @@ from marimo_export.host import (
 
 from marimo_studio._capabilities.lens.client import ClientLens
 from marimo_studio._capabilities.lens.routes import routes as lens_routes
+from marimo_studio._capabilities.media.client import ClientFiles
 from marimo_studio._capabilities.media.held import HeldMedia
 from marimo_studio._capabilities.media.routes import handles, output_files
 from marimo_studio._capabilities.values.client import ClientValueReader
@@ -40,18 +41,18 @@ from marimo_studio._capabilities.widgets.routes import routes as widget_routes
 from marimo_studio._filesystem.errors import FolderTooLargeError
 from marimo_studio._gateway.protocol.api import Upstream
 from marimo_studio._host import operations
+from marimo_studio._host.adapter import read_backend
 from marimo_studio._host.capability import Capability
 from marimo_studio._protocol import protocol
-from marimo_studio._renders.service import Renders
+from marimo_studio._renders.capture import RenderSource
 from marimo_studio._upstream.connection import start_upstream
 from marimo_studio._upstream.discovery import (
     DiscoveryLocator,
     process_liveness,
     record_at,
 )
-from marimo_studio._upstream.marimo import MarimoHost, file_of
+from marimo_studio._upstream.marimo import MarimoHost
 from marimo_studio._upstream.port import (
-    Credentials,
     Launch,
     NotebookRef,
     PrivateCopy,
@@ -60,7 +61,6 @@ from marimo_studio._upstream.port import (
 )
 from marimo_studio._workspace.locations import ARTIFACT_DIRECTORY
 from marimo_studio._workspace.view_owners import VIEW_OWNER_DIRECTORY
-from marimo_studio._workspace_api.port import Views
 from marimo_studio.errors import (
     ConfigurationError,
     MarimoStudioError,
@@ -89,6 +89,14 @@ class Attachment(Upstream):
     reader: ValueReader | None
 
     @property
+    def rendering(self) -> RenderSource | None:
+        """The notebook as renders read it, or None when the host offers no
+        value reads."""
+        if self.reader is None or self.notebook is None:
+            return None
+        return RenderSource(self.host, self.reader, self.notebook)
+
+    @property
     def client(self) -> HostClient | None:
         """The host client behind the connection to a marimo host."""
         return _client(self.host)
@@ -106,8 +114,8 @@ async def attach(
     launch: Launch,
     *,
     file: Path | None = None,
+    source: str | None = None,
     private: PrivateCopy | None = None,
-    views: Views | None = None,
     lens: bool = False,
 ) -> AsyncGenerator[Attachment]:
     """Attach to `reference`: a notebook file, a folder, or a notebook a
@@ -116,10 +124,10 @@ async def attach(
     A file attaches to the running host that serves it, and `launch` starts
     a host in place when none does. A folder always gets a host of its own.
     A `NotebookRef` never starts one, and `file` is the notebook file the
-    caller takes it for. `private` starts a host on a private
-    copy of the file's folder, whichever hosts run. `views` and `lens`
-    are `attach_host`'s. Leaving the context closes the
-    connection and stops the host it started.
+    caller takes it for. `source` is the name the workspace gives the notebook,
+    for errors. `private` starts a host on a private copy of the file's folder,
+    whichever hosts run. `lens` is `attach_host`'s. Leaving the context closes
+    the connection and stops the host it started.
 
     Raises `ConfigurationError` when several hosts serve the file, when no
     host serves the notebook a `NotebookRef` names or its host lists it at
@@ -135,7 +143,7 @@ async def attach(
             isinstance(reference, NotebookRef) or reference.is_file()
         ):
             running = await stack.enter_async_context(
-                attach_running(reference, launch, file=file, views=views, lens=lens)
+                attach_running(reference, launch, file=file, source=source, lens=lens)
             )
             if running is not None:
                 yield running
@@ -153,7 +161,6 @@ async def attach(
                 notebook,
                 started=True,
                 record=await _record(host, _records(launch)),
-                views=views,
                 lens=lens,
             )
         )
@@ -165,7 +172,7 @@ async def attach_running(
     launch: Launch,
     *,
     file: Path | None = None,
-    views: Views | None = None,
+    source: str | None = None,
     lens: bool = False,
 ) -> AsyncGenerator[Attachment | None]:
     """Attach to the running host that serves `reference`, or yield None when
@@ -178,30 +185,19 @@ async def attach_running(
     async with AsyncExitStack() as stack:
         try:
             found = await stack.enter_async_context(
-                DiscoveryLocator(records).locate(reference)
+                DiscoveryLocator(records).locate(reference, file=file)
             )
         except SelectionError as error:
-            raise _unselected(error) from None
+            raise _unselected(error, reference, file, source) from None
         if found is None:
             yield None
             return
         host, notebook = found
-        if file is not None and isinstance(reference, NotebookRef):
-            listed = file_of(await host.catalog(), notebook)
-            if listed is not None and await anyio.to_thread.run_sync(
-                _is_another, listed, file
-            ):
-                raise ConfigurationError(
-                    f"The notebook {notebook!r} of host {reference.host_id!r} is "
-                    f"{listed}, not {file}. Pass --attach the notebook that runs "
-                    f"{file.name}, or leave it out."
-                )
         yield await stack.enter_async_context(
             attach_host(
                 host,
                 notebook,
                 record=await _record(host, records),
-                views=views,
                 lens=lens,
             )
         )
@@ -214,51 +210,46 @@ async def attach_host(
     *,
     started: bool = False,
     record: HostRecord | None = None,
-    views: Views | None = None,
     lens: bool = False,
 ) -> AsyncGenerator[Attachment]:
     """Attach to `notebook` on `host`, a connection the caller owns.
 
-    `record` is the host's discovery record, when it has one. With `views`,
-    the attachment renders their renders from the notebook's
-    results. `lens` adds the notebook's Lens dock, which authoring pages
-    show, beside the widgets that drive it, when the host runs scratch code.
+    `record` is the host's discovery record, when it has one. `lens` adds the
+    notebook's Lens dock, which authoring pages show, beside the widgets that
+    drive it, when the host offers it or runs scratch code.
     """
     async with AsyncExitStack() as stack:
         offered = frozenset(await host.operations())
         held = HeldMedia()
         stack.callback(held.clear)
         client = _client(host)
-        editor = host.credentials is Credentials.EDITOR
         reader: ValueReader | None = None
         capabilities: list[Capability] = []
         if (
             client is not None
-            and {operations.VALUE_READ, operations.RUNTIME_EXECUTE} & offered
+            and read_backend(client, offered, operations.VALUE_READ) is not None
         ):
             reader = ClientValueReader(client)
             capabilities.append(
                 Capability({**value_routes(reader, held), **handles(held, host)})
             )
-        if editor:
-            capabilities.append(Capability({}, output_files(host)))
-        if client is not None and (
-            editor or {operations.WIDGET_SEND, operations.WIDGET_READ} <= offered
-        ):
-            capabilities.append(Capability(widget_routes(ClientWidgets(client))))
-            if lens and operations.RUNTIME_EXECUTE in offered:
-                capabilities.append(Capability(lens_routes(ClientLens(client))))
-        renders = None
-        if views is not None and notebook is not None and reader is not None:
-            renders = await stack.enter_async_context(
-                Renders(host, reader, notebook, views)
-            )
+        if client is not None:
+            if client.editor_access:
+                capabilities.append(Capability({}, output_files(ClientFiles(client))))
+            widgets = {
+                route: handler
+                for route, handler in widget_routes(ClientWidgets(client)).items()
+                if client.editor_access or route.operation in offered
+            }
+            if widgets:
+                capabilities.append(Capability(widgets))
+                if lens and read_backend(client, offered, operations.LENS_READ):
+                    capabilities.append(Capability(lens_routes(ClientLens(client))))
         yield Attachment(
             host,
             offered,
             tuple(capabilities),
             notebook=notebook,
-            renders=renders,
             started=started,
             alive=(lambda: True) if record is None else process_liveness(record),
             reference=None
@@ -343,16 +334,6 @@ async def _start(
         raise ConfigurationError(str(error)) from error
 
 
-def _is_another(listed: Path, file: Path) -> bool:
-    """Whether `listed`, a path on the host's machine, is here a file other
-    than `file`. A path this machine does not have, such as one inside a
-    container, says nothing."""
-    try:
-        return not listed.samefile(file)
-    except OSError:
-        return False
-
-
 def _records(launch: Launch) -> Path:
     return hosts_directory(launch.environment)
 
@@ -368,11 +349,23 @@ def _client(host: UpstreamHost) -> HostClient | None:
     return host.client if isinstance(host, MarimoHost) else None
 
 
-def _unselected(error: SelectionError) -> ConfigurationError:
-    if not error.choices:
+def _unselected(
+    error: SelectionError,
+    reference: Path | NotebookRef,
+    file: Path | None,
+    source: str | None,
+) -> ConfigurationError:
+    prefix = "--attach " if source is None else f"--attach {source}="
+    if error.choices:
+        choices = " or ".join(f"{prefix}{choice}" for choice in error.choices)
+        return ConfigurationError(f"{error} Stop all but one, or pass {choices}.")
+    if isinstance(reference, Path) or (file is None and source is None):
         return ConfigurationError(str(error))
-    choices = " or ".join(f"--attach {choice}" for choice in error.choices)
-    return ConfigurationError(f"{error} Stop all but one, or pass {choices}.")
+    leave = "" if file is None else f" for the notebook that runs {file.name}, or none"
+    return ConfigurationError(
+        f"{error} Pass {prefix}HOST_ID/NOTEBOOK_ID{leave}. `marimo-studio notebook "
+        "list` shows the running notebooks."
+    )
 
 
 def _missing_program(program: str) -> ConfigurationError:

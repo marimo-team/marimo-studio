@@ -1,4 +1,4 @@
-"""Create, edit, build, and export views for a saved notebook."""
+"""Create, edit, build, and export the views of a notebook or a studio.toml."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path, PurePosixPath
-from typing import TypeVar
+from typing import TypeAlias, TypeVar
 
 from marimo_studio._delivery.export import ExportResult
 from marimo_studio._delivery.progress import StaticExportProgress
@@ -24,6 +24,7 @@ from marimo_studio._upstream.port import Launch, NotebookRef
 from marimo_studio._views.build import build_view
 from marimo_studio._views.catalog import starters
 from marimo_studio._views.create import create_view
+from marimo_studio._views.creation_plan import new_view_tools
 from marimo_studio._views.default_view import set_default_view
 from marimo_studio._views.inspect import inspect_notebook_view
 from marimo_studio._views.overview import overview
@@ -46,18 +47,20 @@ from marimo_studio._views.records import (
 from marimo_studio._views.remove import delete_view
 from marimo_studio._views.rename import rename_view
 from marimo_studio._views.sources import read_document, write_document
-from marimo_studio._views.validation.notebook import validate_notebook
 from marimo_studio._views.validation.records import ValidationLevel, ValidationReport
+from marimo_studio._views.validation.workspace import validate_workspace
 from marimo_studio._workspace.config import (
     discover_studio_definition,
     load_studio,
     load_studio_definition,
+    workspace_path,
 )
 from marimo_studio._workspace.generation import (
     provider_free_catalog_generation,
     unconfigured_catalog_generation,
     view_name_generation,
 )
+from marimo_studio._workspace.locations import STUDIO_NAME
 from marimo_studio._workspace.models import (
     StudioDefinition,
     StudioWorkspace,
@@ -99,6 +102,10 @@ __all__ = [
 ]
 
 
+Attach: TypeAlias = str | Mapping[str | None, str] | None
+"""The running notebook to read, as `HOST_ID/NOTEBOOK_ID`, or one for each
+notebook the workspace names, by its name."""
+
 _Workspace = TypeVar("_Workspace", bound="Workspace")
 _View = TypeVar("_View", bound="View")
 
@@ -112,24 +119,32 @@ def _definition_catalog_generation(definition: StudioDefinition) -> str:
 
 @dataclass(frozen=True, init=False)
 class Workspace:
-    """Notebook-bound Studio authoring workspace."""
+    """A Studio workspace opened for authoring.
 
-    notebook: Path
+    `path` is the file that names it: a notebook, or a `studio.toml`.
+    """
+
+    path: Path
+    notebook: Path | None
+    """The default notebook, or None in a workspace without one."""
     _catalog_generation: str | None
 
     def __init__(self, *_args: object, **_kwargs: object) -> None:
         raise TypeError("Use marimo_studio.authoring.open_workspace()")
 
     @classmethod
-    def _create(cls: type[_Workspace], notebook: Path) -> _Workspace:
+    def _create(cls: type[_Workspace], path: Path) -> _Workspace:
         workspace = object.__new__(cls)
+        definition = discover_studio_definition(path)
+        path = path if definition is None else definition.path
+        object.__setattr__(workspace, "path", path)
+        notebook = path if definition is None else definition.notebook
         object.__setattr__(workspace, "notebook", notebook)
-        definition = discover_studio_definition(notebook)
         if definition is None:
             studio = None
         else:
             try:
-                studio = load_studio(notebook)
+                studio = load_studio(path)
             except (ConfigurationError, WorkspaceInitializationError):
                 studio = None
         object.__setattr__(
@@ -151,7 +166,7 @@ class Workspace:
         object.__setattr__(self, "_catalog_generation", studio.catalog_generation)
 
     def _current_workspace(self) -> StudioWorkspace:
-        studio = load_studio(self.notebook)
+        studio = load_studio(self.path)
         if (
             self._catalog_generation is not None
             and studio.catalog_generation != self._catalog_generation
@@ -162,7 +177,7 @@ class Workspace:
         return studio
 
     def _fallback_view_generation(self, name: str) -> str | None:
-        definition = discover_studio_definition(self.notebook)
+        definition = discover_studio_definition(self.path)
         if definition is None:
             return None
         try:
@@ -171,8 +186,8 @@ class Workspace:
             return None
 
     async def status(self) -> StudioOverview:
-        """Return configuration and view state for this notebook."""
-        return await run_provider_operation(partial(overview, self.notebook))
+        """Return the configuration and view state of this workspace."""
+        return await run_provider_operation(partial(overview, self.path))
 
     async def inspect_notebook(
         self,
@@ -184,22 +199,28 @@ class Workspace:
         context: InspectionContext = "selected",
         limit: int | None = None,
         runtime_timeout: float = RUNTIME_TIMEOUT,
-        attach: str | None = None,
+        attach: Attach = None,
         marimo: Sequence[str] = ("marimo",),
         arguments: Sequence[str] = (),
     ) -> InspectionResult:
         """Return selected saved cells, and with `runtime` each one's latest
         execution on a marimo host. A running host that serves the notebook
         answers with the results it has. Without results there, the cells run
-        on a private copy of the notebook's folder. `attach`, as
-        `"HOST_ID/NOTEBOOK_ID"`, selects the running notebook. `marimo` starts
-        a host when one is needed, with `arguments` added to its `marimo
-        edit`."""
+        on a private copy of the notebook's folder. `attach` selects the running
+        notebook as `HOST_ID/NOTEBOOK_ID`. `marimo` starts a host when one is
+        needed, with `arguments` added to its `marimo edit`. Raises
+        `ConfigurationError` for a workspace without a default notebook."""
+        notebook = self.notebook
+        if notebook is None:
+            raise ConfigurationError(
+                f"{self.path} has no default notebook. Open one of its notebooks to "
+                "inspect it."
+            )
         if runtime:
             from marimo_studio._composition import create_notebook_runner
 
             return await inspect_runtime(
-                self.notebook,
+                notebook,
                 include_code=include_code,
                 selectors=selectors,
                 may_display_output=may_display_output,
@@ -207,12 +228,12 @@ class Workspace:
                 limit=limit,
                 runtime_timeout=runtime_timeout,
                 run_notebook=create_notebook_runner(
-                    Launch(marimo, arguments), reference=_reference(attach)
+                    Launch(marimo, arguments), attach=_references(attach)
                 ),
             )
         return await asyncio.to_thread(
             inspect_notebook_result,
-            self.notebook,
+            notebook,
             include_code=include_code,
             selectors=selectors,
             may_display_output=may_display_output,
@@ -222,7 +243,9 @@ class Workspace:
 
     async def starters(self) -> tuple[Starter, ...]:
         """Return installed view starters and their availability."""
-        return await run_provider_operation(partial(starters, self.notebook))
+        return await run_provider_operation(
+            partial(starters, new_view_tools(self.path))
+        )
 
     async def create_view(
         self,
@@ -236,12 +259,12 @@ class Workspace:
         """Create one named view and return its handle.
 
         ``title`` replaces the title derived from ``name``. ``settings`` sets
-        values for the starter's declared settings, and ``make_default`` serves
-        the view at the notebook's main route.
+        values for the starter's declared settings, and ``make_default`` opens
+        the workspace on the view.
         """
         operation = partial(
             create_view,
-            self.notebook,
+            self.path,
             name,
             starter=starter,
             choices=ViewChoices(title=title, settings=dict(settings or {})),
@@ -270,7 +293,7 @@ class Workspace:
                 owner=observed_view_owner(
                     self._catalog_generation
                     if self._catalog_generation is not None
-                    else unconfigured_catalog_generation(self.notebook),
+                    else unconfigured_catalog_generation(self.path),
                     self._fallback_view_generation(name),
                 ),
             )
@@ -280,28 +303,71 @@ class Workspace:
             owner=workspace_view_owner(studio, name),
         )
 
+    async def export(
+        self,
+        output: Path,
+        *,
+        force: bool = False,
+        attach: Attach = None,
+        marimo: Sequence[str] = ("marimo",),
+        arguments: Sequence[str] = (),
+        progress: Callable[[StaticExportProgress], None] | None = None,
+    ) -> ExportResult:
+        """Export every view as one folder of static files in `output`, each
+        below its name. See `View.export`."""
+        return await self._export(
+            output,
+            view=None,
+            force=force,
+            attach=attach,
+            launch=Launch(marimo, arguments),
+            progress=progress,
+        )
+
+    async def _export(
+        self,
+        output: Path,
+        *,
+        view: str | None,
+        force: bool,
+        attach: Attach,
+        launch: Launch,
+        progress: Callable[[StaticExportProgress], None] | None,
+    ) -> ExportResult:
+        from marimo_studio._composition import export_views
+
+        return await export_views(
+            self.path,
+            output,
+            launch,
+            view=view,
+            force=force,
+            attach=_references(attach),
+            progress=progress,
+        )
+
     async def validate(
         self,
         *,
         level: ValidationLevel = "static",
         view: str | None = None,
         runtime_timeout: float = RUNTIME_TIMEOUT,
-        attach: str | None = None,
+        attach: Attach = None,
         marimo: Sequence[str] = ("marimo",),
         arguments: Sequence[str] = (),
     ) -> ValidationReport:
-        """Validate the saved notebook, view projects, and projections, and at
-        the runtime level the projections against the notebook's results, as
+        """Validate the saved notebooks, view projects, and projections, and at
+        the runtime level the projections against each notebook's results, as
         `inspect_notebook` reads them with `runtime`."""
         runner = None
         if level == "runtime":
             from marimo_studio._composition import create_notebook_runner
 
             runner = create_notebook_runner(
-                Launch(marimo, arguments), reference=_reference(attach)
+                Launch(marimo, arguments), attach=_references(attach)
             )
-        return await validate_notebook(
-            self.notebook,
+        return await validate_workspace(
+            self.path,
             level=level,
             view=view,
             runtime_timeout=runtime_timeout,
@@ -309,21 +375,25 @@ class Workspace:
         )
 
 
-def _reference(attach: str | None) -> NotebookRef | None:
-    return None if attach is None else NotebookRef.parse(attach)
+def _references(attach: Attach) -> dict[str | None, NotebookRef]:
+    if attach is None:
+        return {}
+    named = {None: attach} if isinstance(attach, str) else attach
+    return {name: NotebookRef.parse(text) for name, text in named.items()}
 
 
-def open_workspace(notebook: str | Path) -> Workspace:
-    """Open one saved notebook for authoring."""
-    path = Path(notebook).expanduser().resolve()
-    if not path.is_file():
-        raise ConfigurationError(f"Notebook does not exist: {path}")
-    return Workspace._create(path)
+def open_workspace(target: str | Path) -> Workspace:
+    """Open a notebook, or the workspace a `studio.toml` configures, for
+    authoring."""
+    path = Path(target).expanduser().resolve()
+    return Workspace._create(
+        workspace_path(path / STUDIO_NAME if path.is_dir() else path)
+    )
 
 
 @dataclass(frozen=True, init=False)
 class View:
-    """One named view in a notebook-bound workspace."""
+    """One named view of a workspace."""
 
     workspace: Workspace
     name: str
@@ -359,7 +429,7 @@ class View:
     async def inspect(self) -> ViewInspection:
         """Inspect source documents, diagnostics, and build state."""
         return await inspect_notebook_view(
-            self.workspace.notebook,
+            self.workspace.path,
             self.name,
             expected_catalog_generation=self.catalog_generation,
             expected_generation=self.generation,
@@ -369,7 +439,7 @@ class View:
         """Read one document with its current content revision."""
         operation = partial(
             read_document,
-            self.workspace.notebook,
+            self.workspace.path,
             self.name,
             path,
             expected_catalog_generation=self.catalog_generation,
@@ -387,7 +457,7 @@ class View:
         """Conditionally replace one editable document."""
         operation = partial(
             write_document,
-            self.workspace.notebook,
+            self.workspace.path,
             self.name,
             path,
             content,
@@ -404,7 +474,7 @@ class View:
     ) -> ViewBuild:
         """Build this view and return the resulting page revision."""
         return await build_view(
-            self.workspace.notebook,
+            self.workspace.path,
             self.name,
             profile=profile,
             expected_catalog_generation=self.catalog_generation,
@@ -416,7 +486,7 @@ class View:
         output: Path,
         *,
         force: bool = False,
-        attach: str | None = None,
+        attach: Attach = None,
         marimo: Sequence[str] = ("marimo",),
         arguments: Sequence[str] = (),
         progress: Callable[[StaticExportProgress], None] | None = None,
@@ -424,20 +494,17 @@ class View:
         """Export this view as a folder of static files in `output`.
 
         `marimo` is the command that runs marimo in the notebook's
-        environment, and `arguments` are added to its `marimo edit`. `attach`,
-        as `"HOST_ID/NOTEBOOK_ID"`, records the state that running notebook
-        has instead, and runs none of its cells. See
+        environment, and `arguments` are added to its `marimo edit`. `attach`
+        records the state the running notebook has instead, and runs none of its
+        cells. See
         `marimo-studio view export`.
         """
-        from marimo_studio._composition import export_view
-
-        return await export_view(
-            self.workspace.notebook,
-            self.name,
+        return await self.workspace._export(
             output,
-            Launch(marimo, arguments),
+            view=self.name,
             force=force,
-            reference=_reference(attach),
+            attach=attach,
+            launch=Launch(marimo, arguments),
             progress=progress,
         )
 
@@ -455,7 +522,7 @@ class View:
         present = self._present_owner()
         operation = partial(
             hold_view_publication,
-            self.workspace.notebook,
+            self.workspace.path,
             self.name,
             owner=owner,
             ttl=ttl,
@@ -468,7 +535,7 @@ class View:
         present = self._present_owner()
         operation = partial(
             release_view_publication,
-            self.workspace.notebook,
+            self.workspace.path,
             self.name,
             token,
             expected_generation=present.view_generation,
@@ -480,22 +547,22 @@ class View:
         *,
         level: ValidationLevel = "static",
         runtime_timeout: float = RUNTIME_TIMEOUT,
-        attach: str | None = None,
+        attach: Attach = None,
         marimo: Sequence[str] = ("marimo",),
         arguments: Sequence[str] = (),
     ) -> ValidationReport:
-        """Validate this view's project and projections against the notebook,
-        and at the runtime level against the notebook's results, as
+        """Validate this view's project and projections against its notebooks,
+        and at the runtime level against their results, as
         `Workspace.inspect_notebook` reads them with `runtime`."""
         runner = None
         if level == "runtime":
             from marimo_studio._composition import create_notebook_runner
 
             runner = create_notebook_runner(
-                Launch(marimo, arguments), reference=_reference(attach)
+                Launch(marimo, arguments), attach=_references(attach)
             )
-        return await validate_notebook(
-            self.workspace.notebook,
+        return await validate_workspace(
+            self.workspace.path,
             level=level,
             view=self.name,
             runtime_timeout=runtime_timeout,
@@ -505,14 +572,14 @@ class View:
         )
 
     async def make_default(self: _View) -> _View:
-        """Serve this view at the notebook's main route.
+        """Open the workspace on this view.
 
         Returns a handle bound to the committed catalog.
         """
         owner = self._present_owner()
         studio = await run_provider_operation(
             lambda: set_default_view(
-                load_studio_definition(self.workspace.notebook), self.name, owner=owner
+                load_studio_definition(self.workspace.path), self.name, owner=owner
             )
         )
         return self._handle_in(studio, self.name)
@@ -526,7 +593,7 @@ class View:
         owner = self._present_owner()
         studio = await run_provider_operation(
             lambda: rename_view(
-                load_studio(self.workspace.notebook), self.name, new_name, owner=owner
+                load_studio(self.workspace.path), self.name, new_name, owner=owner
             )
         )
         return self._handle_in(studio, new_name)
@@ -536,7 +603,7 @@ class View:
         owner = self._present_owner()
         studio = await run_provider_operation(
             lambda: delete_view(
-                load_studio(self.workspace.notebook), self.name, owner=owner
+                load_studio(self.workspace.path), self.name, owner=owner
             )
         )
         self.workspace._capture_workspace(studio)

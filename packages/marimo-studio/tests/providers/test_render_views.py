@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -13,7 +14,9 @@ from marimo_studio._providers.host.registry import ProviderRegistry
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._workspace.project_manifest import (
     CatalogProject,
+    ViewSource,
     encode_view_manifest,
+    load_view_project,
 )
 from marimo_studio.errors import ConfigurationError, ViewProjectError
 from marimo_studio.view_providers import (
@@ -129,6 +132,48 @@ def _failure_codes(project: CatalogProject) -> list[str]:
     state = read_profile_state(project, "development")
     assert state is not None
     return [item.code for item in state.build.diagnostics]
+
+
+def _sourced(project: CatalogProject, *aliases: str) -> CatalogProject:
+    project.manifest.write_text(
+        encode_view_manifest(
+            project.provider, None, sources={alias: ViewSource(()) for alias in aliases}
+        ),
+        encoding="utf-8",
+    )
+    named = replace(project.locations, notebooks=dict.fromkeys(aliases))
+    return load_view_project(project.root, locations=named)
+
+
+def test_a_render_reads_the_views_sole_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _sourced(_project(tmp_path, monkeypatch, CardProvider()), "lab")
+
+    with build_view_project_sync(project) as lease:
+        assert lease.artifact.renders == {TEMPLATE: ("lab",)}
+
+
+def test_a_render_reads_each_notebook_its_references_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = CardProvider()
+    project = _sourced(_project(tmp_path, monkeypatch, provider), "lab", "theory")
+
+    assert _failure_codes(project) == ["source-required"]
+
+    place = SourceLocation(TEMPLATE, 1, 1)
+    provider.renders = (
+        Render(
+            TEMPLATE,
+            values=(
+                RenderValue("theory:total", place),
+                RenderValue("lab:total", place),
+            ),
+        ),
+    )
+    with build_view_project_sync(project) as lease:
+        assert lease.artifact.renders == {TEMPLATE: ("theory", "lab")}
 
 
 def test_a_build_publishes_the_page_and_keeps_the_template_private(

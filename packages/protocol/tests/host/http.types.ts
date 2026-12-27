@@ -52,13 +52,20 @@ export function checkClient(client: HttpApiClient.ForApi<typeof Studio.Api>) {
   client.Notebook.sendWidget({
     params,
     headers: { idempotencyKey: "6f1c2b" },
+    query: { runtimeId: S.RuntimeId.make("rt-1") },
     payload: { kind: "set_values", values: { "Xref-0": 55 } },
   });
-  // @ts-expect-error Widget requests require an idempotency key.
-  client.Notebook.sendWidget({ params, headers: {}, payload: { kind: "set_values", values: {} } });
+  client.Notebook.sendWidget({
+    params,
+    query: {},
+    // @ts-expect-error Widget requests require an idempotency key.
+    headers: {},
+    payload: { kind: "set_values", values: {} },
+  });
   client.Notebook.sendWidget({
     params,
     headers: { idempotencyKey: "6f1c2b" },
+    query: {},
     // @ts-expect-error A function call carries no caller id; the key identifies it.
     payload: { kind: "invoke", call: "c1", namespace: "Hstk-0", name: "search", args: {} },
   });

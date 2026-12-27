@@ -40,7 +40,7 @@ def test_react_output_hosts_report_their_literal_accept_list(tmp_path: Path) -> 
         """const formats = "image/png";
 export const App = () => (
   <main>
-    <marimo-output value="chart" accept="image/svg+xml, image/png" />
+    <marimo-output value="lab-1:chart" accept="image/svg+xml, image/png" />
     <marimo-output value="table" accept={formats} />
     <marimo-output value="report" accept="" />
     <marimo-cell name="summary" accept="image/png" />
@@ -53,7 +53,10 @@ export const App = () => (
     inspection = _inspect(react_provider, project)
 
     (site,) = inspection.sites
-    assert (site.targets, site.accept) == (("chart",), ("image/svg+xml", "image/png"))
+    assert (site.targets, site.accept) == (
+        ("lab-1:chart",),
+        ("image/svg+xml", "image/png"),
+    )
     assert [
         (diagnostic.code, diagnostic.source and diagnostic.source.line)
         for diagnostic in inspection.diagnostics
@@ -62,6 +65,29 @@ export const App = () => (
         ("projection-accept-invalid", 6),
         ("projection-accept-invalid", 7),
     ]
+
+
+def test_react_conditionals_and_wildcards_name_their_notebook(tmp_path: Path) -> None:
+    root, project = _project(tmp_path, react_provider, "marimo-studio/react")
+    (root / "src" / "App.tsx").write_text(
+        "export const App = ({ fair, pick, scope }) => (\n"
+        "  <main>\n"
+        "    <marimo-output value={fair ? 'total' : 'lab:total'} />\n"
+        '    <span mo-value={pick} data-marimo-allow="lab:*" />\n'
+        "    <span mo-value={pick} data-marimo-allow={scope} />\n"
+        "  </main>\n"
+        ");\n",
+        encoding="utf-8",
+    )
+
+    inspection = _inspect(react_provider, project)
+
+    assert [site.targets for site in inspection.sites] == [
+        ("total", "lab:total"),
+        "lab:*",
+    ]
+    (diagnostic,) = inspection.diagnostics
+    assert diagnostic.code == "projection-wildcard-invalid"
 
 
 @pytest.mark.skipif(

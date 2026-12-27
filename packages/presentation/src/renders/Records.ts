@@ -6,16 +6,16 @@
  * `render` event per render and a new one on every change. The gateway
  * renders the view's renders while the stream is open, so the hosts hold the
  * page's `ViewStream` from the first host's connection until the last one
- * leaves. An exported view's page reads the records of the recorded
- * state it shows, which the export took once every render rendered that
- * state.
+ * leaves. The renders of recorded notebooks were made with the recordings,
+ * one for each combination of their states, and the page reads the ones that
+ * match the states it shows from their index.
  *
  * @module
  */
-import type * as Render from "@marimo-studio/protocol/Render";
 import type { ManagedRuntime } from "effect";
 
-import { Effect, Fiber, Stream } from "effect";
+import * as Render from "@marimo-studio/protocol/Render";
+import { Effect, Fiber, Schema, Stream } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 
 import * as ViewStream from "../ViewStream.ts";
@@ -94,45 +94,93 @@ export function live(
   });
 }
 
-/** A recording's states: the one the page shows, and each switch to another. */
-export interface RecordedStates {
-  readonly shown: () => { readonly state: { readonly renders: ReadonlyArray<Render.Render> } };
-  readonly subscribe: (
-    listener: (shown: {
-      readonly state: { readonly renders: ReadonlyArray<Render.Render> };
-    }) => void,
-  ) => () => void;
-}
-
-const byRender = (renders: ReadonlyArray<Render.Render>) =>
-  new Map(renders.map((render) => [render.source, render] as const));
-
 /**
- * The records of the state an exported view's page shows, from `states`,
- * with file URLs below `base`. A switch to another state publishes its
- * records in the same step.
+ * The records of `parts` together, which render different files: the page's
+ * view stream, and the renders made with its recordings. They are ready once
+ * every part is. File URLs resolve against `base`.
  */
-export function recorded(states: Promise<RecordedStates>, base: URL): Records {
+export function merged(parts: ReadonlyArray<Records>, base: URL): Records {
   const initial: Snapshot = { ready: false, renders: new Map(), base };
   return shared(initial, (publish) => {
-    let stop: (() => void) | null = null;
-    let open = true;
-    void states.then(
-      (loaded) => {
-        if (!open) {
-          return;
-        }
-        publish({ ready: true, renders: byRender(loaded.shown().state.renders), base });
-        stop = loaded.subscribe((shown) =>
-          publish({ ready: true, renders: byRender(shown.state.renders), base }),
-        );
-      },
-      // A recording that cannot be read leaves every render unknown.
-      () => open && publish({ ready: true, renders: new Map(), base }),
+    const current: Array<Snapshot> = parts.map(() => initial);
+    const releases = parts.map((part, index) =>
+      part.subscribe((snapshot) => {
+        current[index] = snapshot;
+        publish({
+          ready: current.every(({ ready }) => ready),
+          renders: new Map(current.flatMap(({ renders }) => [...renders])),
+          base,
+        });
+      }),
     );
     return () => {
+      for (const release of releases) {
+        release();
+      }
+    };
+  });
+}
+
+/** A recording's states: the one the page shows, and each switch to another. */
+export interface RecordedStates {
+  readonly shown: () => { readonly id: string };
+  readonly subscribe: (listener: () => void) => () => void;
+}
+
+const decodeIndex = Schema.decodeUnknownPromise(Render.RecordedRenders);
+
+/**
+ * The renders made with the recordings of a page's notebooks, in the states
+ * those notebooks show, from the index below `root`. A switch to another
+ * state publishes its records in the same step.
+ */
+export function recorded(
+  root: URL,
+  notebooks: ReadonlyMap<string | null, Promise<RecordedStates>>,
+): Records {
+  const initial: Snapshot = { ready: false, renders: new Map(), base: root };
+  return shared(initial, (publish) => {
+    const stops: Array<() => void> = [];
+    let open = true;
+    const readIndex = async () => {
+      const response = await fetch(new URL(Render.RECORDED_RENDERS, root));
+      if (!response.ok) {
+        throw new Error(`The index of recorded renders answered ${response.status}.`);
+      }
+      return decodeIndex(await response.json());
+    };
+    const load = async () => {
+      const [index, ...loaded] = await Promise.all([
+        readIndex(),
+        ...Array.from(notebooks, async ([name, page]) => [name, await page] as const),
+      ]);
+      const pages = new Map(loaded);
+      const show = () => {
+        const renders = new Map<string, Render.Render>();
+        for (const { source, sources, entries } of index.renders) {
+          const states = sources.map((name) => pages.get(name)?.shown().id);
+          const entry = entries.find((item) =>
+            item.states.every((state, position) => state === states[position]),
+          );
+          const record = entry === undefined ? undefined : index.records[entry.record];
+          if (record !== undefined) {
+            renders.set(source, record);
+          }
+        }
+        publish({ ready: true, renders, base: root });
+      };
+      if (open) {
+        stops.push(...Array.from(pages.values(), (page) => page.subscribe(show)));
+        show();
+      }
+    };
+    // Recordings that cannot be read leave every render unknown.
+    load().catch(() => open && publish({ ready: true, renders: new Map(), base: root }));
+    return () => {
       open = false;
-      stop?.();
+      for (const stop of stops) {
+        stop();
+      }
     };
   });
 }

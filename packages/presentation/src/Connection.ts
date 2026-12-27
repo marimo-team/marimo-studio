@@ -1,5 +1,5 @@
 /**
- * The page's one notebook connection, shared by every host and by page code.
+ * A notebook source's connection, shared by its hosts and by page code.
  *
  * The first `hold` opens it and the release of the last hold closes it. A
  * release closes it only after the current task, so a host that moves in the
@@ -15,7 +15,7 @@ import type * as OutputRenderer from "@marimo-studio/notebook/OutputRenderer";
 import type { Fiber } from "effect";
 
 import * as Notebook from "@marimo-studio/notebook/Notebook";
-import { Cause, Effect, Layer, ManagedRuntime, Stream } from "effect";
+import { Cause, Effect, Exit, Layer, ManagedRuntime, Stream } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 
 import type { Problem } from "./problems.ts";
@@ -36,8 +36,9 @@ export interface Options {
   readonly adapters: () => Layer.Layer<Adapters>;
   /** The page's readiness, which follows each connection's state. */
   readonly readiness: Readiness;
+  readonly source?: string | null | undefined;
   /** The element the notebook's Lens dock mounts at the end of. */
-  readonly dock: HTMLElement;
+  readonly dock: HTMLElement | null;
 }
 
 export interface Lease {
@@ -94,9 +95,8 @@ const followState = Effect.fnUntraced(function* (report: Report) {
 });
 
 /** One connection's services over `adapters`, with its followers running. */
-const connection = (options: Options): Layer.Layer<Services> => {
+const connection = (options: Options, report: Report): Layer.Layer<Services> => {
   const adapters = options.adapters();
-  const report = options.readiness.connect();
   // Built before the adapters, so the page hears the connection close even
   // while the notebook has not settled.
   const closes = Layer.effectDiscard(
@@ -104,7 +104,10 @@ const connection = (options: Options): Layer.Layer<Services> => {
   );
   const followers = Layer.effectDiscard(
     Effect.all(
-      [Effect.forkScoped(Dock.follow(options.dock)), Effect.forkScoped(followState(report))],
+      [
+        options.dock === null ? Effect.void : Effect.forkScoped(Dock.follow(options.dock)),
+        Effect.forkScoped(followState(report)),
+      ],
       { concurrency: 1 },
     ),
   );
@@ -129,11 +132,16 @@ export class Connection {
 
   hold(): Lease {
     if (this.#opened === undefined) {
+      const report = this.#options.readiness.connect(this.#options.source);
       // A connection that fails to open leaves no hold behind.
-      const runtime = ManagedRuntime.make(connection(this.#options));
+      const runtime = ManagedRuntime.make(connection(this.#options, report));
       // The runtime builds its services on first use. Build them now, so the
       // connection follows the notebook even before a lease runs anything.
-      runtime.runFork(Effect.void);
+      runtime.runFork(Effect.void).addObserver((exit) => {
+        if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
+          report("failed", { ...describe(exit.cause), severity: "error", scope: "runtime" });
+        }
+      });
       this.#opened = { runtime, holds: 0 };
     }
     const opened = this.#opened;
@@ -146,15 +154,14 @@ export class Connection {
         if (released) {
           return;
         }
-        const fiber = opened.runtime.runFork(
-          Effect.catchCause(work, (cause) =>
-            Cause.hasInterruptsOnly(cause)
-              ? Effect.void
-              : Effect.sync(() => failed(describe(cause))),
-          ),
-        );
+        const fiber = opened.runtime.runFork(work);
         running.add(fiber);
-        fiber.addObserver(() => running.delete(fiber));
+        fiber.addObserver((exit) => {
+          running.delete(fiber);
+          if (!released && Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
+            failed(describe(exit.cause));
+          }
+        });
       },
       release: () => {
         if (released) {

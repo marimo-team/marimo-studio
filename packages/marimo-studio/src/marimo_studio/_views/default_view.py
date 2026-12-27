@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from marimo_studio._workspace.config import (
-    default_view_writes,
+    catalog_config_writes,
     discover_views,
     load_studio,
     load_studio_definition,
@@ -43,9 +43,11 @@ def set_default_view(
                 raise ViewNotFoundError(name, available=views)
         else:
             require_owned_view(materialize_studio_workspace(current), name, owner)
-        writes = default_view_writes(current, snapshot.source, name)
+        writes = catalog_config_writes(
+            current, snapshot.source, views=current.order or (), default_view=name
+        )
         with (
-            notebook_write_lock(current.notebook, writes),
+            notebook_write_lock(current.config_path, writes),
             workspace_transaction(
                 "Default view selection",
                 current.root,

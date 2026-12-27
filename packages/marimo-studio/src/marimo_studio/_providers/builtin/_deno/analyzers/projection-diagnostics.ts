@@ -57,8 +57,12 @@ export const projectionAcceptDynamic = (): ProjectionCopy => ({
   hint: 'List image types, such as accept="image/svg+xml image/png".',
 });
 
+/** Whether the text of `data-marimo-allow` lets page code choose the target. */
+export const isWildcard = (text: string | null | undefined): text is string =>
+  text?.endsWith("*") ?? false;
+
 export const projectionWildcardInvalid = (): ProjectionCopy => ({
-  message: 'data-marimo-allow must be the literal "*".',
+  message: 'data-marimo-allow must be literal text, such as "*".',
   hint:
     "Use this attribute when a projection selector is selected dynamically at runtime.",
 });

@@ -49,8 +49,8 @@ A page host reads its target under a name of its own read types: a
 `order-counts@display` the same way.
 [`cases/host-names.json`](conformance/cases/host-names.json) lists the rule's
 cases. The host
-resolves every name on its side: the request carries the name and media
-preferences, never a variable id, pointer, transform, or rules.
+resolves the name to the variable, pointer, transform, and rules. Clients
+can request a media type and require a particular revision.
 
 ## Reading a value
 
@@ -73,6 +73,20 @@ declared types in `available` when none remain. Entries match by equality, so
 and `406 not-acceptable` when it can produce none of them.
 Clients MUST check `mimetype` before interpreting the value.
 
+To read the value seen on the notebook stream, send both fields of the
+variable's `revision` as query parameters.
+
+```http
+GET /notebooks/{notebook_id}/studio/values/order-counts?execution_id=e12&update=0
+Authorization: Bearer <token>
+```
+
+`execution_id` is a nonempty opaque string. Encode it as a query value.
+`update` is a decimal integer between 0 and 9007199254740991, with no sign
+or leading zeros. Send each parameter once. Omit both to read the current
+value by name. A host MUST reject a mismatched revision with `409 conflict`
+before returning content or issuing a media handle.
+
 A value read as an accepted `application/json` MUST be the JSON text of the
 value itself, converted by the view's rules ahead of the default rules, so a
 client can parse it. The runtime's own rendering follows the runtime's display
@@ -92,10 +106,9 @@ Content-Type: application/json
 
 `variable_id` names the `variable` item the host read, and `revision` the value
 it read. Clients compare `revision` with the `revision` of that `variable`
-record for equality, as for any revision. When they differ, the value has
-changed since the read and the client reads again. A host that cannot observe
-the value and its revision atomically MUST report the revision the variable
-held when the read began.
+record for equality. A client following the stream MUST check the variable
+ID and revision before using an answer or fetching media. If either has
+changed, discard the answer and read at the new revision.
 
 `accepted` is the entry of the read's accept list that produced the value: the
 concrete media type for data, or `*/*` for the runtime's own rendering. A
@@ -148,13 +161,14 @@ can have effects of its own.
 | Condition                                                                                 | Response                    |
 | ----------------------------------------------------------------------------------------- | --------------------------- |
 | `accept` is not a list of media types                                                     | `400 invalid-request`       |
+| A revision field is missing, malformed, or repeated                                       | `400 invalid-request`       |
 | The view's transform or rules do not load                                                 | `400 invalid-request`       |
 | The client may not read values, or its view does not declare the name                     | `403 forbidden`             |
 | The notebook binds no variable the name reads, or its pointer selects nothing             | `404 not-found`             |
 | The request asks for none of the types a value that lists `accept` answers in             | `406 not-acceptable`        |
 | The value has no representation in any accepted type                                      | `406 not-acceptable`        |
 | The notebook has no runtime holding the value, or its runtime has ended                   | `409 no-runtime`            |
-| The value kept changing while the host read it                                            | `409 conflict`              |
+| The revision differs from the request or changes during the read                          | `409 conflict`              |
 | The transform, the rules, or the value's representation gave other bytes for one revision | `409 nondeterministic`      |
 | Every accepted representation exceeds the read limit                                      | `413 too-large`             |
 | The transform, a rule, or the value's own code raised, or the read's run failed           | `500 read-failed`           |

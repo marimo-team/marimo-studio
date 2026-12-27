@@ -27,6 +27,7 @@ from marimo_studio._upstream.marimo import MarimoHost
 from marimo_studio._upstream.port import Frame
 
 from ..live_support import MARIMO
+from .asgi_support import published
 from .test_live import served, stream_frames
 
 pytestmark = [
@@ -74,7 +75,7 @@ async def started(root: Path, command: tuple[str, ...]) -> AsyncGenerator[Kit]:
     notebook = directory / "summary.py"
     notebook.write_text(NOTEBOOK, encoding="utf-8")
     async with served(directory, root / "state", command) as assembly:
-        record = assembly.record.record
+        record = published(assembly).record
         # The client drives the notebook through the gateway as any client
         # does, so its runs reach the streams the gateway relays.
         async with MarimoHost.from_record(record) as client:

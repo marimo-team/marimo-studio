@@ -138,17 +138,13 @@ export const follow = Effect.fnUntraced(function* (parent: HTMLElement) {
     Effect.forever(
       Effect.flatMap(PubSub.take(applied), (taken) =>
         Effect.sync(() => {
-          // The `ready` that ends the next opening reads the runtime again.
-          if (taken.kind === "restarted" || "_tag" in taken.event) {
-            return;
-          }
-          const { event, ready } = taken;
-          if (event.event === "ready") {
+          if (taken.kind === "ready") {
             return postReady();
           }
-          if (!ready) {
+          if (taken.kind !== "event" || !taken.ready || "_tag" in taken.event) {
             return;
           }
+          const { event } = taken;
           if (event.event === "runtime" || event.event === "runtime.removed") {
             post(Lifecycle.Message.Runtime({ runtimeId: readyRuntime(current()) }));
           } else if (event.event === "run" && event.data.run.state.status === "completed") {

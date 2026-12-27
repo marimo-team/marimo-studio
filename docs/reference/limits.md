@@ -59,15 +59,16 @@ A notebook has no fixed limit on the number of views.
 
 ## Recorded states
 
-| Limit                                  | Value                                  | When exceeded                    |
-| -------------------------------------- | -------------------------------------- | -------------------------------- |
-| States (including matrix rows)         | 10,000                                 | `prepared-states-invalid`        |
-| State name                             | 255 UTF-8 bytes                        | `prepared-states-invalid`        |
-| Integer value                          | ±(2^53 − 1)                            | `prepared-states-invalid`        |
-| State document, recorded value or file | 64 MiB (`limits.member_bytes`)         | `export-error`, `too-large`      |
-| Recording manifest                     | 16 MiB (`limits.manifest_bytes`)       | `export-error`                   |
-| Recording total                        | 512 MiB (`limits.total_bytes`)         | `export-error`                   |
-| Recording time per state               | `--record-timeout`, default 30 seconds | `export-error`, `record-timeout` |
+| Limit                                  | Value                                           | When exceeded                    |
+| -------------------------------------- | ----------------------------------------------- | -------------------------------- |
+| States (including matrix rows)         | 10,000                                          | `prepared-states-invalid`        |
+| State name                             | 255 UTF-8 bytes                                 | `prepared-states-invalid`        |
+| Integer value                          | ±(2^53 − 1)                                     | `prepared-states-invalid`        |
+| State document, recorded value or file | 64 MiB (`limits.member_bytes`)                  | `export-error`, `too-large`      |
+| Recording manifest                     | 16 MiB (`limits.manifest_bytes`)                | `export-error`                   |
+| Renders of recorded states             | 10,000 per page, 512 MiB (`limits.total_bytes`) | `export-error`                   |
+| Recording total                        | 512 MiB (`limits.total_bytes`)                  | `export-error`                   |
+| Recording time per state               | `--record-timeout`, default 30 seconds          | `export-error`, `record-timeout` |
 
 ## Commands and servers
 

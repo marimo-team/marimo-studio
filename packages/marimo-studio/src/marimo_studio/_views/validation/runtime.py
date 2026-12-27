@@ -1,13 +1,16 @@
-"""Validate view projections against one notebook run on a marimo host."""
+"""Validate view projections against a run of each notebook they read."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
+from dataclasses import replace
+from pathlib import Path
 from typing import Literal
 
 from marimo_export import Rules
 
+from marimo_studio._notebook.inspection import inspect_cells
 from marimo_studio._notebook.ports import LiveNotebookRunner, NotebookInspector
 from marimo_studio._notebook.records import (
     CellRef,
@@ -31,7 +34,9 @@ from marimo_studio._views.validation.check_results import (
     runtime_projection_details,
     runtime_value_hint,
     selected_views,
-    source,
+)
+from marimo_studio._views.validation.check_results import (
+    source_location as location,
 )
 from marimo_studio._views.validation.records import CheckResult
 from marimo_studio._workspace.models import StudioWorkspace
@@ -75,6 +80,8 @@ async def run_runtime_checks(
     timeout: float,
     published_sites: Mapping[str, tuple[ArtifactSite, ...]] | None = None,
 ) -> tuple[CheckResult, ...]:
+    """Check the projections of the selected views against a run of each
+    notebook they read. A notebook that fails leaves the others checked."""
     try:
         if view_name is not None and view_name not in studio.views:
             raise ViewNotFoundError(view_name, available=tuple(studio.views))
@@ -90,12 +97,27 @@ async def run_runtime_checks(
                 name: inspection_sites(inspection)
                 for name, inspection in zip(view_names, inspections, strict=True)
             }
+        read = [
+            source
+            for source in studio.sources
+            if any(source in studio.views[name].sources for name in view_names)
+        ]
+        results: list[CheckResult] = []
+        running: dict[str | None, NotebookSpec] = {}
+        for source in read:
+            if studio.sources[source].notebook is None:
+                listed = await _run(studio, source, run_notebook, (), timeout)
+                if isinstance(listed, CheckResult):
+                    results.append(listed)
+                else:
+                    running[source] = inspect_cells(Path(str(source)), listed.listed)
         resolved = await asyncio.to_thread(
             resolve_studio,
             studio,
             inspect_notebook=inspect_notebook,
             view_name=view_name,
             published_sites=published_sites,
+            running=running,
         )
         selected = selected_views(resolved, view_name)
     except MarimoStudioError as error:
@@ -103,13 +125,57 @@ async def run_runtime_checks(
 
     diagnostics = projection_results(resolved, selected)
     if any(result.status == "fail" for result in diagnostics):
-        return diagnostics
+        return (*results, *diagnostics)
+    for source in read:
+        if source in resolved.notebooks:
+            results += await _source_results(
+                studio, resolved, source, selected, run_notebook, timeout
+            )
+    if not results:
+        results.append(CheckResult("runtime", "pass", "Notebook run completed"))
+    return tuple(results)
 
+
+async def _run(
+    studio: StudioWorkspace,
+    source: str | None,
+    run_notebook: LiveNotebookRunner,
+    requests: tuple[ValueRequest, ...],
+    timeout: float,
+) -> NotebookRun | CheckResult:
+    """The results of one source's notebook, or the check that says why it has
+    none."""
+    notebook = studio.sources[source].notebook
+    try:
+        return await run_notebook(
+            notebook, source=source, values=requests, timeout=timeout
+        )
+    except MarimoStudioError as error:
+        return error_result("runtime", error, studio, notebook=source)
+    except Exception as error:
+        return CheckResult(
+            "runtime",
+            "fail",
+            f"Notebook runtime check failed: {error}",
+            code="runtime-check-failed",
+            details={"source": location(notebook or studio.path)},
+            notebook=source,
+        )
+
+
+async def _source_results(
+    studio: StudioWorkspace,
+    resolved: ResolvedStudio,
+    source: str | None,
+    selected: tuple[str, ...],
+    run_notebook: LiveNotebookRunner,
+    timeout: float,
+) -> list[CheckResult]:
     cells: dict[str, ResolvedProjection] = {}
     projected: dict[ProjectedKind, dict[str, Bindings]] = {"value": {}, "output": {}}
-    rules = {name: resolved.views[name].rules for name in selected}
+    rules = {name: resolved.views[name].rules.get(source, ()) for name in selected}
     for name in selected:
-        for projection in resolved.views[name].projections:
+        for projection in resolved.views[name].by_source.get(source, ()):
             target = projection.request.target
             if projection.kind == "cell":
                 cells.setdefault(target, projection)
@@ -125,27 +191,13 @@ async def run_runtime_checks(
             for view, projection in bindings
         )
     )
-    try:
-        run = await run_notebook(studio.notebook, values=requests, timeout=timeout)
-    except MarimoStudioError as error:
-        return (error_result("runtime", error, studio),)
-    except Exception as error:
-        return (
-            CheckResult(
-                "runtime",
-                "fail",
-                f"Notebook runtime check failed: {error}",
-                code="runtime-check-failed",
-                details={"source": source(studio.notebook)},
-            ),
-        )
-
-    results = _cell_results(studio, resolved, selected, cells, run)
+    run = await _run(studio, source, run_notebook, requests, timeout)
+    if isinstance(run, CheckResult):
+        return [run]
+    results = _cell_results(resolved, source, selected, cells, run)
     for kind, targets in projected.items():
         results.extend(_projected_results(studio, kind, targets, run, rules))
-    if not results:
-        results.append(CheckResult("runtime", "pass", "Notebook run completed"))
-    return tuple(results)
+    return [replace(result, notebook=source) for result in results]
 
 
 def _disabled_ancestor(notebook: NotebookSpec, cell: CellSpec) -> bool:
@@ -211,19 +263,20 @@ def _cell_failure(
 
 
 def _cell_results(
-    studio: StudioWorkspace,
     resolved: ResolvedStudio,
+    source: str | None,
     selected: tuple[str, ...],
     projections: dict[str, ResolvedProjection],
     run: NotebookRun,
 ) -> list[CheckResult]:
-    cells = resolved.notebook.by_ref()
+    notebook = resolved.notebooks[source]
+    cells = notebook.by_ref()
     results: list[CheckResult] = []
     for target, projection in sorted(projections.items()):
         cell = cells[projection.producer]
         cell_run = run.cells.get(cell.ref)
         name = f"runtime-cell:{target}"
-        failure = _cell_failure(resolved.notebook, cell, cell_run)
+        failure = _cell_failure(notebook, cell, cell_run)
         if failure is None:
             assert cell_run is not None
             results.append(
@@ -236,7 +289,7 @@ def _cell_results(
             for view in selected
             if any(
                 item.kind == "cell" and item.request.target == target
-                for item in resolved.views[view].projections
+                for item in resolved.views[view].by_source.get(source, ())
             )
         )
         results.append(
@@ -246,7 +299,7 @@ def _cell_results(
                 message,
                 code=code,
                 details=runtime_cell_details(
-                    studio,
+                    notebook.path,
                     target,
                     cell,
                     hint or _empty_cell_hint(cell),

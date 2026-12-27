@@ -156,6 +156,40 @@ describe("Studio's routes", () => {
     });
   });
 
+  test("decodes the revision query without interpreting the execution ID", async () => {
+    const response = await request(
+      "/notebooks/nb-123/studio/values/total?execution_id=e%2F%3A%2B&update=9007199254740991",
+    );
+    expect(response.status).toBe(200);
+    expect(readValue.mock.lastCall?.[0].query).toEqual({
+      executionId: "e/:+",
+      update: Number.MAX_SAFE_INTEGER,
+    });
+  });
+
+  test.each([
+    "execution_id=e",
+    "update=0",
+    "execution_id=&update=0",
+    "execution_id=e&update=",
+    "execution_id=e&update=01",
+    "execution_id=e&update=-0",
+    "execution_id=e&update=%2B1",
+    "execution_id=e&update=1.0",
+    "execution_id=e&update=1e2",
+    "execution_id=e&update=%201",
+    "execution_id=e&update=1%0A",
+    "execution_id=e&update=9007199254740992",
+    "execution_id=e&update=0&update=0",
+    "execution_id=e&execution_id=e&update=0",
+  ])("rejects a malformed revision query: %s", async (query) => {
+    const calls = readValue.mock.calls.length;
+    const response = await request(`/notebooks/nb-123/studio/values/total?${query}`);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ type: "urn:marimo:problem:invalid-request" });
+    expect(readValue).toHaveBeenCalledTimes(calls);
+  });
+
   test("answers a read with the problem its handler fails with", async () => {
     const response = await request("/notebooks/nb-123/runtime/studio/widgets");
     expect(response.status).toBe(409);
@@ -203,7 +237,7 @@ describe("the typed client", () => {
         const client = yield* HttpApiClient.make(Studio.Api, { baseUrl: "http://localhost" });
         return yield* client.Notebook.readValue({
           params: { notebookId: S.NotebookId.make("nb-123"), name: "order-counts" },
-          query: { accept: "application/json" },
+          query: { accept: "application/json", executionId: "e12", update: 0 },
         });
       }).pipe(
         Effect.provide(

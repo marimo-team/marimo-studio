@@ -26,6 +26,12 @@ _MAX_JSON_DEPTH = 32
 _MAX_JSON_NODES = 4_096
 
 
+def plan_path(source: str | None) -> PurePosixPath:
+    """The recording plan of a view's default notebook, or of the one `source`
+    names, beside `view.toml`."""
+    return STATES_PATH if source is None else PurePosixPath(f"states.{source}.yaml")
+
+
 def is_manifest(path: PurePosixPath) -> bool:
     return path.as_posix().casefold() == MANIFEST_PATH.as_posix()
 

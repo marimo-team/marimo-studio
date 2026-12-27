@@ -28,6 +28,7 @@ from marimo_studio.errors import MarimoStudioError, ViewProjectError
 from marimo_studio.view_providers import (
     BuildProfile,
     InspectionRequest,
+    ProjectDiagnostic,
     ProjectInspection,
     ProviderCancellation,
     ProviderRunner,
@@ -70,7 +71,7 @@ def project_provenance(project: CatalogProject) -> ProviderProvenance:
     The tool version comes from the project's notebook environment, as in the
     project's builds, so a revision computed anywhere matches the build's.
     """
-    with notebook_tools(project.locations.notebook):
+    with notebook_tools(project.tools):
         return provider_registry().get(project.provider).provenance()
 
 
@@ -88,11 +89,9 @@ def inspect_view_project_sync(
 ) -> ProjectInspection:
     """Inspect one project from a synchronous worker or process root.
 
-    A catalog project inspects with its notebook's tools, as its builds do.
+    A catalog project inspects with its own tools, as its builds do.
     """
-    notebook = (
-        project.locations.notebook if isinstance(project, CatalogProject) else None
-    )
+    notebook = project.tools if isinstance(project, CatalogProject) else None
     with notebook_tools(notebook):
         request = inspection_request(
             project,
@@ -101,6 +100,34 @@ def inspect_view_project_sync(
             command_timeout=command_timeout,
         )
         return provider_registry().get(project.provider).inspect(request)
+
+
+class ViewInspectionError(ViewProjectError):
+    """The errors that inspecting `project` found. The first gives the error
+    its code, message, hint, and place, and `each` has one for every error."""
+
+    def __init__(
+        self, project: ViewProject, diagnostics: tuple[ProjectDiagnostic, ...]
+    ) -> None:
+        self._project = project
+        self._diagnostics = diagnostics
+        first = diagnostics[0]
+        place = first.source
+        super().__init__(
+            first.message,
+            source=project.manifest if place is None else project.root / place.path,
+            line=None if place is None else place.line,
+            column=None if place is None else place.column,
+            hint=first.hint or None,
+        )
+        self.code = first.code
+
+    @property
+    def each(self) -> tuple[ViewInspectionError, ...]:
+        """One error for each diagnostic."""
+        return tuple(
+            ViewInspectionError(self._project, (item,)) for item in self._diagnostics
+        )
 
 
 def inspect_view_sites(project: ViewProject) -> tuple[ArtifactSite, ...]:
@@ -112,12 +139,9 @@ def inspect_view_sites(project: ViewProject) -> tuple[ArtifactSite, ...]:
     except (OSError, UnicodeError, ValueError) as error:
         raise_process_cleanup(error)
         raise ViewProjectError(str(error), source=project.manifest) from error
-    failure = next(
-        (item for item in inspection.diagnostics if item.severity == "error"),
-        None,
-    )
-    if failure is not None:
-        raise ViewProjectError(failure.message, source=project.manifest)
+    errors = tuple(item for item in inspection.diagnostics if item.severity == "error")
+    if errors:
+        raise ViewInspectionError(project, errors)
     return inspection_sites(inspection)
 
 
@@ -179,8 +203,6 @@ def view_project_state(
 def resolve_studio(
     studio: StudioWorkspace,
     *,
-    include_code: bool = False,
-    notebook_source: str | None = None,
     view_name: str | None = None,
     published_sites: Mapping[str, tuple[ArtifactSite, ...]] | None = None,
 ) -> ResolvedStudio:
@@ -189,8 +211,6 @@ def resolve_studio(
         studio,
         inspect_notebook=inspect_notebook,
         inspect_sites=inspect_view_sites,
-        include_code=include_code,
-        notebook_source=notebook_source,
         view_name=view_name,
         published_sites=published_sites,
     )

@@ -18,7 +18,17 @@ describe("pageState", () => {
     ["reconnecting", ["ready"], "loading"],
     ["failed", ["ready"], "error"],
   ] as const)("a %s connection with hosts %j is %s", (connection, phases, state) => {
-    expect(pageState(connection, phases)).toBe(state);
+    expect(pageState([connection], phases)).toBe(state);
+  });
+
+  test.each([
+    [["live", "connecting"], "loading"],
+    [["live", "failed"], "ready"],
+    [["failed", "connecting"], "loading"],
+    [["failed", "failed"], "error"],
+    [["connecting", "connecting"], "connecting"],
+  ] as const)("connections %j are %s", (connections, state) => {
+    expect(pageState(connections, ["ready"])).toBe(state);
   });
 });
 
@@ -184,5 +194,68 @@ describe("Readiness", () => {
       "unauthorized",
       "duplicate-cell-host",
     ]);
+  });
+
+  test("a source settles its recorded update even when another source has failed", async () => {
+    const root = document.createElement("html");
+    const readiness = new Readiness(root);
+    const host = document.createElement("marimo-cell");
+    const theory = readiness.connect("theory");
+    const lab = readiness.connect("lab");
+
+    theory("live");
+    readiness.report(host, { ...cell("ready"), source: "theory" });
+    await settle();
+    expect(readiness.state).toBe("loading");
+
+    lab("failed", {
+      code: "not-found",
+      message: "Missing recording",
+      severity: "error",
+      scope: "runtime",
+    });
+    const switched = readiness.entered("theory");
+    theory("reconnecting");
+    readiness.report(host, { ...cell("updating"), source: "theory" });
+    await settle();
+    theory("live");
+    readiness.report(host, { ...cell("ready"), source: "theory" });
+    await switched;
+
+    expect(readiness.state).toBe("ready");
+    expect(readiness.diagnostics()).toMatchObject([
+      { scope: "runtime", source: "lab", code: "not-found" },
+    ]);
+  });
+
+  test("a switch of one notebook waits for renders, unless another notebook keeps one", async () => {
+    const readiness = new Readiness(document.createElement("html"));
+    const render = document.createElement("marimo-output");
+    const rendering = (phase: Phase) =>
+      readiness.report(render, { phase, failure: null, scope: "output" });
+    readiness.connect(null)("live");
+    const lab = readiness.connect("lab");
+    lab("live");
+    rendering("ready");
+    await settle();
+
+    let switched = false;
+    void readiness.entered(null).then(() => (switched = true));
+    rendering("updating");
+    await settle();
+    expect(switched).toBe(false);
+    rendering("ready");
+    await settle();
+    expect(switched).toBe(true);
+
+    const host = document.createElement("marimo-cell");
+    lab("reconnecting");
+    rendering("updating");
+    const next = readiness.entered(null);
+    readiness.report(host, { ...cell("updating"), source: null });
+    await settle();
+    readiness.report(host, { ...cell("ready"), source: null });
+    await next;
+    expect(readiness.state).toBe("loading");
   });
 });

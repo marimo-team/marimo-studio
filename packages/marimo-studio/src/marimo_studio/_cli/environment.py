@@ -65,7 +65,6 @@ from marimo_studio._workspace.metadata import (
     read_notebook_metadata,
     set_package_requirement,
 )
-from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio._workspace.python_project import (
     ProjectEnvironment,
     project_environment,
@@ -103,7 +102,9 @@ class EnvironmentTarget(Protocol):
     def root(self) -> Path: ...
 
     @property
-    def notebook(self) -> Path: ...
+    def notebook(self) -> Path:
+        """The notebook or `studio.toml` the command works on."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -945,14 +946,10 @@ def _target_providers(target: EnvironmentTarget) -> dict[str, tuple[Path, ...]]:
             else ()
         )
     }
-    if isinstance(target, StudioWorkspace):
-        views = tuple(target.views.values())
-    else:
-        definition = discover_studio_definition(target.notebook)
-        if definition is None:
-            return providers
-        views = tuple(discover_views(definition.locations).values())
-    for view in views:
+    definition = discover_studio_definition(target.notebook)
+    if definition is None:
+        return providers
+    for view in discover_views(definition.locations).values():
         providers[view.provider] = (*providers.get(view.provider, ()), view.manifest)
     return providers
 

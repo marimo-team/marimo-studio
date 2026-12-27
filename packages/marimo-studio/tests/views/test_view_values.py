@@ -91,7 +91,7 @@ def test_a_page_reads_a_declared_value_by_its_name(notebook_path: Path) -> None:
 
     assert codes(studio) == set()
     with publish_view(studio.views[VIEW], "development") as lease:
-        values = lease.artifact.values
+        values = lease.artifact.source_values(None)
 
     assert values.resolve("order-counts") is not None
     assert values.resolve("orders") is None
@@ -174,7 +174,7 @@ def test_an_output_host_of_a_value_that_accepts_its_display_form_builds(
 
     assert codes(studio) == set()
     with publish_view(studio.views[VIEW], "development") as lease:
-        shown = lease.artifact.values.resolve("north-orders@display")
+        shown = lease.artifact.source_values(None).resolve("north-orders@display")
 
     assert shown is not None and shown.read.accept == ("*/*",)
 
@@ -195,7 +195,7 @@ def test_a_host_reads_a_declared_value_in_the_types_both_list_in_its_order(
 
     assert codes(studio) == set()
     with publish_view(studio.views[VIEW], "development") as lease:
-        values = lease.artifact.values
+        values = lease.artifact.source_values(None)
 
     chart = values.resolve("chart@image/svg+xml,image/jpeg,image/png")
     totals = values.resolve("totals")

@@ -31,6 +31,7 @@ export const routes = {
     viewProviders: "/guide/view-providers",
     export: "/guide/export",
     recordedStates: "/guide/recorded-states",
+    severalNotebooks: "/guide/several-notebooks",
     serve: "/guide/serve",
     troubleshooting: "/guide/troubleshooting",
   },
@@ -82,6 +83,7 @@ export const authoringItems = [
   { text: "Style a view", link: routes.guide.styling },
   { text: "Work with coding agents", link: routes.guide.codingAgents },
   { text: "Select results with Lens", link: routes.guide.lens },
+  { text: "Read several notebooks", link: routes.guide.severalNotebooks },
   { text: "Add a view provider", link: routes.guide.viewProviders },
 ];
 

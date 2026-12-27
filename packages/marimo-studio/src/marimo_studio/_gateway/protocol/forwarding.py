@@ -40,10 +40,9 @@ def stream_query(query: str, *, widgets: bool) -> str | protocol.InvalidRequestP
     """The upstream query of an event stream a client opens with `query`.
 
     `marimo` names no kind of Studio's contract, so a `kinds` list that names
-    it is refused. Widget messages are `custom` events the relay rewrites
-    from upstream `marimo` events, so for a client that receives them
-    (`widgets`), `kinds` that select `custom` select `marimo` upstream too.
-    Any other query passes unchanged.
+    it is refused. When `widgets` enables widget notification translation,
+    `kinds` that select `custom` also select `marimo`. Hosts with native
+    widgets already send their messages as `custom` events.
     """
     pairs = parse_qsl(query, keep_blank_values=True)
     kinds = [

@@ -2,10 +2,10 @@
  * Presentation readiness: one state for the page's notebook connection and
  * every mounted host, written to `<html data-marimo-studio-state>`.
  *
- * The page is `connecting` until the notebook's first `ready`, `loading`
- * while it reconnects or while a host waits for a result, `ready` once every
- * host shows its result, an error, or a missing target, and `error` when the
- * connection failed for good. `marimo-studio:runtime-ready` fires on the
+ * The page is `connecting` until a notebook's first `ready`, `loading` while
+ * one connects or reconnects or while a host waits for a result, `ready` once
+ * every host shows its result, an error, or a missing target, and `error` when
+ * every connection failed for good. `marimo-studio:runtime-ready` fires on the
  * document each time the connection becomes live, and `marimo-studio:idle`
  * each time the page becomes `ready`.
  *
@@ -36,7 +36,9 @@ export interface Diagnostic {
   readonly severity: "error" | "warning";
   /** `runtime` for the notebook connection, or the kind of the host it concerns. */
   readonly scope: "runtime" | "cell" | "output" | "value";
-  /** The host's cell name or value selector. */
+  /** The notebook whose connection failed, on a page that names it. */
+  readonly source?: string | undefined;
+  /** The cell or value the host shows, as the page names it. */
   readonly target?: string | undefined;
 }
 
@@ -48,6 +50,8 @@ export interface HostReport {
   /** Whether the result the host shows is outdated, or null without one to compare. */
   readonly freshness?: Freshness | null | undefined;
   readonly scope: "cell" | "output" | "value";
+  /** The notebook the host reads, or undefined for a render, which reads any mix. */
+  readonly source?: string | null | undefined;
   /** The host's cell name, value selector, or render source. */
   readonly target?: string | undefined;
   /** The notebook source of what the host shows, and the label Lens names it by. */
@@ -82,14 +86,22 @@ const write = (host: Element, name: string, value: string | undefined): void => 
 
 const DIAGNOSTIC_LIMIT = 200;
 
-export function pageState(connection: ConnectionState, phases: Iterable<Phase>): PageState {
-  if (connection === "failed") {
-    return "error";
+interface ConnectionReport {
+  state: ConnectionState;
+  diagnostic: Diagnostic | null;
+}
+
+export function pageState(
+  connections: Iterable<ConnectionState>,
+  phases: Iterable<Phase>,
+): PageState {
+  const states = new Set(connections);
+  states.delete("closed");
+  const [only] = states;
+  if (states.size === 1 && (only === "failed" || only === "connecting")) {
+    return only === "failed" ? "error" : "connecting";
   }
-  if (connection === "connecting") {
-    return "connecting";
-  }
-  if (connection === "reconnecting") {
+  if (states.has("connecting") || states.has("reconnecting")) {
     return "loading";
   }
   for (const phase of phases) {
@@ -104,17 +116,18 @@ export class Readiness {
   readonly #root: HTMLElement;
   readonly #hosts = new Map<
     Element,
-    { readonly phase: Phase; readonly diagnostic: Diagnostic | null }
+    {
+      readonly source: string | null | undefined;
+      readonly phase: Phase;
+      readonly diagnostic: Diagnostic | null;
+    }
   >();
+  readonly #connections = new Map<string | null, ConnectionReport>();
   readonly #waiters: Array<() => void> = [];
-  readonly #entering: Array<() => void> = [];
-  #connection: ConnectionState = "closed";
-  /** The connection whose reports the page follows. */
-  #owner: symbol | null = null;
+  readonly #entering = new Map<string | null, Array<{ resolve: () => void; waiting: boolean }>>();
   // Pages mount their hosts after the runtime module runs, so the page stays
   // `connecting` until a host or the connection first reports.
   #started = false;
-  #connectionDiagnostic: Diagnostic | null = null;
   #state: PageState | undefined;
   #scheduled = false;
 
@@ -128,31 +141,35 @@ export class Readiness {
   }
 
   /**
-   * Follow a notebook connection the page opens: the page's connection is
-   * `connecting` now, and the returned function reports its later states.
-   * The next connection takes over, and the page ignores this one's reports
-   * from then on.
+   * Follow a notebook source's connection. Opening another connection for
+   * the same source replaces the previous reporter.
    */
-  connect(): Report {
-    const owner = Symbol("connection");
-    this.#owner = owner;
-    this.#setConnection("connecting", null);
+  connect(source: string | null = null): Report {
+    const report: ConnectionReport = { state: "connecting", diagnostic: null };
+    this.#connections.set(source, report);
+    this.#started = true;
+    this.#schedule();
     return (state, diagnostic = null) => {
-      if (this.#owner === owner) {
-        this.#setConnection(state, diagnostic);
+      if (this.#connections.get(source) !== report) {
+        return;
+      }
+      const previous = report.state;
+      report.state = state;
+      report.diagnostic =
+        diagnostic === null || source === null ? diagnostic : { ...diagnostic, source };
+      if (state === "closed") {
+        this.#connections.delete(source);
+      }
+      this.#schedule();
+      if (state === "live" && previous !== "live") {
+        this.#root.ownerDocument.dispatchEvent(
+          new CustomEvent(
+            "marimo-studio:runtime-ready",
+            source === null ? undefined : { detail: { source } },
+          ),
+        );
       }
     };
-  }
-
-  #setConnection(state: ConnectionState, diagnostic: Diagnostic | null): void {
-    const previous = this.#connection;
-    this.#started = true;
-    this.#connection = state;
-    this.#connectionDiagnostic = diagnostic;
-    if (state === "live" && previous !== "live") {
-      this.#root.ownerDocument.dispatchEvent(new CustomEvent("marimo-studio:runtime-ready"));
-    }
-    this.#schedule();
   }
 
   /**
@@ -162,7 +179,7 @@ export class Readiness {
    * it shows, and count the phase and failure toward the page's state.
    */
   report(host: Element, report: HostReport): void {
-    const { phase, failure, freshness, scope, target, lens } = report;
+    const { phase, failure, freshness, scope, target, lens, source } = report;
     host.setAttribute("data-state", phase);
     if (BUSY[scope].has(phase)) {
       host.setAttribute("aria-busy", "true");
@@ -191,7 +208,7 @@ export class Readiness {
             target,
           };
     this.#started = true;
-    this.#hosts.set(host, { phase, diagnostic });
+    this.#hosts.set(host, { source, phase, diagnostic });
     this.#schedule();
   }
 
@@ -201,10 +218,17 @@ export class Readiness {
     }
   }
 
-  /** Resolve the next time the page becomes `ready` from another state. */
-  entered(): Promise<void> {
+  /**
+   * Wait for what the page shows of one notebook to settle after its next
+   * update. Renders count while every notebook answers, since one may read
+   * another that does not.
+   */
+  entered(source: string | null = null): Promise<void> {
     return new Promise((resolve) => {
-      this.#entering.push(resolve);
+      const waiters = this.#entering.get(source) ?? [];
+      waiters.push({ resolve, waiting: false });
+      this.#entering.set(source, waiters);
+      this.#schedule();
     });
   }
 
@@ -220,7 +244,9 @@ export class Readiness {
 
   diagnostics(): ReadonlyArray<Diagnostic> {
     const all = [
-      ...(this.#connectionDiagnostic === null ? [] : [this.#connectionDiagnostic]),
+      ...[...this.#connections.values()].flatMap(({ diagnostic }) =>
+        diagnostic === null ? [] : [diagnostic],
+      ),
       ...[...this.#hosts.values()].flatMap(({ diagnostic }) =>
         diagnostic === null ? [] : [diagnostic],
       ),
@@ -240,10 +266,38 @@ export class Readiness {
   }
 
   #evaluate(): void {
+    const connections = Array.from(this.#connections.values(), ({ state }) => state);
+    const hosts = Array.from(this.#hosts.values());
+    const answering = connections.every((state) => state === "live");
+    for (const [source, waiters] of this.#started ? this.#entering : []) {
+      const connection = this.#connections.get(source)?.state ?? "closed";
+      const state = pageState(
+        [connection],
+        hosts
+          .filter((host) => host.source === source || (host.source === undefined && answering))
+          .map(({ phase }) => phase),
+      );
+      const remaining = waiters.filter((waiter) => {
+        if (
+          state === "error" ||
+          (state === "ready" && (waiter.waiting || connection === "closed"))
+        ) {
+          waiter.resolve();
+          return false;
+        }
+        waiter.waiting ||= state !== "ready";
+        return true;
+      });
+      if (remaining.length === 0) {
+        this.#entering.delete(source);
+      } else {
+        this.#entering.set(source, remaining);
+      }
+    }
     const next = this.#started
       ? pageState(
-          this.#connection,
-          [...this.#hosts.values()].map(({ phase }) => phase),
+          connections,
+          hosts.map(({ phase }) => phase),
         )
       : "connecting";
     const entered = next !== this.#state;
@@ -257,15 +311,15 @@ export class Readiness {
     // `ready()` waits whenever an evaluation is due, so a page that stays
     // ready answers its waiters too.
     if (entered) {
+      // The whole page settled, so no notebook's update is still due.
+      for (const { resolve } of [...this.#entering.values()].flat()) {
+        resolve();
+      }
+      this.#entering.clear();
       this.#root.ownerDocument.dispatchEvent(new CustomEvent("marimo-studio:idle"));
     }
     for (const resolve of this.#waiters.splice(0)) {
       resolve();
-    }
-    if (entered) {
-      for (const resolve of this.#entering.splice(0)) {
-        resolve();
-      }
     }
   }
 }

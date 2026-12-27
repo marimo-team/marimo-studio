@@ -1,6 +1,6 @@
 ---
 title: Configuration
-description: The [tool.marimo-studio] table, view.toml schema 2, the states.yaml recording plan, file locations, and environment variables.
+description: The [tool.marimo-studio] table, studio.toml, view.toml schema 2, the states.yaml recording plan, file locations, and environment variables.
 ---
 
 # Configuration
@@ -39,6 +39,8 @@ A standalone notebook stores `[tool.marimo-studio]` in its
 | `provider_dependencies` | Array of PEP 508 requirements                  | Omitted                                         | Third-party provider requirements Studio added to script `dependencies`. Rejected in `pyproject.toml`         |
 | `notebook`              | Relative path                                  | Required in `pyproject.toml`                    | Notebook `.py` file inside the project directory. Valid only in `pyproject.toml`                              |
 
+[Other notebooks](#other-notebooks) go in `sources` tables.
+
 Studio rejects unknown fields with `configuration-error`. Paths resolve from
 the file holding the table, must stay relative, and cannot start with `~`.
 
@@ -70,11 +72,34 @@ source.`).
 
 ### Where Studio finds configuration {#where-studio-finds-configuration}
 
-`--target PATH` names a notebook `.py` file, a project directory, or a
-`pyproject.toml`. Without `--target`, Studio walks from the current directory
-up through parent directories until it finds either a `pyproject.toml` or a
-`*.py` notebook holding `[tool.marimo-studio]`. Two configured notebooks in the
-same directory fail with `configuration-error` (`Pass a notebook path.`).
+`--target PATH` names a notebook `.py` file, a folder, a `pyproject.toml`, or a
+`studio.toml`. Without `--target`, Studio walks from the current directory
+up through parent directories until it finds a `studio.toml`, a
+`pyproject.toml`, or a `*.py` notebook holding `[tool.marimo-studio]`. Two
+configured notebooks in the same directory fail with `configuration-error`
+(`Pass a notebook path.`).
+
+## Other notebooks {#other-notebooks}
+
+A `sources.NAME` table adds a notebook views read by name.
+[Read several notebooks](../guide/several-notebooks.md) shows the workflow. Write
+it as `[tool.marimo-studio.sources.NAME]` in a script block or `pyproject.toml`,
+and as `[sources.NAME]` in `studio.toml`:
+
+| Field      | Type                        | Default     | Behavior                                                                                         |
+| ---------- | --------------------------- | ----------- | ------------------------------------------------------------------------------------------------ |
+| `notebook` | Relative path               | Omitted     | Notebook `.py` file below the configuration's folder. Without it, `--attach` names a running one |
+| `delivery` | `"private"` or `"recorded"` | `"private"` | Under `serve`, `"private"` gives each reader a copy, and `"recorded"` shares one recording       |
+
+A name starts with a lowercase letter and holds lowercase letters, digits, and
+dashes.
+
+### `studio.toml` {#studio-toml}
+
+A folder can hold the fields of `[tool.marimo-studio]` at the top level of a
+`studio.toml` instead. Views live in `views/` unless `view_root` names another
+folder. `notebook` is optional here. When it is set, names without a prefix mean
+that notebook.
 
 ## Files Studio writes {#files-studio-writes}
 
@@ -130,12 +155,21 @@ accept = ["application/json"]
 | `schema`       | `2`                  | Yes      | Manifest schema version                                                                                      |
 | `provider`     | `"<package>/<name>"` | Yes      | Provider key that inspects and builds the view                                                               |
 | `capabilities` | Array of strings     | Yes      | Distinct words from `values`, `controls`, `run`, `edit`, `execute`. `[]` makes a read-only view              |
+| `title`        | String               | No       | Name of the view in navigation. Defaults to one made from its folder name                                    |
 | `options`      | Table                | No       | Provider options containing JSON scalars, finite numbers, arrays, or tables. Unknown keys fail validation    |
 | `values`       | Table of tables      | No       | Up to 256 declared values. Each name matches `[A-Za-z_][A-Za-z0-9_-]{0,127}`                                 |
 | `rules`        | Array of paths       | No       | Project-relative `.py` files (at most 1 MiB UTF-8 each) defining top-level `register(rules)` for value reads |
 
 Studio rejects unknown top-level fields with `view-manifest-invalid` (or
 `configuration-error` during CLI loading).
+
+### `[sources.NAME]`
+
+`capabilities`, `values`, and `rules` at the top level belong to the project's own
+notebook. A `[sources.NAME]` table holds the same three for
+[another notebook](#other-notebooks), with values in
+`[sources.NAME.values.VALUE]`. A view that reads only named notebooks leaves the
+top-level fields out.
 
 ### `[values.NAME]`
 
@@ -176,7 +210,8 @@ capabilities and declaring values.
 
 ## `states.yaml` {#states-yaml}
 
-An optional `states.yaml` beside `view.toml` supplies the
+An optional `states.yaml` beside `view.toml`, or `states.NAME.yaml` for a named
+notebook, supplies the
 [marimo-export recording plan](https://marimo-team.github.io/marimo-export/reference/recording-plan)
 that [`view export`](cli.md#view-export) follows:
 
@@ -193,14 +228,14 @@ matrix:
     - [South]
 ```
 
-| Key             | Type                                            | Default                                   | Behavior                                                                                              |
-| --------------- | ----------------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `default_state` | String                                          | Required with `states` or `matrix`        | State name the exported page opens on                                                                 |
-| `states`        | Mapping of state name to `{control: value}`     | Omitted                                   | Named control combinations. Controls omitted from a state keep their notebook default                 |
-| `matrix`        | Mapping of control name to list of values       | Omitted                                   | Cartesian product of combinations, named `matrix-000000`, `matrix-000001`, and so on with sorted keys |
-| `widgets`       | Boolean                                         | Recorded when the view reads widget state | `true` requires widget state in the recording. `false` omits it                                       |
-| `include_code`  | Boolean                                         | `false`                                   | Include cell source code in the recording                                                             |
-| `limits`        | `manifest_bytes`, `member_bytes`, `total_bytes` | `16 MiB`, `64 MiB`, `512 MiB`             | Byte budgets enforced by the recorder                                                                 |
+| Key             | Type                                            | Default                                   | Behavior                                                                                                                   |
+| --------------- | ----------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `default_state` | String                                          | Required with `states` or `matrix`        | State name the exported page opens on                                                                                      |
+| `states`        | Mapping of state name to `{control: value}`     | Omitted                                   | Named control combinations. Controls omitted from a state keep their notebook default                                      |
+| `matrix`        | Mapping of control name to list of values       | Omitted                                   | Cartesian product of combinations, named `matrix-000000`, `matrix-000001`, and so on with sorted keys                      |
+| `widgets`       | Boolean                                         | Recorded when the view reads widget state | `true` requires widget state in the recording. `false` omits it. A recording holds the state of the widgets the page shows |
+| `include_code`  | Boolean                                         | `false`                                   | Include cell source code in the recording                                                                                  |
+| `limits`        | `manifest_bytes`, `member_bytes`, `total_bytes` | `16 MiB`, `64 MiB`, `512 MiB`             | Byte budgets enforced by the recorder                                                                                      |
 
 Each control name is a Python identifier naming a notebook variable bound to a
 marimo control, and each value matches what the control's frontend sends (such
@@ -212,7 +247,8 @@ Declare value rules in `view.toml` under `rules = ["rules.py"]` so live pages
 and exports share them.
 
 Every build validates `states.yaml` with `prepared-states-invalid`, and export
-checks control names and values against the live notebook.
+checks control names and values against the live notebook. A `states.NAME.yaml`
+for a notebook the view does not read fails the build with the same code.
 [Record states for an export](../guide/recorded-states.md) shows the workflow.
 
 ## Environment variables

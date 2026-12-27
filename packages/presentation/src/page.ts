@@ -1,7 +1,9 @@
 /**
- * The page API over a notebook connection: `open` connects, and the
- * notebook it resolves to follows the connection's state as plain data.
- * `api.ts` binds it to the page's connection and its `StudioError`.
+ * The page API over the notebooks a page reads. `open` connects to each one,
+ * and the `Notebook` it resolves to follows their states as plain data. A
+ * `Part` holds one of them, by its own names, and `combine` finds the part
+ * each reference names. `api.ts` binds it to the page's notebooks and its
+ * `StudioError`.
  *
  * @module
  */
@@ -10,28 +12,31 @@ import type * as NotebookPort from "@marimo-studio/notebook/Notebook";
 import * as Freshness from "@marimo-studio/notebook/Freshness";
 import { Service as NotebookService } from "@marimo-studio/notebook/Notebook";
 import * as State from "@marimo-studio/notebook/State";
+import * as Reference from "@marimo-studio/protocol/Reference";
 import { Cause, Effect, Exit, Option, Stream } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 
 import type {
   CellResult,
   CellStatus,
+  ConnectionStatus,
+  MarimoValue,
   Notebook,
   NotebookSnapshot,
+  NotebookSource,
+  NotebookValue,
   RequestOptions,
   ValueOptions,
   ValueState,
 } from "./api.ts";
-import type { Connection, Lease, Services } from "./Connection.ts";
+import type { Lease, Services } from "./Connection.ts";
 import type { Fail, Failure } from "./problems.ts";
-import type { Decoded } from "./values/Decode.ts";
-import type { Answer } from "./values/Lifecycle.ts";
-import type { Declared, Key, Target } from "./values/Target.ts";
+import type { Source, Sources } from "./Sources.ts";
 
 import { describe, PageError } from "./problems.ts";
+import { ownSource, resolver } from "./Sources.ts";
 import { ARROW, ARROW_LIMIT, JSON_LIMIT, JSON_TYPE } from "./values/Decode.ts";
 import * as Follow from "./values/Follow.ts";
-import { RETRIES } from "./values/Lifecycle.ts";
 import * as Reads from "./values/Reads.ts";
 import { observe, rootOf, sameKey } from "./values/Target.ts";
 
@@ -71,12 +76,9 @@ const statusOf = (execution: State.State["executions"][string] | undefined): Cel
     : execution.state.status;
 };
 
-const snapshotOf = (
-  state: State.State,
-  connection: NotebookSnapshot["connection"],
-): NotebookSnapshot => {
+const cellsOf = (state: State.State): ReadonlyArray<CellResult> => {
   const freshness = Freshness.forState(state);
-  const cells = (state.document?.cells ?? []).flatMap((cell): Array<CellResult> => {
+  return (state.document?.cells ?? []).flatMap((cell): Array<CellResult> => {
     if (cell.name === "_") {
       return [];
     }
@@ -96,25 +98,26 @@ const snapshotOf = (
       },
     ];
   });
-  return {
-    connection,
-    runtime: state.runtime?.state.status ?? null,
-    cells,
-  };
 };
 
-/**
- * Connect to the notebook of `connection`, whose view declares the values
- * `declared` names. Resolves once its state arrived.
- */
-export async function open(
-  connection: Connection,
-  declared: Declared,
+/** One notebook of the page, which it names results of by their own names. */
+interface Part {
+  readonly source: () => NotebookSource;
+  readonly cells: () => ReadonlyArray<CellResult>;
+  readonly run: (names: ReadonlyArray<string>, options: RequestOptions) => Promise<void>;
+  readonly value: (name: string, options: ValueOptions) => Promise<NotebookValue<MarimoValue>>;
+  readonly close: () => void;
+}
+
+/** Connect to `source`, and resolve once its state arrived. `changed` hears each later one. */
+async function connectPart(
+  source: Source,
   options: RequestOptions,
   fail: Fail,
-): Promise<Notebook> {
+  changed: () => void,
+): Promise<Part> {
+  const { connection } = source;
   const { signal } = options;
-  signal?.throwIfAborted();
   const lease = connection.hold();
   try {
     const { notebook, registry, state } = await settle(
@@ -136,7 +139,7 @@ export async function open(
       signal,
       fail,
     );
-    return follow(connection, lease, notebook, registry, state, declared, fail);
+    return follow(source, lease, notebook, registry, state, fail, changed);
   } catch (cause) {
     lease.release();
     throw cause;
@@ -144,26 +147,23 @@ export async function open(
 }
 
 function follow(
-  shared: Connection,
+  { declared }: Source,
   lease: Lease,
   notebook: NotebookPort.Interface,
   registry: AtomRegistry.AtomRegistry,
   first: State.State,
-  declared: Declared,
   fail: Fail,
-): Notebook {
+  changed: () => void,
+): Part {
   let state = first;
-  let connection: NotebookSnapshot["connection"] = "live";
-  let snapshot: NotebookSnapshot | undefined;
-  const listeners = new Set<(snapshot: NotebookSnapshot) => void>();
-  const followers = new Set<() => void>();
-  let closed = false;
-  const current = (): NotebookSnapshot => (snapshot ??= snapshotOf(state, connection));
+  let connection: ConnectionStatus = "live";
+  let cells: ReadonlyArray<CellResult> | undefined;
+  const lifetime = new AbortController();
   const stop = registry.subscribe(
     notebook.state,
     (result) => {
       const next = AsyncResult.getOrElse(result, () => state);
-      let status: NotebookSnapshot["connection"] = "live";
+      let status: ConnectionStatus = "live";
       if (result.waiting) {
         status = "reconnecting";
       } else if (AsyncResult.isFailure(result)) {
@@ -174,62 +174,39 @@ function follow(
       }
       state = next;
       connection = status;
-      snapshot = undefined;
-      for (const listener of listeners) {
-        try {
-          listener(current());
-        } catch (cause) {
-          globalThis.reportError(cause);
-        }
-      }
+      cells = undefined;
+      changed();
     },
     { immediate: true },
   );
 
   return {
-    get id() {
-      return state.notebook?.id ?? "";
-    },
-    get name() {
-      return state.notebook?.name ?? "";
-    },
-    get operations() {
-      return state.notebook?.operations ?? [];
-    },
-    snapshot: current,
-    subscribe: (listener) => {
-      if (closed) {
-        return () => {};
-      }
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    cell: (name) => current().cells.find((cell) => cell.name === name),
-    run: async (names, options = {}) => {
+    source: () => ({
+      id: state.notebook?.id ?? "",
+      name: state.notebook?.name ?? "",
+      operations: state.notebook?.operations ?? [],
+      connection,
+      runtime: state.runtime?.state.status ?? null,
+    }),
+    cells: () => (cells ??= cellsOf(state)),
+    run: async (names, options) => {
       options.signal?.throwIfAborted();
-      if (closed) {
-        throw fail({ code: "closed", message: "This notebook connection is closed." });
-      }
-      if (names.length === 0) {
-        throw fail({ code: "invalid-request", message: "Name at least one cell to run." });
-      }
-      const cells = names.map((name) => {
+      lifetime.signal.throwIfAborted();
+      const requested = names.map((name) => {
         const cell = State.cell(state, name);
         if (cell === undefined) {
           throw fail({ code: "unknown-cell", message: `The notebook has no cell named ${name}.` });
         }
         return { id: cell.id, etag: cell.etag };
       });
-      await settle(lease, notebook.run(cells), options.signal, fail);
+      await settle(lease, notebook.run(requested), options.signal, fail);
     },
-    value: async (name: string, options: ValueOptions = {}) => {
-      const { signal } = options;
-      signal?.throwIfAborted();
-      if (closed) {
-        throw fail({ code: "closed", message: "This notebook connection is closed." });
-      }
+    value: async (name, options) => {
+      const signal =
+        options.signal === undefined
+          ? lifetime.signal
+          : AbortSignal.any([options.signal, lifetime.signal]);
+      signal.throwIfAborted();
       const resolved = rootOf(declared, name);
       if (resolved.kind === "invalid") {
         throw fail(resolved);
@@ -242,21 +219,18 @@ function follow(
         lease,
         Effect.gen(function* () {
           const reads = yield* Reads.Service;
-          // A read answered at a later update than the record waits for the
-          // record that names it.
-          let behind: Key | null = null;
-          for (let attempt = 0; attempt <= RETRIES; attempt += 1) {
-            const skipped: Key | null = behind;
-            const target: Target = yield* head(
-              AtomRegistry.toStream(registry, notebook.state).pipe(
-                Stream.map((result) => observe(result, root)),
-                Stream.filter((target) =>
-                  target.kind === "bound"
-                    ? skipped === null || !sameKey(target.key, skipped)
-                    : target.kind === "missing" || target.kind === "unavailable",
-                ),
+          const targets = AtomRegistry.toStream(registry, notebook.state).pipe(
+            Stream.map((result) => observe(result, root)),
+          );
+          const available = head(
+            targets.pipe(
+              Stream.filter(
+                ({ kind }) => kind === "bound" || kind === "missing" || kind === "unavailable",
               ),
-            );
+            ),
+          );
+          while (true) {
+            const target = yield* available;
             if (target.kind === "unavailable") {
               return yield* PageError.make(target.failure);
             }
@@ -266,31 +240,268 @@ function follow(
                 message: `No cell binds ${root}.`,
               });
             }
-            const key: Key = target.key;
-            const answer: Answer<Decoded> = yield* Effect.scoped(
-              reads.value({ key, attempt, name, accept, limit }),
+            const { key } = target;
+            const replaced = head(
+              targets.pipe(
+                Stream.filter((next) => next.kind !== "bound" || !sameKey(next.key, key)),
+              ),
             );
+            const answer = yield* Effect.raceFirst(
+              Effect.scoped(reads.value({ key, name, accept, limit })),
+              Effect.as(replaced, null),
+            );
+            const current = observe(registry.get(notebook.state), root);
+            if (answer === null || current.kind !== "bound" || !sameKey(current.key, key)) {
+              continue;
+            }
             if (!answer.ok) {
               return yield* PageError.make(answer.failure);
             }
-            const { revision, payload } = answer;
-            if (revision.executionId === key.executionId && revision.update === key.update) {
-              return { value: payload.value, revision };
-            }
-            behind =
-              revision.executionId === key.executionId && revision.update > key.update ? key : null;
+            return {
+              value: answer.payload.value,
+              revision: { executionId: key.executionId, update: key.update },
+            };
           }
-          return yield* PageError.make({
-            code: "value-changed",
-            message: "The value kept changing while Studio read it.",
-          });
         }),
         signal,
         fail,
       );
     },
+    close: () => {
+      lifetime.abort(fail(CLOSED));
+      stop();
+      lease.release();
+    },
+  };
+}
+
+const CLOSED = { code: "closed", message: "This notebook connection is closed." };
+
+const liveness: ReadonlyArray<ConnectionStatus> = ["failed", "connecting", "reconnecting"];
+
+/** `promise`, or the reason of `signal` when it aborts first. */
+const raced = <A>(promise: Promise<A>, signal: AbortSignal | undefined): Promise<A> =>
+  signal === undefined
+    ? promise
+    : new Promise((resolve, reject) => {
+        const abort = () => reject(signal.reason);
+        if (signal.aborted) {
+          abort();
+          return;
+        }
+        signal.addEventListener("abort", abort, { once: true });
+        promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+      });
+
+/**
+ * Connect to every notebook of the page. Resolves once the state of its own
+ * arrived, or of the first one that answers when it has none or that one
+ * failed. The others join as they answer. Rejects when none connects.
+ */
+export async function open(
+  sources: Sources,
+  options: RequestOptions,
+  fail: Fail,
+): Promise<Notebook> {
+  options.signal?.throwIfAborted();
+  const listeners = new Set<(snapshot: NotebookSnapshot) => void>();
+  let snapshot: NotebookSnapshot | undefined;
+  let current: (() => NotebookSnapshot) | null = null;
+  const changed = () => {
+    snapshot = undefined;
+    if (current === null) {
+      return;
+    }
+    for (const listener of listeners) {
+      try {
+        listener(current());
+      } catch (cause) {
+        globalThis.reportError(cause);
+      }
+    }
+  };
+  const lifetime = new AbortController();
+  const parts = new Map<string | null, Part>();
+  const failures = new Map<string | null, unknown>();
+  const joining = new Map(
+    Array.from(sources, ([key, source]) => {
+      const joined = connectPart(source, { signal: lifetime.signal }, fail, changed).then(
+        (part) => {
+          if (lifetime.signal.aborted) {
+            part.close();
+            throw lifetime.signal.reason;
+          }
+          parts.set(key, part);
+          changed();
+          return part;
+        },
+        (cause: unknown) => {
+          failures.set(key, cause);
+          changed();
+          throw cause;
+        },
+      );
+      // Each call that needs the notebook hears why it did not connect.
+      joined.catch(() => {});
+      return [key, joined] as const;
+    }),
+  );
+  const closeParts = (reason: unknown) => {
+    lifetime.abort(reason);
+    for (const part of parts.values()) {
+      part.close();
+    }
+  };
+
+  const resolve = resolver(sources);
+  const own = ownSource(sources);
+  const any = () => Promise.any(joining.values());
+  try {
+    const first = own === undefined ? undefined : joining.get(own.name)?.catch(any);
+    await raced(first ?? any(), options.signal);
+  } catch {
+    const reason: unknown = options.signal?.aborted
+      ? options.signal.reason
+      : failures.values().next().value;
+    closeParts(reason);
+    throw reason;
+  }
+  const followers = new Set<() => void>();
+  let closed = false;
+
+  /** The source and local name that `reference` names. */
+  const find = (reference: string) => {
+    const resolved = resolve(reference);
+    if ("failure" in resolved) {
+      throw fail(resolved.failure);
+    }
+    return { source: resolved.source.name, name: resolved.target };
+  };
+  /** The notebook of `source`, once it joined. */
+  const joined = (source: string | null, signal: AbortSignal | undefined) =>
+    raced(
+      joining.get(source) ?? Promise.reject(failures.get(source)),
+      signal === undefined ? lifetime.signal : AbortSignal.any([signal, lifetime.signal]),
+    );
+  const about = (source: string | null): NotebookSource =>
+    parts.get(source)?.source() ?? {
+      id: "",
+      name: "",
+      operations: [],
+      connection: failures.has(source) ? "failed" : "connecting",
+      runtime: null,
+    };
+  const requireOwn = (): NotebookSource => {
+    if (own === undefined) {
+      const calls = Array.from(sources.keys(), (key) => `notebook.source("${key}")`);
+      throw fail({
+        code: "source-required",
+        message: "This page reads several notebooks, and none is its own.",
+        hint: `Use ${calls.join(" or ")}.`,
+      });
+    }
+    return about(own.name);
+  };
+  const cellsNamed = (key: string | null, part: Part) =>
+    key === own?.name
+      ? part.cells()
+      : part.cells().map((cell) => ({
+          ...cell,
+          name: Reference.format({ source: key, target: cell.name }),
+        }));
+  current = () => {
+    if (snapshot === undefined) {
+      const connections = new Set(Array.from(sources.keys(), (key) => about(key).connection));
+      snapshot = {
+        connection: liveness.find((status) => connections.has(status)) ?? "live",
+        runtime: own === undefined ? null : about(own.name).runtime,
+        cells: Array.from(parts, ([key, part]) => cellsNamed(key, part)).flat(),
+      };
+    }
+    return snapshot;
+  };
+  const requireOpen = () => {
+    if (closed) {
+      throw fail(CLOSED);
+    }
+  };
+
+  return {
+    get id() {
+      return requireOwn().id;
+    },
+    get name() {
+      return requireOwn().name;
+    },
+    get operations() {
+      return requireOwn().operations;
+    },
+    source: (key) => {
+      if (!sources.has(key)) {
+        throw fail({
+          code: "unknown-source",
+          message: `The view declares no notebook named ${key}.`,
+          hint: `Declare [sources.${key}] in view.toml.`,
+        });
+      }
+      return about(key);
+    },
+    snapshot: current,
+    subscribe: (listener) => {
+      if (closed) {
+        return () => {};
+      }
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    cell: (reference) => {
+      const { source, name } = find(reference);
+      const cell = parts
+        .get(source)
+        ?.cells()
+        .find((item) => item.name === name);
+      return cell === undefined ? undefined : { ...cell, name: reference };
+    },
+    run: async (references, options = {}) => {
+      options.signal?.throwIfAborted();
+      requireOpen();
+      if (references.length === 0) {
+        throw fail({ code: "invalid-request", message: "Name at least one cell to run." });
+      }
+      const requests = new Map<string | null, Array<string>>();
+      for (const reference of references) {
+        const { source, name } = find(reference);
+        requests.set(source, [...(requests.get(source) ?? []), name]);
+      }
+      const runs = await Promise.all(
+        Array.from(requests, async ([source, names]) => {
+          const part = await joined(source, options.signal);
+          const missing = names.find((name) => !part.cells().some((cell) => cell.name === name));
+          if (missing !== undefined) {
+            const reference = references.find((item) => {
+              const found = find(item);
+              return found.source === source && found.name === missing;
+            });
+            throw fail({
+              code: "unknown-cell",
+              message: `The notebook has no cell named ${reference}.`,
+            });
+          }
+          return () => part.run(names, options);
+        }),
+      );
+      await Promise.all(runs.map((run) => run()));
+    },
+    value: async (reference, options = {}) => {
+      options.signal?.throwIfAborted();
+      requireOpen();
+      const { source, name } = find(reference);
+      return (await joined(source, options.signal)).value(name, options);
+    },
     follow: <Value>(
-      name: string,
+      reference: string,
       listener: (state: ValueState<Value>) => void,
       options: ValueOptions = {},
     ) => {
@@ -299,9 +510,7 @@ function follow(
         return () => {};
       }
       const release = Follow.follow({
-        connection: shared,
-        declared,
-        name,
+        resolved: resolve(reference),
         codec,
         // SAFETY: the page names the type of the value it reads.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -326,8 +535,7 @@ function follow(
       for (const release of followers) {
         release();
       }
-      stop();
-      lease.release();
+      closeParts(fail(CLOSED));
     },
   };
 }

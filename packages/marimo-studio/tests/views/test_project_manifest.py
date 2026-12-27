@@ -91,7 +91,7 @@ def test_manifest_load_reads_the_view_capabilities_in_order(tmp_path: Path) -> N
 
     project = load_standalone_project(root)
 
-    assert project.capabilities == ("values", "run")
+    assert project.sources[None].capabilities == ("values", "run")
 
 
 def test_an_empty_capability_list_makes_a_read_only_view(tmp_path: Path) -> None:
@@ -99,7 +99,7 @@ def test_an_empty_capability_list_makes_a_read_only_view(tmp_path: Path) -> None
         tmp_path, 'schema = 2\nprovider = "marimo-studio/vanilla"\ncapabilities = []\n'
     )
 
-    assert load_standalone_project(root).capabilities == ()
+    assert load_standalone_project(root).sources[None].capabilities == ()
 
 
 def test_a_written_manifest_loads_back(tmp_path: Path) -> None:
@@ -112,7 +112,7 @@ def test_a_written_manifest_loads_back(tmp_path: Path) -> None:
 
     project = load_standalone_project(root)
 
-    assert (project.provider, project.capabilities, project.options) == (
+    assert (project.provider, project.sources[None].capabilities, project.options) == (
         "marimo-studio/vanilla",
         ("run", "controls"),
         {"entrypoint": "a.html"},
@@ -183,6 +183,30 @@ def test_manifest_rejects_invalid_shapes(
     message: str,
 ) -> None:
     root = _manifest(tmp_path, source)
+
+    with pytest.raises(ConfigurationError, match=message):
+        load_standalone_project(root)
+
+
+@pytest.mark.parametrize(
+    ("declaration", "message"),
+    [
+        ("[sources]\n", "non-empty TOML table"),
+        ('[sources."Lab_A"]\ncapabilities = []\n', "Invalid notebook source"),
+        ("[sources.lab]\n", r"sources\.lab\.capabilities is required"),
+        (
+            '[values.total]\nvariable = "total"\n[sources.lab]\ncapabilities = []\n',
+            "declares values or rules without capabilities",
+        ),
+    ],
+)
+def test_named_source_tables_are_unambiguous(
+    tmp_path: Path, declaration: str, message: str
+) -> None:
+    root = _manifest(
+        tmp_path,
+        'schema = 2\nprovider = "marimo-studio/vanilla"\n' + declaration,
+    )
 
     with pytest.raises(ConfigurationError, match=message):
         load_standalone_project(root)

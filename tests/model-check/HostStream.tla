@@ -24,7 +24,9 @@
 (* and on a connection without a cursor, as the code does. `"reset"`       *)
 (* forgets at `reset` only, and `"removed"` at `runtime.removed` only.     *)
 (* `Resets = FALSE` is a host that replays what it kept after a cursor it  *)
-(* has forgotten, in place of a `reset`.                                   *)
+(* has forgotten, in place of a `reset`. The model gives the notebook      *)
+(* widget read permission throughout. Widget reads end when the runtime    *)
+(* disappears from the page's records or the records start over.          *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences
 
@@ -173,9 +175,9 @@ Rediscover ==
     /\ conn = "missing"
     /\ conn' = "up" /\ inbox' = Snapshot
     /\ cursor' = 0 /\ records' = 0
-    /\ IF Widgets = "opening" THEN followed' = 0 /\ synced' = 0
-         ELSE UNCHANGED <<followed, synced>>
-    /\ UNCHANGED <<host, started, log, kept, replaced, drops, ready, wanted, reading>>
+    /\ IF Widgets = "opening" THEN followed' = 0 /\ synced' = 0 /\ reading' = 0
+         ELSE UNCHANGED <<followed, synced, reading>>
+    /\ UNCHANGED <<host, started, log, kept, replaced, drops, ready, wanted>>
 
 \* `connected(resuming)`: a connection without a cursor starts the records over.
 Connect ==
@@ -185,9 +187,9 @@ Connect ==
     /\ ready' = FALSE
     /\ records' = IF cursor = 0 THEN 0 ELSE records
     /\ IF cursor = 0 /\ Widgets = "opening"
-         THEN followed' = 0 /\ synced' = 0
-         ELSE UNCHANGED <<followed, synced>>
-    /\ UNCHANGED <<replaced, host, started, log, kept, drops, cursor, wanted, reading>>
+         THEN followed' = 0 /\ synced' = 0 /\ reading' = 0
+         ELSE UNCHANGED <<followed, synced, reading>>
+    /\ UNCHANGED <<replaced, host, started, log, kept, drops, cursor, wanted>>
 
 -----------------------------------------------------------------------------
 (* Page *)
@@ -198,10 +200,11 @@ Connect ==
 FollowRuntime(rt, isReady) ==
     /\ followed' = rt
     /\ synced' = IF followed # rt THEN 0 ELSE synced
+    /\ reading' = IF followed # rt THEN 0 ELSE reading
     /\ wanted' = (wanted \/ (isReady /\ followed # rt))
 
 Discard ==
-    /\ followed' = 0 /\ synced' = 0 /\ UNCHANGED wanted
+    /\ followed' = 0 /\ synced' = 0 /\ reading' = 0 /\ UNCHANGED wanted
 
 \* Apply the next event: `Client.follow` moves the cursor and the records,
 \* then `Widgets.handle` hears it.
@@ -220,11 +223,11 @@ Deliver ==
                           [] e.kind = "runtime.removed" /\ records = e.rt -> 0
                           [] OTHER -> records
           /\ CASE e.kind = "runtime" -> FollowRuntime(e.rt, isReady)
-               [] e.kind = "runtime.removed" -> Discard
+                [] e.kind = "runtime.removed" /\ followed = e.rt -> Discard
                [] e.kind = "reset" /\ Widgets # "removed" -> Discard
-               [] e.kind = "ready" -> UNCHANGED <<followed, synced>> /\ wanted' = TRUE
-               [] OTHER -> UNCHANGED <<followed, synced, wanted>>
-    /\ UNCHANGED <<replaced, host, started, log, kept, conn, drops, reading>>
+                [] e.kind = "ready" -> UNCHANGED <<followed, synced, reading>> /\ wanted' = TRUE
+                [] OTHER -> UNCHANGED <<followed, synced, wanted, reading>>
+    /\ UNCHANGED <<replaced, host, started, log, kept, conn, drops>>
 
 \* The read loop takes a request and reads the runtime it follows.
 Read ==

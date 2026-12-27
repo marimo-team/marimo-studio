@@ -14,6 +14,7 @@ import {
   targetsFromResult,
 } from "../_deno/analyzers/static-values.ts";
 import {
+  isWildcard,
   projectionAcceptDynamic,
   projectionAttributeDuplicate,
   projectionAttributeMissing,
@@ -39,7 +40,7 @@ type Diagnostic = {
 type Site = {
   readonly path: string;
   readonly kind: ProjectionKind;
-  readonly targets: readonly string[] | null;
+  readonly targets: readonly string[] | string;
   readonly line: number;
   readonly column: number;
   readonly offset: number;
@@ -470,14 +471,11 @@ const literal = (item: AstNode): string | null => {
   return result?.trim() ?? null;
 };
 
-/** Return an output's literal accept text, or null when it is not literal. */
-const acceptOf = (node: AstNode): string | null | undefined => {
-  const matches = attributes(node, "accept");
+const literalAttribute = (matches: AstNode[]): string | null | undefined => {
   if (matches.length === 0) return undefined;
   if (matches.length !== 1) return null;
   const text = literal(matches[0]);
   if (text !== null) return text;
-  // `accept={"image/png"}` is a string literal inside an expression tag.
   const expression = attributeExpression(matches[0]);
   if (expression?.type === "Literal" && typeof expression.value === "string") {
     return expression.value.trim();
@@ -517,7 +515,8 @@ const reportTarget = (
   scope: Scope,
 ): void => {
   const point = pointAt(document.source, node.start ?? 0);
-  const accept = acceptOf(node);
+  const allAttributes = node.attributes ?? [];
+  const accept = literalAttribute(attributes(node, "accept"));
   if (accept === null) {
     diagnostics.push({
       code: "projection-accept-dynamic",
@@ -529,12 +528,10 @@ const reportTarget = (
     return;
   }
   const wildcardAttributes = attributes(node, "data-marimo-allow");
-  const allowsWildcard = wildcardAttributes.length === 1 &&
-    literal(wildcardAttributes[0]) === "*";
-  if (
-    wildcardAttributes.length > 1 ||
-    (wildcardAttributes.length === 1 && !allowsWildcard)
-  ) {
+  const wildcard = wildcardAttributes.length === 1
+    ? literal(wildcardAttributes[0])
+    : null;
+  if (wildcardAttributes.length > 0 && !isWildcard(wildcard)) {
     const diagnostic = projectionWildcardInvalid();
     diagnostics.push({
       code: "projection-wildcard-invalid",
@@ -558,12 +555,11 @@ const reportTarget = (
     return;
   }
   const targetAttribute = matches[0];
-  const allAttributes = node.attributes ?? [];
   const spreadCanProvideTarget = allAttributes.some((item) =>
     item.type === "SpreadAttribute"
   );
   if (targetAttribute === undefined && spreadCanProvideTarget) {
-    if (!allowsWildcard) {
+    if (!isWildcard(wildcard)) {
       const diagnostic = projectionTargetUnbounded(kind);
       diagnostics.push({
         code: "projection-target-unbounded",
@@ -577,7 +573,7 @@ const reportTarget = (
     sites.push({
       path: document.path,
       kind,
-      targets: null,
+      targets: wildcard,
       ...point,
       offset: openingOffset(document.source, node),
       ...(accept === undefined ? {} : { accept }),
@@ -611,7 +607,7 @@ const reportTarget = (
     });
     return;
   }
-  let targets: readonly string[] | null;
+  let targets: readonly string[] | string;
   if (literalTarget !== null) {
     targets = [literalTarget];
   } else {
@@ -631,7 +627,7 @@ const reportTarget = (
       return;
     }
     if ("status" in result) {
-      if (!allowsWildcard) {
+      if (!isWildcard(wildcard)) {
         const diagnostic = projectionTargetUnbounded(kind);
         diagnostics.push({
           code: "projection-target-unbounded",
@@ -642,7 +638,7 @@ const reportTarget = (
         });
         return;
       }
-      targets = null;
+      targets = wildcard;
     } else {
       targets = result;
     }

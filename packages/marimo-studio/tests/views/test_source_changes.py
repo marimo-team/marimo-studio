@@ -512,7 +512,7 @@ def test_config_change_refreshes_inventory_then_selected_project(
     def update(config: MutableMapping[str, object]) -> None:
         config["hosts"] = ["server", "snapshot"]
 
-    update_notebook_config(studio.notebook, update)
+    update_notebook_config(studio.path, update)
 
     assert producer.poll() == SourceChange("views", ())
     assert producer.poll() == SourceChange("project", ())

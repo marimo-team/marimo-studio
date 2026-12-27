@@ -104,3 +104,6 @@ class Grant:
     def narrow(self, operations: Iterable[str]) -> tuple[str, ...]:
         """Keep the granted members of an advertised `operations` list, in order."""
         return tuple(operation for operation in operations if self.allows(operation))
+
+
+NO_GRANT = Grant(frozenset())

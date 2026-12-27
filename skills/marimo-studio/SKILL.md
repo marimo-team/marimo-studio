@@ -23,6 +23,7 @@ view's grant.
 | Build views for a topic that has no notebook yet       | Write the notebook file first, then create each view.                                    |
 | Change an existing view                                | Read its `AGENTS.md` and affected documents, then edit, build, and validate.             |
 | Read a transformed or custom-formatted notebook value  | Declare it under `[values.NAME]` (and optional `rules`) in `view.toml`, then project it. |
+| Show results of another notebook on the same page      | Name it in the configuration, as [below](#read-another-notebook).                        |
 | Show views or use Lens with the user                   | Run `marimo-studio open` and share the printed links. Read [lens](references/lens.md).   |
 | Share a view as static files                           | Run `marimo-studio view export` and hand over the output folder.                         |
 | Recover from a failed command, build, or browser check | Match the symptom in [gotchas](references/gotchas.md).                                   |
@@ -229,6 +230,28 @@ Reference a declared value by its `NAME` in `mo-value="order-counts"`,
 `<marimo-output value="order-counts">`,
 `await notebook.value("order-counts")`, or
 `notebook.follow("order-counts", listener)`.
+
+### Read another notebook
+
+A view reads the notebook it sits beside. To show results of another one, name
+it in the notebook's script header:
+
+```python
+# [tool.marimo-studio.sources.rates]
+# notebook = "rates.py"
+```
+
+Grant it in `view.toml`, with the keys the top level has for the first notebook:
+
+```toml
+[sources.rates]
+capabilities = ["values"]
+```
+
+Write its name in front of a result, as in `mo-value="rates:usd"`,
+`<marimo-cell name="rates:chart">`, or `notebook.value("rates:usd")`. Names
+without a prefix keep meaning the first notebook. A `studio.toml` holds the same
+keys for a folder of notebooks, and every command takes it as `--target`.
 
 ## Project notebook results
 

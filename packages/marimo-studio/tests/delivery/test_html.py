@@ -3,7 +3,11 @@ from html.parser import HTMLParser
 
 import pytest
 
-from marimo_studio._delivery.pages.html import runtime_document
+from marimo_studio._delivery.pages.html import (
+    Navigation,
+    exported_document,
+    page_document,
+)
 from marimo_studio.errors import ViewProjectError
 
 REVISION = "sha256:5d2e0c11"
@@ -72,7 +76,7 @@ def test_the_runtime_loads_before_authored_head_scripts(line_ending: str) -> Non
     )
 
     (import_map, _), (module, _), (authored, _) = scripts_of(
-        runtime_document(source, REVISION, root="./")
+        page_document(source, {None: {}}, revision=REVISION, root="./")
     )
 
     assert import_map["type"] == "importmap"
@@ -84,10 +88,11 @@ def test_the_runtime_loads_before_authored_head_scripts(line_ending: str) -> Non
 
 
 def test_the_import_map_resolves_marimo_studio_to_the_runtime() -> None:
-    document = runtime_document(
+    document = page_document(
         '<!doctype html><html><head></head><body><main id="app-shell"></main>'
         "</body></html>",
-        REVISION,
+        {None: {}},
+        revision=REVISION,
         root="./",
     )
 
@@ -100,7 +105,7 @@ def test_the_import_map_resolves_marimo_studio_to_the_runtime() -> None:
 
 def test_a_document_without_a_head_is_refused() -> None:
     with pytest.raises(ViewProjectError):
-        runtime_document("<p>loose</p>", REVISION, root="./")
+        page_document("<p>loose</p>", {None: {}}, revision=REVISION, root="./")
 
 
 @pytest.mark.parametrize(
@@ -112,7 +117,7 @@ def test_a_document_without_a_head_is_refused() -> None:
     ids=["html", "upper case"],
 )
 def test_the_document_names_its_revision_on_html(source: str) -> None:
-    root = root_of(runtime_document(source, REVISION, root="./"))
+    root = root_of(page_document(source, {None: {}}, revision=REVISION, root="./"))
 
     assert root is not None
     assert root["data-marimo-studio-revision"] == REVISION
@@ -124,15 +129,18 @@ def test_the_revision_takes_precedence_over_an_authored_one() -> None:
         "<head></head><body></body></html>"
     )
 
-    root = root_of(runtime_document(source, REVISION, root="./"))
+    root = root_of(page_document(source, {None: {}}, revision=REVISION, root="./"))
 
     assert root is not None
     assert root["data-marimo-studio-revision"] == REVISION
 
 
 def test_a_document_without_html_gets_one_with_its_revision() -> None:
-    document = runtime_document(
-        "<head><title>t</title></head><p>body</p>", REVISION, root="./"
+    document = page_document(
+        "<head><title>t</title></head><p>body</p>",
+        {None: {}},
+        revision=REVISION,
+        root="./",
     )
 
     root = root_of(document)
@@ -140,35 +148,51 @@ def test_a_document_without_html_gets_one_with_its_revision() -> None:
     assert root == {
         "data-marimo-studio-revision": REVISION,
         "data-marimo-studio-root": "./",
+        "data-marimo-studio-sources": '{"":{}}',
     }
     assert scripts_of(document)[0][0]["type"] == "importmap"
 
 
-def test_the_document_names_the_variable_each_declared_value_reads() -> None:
-    document = runtime_document(
+def test_the_document_describes_each_notebook_its_page_reads() -> None:
+    document = page_document(
         "<!doctype html><html><head></head><body></body></html>",
-        REVISION,
+        {None: {"values": {"north": 'rows"'}}, "lab": {}},
+        revision=REVISION,
         root="./",
-        variables={"order-counts": "orders", "north": 'rows"'},
     )
 
     root = root_of(document)
 
     assert root is not None
-    assert json.loads(root["data-marimo-studio-values"] or "") == {
-        "north": 'rows"',
-        "order-counts": "orders",
+    assert json.loads(root["data-marimo-studio-sources"] or "") == {
+        "": {"values": {"north": 'rows"'}},
+        "lab": {},
     }
 
 
-def test_a_view_that_declares_no_values_names_none() -> None:
-    root = root_of(
-        runtime_document(
-            "<!doctype html><html><head></head><body></body></html>",
-            REVISION,
-            root="./",
-        )
+def test_an_exported_page_names_its_notebooks_and_escapes_navigation() -> None:
+    sources = {
+        None: {"snapshot": "./"},
+        "lab": {"snapshot": "./sources/lab/", "values": {"total": "sum"}},
+    }
+    document = exported_document(
+        "<html><head></head><body></body></html>",
+        sources,
+        revision=REVISION,
+        assets="../_studio/assets",
+        navigation=(
+            Navigation("A & B", {"lesson": "<script>alert(1)</script>"}),
+            "lesson",
+        ),
     )
-
+    (mapping, imports), (module, _), (_, notice) = scripts_of(document)
+    assert mapping["type"] == "importmap"
+    assert module["type"] == "module"
+    assert module["src"] == json.loads(imports)["imports"]["marimo-studio"]
+    assert "file:" in notice
+    root = root_of(document)
     assert root is not None
-    assert "data-marimo-studio-values" not in root
+    assert json.loads(root["data-marimo-studio-sources"] or "") == {
+        "": sources[None],
+        "lab": sources["lab"],
+    }

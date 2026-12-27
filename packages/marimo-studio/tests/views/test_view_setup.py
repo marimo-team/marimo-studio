@@ -115,7 +115,7 @@ def test_a_new_view_declares_the_capabilities_its_starter_page_uses(
 
     project = load_studio(notebook_path).views["dashboard"]
 
-    assert project.capabilities == ("run", "controls", "values")
+    assert project.sources[None].capabilities == ("run", "controls", "values")
 
 
 @pytest.mark.skipif(

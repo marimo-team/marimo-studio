@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import shutil
 import socket
@@ -12,35 +13,54 @@ from collections.abc import (
     AsyncGenerator,
     Awaitable,
     Callable,
+    Collection,
+    Mapping,
 )
-from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass, replace
+from contextlib import (
+    AbstractAsyncContextManager,
+    AsyncExitStack,
+    asynccontextmanager,
+)
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import Literal, TypeAlias
 from urllib.parse import quote
 
 import anyio
+from marimo_export import RecordingPlan
 from marimo_export.host import hosts_directory
 
 from marimo_studio._artifacts.retention import ArtifactLease
 from marimo_studio._attach import (
     Attachment,
-    attach,
     attach_host,
     attach_running,
     check_launch,
 )
+from marimo_studio._attach import attach as attach_to
 from marimo_studio._delivery import workflow
-from marimo_studio._delivery.export import ExportResult
+from marimo_studio._delivery.export import ExportResult, destination
 from marimo_studio._delivery.pages.assets import (
     browser_assets_path,
     validate_browser_sources,
 )
 from marimo_studio._delivery.pages.browser import BrowserWheel
+from marimo_studio._delivery.pages.html import Navigation
 from marimo_studio._delivery.progress import StaticExportProgress
-from marimo_studio._delivery.published import PublishedViews, grant_for
-from marimo_studio._delivery.recording import FRESH, RECORD_TIMEOUT, Source
+from marimo_studio._delivery.published import PublishedViews, grant_for, source_root
+from marimo_studio._delivery.recording import (
+    FRESH,
+    RECORD_TIMEOUT,
+    Source,
+    record_source,
+)
+from marimo_studio._delivery.view_host import published
+from marimo_studio._delivery.workflow import (
+    OpenSource,
+    Plans,
+    static_host,
+)
 from marimo_studio._gateway.app import Gateway, InBrowser, ViewSite
 from marimo_studio._gateway.auth import new_token
 from marimo_studio._gateway.files import Assets
@@ -49,11 +69,12 @@ from marimo_studio._gateway.origin import Public
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._gateway.protocol.relay import PING_INTERVAL
 from marimo_studio._gateway.record import HostRecordFile
-from marimo_studio._gateway.serving import ServingGateway
+from marimo_studio._gateway.serving import Notebooks, ServingGateway
 from marimo_studio._gateway.startup import Failed, OpenRun
 from marimo_studio._gateway.studio import Studio
 from marimo_studio._host import operations
 from marimo_studio._host.capability import Receive, Scope, Send
+from marimo_studio._host.errors import Conflict
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.operations import API_BASE
 from marimo_studio._host.values import Values
@@ -64,17 +85,35 @@ from marimo_studio._processes.ownership import (
     propagate_cancellation,
     settle_ownership,
 )
-from marimo_studio._upstream.discovery import GATEWAY_NAME
+from marimo_studio._renders.capture import RenderSource
+from marimo_studio._renders.recorded import (
+    RecordedReads,
+    SharedRecordings,
+    check_combinations,
+    planned_states,
+    render_states,
+    rendered_media_types,
+)
+from marimo_studio._renders.service import Renders
+from marimo_studio._upstream.discovery import GATEWAY_NAME, targets
 from marimo_studio._upstream.port import (
     Launch,
     NotebookRef,
     PrivateCopy,
+    Target,
     UpstreamHost,
 )
-from marimo_studio._upstream.process_per_reader import ProcessPerReader
+from marimo_studio._upstream.process_per_reader import RuntimePool
 from marimo_studio._views.build import build_view_project_sync
-from marimo_studio._workspace.config import discover_studio_definition, load_studio
-from marimo_studio._workspace.models import StudioWorkspace
+from marimo_studio._views.plan import load_plan, plan_path
+from marimo_studio._workspace.config import (
+    discover_studio_definition,
+    discover_views,
+    load_studio,
+    lone_notebook,
+)
+from marimo_studio._workspace.locations import STUDIO_NAME
+from marimo_studio._workspace.models import StudioDefinition, StudioWorkspace
 from marimo_studio._workspace_api.authoring import Authoring
 from marimo_studio._workspace_api.development import Development
 from marimo_studio._workspace_api.port import Views
@@ -103,153 +142,170 @@ class ViewLink:
     url: str
 
 
+Lacking: TypeAlias = Literal["results", "runtime"]
+"""What pages miss when they read a running notebook as it is: `results` when
+it has none, and `runtime` when no cell ran in a live runtime, so pages show
+saved cell outputs while values, renders, and controls cannot work."""
+
+
 @dataclass(frozen=True)
 class Assembly:
-    """A gateway in front of one upstream host and the record that will
-    publish it, served on loopback origins.
+    """Studio for one workspace, served on loopback origins.
 
-    `origin` serves the host surface. For a notebook file, `studio_origin`
-    serves the Studio shell, `studio` is the link that opens it, and `views`
-    holds a link for each view on the view's own origin as the gateway
-    started. `opened` is Studio's run of the notebook's cells, or None when
-    Studio runs none. `lacking` says what the views miss when they read a
-    notebook Studio does not run: `results` when it has none, and `runtime`
-    when no cell ran in a live runtime, so pages show saved cell outputs while
-    values, renders, and controls cannot work.
-    `reference` names the notebook for `--attach`, and is None for a folder.
-    `notebook` opens the marimo editor of a host Studio started, which shares
-    the views' session, and is None for a host Studio attached to.
-    `controls` reports whether the Studio API reads and sends widget state.
+    `studio_origin` serves the Studio shell, `studio` is the link that opens
+    it, and `views` holds a link for each view on the view's own origin as
+    Studio started. `gateway` serves the host API of the default notebook's
+    host at `origin`, and `record` publishes it. Both are None in a workspace
+    without a default notebook, since that API relays one host.
+
+    `attached` names each notebook as `--attach` does, by source. `opened`
+    holds Studio's run of each notebook it runs. `lacking` says what pages
+    miss from each notebook Studio reads and does not run. `editors` opens each
+    notebook in the marimo editor of a host Studio started, which shares the
+    views' session. `controls` reports whether pages read and send the default
+    notebook's widget state.
     """
 
     gateway: Gateway
-    record: HostRecordFile
-    origin: str
+    record: HostRecordFile | None
+    attached: Mapping[str | None, NotebookRef]
     studio_origin: str | None = None
     studio: str | None = None
     views: tuple[ViewLink, ...] = ()
-    opened: OpenRun | None = None
-    lacking: Literal["results", "runtime"] | None = None
-    reference: NotebookRef | None = None
-    notebook: str | None = None
+    opened: Mapping[str | None, OpenRun] = field(default_factory=dict)
+    lacking: Mapping[str | None, Lacking] = field(default_factory=dict)
+    editors: Mapping[str | None, str] = field(default_factory=dict)
     controls: bool = False
 
     @property
-    def url(self) -> str:
-        return self.record.record.url
+    def origin(self) -> str:
+        return self.gateway.origin.url
+
+    @property
+    def url(self) -> str | None:
+        return None if self.record is None else self.record.record.url
 
 
 @asynccontextmanager
 async def compose_host(
-    notebook: Path,
+    target: Path,
     launch: Launch,
     *,
     serve: Serve,
-    reference: NotebookRef | None = None,
+    attach: Mapping[str | None, NotebookRef] | None = None,
     report: Callable[[str], None] | None = None,
 ) -> AsyncGenerator[Assembly]:
-    """Compose the Studio API for `notebook`, served through `serve` on
-    loopback ports the operating system picks.
+    """Compose Studio for the workspace `target` names, served through `serve`
+    on loopback ports the operating system picks. A folder without a
+    `studio.toml` gets a host of its own and no views.
 
-    The upstream host is the one `attach` finds or starts for `reference`, or
-    for `notebook` without one. The host surface grants every operation the
-    gateway serves and every value, on an origin of its own. For a notebook
-    file, the gateway also serves each view from its current publication on
-    an origin of the view's own, which opens when the view appears and closes
-    when it goes, and the Studio shell and the workspace API on the Studio
-    origin. The gateway renders each view's renders from the notebook's
-    results, except when the notebook's host is `browser`: each view's page
-    then runs the notebook in a worker, and its render hosts report
-    `render-results-unavailable`. A view without a publication is built
-    first, and a view whose build inputs change is built again while the
-    gateway serves.
+    Each notebook the views read is the one `attach` names for its source, the
+    one a running host serves from its file, or its file on a host `launch`
+    starts. The host surface relays the default notebook's host, with every
+    operation the gateway serves and every value, on an origin of its own. The
+    gateway also serves each view from its current publication on an origin of
+    the view's own, which opens when the view appears and closes when it goes,
+    and the Studio shell and the workspace API on the Studio origin. Pages run
+    the notebooks of a workspace whose host is `browser` in a worker, and
+    Studio renders the others' results. A view without a publication is built
+    first, and a view whose build inputs change is built again while Studio
+    serves.
 
-    On a host Studio started, the notebook's cells run once while the gateway
-    serves, unless its views run it in the browser. On a host it found, the
-    views show the results the notebook has. `report` receives the message when
-    the run fails, and defaults to standard error. The context returns once
-    every origin serves, and the caller writes `record`.
+    On a host Studio started, a notebook's cells run once while Studio serves,
+    unless pages run it in the browser. On a host it found, the views show the
+    results the notebook has. `report` receives the message when a run fails,
+    and defaults to standard error. The context returns once every origin
+    serves, and the caller writes `record`.
 
-    Leaving the context ends that run, then closes the Studio origin, then
-    each view's origin, then the host surface, each ending its requests
-    before its listener stops. It then stops the development loop and
-    releases the views, closes the upstream connection and the host Studio
-    started, and withdraws the record. Raises what `attach` raises, and
-    `ProtocolError` when a source checkout's browser assets are older than
-    its sources.
+    Leaving the context closes the Studio origin, then each view's origin, then
+    the host surface, each ending its requests before its listener stops. It
+    then stops the development loop and releases the views, ends the runs,
+    closes the notebooks and the hosts Studio started, and withdraws the
+    record. Raises what `attach` raises, and `ProtocolError` when a source
+    checkout's browser assets are older than its sources.
     """
-    file = notebook.is_file()
-    if file:
+    named = dict(attach or {})
+    if target.is_dir() and (target / STUDIO_NAME).is_file():
+        target = target / STUDIO_NAME
+    definition = None
+    if target.is_file():
         await anyio.to_thread.run_sync(validate_browser_sources)
-    token = new_token()
+        definition = await anyio.to_thread.run_sync(discover_studio_definition, target)
+    path = target if definition is None else definition.path
+    folder = definition is None and not path.is_file()
+    if definition is None:
+        definition = lone_notebook(path)
+    require_sources(named, definition.sources)
     async with AsyncExitStack() as stack:
-        host_socket = stack.enter_context(
-            await anyio.to_thread.run_sync(loopback_socket)
-        )
-        port = host_socket.getsockname()[1]
-        record = HostRecordFile(
-            hosts_directory(launch.environment),
-            name=GATEWAY_NAME,
-            url=f"http://127.0.0.1:{port}{API_BASE}",
-            token=token,
-        )
-        stack.callback(record.remove)
-        views = await _authored(notebook) if file else None
-        attachment = await stack.enter_async_context(
-            attach(
-                reference or notebook,
-                launch,
-                file=notebook,
-                views=None if views is None else views.rendered,
-                lens=True,
+        listener = token = None
+        record = None
+        if None in definition.sources:
+            token = new_token()
+            listener = stack.enter_context(
+                await anyio.to_thread.run_sync(loopback_socket)
             )
-        )
-        served = await _serve_notebook(
+            port = listener.getsockname()[1]
+            record = HostRecordFile(
+                hosts_directory(launch.environment),
+                name=GATEWAY_NAME,
+                url=f"http://127.0.0.1:{port}{API_BASE}",
+                token=token,
+            )
+            stack.callback(record.remove)
+        notebooks = _Attached(named, launch, report=report or _to_stderr)
+        if folder:
+            default = await stack.enter_async_context(
+                attach_to(path, launch, lens=True)
+            )
+            gateway = _gateway(default, token or "", listener, None)
+            assert listener is not None
+            await _served(stack, serve, gateway, listener)
+            yield Assembly(
+                gateway,
+                record,
+                {},
+                editors={} if default.editor is None else {None: default.editor},
+            )
+            return
+        served = await _serve_workspace(
             stack,
-            attachment,
-            views,
+            definition,
+            notebooks,
             serve=serve,
             token=token,
-            host=host_socket,
-            editor=attachment.editor,
+            host=listener,
             framed_by=None,
         )
-        opened = None
-        lacking: Literal["results", "runtime"] | None = None
-        if views is not None and attachment.notebook is not None:
-            if attachment.started and views.browser is None:
-                opened = OpenRun(attachment.host, attachment.notebook)
-                tasks = await stack.enter_async_context(anyio.create_task_group())
-                stack.callback(tasks.cancel_scope.cancel)
-                tasks.start_soon(_open, opened, report or _to_stderr)
-            elif views.browser is None:
-                snapshot = await attachment.host.notebook(attachment.notebook)
-                if not snapshot.has_results:
-                    lacking = "results"
-                elif not snapshot.has_live_results:
-                    lacking = "runtime"
-        shell = served.shell
+        opened = notebooks.ordered(definition)
+        default = opened.get(None)
         yield Assembly(
             served.gateway,
             record,
-            served.gateway.origin.url,
-            None if shell is None else shell.origin.url,
-            None if shell is None else shell.launch_link(),
+            {
+                name: attachment.reference
+                for name, attachment in opened.items()
+                if attachment.reference is not None
+            },
+            served.shell.origin.url,
+            served.shell.launch_link(),
             served.views,
-            opened,
-            lacking,
-            attachment.reference,
-            attachment.editor,
-            controls={operations.WIDGET_READ, operations.WIDGET_SEND}
-            <= attachment.extended,
+            notebooks.runs,
+            await notebooks.lacking(),
+            {
+                name: attachment.editor
+                for name, attachment in opened.items()
+                if attachment.editor is not None
+            },
+            controls=default is not None
+            and {operations.WIDGET_READ, operations.WIDGET_SEND} <= default.extended,
         )
 
 
 @dataclass(frozen=True)
 class Attached:
-    """Studio for one notebook of the marimo host it runs in, served on
-    loopback origins. `launch` issues a link that opens the Studio shell at
-    a loopback name and establishes the Studio session once."""
+    """Studio for the workspace of one notebook of the marimo host it runs in,
+    served on loopback origins. `launch` issues a link that opens the Studio
+    shell at a loopback name and establishes the Studio session once."""
 
     launch: Callable[[str], str]
 
@@ -262,17 +318,19 @@ async def compose_attached(
     serve: Serve,
     framed_by: int,
 ) -> AsyncGenerator[Attached]:
-    """Compose Studio for notebook file `notebook` in front of `upstream`,
-    a connection to the running marimo host Studio runs in, whose editor
-    page on loopback port `framed_by` frames the Studio shell.
+    """Compose Studio for the workspace notebook file `notebook` belongs to, in
+    front of `upstream`, a connection to the running marimo host Studio runs
+    in, whose editor page on loopback port `framed_by` frames the Studio shell.
 
-    Studio serves the views and the shell as `compose_host` serves them for
-    a notebook file, with no host surface and no Notebook pane, since the
-    shell runs beside marimo's editor. The shell's pages and the views'
-    pages name the editor's origin among their frame ancestors.
+    Studio serves the views and the shell as `compose_host` serves them, with
+    no host surface and no Notebook pane, since the shell runs beside marimo's
+    editor. The shell's pages and the views' pages name the editor's origin
+    among their frame ancestors.
 
-    Studio runs nothing here. The author's editor starts the notebook's
-    runtime and runs its cells, and the views show the results it has.
+    Studio starts and runs nothing here. The author's editor starts the
+    notebook's runtime and runs its cells, and the views show the results it
+    has. Another notebook of the workspace is read once a running host serves
+    it.
 
     Leaving the context closes the Studio origin, then each view's origin,
     stops the development loop, and closes `upstream`.
@@ -288,120 +346,305 @@ async def compose_attached(
         notebook_id = await upstream.resolve(notebook)
         if notebook_id is None:
             raise ConfigurationError(f"The marimo host does not serve {notebook}")
-        views = await _authored(notebook)
-        attachment = await stack.enter_async_context(
-            attach_host(upstream, notebook_id, views=views.rendered, lens=True)
+        definition = await anyio.to_thread.run_sync(
+            discover_studio_definition, notebook
         )
-        served = await _serve_notebook(
+        own = await stack.enter_async_context(
+            attach_host(upstream, notebook_id, lens=True)
+        )
+        served = await _serve_workspace(
             stack,
-            attachment,
-            views,
+            definition or lone_notebook(notebook),
+            _Attached({}, None, here=(notebook, own), report=_to_stderr),
             serve=serve,
-            token=new_token(),
+            token=None,
             host=None,
-            editor=None,
             framed_by=framed_by,
         )
-        assert served.shell is not None
         yield Attached(served.shell.launch_link)
 
 
-@dataclass(frozen=True)
-class _Authored:
-    """The views of a notebook file under authoring, not yet open, and how
-    their pages run the notebook when its host is `browser`."""
+class _Attached:
+    """The notebooks of an open workspace, each held by its source.
 
-    development: Development
-    browser: InBrowser | None
+    `attach` names a running notebook for a source, and `launch` starts a
+    host for a file none serves, or is None where Studio starts nothing.
+    `here` is a notebook and the attachment to it that the caller holds.
+    `opened` and `runs` fill as notebooks open.
+    """
 
-    @property
-    def rendered(self) -> Development | None:
-        """The views whose renders read the host's results."""
-        return self.development if self.browser is None else None
+    def __init__(
+        self,
+        attach: Mapping[str | None, NotebookRef],
+        launch: Launch | None,
+        *,
+        report: Callable[[str], None],
+        here: tuple[Path, Attachment] | None = None,
+    ) -> None:
+        self._attach = attach
+        self._launch = launch
+        self._report = report
+        self._here = here
+        self._files: dict[str | None, Path | None] = {}
+        self.opened: dict[str | None, Attachment] = {}
+        self.runs: dict[str | None, OpenRun] = {}
+
+    @asynccontextmanager
+    async def open(
+        self, studio: StudioDefinition, name: str | None
+    ) -> AsyncGenerator[Attachment]:
+        """Attach to the notebook of source `name`, and run its cells on a host
+        Studio starts for it."""
+        source = studio.sources[name]
+        self._files[name] = source.notebook
+        if self._here is not None and source.notebook == self._here[0]:
+            self.opened[name] = self._here[1]
+            yield self._here[1]
+            return
+        reference = self._attach.get(name) or source.notebook
+        if reference is None:
+            raise _unnamed_notebook(name)
+        async with AsyncExitStack() as stack:
+            opening = partial(
+                attach_running if self._launch is None else attach_to,
+                reference,
+                self._launch or Launch(()),
+                file=source.notebook,
+                source=name,
+                lens=name is None,
+            )
+            attachment = await stack.enter_async_context(opening())
+            if attachment is None:
+                raise ConfigurationError(
+                    f"No running marimo host serves {reference}. Open it in marimo."
+                )
+            assert attachment.notebook is not None
+            if attachment.started and not studio.runs_in_browser(name):
+                opened = OpenRun(attachment.host, attachment.notebook)
+                tasks = await stack.enter_async_context(anyio.create_task_group())
+                stack.callback(tasks.cancel_scope.cancel)
+                tasks.start_soon(_open, opened, self._report)
+                self.runs[name] = opened
+            self.opened[name] = attachment
+            yield attachment
+
+    def at_once(
+        self, definition: StudioDefinition, read: Collection[str | None]
+    ) -> list[str | None]:
+        """The sources to open before pages ask, of those pages `read`: each
+        one, or in marimo's editor the notebook it shows."""
+        if self._here is None:
+            return sorted(read, key=lambda name: name or "")
+        file = self._here[0]
+        return [
+            name
+            for name, source in definition.sources.items()
+            if source.notebook == file
+        ]
+
+    def check(self, studio: StudioDefinition, name: str | None) -> None:
+        """Refuse a source that names another notebook than the one it opened
+        with, which needs a new start."""
+        source = studio.sources.get(name)
+        if source is None or source.notebook != self._files[name]:
+            raise ConfigurationError(
+                f"The configuration of {_named(name)} changed. Reopen the workspace."
+            )
+
+    def ordered(self, definition: StudioDefinition) -> dict[str | None, Attachment]:
+        """The open notebooks in the order the configuration names them."""
+        return {
+            name: self.opened[name]
+            for name in definition.sources
+            if name in self.opened
+        }
+
+    async def lacking(self) -> dict[str | None, Lacking]:
+        """What pages miss from each notebook that is open and not run here."""
+        found: dict[str | None, Lacking] = {}
+        for name, attachment in self.opened.items():
+            if name in self.runs or attachment.started:
+                continue
+            if (missing := await _lacking(attachment)) is not None:
+                found[name] = missing
+        return found
 
 
-async def _authored(notebook: Path) -> _Authored:
-    return _Authored(
-        Development(notebook, watching=Watcher),
-        await anyio.to_thread.run_sync(_in_browser, notebook),
+def _unnamed_notebook(source: str | None) -> ConfigurationError:
+    return ConfigurationError(
+        f"{source} names no notebook file. Pass --attach "
+        f"{source}=HOST_ID/NOTEBOOK_ID with one `marimo-studio notebook list` shows."
     )
+
+
+def require_sources(
+    attach: Mapping[str | None, NotebookRef], sources: Collection[str | None]
+) -> None:
+    """Refuse a running notebook for a source the workspace does not have."""
+    for name in attach:
+        if name in sources:
+            continue
+        names = ", ".join(sorted(item for item in sources if item is not None))
+        raise ConfigurationError(
+            f"--attach needs the name of the notebook it stands for, such as "
+            f"{names.partition(',')[0]}=HOST_ID/NOTEBOOK_ID. The workspace names: "
+            f"{names}."
+            if name is None
+            else f"--attach names {name!r}, and the workspace has no notebook of "
+            "that name."
+        )
+
+
+@asynccontextmanager
+async def _notebooks(
+    open_source: Callable[[str | None], AbstractAsyncContextManager[Attachment]],
+    views: Views,
+    *,
+    idle: float,
+    eager: Collection[str | None] = (),
+    hold: Collection[str | None] = (),
+    absent: Collection[str | None] = (),
+    recorded: Mapping[str, Mapping[str | None, RecordedReads]] | None = None,
+    check: Callable[[str | None], None] = lambda _: None,
+) -> AsyncGenerator[Notebooks]:
+    """The notebooks a workspace's pages read, and the renders that read them.
+
+    Each opens on first use, or at once when `eager` holds its source, and
+    survives navigation between pages until it is `idle`. Entering waits for
+    those in `hold`, which stay open, and raises what opening one raised.
+    A source in `absent` runs in each page and has no host. `recorded` holds
+    what renders read from recorded sources, by view. `check` refuses a
+    source before each use.
+    """
+    async with (
+        RuntimePool(
+            lambda key: open_source(key or None),
+            limit=sys.maxsize,
+            idle=idle,
+            alive=lambda attachment: attachment.alive(),
+        ) as pool,
+        AsyncExitStack() as stack,
+    ):
+        for source in (*eager, *hold):
+            await pool.start(source or "")
+        for source in hold:
+            await stack.enter_async_context(pool.claim(source or ""))
+
+        @asynccontextmanager
+        async def claim(source: str | None) -> AsyncGenerator[Attachment]:
+            try:
+                async with pool.claim(source or "") as attachment:
+                    check(source)
+                    yield attachment
+            except ConfigurationError as error:
+                raise Conflict(str(error)) from error
+
+        @asynccontextmanager
+        async def rendering(source: str | None) -> AsyncGenerator[RenderSource | None]:
+            if source in absent:
+                yield None
+                return
+            async with claim(source) as attachment:
+                yield attachment.rendering
+
+        async with Renders(views, rendering, recorded=recorded) as renders:
+            yield Notebooks(claim, renders)
 
 
 @dataclass(frozen=True)
 class _Served:
-    """What Studio serves for one notebook: the gateway, the Studio shell
-    for a notebook file, and the link of each view as the gateway started."""
+    """What Studio serves for one workspace: the gateway, the Studio shell,
+    and the link of each view as Studio started."""
 
     gateway: Gateway
-    shell: Studio | None
+    shell: Studio
     views: tuple[ViewLink, ...]
 
 
-async def _serve_notebook(
+async def _serve_workspace(
     stack: AsyncExitStack,
-    attachment: Attachment,
-    authored: _Authored | None,
+    definition: StudioDefinition,
+    attached: _Attached,
     *,
     serve: Serve,
-    token: str,
+    token: str | None,
     host: socket.socket | None,
-    editor: str | None,
     framed_by: int | None,
 ) -> _Served:
-    """Serve `attachment` until `stack` closes.
+    """Serve the workspace `definition` configures until `stack` closes.
 
-    `host`, when given, serves the gateway's host surface. For a notebook
-    file, Studio also opens and serves its `authored` views, each on an
-    origin of its own, and the Studio shell, whose workspace links marimo's
-    editor at `editor`. `framed_by`, when given, is the loopback port of
-    marimo's editor page, which frames the shell.
+    Studio serves its views, each on an origin of its own, and the Studio
+    shell, and holds the notebooks `attached` opens at once. `host`, when
+    given, serves the gateway's host surface. `framed_by`, when given, is the
+    loopback port of marimo's editor page, which frames the shell.
     """
-    site = development = studio_socket = None
-    if authored is not None and attachment.notebook is not None:
-        studio_socket = stack.enter_context(
-            await anyio.to_thread.run_sync(loopback_socket)
-        )
-        authored.development.editor = editor
-        development = await stack.enter_async_context(authored.development)
-        studio_port = studio_socket.getsockname()[1]
-        site = ViewSite(
-            attachment.notebook,
+    studio_socket = stack.enter_context(await anyio.to_thread.run_sync(loopback_socket))
+    studio_port = studio_socket.getsockname()[1]
+    development = Development(definition.path, watching=Watcher)
+    views = await anyio.to_thread.run_sync(discover_views, definition.locations)
+    browser = await anyio.to_thread.run_sync(_in_browser, definition)
+    in_browser: set[str | None] = set() if browser is None else {*browser.notebooks}
+    read = {name for view in views.values() for name in view.sources} - in_browser
+    if None in definition.sources:
+        read.add(None)
+    notebooks = await stack.enter_async_context(
+        _notebooks(
+            # A source added while Studio serves is in the loop's workspace.
+            lambda name: attached.open(development.studio or definition, name),
             development,
-            browser_assets_path(),
-            framing=(studio_port,) if framed_by is None else (studio_port, framed_by),
-            renders=attachment.renders,
-            browser=authored.browser,
+            idle=math.inf,
+            hold=attached.at_once(definition, read),
+            absent=in_browser,
+            check=lambda name: attached.check(development.studio or definition, name),
         )
-    # A gateway without a host surface serves only the views' origins.
-    port = 0 if host is None else host.getsockname()[1]
-    gateway = _gateway(attachment, token, port, site)
+    )
+    default = attached.opened.get(None)
+    if framed_by is None and default is not None:
+        development.editor = default.editor
+    await stack.enter_async_context(development)
+    site = ViewSite(
+        None if default is None else default.notebook,
+        development,
+        browser_assets_path(),
+        framing=(studio_port,) if framed_by is None else (studio_port, framed_by),
+        renders=notebooks.renders,
+        browser=browser,
+        claim=notebooks.claim,
+        navigation=lambda: _navigation(development.studio),
+    )
+    gateway = _gateway(default, token, host, site)
     if host is None:
         stack.push_async_callback(gateway.aclose)
     else:
         await _served(stack, serve, gateway, host)
-    shell = None
-    views: list[ViewLink] = []
-    if development is not None and studio_socket is not None:
-        authoring = Authoring(development)
-        listeners = await stack.enter_async_context(
-            ViewListeners(gateway, authoring, serve)
-        )
-        for view in development.views():
-            origin = await listeners.serving(view.name)
-            if origin is not None:
-                views.append(
-                    ViewLink(view.name, origin.origin.url, origin.launch_link())
-                )
-        shell = Studio(
-            authoring,
-            port=studio_socket.getsockname()[1],
-            assets=Assets(browser_assets_path()),
-            launch=listeners.launch,
-            ping=PING_INTERVAL,
-            framed_by=framed_by,
-        )
-        await _served(stack, serve, shell, studio_socket)
-    return _Served(gateway, shell, tuple(views))
+    authoring = Authoring(development)
+    listeners = await stack.enter_async_context(
+        ViewListeners(gateway, authoring, serve)
+    )
+    links: list[ViewLink] = []
+    for view in development.views():
+        origin = await listeners.serving(view.name)
+        if origin is not None:
+            links.append(ViewLink(view.name, origin.origin.url, origin.launch_link()))
+    shell = Studio(
+        authoring,
+        port=studio_port,
+        assets=Assets(browser_assets_path()),
+        launch=listeners.launch,
+        ping=PING_INTERVAL,
+        framed_by=framed_by,
+    )
+    await _served(stack, serve, shell, studio_socket)
+    return _Served(gateway, shell, tuple(links))
+
+
+def _navigation(studio: StudioWorkspace | None) -> Navigation | None:
+    """The bar on the pages of a workspace with a title."""
+    if studio is None or studio.title is None:
+        return None
+    return Navigation(
+        studio.title, {name: view.title for name, view in studio.views.items()}
+    )
 
 
 async def _served(
@@ -413,114 +656,80 @@ async def _served(
     stack.push_async_callback(app.aclose)
 
 
-def _in_browser(notebook: Path) -> InBrowser | None:
-    """The notebook and the marimo wheel its pages run it with, when its host is
-    `browser`. Its views' pages then run it in a worker of their own."""
-    definition = discover_studio_definition(notebook)
-    if definition is None or definition.default_host != "browser":
+def _in_browser(definition: StudioDefinition) -> InBrowser | None:
+    """The notebooks each page runs in workers of its own, and the marimo wheel
+    they run with, when the workspace's host is `browser`."""
+    notebooks = {
+        name: source.notebook
+        for name, source in definition.sources.items()
+        if source.notebook is not None and definition.runs_in_browser(name)
+    }
+    if not notebooks:
         return None
-    return InBrowser(notebook, BrowserWheel.read(browser_assets_path()))
+    return InBrowser(notebooks, BrowserWheel.read(browser_assets_path()))
 
 
-@asynccontextmanager
-async def _open_source(
-    studio: StudioWorkspace,
-    view: str,
-    lease: ArtifactLease,
-    *,
-    launch: Launch,
-    reference: NotebookRef | None,
-) -> AsyncGenerator[Source]:
-    """Open what an export of `view` records: the running notebook `reference`
-    names, as it is, or without one a private copy whose cells run first."""
-    notebook = studio.notebook
-    async with attach(
-        reference or notebook,
-        launch,
-        file=notebook,
-        private=PrivateCopy() if reference is None else None,
-        views=PublishedViews(studio, {view: lease}),
-    ) as attachment:
-        assert attachment.notebook is not None and attachment.client is not None
-        template = lease.artifact.template
-        if attachment.started:
-            outcome = await OpenRun(attachment.host, attachment.notebook).run()
-            if isinstance(outcome, Failed):
-                raise ExportError(_not_run(outcome))
-        else:
-            snapshot = await attachment.host.notebook(attachment.notebook)
-            if not snapshot.has_results:
-                raise ExportError("The running notebook has no results", hint=FRESH)
-            if (
-                template is not None
-                and template.renders
-                and not snapshot.has_live_results
-            ):
-                raise ExportError(
-                    f"The running notebook has no live runtime to render {view} from",
-                    hint=FRESH,
-                )
-        grant = grant_for(lease.artifact)
-        yield Source(
-            attachment.host,
-            attachment.client,
-            attachment.notebook,
-            grant,
-            attachment.surface(f"view:{view}", grant).decide,
-            attachment.renders,
-            attached=not attachment.started,
+async def _run_to_record(attachment: Attachment, name: str) -> None:
+    """Run the cells of notebook `name`, which Studio started to record."""
+    assert attachment.notebook is not None
+    outcome = await OpenRun(attachment.host, attachment.notebook).run()
+    if isinstance(outcome, Failed):
+        raise ExportError(f"Studio could not run {name}: {outcome.message}")
+
+
+async def _lacking(attachment: Attachment) -> Lacking | None:
+    assert attachment.notebook is not None
+    snapshot = await attachment.host.notebook(attachment.notebook)
+    if not snapshot.has_results:
+        return "results"
+    return None if snapshot.has_live_results else "runtime"
+
+
+async def _check_running(
+    attachment: Attachment, view: str, *, renders: bool, hint: str
+) -> None:
+    """Raise `ExportError` unless the running notebook has the results `view`
+    shows. A render reads values, which need a live runtime."""
+    lacking = await _lacking(attachment)
+    if lacking == "results":
+        raise ExportError("The running notebook has no results to record", hint=hint)
+    if renders and lacking == "runtime":
+        raise ExportError(
+            f"The running notebook has no live runtime to render {view} from",
+            hint=hint,
         )
 
 
-async def export_view(
-    notebook: Path,
-    view: str,
-    output: Path,
-    launch: Launch,
-    *,
-    force: bool,
-    reference: NotebookRef | None = None,
-    progress: Callable[[StaticExportProgress], None] | None = None,
-    record_timeout: float = RECORD_TIMEOUT,
-) -> ExportResult:
-    """Build and export a static view of `notebook`, from a private run of it
-    or from the running notebook `reference` names."""
-    return await workflow.export_view(
-        notebook,
-        view,
-        output,
-        force=force,
-        open_source=partial(_open_source, launch=launch, reference=reference),
-        attached=reference is not None,
-        progress=progress,
-        record_timeout=record_timeout,
-    )
-
-
 def create_notebook_runner(
-    launch: Launch, *, reference: NotebookRef | None = None
+    launch: Launch, *, attach: Mapping[str | None, NotebookRef] | None = None
 ) -> LiveNotebookRunner:
     """The runner that reads a notebook's results on a marimo host.
 
     A running host's notebook whose cells ran in its live runtime is read as
-    it is, and Studio runs nothing there. `reference`, when given, names that
-    notebook, and one without such results is refused. Without `reference`,
-    the cells run once on a host `launch` starts: on a private copy of the
-    folder beside a running host, whose files are its own, and otherwise in
-    place, where the notebook's relative paths and project are. No client
-    discovers a host started here, so checks of one notebook never meet.
+    it is, and Studio runs nothing there. `attach` names that notebook by
+    source, and one without such results is refused. A source without a file
+    needs one. Otherwise, the cells run once on a host `launch` starts: on a
+    private copy of the folder beside a running host, whose files are its own,
+    and otherwise in place, where the notebook's relative paths and project
+    are. No client discovers a host started here, so checks of one notebook
+    never meet.
     """
 
     @asynccontextmanager
-    async def connect(notebook: Path) -> AsyncGenerator[Opened]:
+    async def connect(
+        notebook: Path | None, source: str | None
+    ) -> AsyncGenerator[Opened]:
+        reference = (attach or {}).get(source)
+        found = reference or notebook
+        if found is None:
+            raise _unnamed_notebook(source)
         async with AsyncExitStack() as stack:
             running = await stack.enter_async_context(
-                attach_running(reference or notebook, launch, file=notebook)
+                attach_running(found, launch, file=notebook, source=source)
             )
             if running is not None:
                 assert running.notebook is not None
-                snapshot = await running.host.notebook(running.notebook)
-                if snapshot.has_live_results:
+                if await _lacking(running) is None:
                     yield Opened(running.host, running.notebook, running.reader)
                     return
                 if reference is not None:
@@ -528,13 +737,17 @@ def create_notebook_runner(
                         "No cell has run in the running notebook's live runtime. "
                         "Run its cells in marimo, or leave out --attach to run "
                         "them on a private copy."
+                        if notebook is not None
+                        else "No cell has run in the running notebook's live runtime. "
+                        "Run its cells in marimo."
                     )
+            assert notebook is not None
             hidden = await stack.enter_async_context(_undiscovered(launch))
             # marimo ignores XDG_STATE_HOME on Windows, where a copy's path
             # keeps other clients from finding the host by the notebook's file.
             private = running is not None or os.name != "posix"
             started = await stack.enter_async_context(
-                attach(notebook, hidden, private=PrivateCopy() if private else None)
+                attach_to(notebook, hidden, private=PrivateCopy() if private else None)
             )
             assert started.notebook is not None
             yield Opened(
@@ -552,16 +765,21 @@ async def _undiscovered(launch: Launch) -> AsyncGenerator[Launch]:
     """`launch` for hosts whose records go to a private state directory, so
     that clients that discover hosts never reach them."""
     environment = os.environ if launch.environment is None else launch.environment
-    state, cancelled = await settle_ownership(
-        asyncio.to_thread(tempfile.mkdtemp, prefix="marimo-studio-state-")
+    async with _temporary("marimo-studio-state-") as state:
+        yield replace(launch, environment={**environment, "XDG_STATE_HOME": str(state)})
+
+
+@asynccontextmanager
+async def _temporary(prefix: str) -> AsyncGenerator[Path]:
+    """A private folder that leaving the context removes."""
+    folder, cancelled = await settle_ownership(
+        asyncio.to_thread(tempfile.mkdtemp, prefix=prefix)
     )
     try:
         propagate_cancellation(cancelled)
-        yield replace(
-            launch, environment={**environment, "XDG_STATE_HOME": os.fsdecode(state)}
-        )
+        yield Path(os.fsdecode(folder))
     finally:
-        await _finish_cleanup(partial(shutil.rmtree, state, ignore_errors=True))
+        await _finish_cleanup(partial(shutil.rmtree, folder, ignore_errors=True))
 
 
 async def _run(opened: OpenRun) -> None:
@@ -571,15 +789,22 @@ async def _run(opened: OpenRun) -> None:
 
 
 def _gateway(
-    attachment: Attachment, token: str, port: int, site: ViewSite | None
+    attachment: Attachment | None,
+    token: str | None,
+    host: socket.socket | None,
+    site: ViewSite | None,
 ) -> Gateway:
+    """The gateway of a workspace, with a host surface on `host` when it is
+    given, in front of the default notebook's `attachment`."""
+    if attachment is None or token is None or host is None:
+        return Gateway(None, site=site)
     return Gateway(
         attachment.host,
         offered=attachment.offered,
         capabilities=attachment.capabilities,
         grant=Grant(serves(attachment.extended), Values(any_selector=True)),
         token=token,
-        port=port,
+        port=host.getsockname()[1],
         site=site,
     )
 
@@ -614,7 +839,7 @@ class ReaderAssembly:
 
 @asynccontextmanager
 async def compose_readers(
-    notebook: Path,
+    target: Path,
     launch: Launch,
     *,
     host: str,
@@ -625,30 +850,37 @@ async def compose_readers(
     limit: int,
     idle: float,
     copy_limit: int,
+    attach: Mapping[str | None, NotebookRef] | None = None,
     report: Callable[[str], None] | None = None,
 ) -> AsyncGenerator[ReaderAssembly]:
-    """Serve the views of `notebook` to readers, each on a marimo host of
-    their own, at `host` and `port`.
+    """Serve the views of the workspace `target` names to readers, each on
+    marimo hosts of their own, at `host` and `port`.
 
     Each view is served from its production publication, built first when
     it has none that is current. `launch` starts each reader's
-    `marimo edit` on a private copy of the notebook's folder, and its cells
-    run once. At most `limit` readers hold a host, and a host idle
-    for `idle` seconds is reclaimed. Where the filesystem cannot clone the
+    `marimo edit` on a private copy of a notebook's folder, and its cells
+    run once. At most `limit` readers hold hosts, and hosts idle
+    for `idle` seconds are reclaimed. Where the filesystem cannot clone the
     folder's files, a copy may hold at most `copy_limit` bytes. Readers
     open the views at `origin`, which defaults to the address Studio listens
     on, below the path prefix `base` a proxy keeps. `password`, when given,
     is what readers enter once. `report` receives the message when a
-    reader's cells fail to run, and defaults to standard error. Leaving the
-    context stops the gateway, stops every reader's host and removes its
-    copy, then closes the socket and releases the views.
+    reader's cells fail to run, and defaults to standard error.
+
+    Every reader shares the results of a source with `recorded` delivery,
+    which Studio records before it listens: a file on a private copy, and a
+    running notebook that `attach` names in the state it has.
+
+    Leaving the context stops the gateway, stops every reader's host and
+    removes its copy, then closes the socket and releases the views.
 
     Raises `ConfigurationError` for a notebook whose views run in the
-    browser, for an origin that is not one, and when Studio listens on every
-    interface without an origin, `FolderTooLargeError` for a folder above
-    `copy_limit` without clones, `ProtocolError` when a source checkout's
-    browser assets are older than its sources, and the build's error when a
-    view fails to build.
+    browser, for a source that would copy a running notebook, for an origin
+    that is not one, and when Studio listens on every interface without an
+    origin, `ExportError` when a recording fails, `FolderTooLargeError` for a
+    folder above `copy_limit` without clones, `ProtocolError` when a source
+    checkout's browser assets are older than its sources, and the build's
+    error when a view fails to build.
     """
     private = PrivateCopy(copy_limit, share_cache=False)
     wildcard = host in {"0.0.0.0", "::", ""}
@@ -663,25 +895,37 @@ async def compose_readers(
         except ValueError as error:
             raise ConfigurationError(str(error)) from None
     await anyio.to_thread.run_sync(validate_browser_sources)
-    studio = await anyio.to_thread.run_sync(load_studio, notebook)
+    studio = await anyio.to_thread.run_sync(load_studio, target)
     if studio.default_host == "browser":
         raise ConfigurationError(
-            f'{notebook.name} sets host = "browser", so its views run in each '
-            "reader's browser. Export them with `marimo-studio view export` and "
-            "serve the folder from a static file server."
+            f'{studio.config_path.name} sets host = "browser", so its views run in '
+            "each reader's browser. Export them with `marimo-studio view export` "
+            "and serve the folder from a static file server."
         )
-    await check_launch(notebook, launch, private)
-    async with AsyncExitStack() as stack:
-        leases: dict[str, ArtifactLease] = {}
-        for name in studio.views:
-            lease = await run_provider_operation(
-                partial(
-                    build_view_project_sync, studio.view(name), profile="production"
-                ),
-                discard=lambda built: built.close(),
+    references = _references(studio, studio.views, attach or {})
+    copied: dict[str | None, Path] = {}
+    for name, reference in references.items():
+        if isinstance(reference, Path):
+            copied[name] = reference
+        elif studio.sources[name].delivery == "private":
+            table = "" if name is None else f" in [sources.{name}]"
+            raise ConfigurationError(
+                f"Each reader gets a private copy of {_named(name)}, which needs its "
+                "file. Leave out its --attach, or set "
+                f'delivery = "recorded"{table} so readers share the results the '
+                "running notebook has."
             )
-            stack.push_async_callback(_finish_cleanup, lease.close)
-            leases[name] = lease
+    recorded = {
+        name: reference
+        for name, reference in references.items()
+        if studio.sources[name].delivery == "recorded"
+    }
+    plans = await _recording_plans(studio, studio.views, recorded)
+    for path in copied.values():
+        await check_launch(path, launch, private)
+    async with AsyncExitStack() as stack:
+        running = await _attach_running(stack, studio, references, launch)
+        leases = await _production_views(stack, studio, studio.views)
         views = PublishedViews(studio, leases)
         listener, cancelled = await settle_ownership(
             asyncio.to_thread(_listening_socket, host, port)
@@ -693,19 +937,38 @@ async def compose_readers(
         listening = None if wildcard else f"{authority}:{bound}"
         public = Public.of(origin or f"http://{listening}", listening)
         hidden = await stack.enter_async_context(_undiscovered(launch))
+        start = partial(
+            _reader_attachment,
+            launch=hidden,
+            private=private,
+            report=report or _to_stderr,
+        )
+        recordings = None
+        if recorded:
+            recordings = await _record_shared(
+                studio,
+                leases,
+                plans,
+                await stack.enter_async_context(
+                    _temporary("marimo-studio-recordings-")
+                ),
+                await stack.enter_async_context(_temporary("marimo-studio-captures-")),
+                partial(_recording_source, references, running, hidden, private),
+                report or _to_stderr,
+            )
+        live = [set(view.sources) - recorded.keys() for view in studio.views.values()]
         readers = await stack.enter_async_context(
-            ProcessPerReader(
-                partial(
-                    _reader_upstream,
-                    notebook,
-                    hidden,
-                    private,
-                    views=views,
-                    report=report or _to_stderr,
+            RuntimePool(
+                lambda _: _notebooks(
+                    lambda name: start(copied[name]),
+                    views,
+                    idle=idle,
+                    # Every page reads these, so a reader's first page starts them.
+                    eager=set.intersection(*live),
+                    recorded=None if recordings is None else recordings.reads,
                 ),
                 limit=limit,
                 idle=idle,
-                alive=lambda upstream: upstream.alive(),
             )
         )
         gateway = ServingGateway(
@@ -716,6 +979,8 @@ async def compose_readers(
             base=base,
             home=studio.default_view,
             password=password,
+            recordings=recordings,
+            navigation=lambda: _navigation(studio),
         )
         stack.push_async_callback(gateway.aclose)
         url = f"{public.url}{base}/"
@@ -731,17 +996,16 @@ async def compose_readers(
 
 
 @asynccontextmanager
-async def _reader_upstream(
+async def _reader_attachment(
     notebook: Path,
+    *,
     launch: Launch,
     private: PrivateCopy,
-    *,
-    views: Views,
     report: Callable[[str], None],
 ) -> AsyncGenerator[Attachment]:
     """Start the reader's host and run its notebook."""
     async with (
-        attach(notebook, launch, private=private, views=views) as attachment,
+        attach_to(notebook, launch, private=private) as attachment,
         anyio.create_task_group() as tasks,
     ):
         assert attachment.notebook is not None
@@ -761,3 +1025,303 @@ def _listening_socket(host: str, port: int) -> socket.socket:
     system picks when `port` is 0."""
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
     return socket.create_server((host, port), family=family)
+
+
+async def running_notebooks() -> tuple[Target, ...]:
+    """The notebooks `--attach` can name. One that Studio relays is listed by
+    the host that runs it, and by Studio only when that host is not."""
+    found = await targets()
+    running = {target.ref.notebook_id for target in found if not target.relayed}
+    return tuple(
+        target
+        for target in found
+        if not target.relayed or target.ref.notebook_id not in running
+    )
+
+
+def _references(
+    studio: StudioWorkspace,
+    views: Collection[str],
+    attach: Mapping[str | None, NotebookRef],
+) -> dict[str | None, Path | NotebookRef]:
+    """The notebook each source `views` read comes from: the running one
+    `attach` names, or its file. A source that runs in the page has none."""
+    require_sources(attach, studio.sources)
+    for name in attach:
+        if studio.runs_in_browser(name):
+            raise ExportError(
+                f'{studio.config_path.name} sets host = "browser", so pages run the '
+                f"saved file of {_named(name)} and show no running one's results",
+                hint="Export without --attach.",
+            )
+    references: dict[str | None, Path | NotebookRef] = {}
+    for view in views:
+        for name in studio.view(view).sources:
+            if studio.runs_in_browser(name):
+                continue
+            reference = attach.get(name) or studio.sources[name].notebook
+            if reference is None:
+                raise _unnamed_notebook(name)
+            references[name] = reference
+    return references
+
+
+def _named(source: str | None) -> str:
+    return "the notebook" if source is None else f"notebook {source!r}"
+
+
+async def _production_views(
+    stack: AsyncExitStack,
+    studio: StudioWorkspace,
+    views: Collection[str],
+    progress: Callable[[StaticExportProgress], None] = lambda _event: None,
+) -> dict[str, ArtifactLease]:
+    """The production publication of each of `views`, built when it has none
+    that is current."""
+    leases: dict[str, ArtifactLease] = {}
+    for name in views:
+        step = partial(
+            StaticExportProgress.from_step, view=name, host=static_host(studio, name)
+        )
+        progress(step("build_started"))
+        lease = await run_provider_operation(
+            partial(build_view_project_sync, studio.view(name), profile="production"),
+            discard=lambda built: built.close(),
+        )
+        stack.push_async_callback(_finish_cleanup, lease.close)
+        leases[name] = lease
+        progress(step("build_finished", message=lease.artifact.artifact_revision))
+    return leases
+
+
+async def _recording_plans(
+    studio: StudioWorkspace,
+    views: Collection[str],
+    references: Mapping[str | None, Path | NotebookRef],
+) -> Plans:
+    """The recording plan each of `views` has for each of its sources
+    `references` holds. Raises `ExportError` for one that sets the controls of a running
+    notebook, which its author may be using."""
+    plans: dict[str, dict[str | None, RecordingPlan]] = {}
+    for view in map(studio.view, views):
+        plans[view.name] = {}
+        for name in view.sources:
+            if name not in references:
+                continue
+            plan = await anyio.to_thread.run_sync(
+                partial(load_plan, view.root, source=name)
+            )
+            plans[view.name][name] = plan or RecordingPlan()
+            if isinstance(references[name], NotebookRef) and _controls(
+                plans[view.name][name]
+            ):
+                raise ExportError(
+                    f"{plan_path(name)} of {view.name} records states that set "
+                    "controls, which would move the controls of the running notebook",
+                    hint="Remove its states, or export without --attach to run the "
+                    "notebook fresh on a private copy.",
+                )
+    return plans
+
+
+def _controls(plan: RecordingPlan) -> frozenset[str]:
+    states = () if plan.states is None else plan.states.states.values()
+    return frozenset(name for state in states for name in state)
+
+
+async def _attach_running(
+    stack: AsyncExitStack,
+    studio: StudioWorkspace,
+    references: Mapping[str | None, Path | NotebookRef],
+    launch: Launch,
+) -> dict[str | None, Attachment]:
+    """Attach `stack` to each running notebook `references` names, before
+    anything slower starts."""
+    return {
+        name: await stack.enter_async_context(
+            attach_to(
+                reference, launch, file=studio.sources[name].notebook, source=name
+            )
+        )
+        for name, reference in references.items()
+        if isinstance(reference, NotebookRef)
+    }
+
+
+async def _recording_source(
+    references: Mapping[str | None, Path | NotebookRef],
+    running: Mapping[str | None, Attachment],
+    copies: Launch,
+    private: PrivateCopy,
+    stack: AsyncExitStack,
+    name: str | None,
+) -> Attachment:
+    """The notebook of source `name`, ready to record. A file runs on a private
+    copy that `copies` starts and `stack` holds, and a running notebook is left
+    as it is."""
+    if name in running:
+        return running[name]
+    reference = references[name]
+    assert isinstance(reference, Path)
+    attachment = await stack.enter_async_context(
+        attach_to(reference, copies, private=private)
+    )
+    await _run_to_record(attachment, reference.name)
+    return attachment
+
+
+Recorder: TypeAlias = Callable[[AsyncExitStack, str | None], Awaitable[Attachment]]
+"""Attach a stack to a source's notebook, ready to record."""
+
+
+def _recordings(
+    stack: AsyncExitStack,
+    studio: StudioWorkspace,
+    leases: Mapping[str, ArtifactLease],
+    open_source: Recorder,
+) -> OpenSource:
+    """Open each notebook once, then record it for each view under the grant
+    the view has for it."""
+    opened: dict[str | None, Attachment] = {}
+
+    @asynccontextmanager
+    async def source(view: str, name: str | None) -> AsyncGenerator[Source]:
+        artifact = leases[view].artifact
+        if name not in opened:
+            opened[name] = await open_source(stack, name)
+        attachment = opened[name]
+        fresh = ""
+        if not attachment.started:
+            fresh = (
+                FRESH
+                if studio.sources[name].notebook is not None
+                else f"Set notebook in [sources.{name}] and leave out its --attach to "
+                "run it fresh on a private copy."
+            )
+            await _check_running(
+                attachment,
+                view,
+                renders=any(name in read for read in artifact.renders.values()),
+                hint=fresh,
+            )
+        assert attachment.notebook is not None and attachment.client is not None
+        surface = attachment.surface(f"view:{view}", grant_for(artifact, name))
+        yield Source(
+            attachment.host,
+            attachment.client,
+            attachment.notebook,
+            surface.access.grant,
+            published(surface.decide, errors=name is None),
+            attachment.rendering,
+            fresh=fresh,
+        )
+
+    return source
+
+
+async def export_views(
+    target: Path,
+    output: Path,
+    launch: Launch,
+    *,
+    view: str | None = None,
+    force: bool,
+    attach: Mapping[str | None, NotebookRef] | None = None,
+    progress: Callable[[StaticExportProgress], None] | None = None,
+    record_timeout: float = RECORD_TIMEOUT,
+) -> ExportResult:
+    """Export view `view` of the workspace `target` names as static files in
+    `output`, or every view, each in a folder of its name.
+
+    Builds each view's production publication when it has none that is current.
+    Studio runs the file of each notebook the views read on a private copy
+    that `launch` starts, and records it in each state of the view's plan. A
+    notebook `attach` names is recorded in the state it has, and Studio runs
+    nothing there. A notebook whose host is `browser` runs in the page, and
+    nothing runs at export.
+
+    Raises `ExportError` for a destination `destination` refuses, a run or a
+    recording that fails, and a running notebook that a page runs itself or
+    that a plan would change, and `ProtocolError` when a source checkout's
+    browser assets are older than its sources.
+    """
+    report = progress or (lambda _event: None)
+    await anyio.to_thread.run_sync(validate_browser_sources)
+    studio = await anyio.to_thread.run_sync(load_studio, target)
+    views = tuple(studio.views) if view is None else (studio.view(view).name,)
+    references = _references(studio, views, attach or {})
+    folder = await anyio.to_thread.run_sync(
+        partial(destination, output, studio, force=force)
+    )
+    plans = await _recording_plans(studio, views, references)
+    async with AsyncExitStack() as stack:
+        running = await _attach_running(stack, studio, references, launch)
+        leases = await _production_views(stack, studio, views, report)
+        return await workflow.export_views(
+            workflow.Export(
+                studio,
+                view,
+                leases,
+                plans,
+                {
+                    name: reference
+                    for name, reference in references.items()
+                    if isinstance(reference, Path)
+                },
+            ),
+            folder,
+            open_source=_recordings(
+                stack,
+                studio,
+                leases,
+                partial(_recording_source, references, running, launch, PrivateCopy()),
+            ),
+            record_timeout=record_timeout,
+            progress=report,
+        )
+
+
+async def _record_shared(
+    studio: StudioWorkspace,
+    leases: Mapping[str, ArtifactLease],
+    plans: Plans,
+    directory: Path,
+    captures: Path,
+    open_source: Recorder,
+    report: Callable[[str], None],
+) -> SharedRecordings:
+    """Record the sources `plans` holds for each view that reads them, and
+    render what reads those alone."""
+    views = PublishedViews(studio, leases)
+    reads: dict[str, dict[str | None, RecordedReads]] = {}
+    media_types: dict[str, dict[str, str]] = {}
+    for view, lease in leases.items():
+        check_combinations(
+            view, lease.artifact, planned_states(lease.artifact, plans[view].get)
+        )
+    async with AsyncExitStack() as recording:
+        source_for = _recordings(recording, studio, leases, open_source)
+        for view, lease in leases.items():
+            root = directory / view
+            for name, plan in plans[view].items():
+                destination = root / source_root(name)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                async with source_for(view, name) as source:
+                    recorded = await record_source(
+                        lease.artifact,
+                        view,
+                        name,
+                        source,
+                        destination,
+                        captures=captures,
+                        plan=plan,
+                    )
+                reads.setdefault(view, {})[name] = recorded.reads
+                for warning in recorded.warnings:
+                    report(f"{view}, {_named(name)}: {warning.message}")
+            if view in reads:
+                records = await render_states(
+                    view, views, lease, reads[view], root, plans=plans[view].values()
+                )
+                media_types[view] = rendered_media_types(records)
+    return SharedRecordings(directory, reads, media_types)

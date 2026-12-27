@@ -1,11 +1,11 @@
 """Turn supported configuration files into Studio definitions and workspaces.
 
-The loader resolves an unambiguous notebook target, reads PEP 723 metadata or
-``[tool.marimo-studio]`` from ``pyproject.toml``, validates names and settings,
-and discovers contained view projects through ``view.toml``. Discovery can
-return ``None`` for an unconfigured notebook. A ``StudioDefinition`` can
-represent a configured notebook that still needs its first view, while
-materialization requires at least one valid view and a valid default.
+The loader resolves an unambiguous target, reads ``[tool.marimo-studio]`` from
+PEP 723 metadata or ``pyproject.toml``, or the sources in ``studio.toml``,
+validates names and settings, and discovers contained view projects through
+``view.toml``. Discovery can return ``None`` for an unconfigured notebook. A
+``StudioDefinition`` can represent a workspace that still needs its first view,
+while materialization requires at least one valid view and a valid default.
 
 This is the single parsing and target-selection path used by Studio's command,
 server, agent, build, validation, and export entry points.
@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import hashlib
 import stat
-from collections.abc import Callable, Iterator, Mapping, MutableMapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+from dataclasses import fields, replace
 from pathlib import Path, PurePosixPath
-from typing import Any
+from types import MappingProxyType
+from typing import Any, Literal, TypeAlias
 
 import tomlkit
 
@@ -36,6 +38,7 @@ from marimo_studio._workspace.generation import (
 )
 from marimo_studio._workspace.locations import (
     STATE_DIR_ENV,
+    STUDIO_NAME,
     VIEW_MANIFEST,
     CatalogLocations,
     default_view_root,
@@ -47,10 +50,12 @@ from marimo_studio._workspace.metadata import (
     updated_notebook_config_source,
 )
 from marimo_studio._workspace.models import (
+    DEFAULT_VIEW_NAME,
     PYPROJECT_NAME,
     RESERVED_VIEW_NAMES,
     VIEW_NAME_MAX_BYTES,
     VIEW_PATTERN,
+    Source,
     StudioDefinition,
     StudioWorkspace,
     WorkspaceInitializationError,
@@ -59,6 +64,7 @@ from marimo_studio._workspace.mutation_lock import workspace_catalog_lock
 from marimo_studio._workspace.project_manifest import (
     CatalogProject,
     load_view_project,
+    validate_source_alias,
 )
 from marimo_studio._workspace.toml import parse_toml, read_toml
 from marimo_studio._workspace.view_owners import reconcile_view_owners
@@ -68,15 +74,27 @@ from marimo_studio.errors import (
     WorkspaceGenerationConflictError,
 )
 
+_SOURCE_FIELDS = frozenset({"notebook", "delivery"})
 _COMMON_CONFIG_FIELDS = frozenset(
     {
         "default",
+        "delivery",
         "host",
         "hosts",
+        "sources",
         "state_dir",
+        "title",
         "view_root",
+        "views",
     }
 )
+_OWN_FIELD = {
+    "notebook": "provider_dependencies",
+    "pyproject": "notebook",
+    "studio": "notebook",
+}
+"""The field each configuration file holds beside the common ones."""
+_VIEWS_DIRECTORY = "views"
 _SUPPORTED_HOSTS = ("browser", "server", "snapshot")
 # A snapshot replays states recorded at export, so it serves exports and
 # cannot be the default host.
@@ -84,21 +102,22 @@ _DEFAULT_HOSTS = ("browser", "server")
 _WORKSPACE_MATERIALIZATION_LIMIT = 8
 
 
-def _reject_unknown_config_fields(
-    data: Mapping[str, Any],
-    path: Path,
-    *,
-    project: bool,
-) -> None:
-    supported = _COMMON_CONFIG_FIELDS | (
-        {"notebook"} if project else {"provider_dependencies"}
-    )
-    unknown = sorted(set(data) - supported)
+ConfigSource: TypeAlias = Literal["notebook", "pyproject", "studio"]
+
+
+def _config_source(path: Path) -> ConfigSource:
+    if path.name == PYPROJECT_NAME:
+        return "pyproject"
+    return "studio" if path.name == STUDIO_NAME else "notebook"
+
+
+def _reject_unknown_config_fields(data: Mapping[str, Any], path: Path) -> None:
+    config_source = _config_source(path)
+    unknown = sorted(set(data) - _COMMON_CONFIG_FIELDS - {_OWN_FIELD[config_source]})
     if unknown:
-        raise ConfigurationError(
-            f"Unsupported [tool.marimo-studio] field {unknown[0]!r}: {path}"
-        )
-    if not project:
+        table = "" if config_source == "studio" else "[tool.marimo-studio] "
+        raise ConfigurationError(f"Unsupported {table}field {unknown[0]!r}: {path}")
+    if config_source == "notebook":
         _provider_dependency_requirements(data)
 
 
@@ -156,7 +175,7 @@ def _pyproject_config(
         return None
     if not isinstance(config, dict):
         raise ConfigurationError(f"[tool.marimo-studio] must be a TOML table: {path}")
-    _reject_unknown_config_fields(config, path, project=True)
+    _reject_unknown_config_fields(config, path)
     return config
 
 
@@ -166,6 +185,9 @@ def _directories(start: Path) -> Iterator[Path]:
 
 
 def _config_in(directory: Path) -> tuple[Path, Mapping[str, Any]] | None:
+    studio = directory / STUDIO_NAME
+    if studio.is_file():
+        return studio, read_toml(studio)
     pyproject = directory / PYPROJECT_NAME
     if pyproject.is_file():
         data = read_toml(pyproject)
@@ -190,10 +212,38 @@ def _project_notebook(
     return notebook
 
 
-def _project_for_notebook(
-    notebook: Path,
+def _studio_naming(
+    studio: Path, notebook: Path
 ) -> tuple[Path, Mapping[str, Any]] | None:
+    """The `studio.toml` at `studio` when it names `notebook`, whatever else is
+    wrong with it. A mistake in one that names other notebooks is theirs."""
+    try:
+        data = read_toml(studio)
+    except ConfigurationError:
+        if notebook.name in studio.read_text(encoding="utf-8", errors="replace"):
+            raise
+        return None
+    tables = data.get("sources")
+    declared = [data, *(tables.values() if isinstance(tables, dict) else ())]
+    named = (table.get("notebook") for table in declared if isinstance(table, dict))
+    root = studio.parent.resolve()
+    if any(isinstance(name, str) and root / name == notebook for name in named):
+        return studio, data
+    return None
+
+
+def _project_for_notebook(
+    notebook: Path, *, configured: bool
+) -> tuple[Path, Mapping[str, Any]] | None:
+    """The configuration above `notebook` that names it. A notebook that is
+    `configured` in its own header can share it with a `studio.toml` alone, so
+    those are passed over."""
     for directory in notebook.parents:
+        studio = directory / STUDIO_NAME
+        if not configured and studio.is_file():
+            named = _studio_naming(studio, notebook)
+            if named is not None:
+                return named
         config_path = directory / PYPROJECT_NAME
         if not config_path.is_file():
             continue
@@ -205,9 +255,9 @@ def _project_for_notebook(
         data = tool.get("marimo-studio") if isinstance(tool, dict) else None
         if not isinstance(data, dict):
             continue
-        _reject_unknown_config_fields(data, config_path, project=True)
-        configured = data.get("notebook")
-        if not isinstance(configured, str) or not configured.strip():
+        _reject_unknown_config_fields(data, config_path)
+        named_notebook = data.get("notebook")
+        if not isinstance(named_notebook, str) or not named_notebook.strip():
             continue
         if _project_notebook(config_path, data) == notebook:
             return config_path, data
@@ -219,7 +269,7 @@ def _configuration_for_notebook(
 ) -> tuple[Path, Mapping[str, Any]] | None:
     try:
         inline = notebook_config(notebook)
-        project = _project_for_notebook(notebook)
+        project = _project_for_notebook(notebook, configured=inline is not None)
     except FileNotFoundError as error:
         raise WorkspaceGenerationConflictError() from error
     if inline is not None and project is not None:
@@ -262,8 +312,12 @@ def _load_config(target: Path) -> tuple[Path, Mapping[str, Any]]:
                 f"{notebook} and {target}. Keep one configuration source."
             )
         return target, config
+    if target.is_file() and target.name == STUDIO_NAME:
+        return target, read_toml(target)
     if target.is_file() and target.suffix == ".toml":
-        raise ConfigurationError(f"Expected {PYPROJECT_NAME}, received {target}")
+        raise ConfigurationError(
+            f"Expected {PYPROJECT_NAME} or {STUDIO_NAME}, received {target}"
+        )
     if target.is_file():
         configured = _configuration_for_notebook(target)
         if configured is not None:
@@ -276,11 +330,14 @@ def _load_config(target: Path) -> tuple[Path, Mapping[str, Any]]:
     start = target if target.is_dir() else target.parent
     # The nearest configured notebook can sit above the start, as for a command
     # run inside its view projects, and still conflicts with project
-    # configuration found at its level or above.
+    # configuration found at its level or above. A folder's studio.toml comes
+    # before a notebook in it that has views of its own.
     inline = None
     for directory in _directories(start):
-        if inline is None:
+        if inline is None and not (directory / STUDIO_NAME).is_file():
             inline = _notebook_configured_in(directory)
+        if inline is not None and (directory / STUDIO_NAME).is_file():
+            break
         found = _config_in(directory)
         if found is None:
             continue
@@ -316,31 +373,83 @@ def _path(base: Path, value: object, field: str) -> Path:
 
 def _relative_path(config_path: Path, value: object, field: str) -> Path:
     if not isinstance(value, str) or not value:
-        raise ConfigurationError(f"{field} must be a non-empty relative path")
+        raise ConfigurationError(
+            f"{field} in {config_path} must be a non-empty relative path"
+        )
     relative = PurePosixPath(value)
     if relative.is_absolute() or not relative.parts:
-        raise ConfigurationError(f"{field} must be a non-empty relative path")
+        raise ConfigurationError(
+            f"{field} in {config_path} must be a non-empty relative path"
+        )
     if relative.parts[0].startswith("~"):
         raise ConfigurationError(
-            f"{field} must be a relative path, and {value!r} names a home directory"
+            f"{field} in {config_path} must be a relative path, and {value!r} names a "
+            "home directory"
         )
     for component in relative.parts:
         try:
             validate_portable_path_component(component, field=f"{field} component")
         except ValueError as error:
-            raise ConfigurationError(str(error)) from error
+            raise ConfigurationError(f"{error} in {config_path}") from error
     return config_path.parent.joinpath(*relative.parts)
 
 
-def _configured_view_root(
-    config_path: Path,
-    notebook: Path,
-    data: Mapping[str, Any],
-) -> Path:
-    value = data.get("view_root")
-    if value is None:
-        return default_view_root(notebook)
-    return _relative_path(config_path, value, "view_root")
+def _sources(
+    config_path: Path, data: Mapping[str, Any], default: Path | None
+) -> dict[str | None, Source]:
+    """The sources a configuration declares. The top level holds the default
+    notebook's keys, and each `[sources.NAME]` table the same for another.
+    `default` is the default notebook when the file settles it."""
+    top = {key: data[key] for key in _SOURCE_FIELDS & data.keys()}
+    sources: dict[str | None, Source] = {}
+    if top or default is not None:
+        source = _source(config_path, top, "")
+        notebook = default or source.notebook
+        if notebook is None:
+            raise ConfigurationError(
+                f"Set notebook beside {min(top)} in {config_path}, or move it to a "
+                "[sources.NAME] table."
+            )
+        sources[None] = replace(source, notebook=notebook)
+    tables = data.get("sources", {})
+    if not isinstance(tables, dict):
+        raise ConfigurationError(f"sources must be a TOML table in {config_path}")
+    for name, table in tables.items():
+        validate_source_alias(name, config_path)
+        if not isinstance(table, dict):
+            raise ConfigurationError(
+                f"sources.{name} must be a TOML table in {config_path}"
+            )
+        sources[str(name)] = _source(config_path, table, f"sources.{name}.")
+    if not sources:
+        raise ConfigurationError(
+            f"Set notebook, or declare one under [sources.NAME], in {config_path}"
+        )
+    return sources
+
+
+def _source(config_path: Path, table: Mapping[str, Any], prefix: str) -> Source:
+    unknown = sorted(set(table) - _SOURCE_FIELDS)
+    if unknown:
+        raise ConfigurationError(
+            f"Unsupported field {prefix}{unknown[0]!s} in {config_path}"
+        )
+    notebook = None
+    if "notebook" in table:
+        root = config_path.parent.resolve()
+        field = f"{prefix}notebook"
+        relative = _relative_path(config_path, table["notebook"], field)
+        notebook = root / relative.relative_to(config_path.parent)
+        if ".." in notebook.parts or not FileTree(root).is_file(notebook):
+            raise ConfigurationError(
+                f"{field} in {config_path} names no notebook file: {notebook}"
+            )
+    delivery = table.get("delivery", "private")
+    if delivery not in ("private", "recorded"):
+        raise ConfigurationError(
+            f'{prefix}delivery must be "private" or "recorded" in {config_path}'
+        )
+    return Source(notebook, "recorded" if delivery == "recorded" else "private")
 
 
 def _configured_state_dir(
@@ -442,27 +551,58 @@ def _require_state_outside(project: CatalogProject, state_root: Path) -> None:
         )
 
 
+def _view_names(data: Mapping[str, Any], config_path: Path) -> tuple[str, ...] | None:
+    """The views the configuration lists in order, or None without a list."""
+    names = data.get("views")
+    if names is None:
+        return None
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        raise ConfigurationError(f"views must be an array of view names: {config_path}")
+    if len(set(names)) != len(names):
+        raise ConfigurationError(f"views must not contain duplicates: {config_path}")
+    return tuple(validate_view_name(str(name)) for name in names)
+
+
+def _title(data: Mapping[str, Any], config_path: Path) -> str | None:
+    title = data.get("title")
+    if title is None:
+        return None
+    if not isinstance(title, str) or not title.strip():
+        raise ConfigurationError(f"title must be a non-empty string: {config_path}")
+    return str(title).strip()
+
+
 def _studio_definition(
     config_path: Path,
     data: Mapping[str, Any],
 ) -> StudioDefinition:
-    config_source = "pyproject" if config_path.name == PYPROJECT_NAME else "notebook"
-    _reject_unknown_config_fields(
-        data,
-        config_path,
-        project=config_source == "pyproject",
-    )
-    notebook = (
-        _project_notebook(config_path, data)
-        if config_source == "pyproject"
-        else config_path
-    )
-    view_root = _configured_view_root(config_path, notebook, data)
+    config_source = _config_source(config_path)
+    _reject_unknown_config_fields(data, config_path)
+    if config_source == "studio":
+        default, path = None, config_path
+        view_root = config_path.parent / _VIEWS_DIRECTORY
+    else:
+        default = path = (
+            _project_notebook(config_path, data)
+            if config_source == "pyproject"
+            else config_path
+        )
+        view_root = default_view_root(path)
+    # `_project_notebook` allows a project notebook that does not exist yet.
+    declared = {key: value for key, value in data.items() if key != "notebook"}
+    sources = _sources(config_path, declared if default else data, default)
+    if data.get("view_root") is not None:
+        view_root = _relative_path(config_path, data["view_root"], "view_root")
     FileTree(config_path.parent).stat(view_root)
     locations = CatalogLocations.resolve(
-        notebook, view_root, _configured_state_dir(config_path, data)
+        path,
+        view_root,
+        _configured_state_dir(config_path, data),
+        notebooks={name: source.notebook for name, source in sources.items()},
+        configuration=None if config_path == path else config_path,
     )
     _require_separate_state(locations)
+    title, order = _title(data, config_path), _view_names(data, config_path)
     default_view = data.get("default")
     if not isinstance(default_view, str):
         raise ConfigurationError("default must name a view")
@@ -478,7 +618,9 @@ def _studio_definition(
             (
                 config_path.parent,
                 config_source,
-                notebook,
+                sources,
+                title,
+                order,
                 view_root,
                 data.get("state_dir"),
                 default_view,
@@ -489,11 +631,12 @@ def _studio_definition(
         ).encode("utf-8")
     ).hexdigest()
     return StudioDefinition(
-        root=config_path.parent,
         config_path=config_path,
         config_source=config_source,
-        notebook=notebook,
+        sources=MappingProxyType(sources),
         locations=locations,
+        title=title,
+        order=order,
         default_view=default_view,
         default_host=default_host,
         hosts=hosts,
@@ -509,6 +652,8 @@ def studio_definition_from_source(config_path: Path, source: str) -> StudioDefin
             config_path,
             required=True,
         )
+    elif config_path.name == STUDIO_NAME:
+        data = parse_toml(source, config_path)
     else:
         data = notebook_config_source(config_path, source)
     if data is None:
@@ -590,17 +735,10 @@ def materialize_studio_workspace(
         raise WorkspaceGenerationConflictError() from error
     if generation_changed:
         raise WorkspaceGenerationConflictError()
+    listed = (name for name in definition.order or () if name in views)
     return StudioWorkspace(
-        root=definition.root,
-        config_path=definition.config_path,
-        config_source=definition.config_source,
-        notebook=definition.notebook,
-        locations=definition.locations,
-        default_view=definition.default_view,
-        default_host=definition.default_host,
-        hosts=definition.hosts,
-        config_generation=definition.config_generation,
-        views=views,
+        **{item.name: getattr(definition, item.name) for item in fields(definition)},
+        views={name: views[name] for name in dict.fromkeys((*listed, *views))},
         view_generations=view_generations,
         catalog_generation=catalog_generation,
     )
@@ -627,28 +765,40 @@ def load_studio(target: str | Path | None = None) -> StudioWorkspace:
     return materialize_studio_workspace(load_studio_definition(target))
 
 
-def discover_studio(notebook: str | Path) -> StudioWorkspace | None:
-    """Find a presentation configured for ``notebook``."""
-    notebook_path = Path(notebook).expanduser().resolve()
-
-    def discover() -> StudioWorkspace | None:
-        configured = _configuration_for_notebook(notebook_path)
-        return load_studio(configured[0]) if configured is not None else None
-
-    return while_unchanged(notebook_path, discover)
+def lone_notebook(path: Path) -> StudioDefinition:
+    """What Studio takes for the configuration of a notebook without one."""
+    return _studio_definition(path, {"default": DEFAULT_VIEW_NAME})
 
 
-def discover_studio_definition(notebook: str | Path) -> StudioDefinition | None:
-    """Find the Studio definition for a notebook."""
-    notebook_path = Path(notebook).expanduser().resolve()
+def workspace_path(target: str | Path) -> Path:
+    """The resolved notebook or configuration file `target` names. Raises
+    `ConfigurationError` for a path that is neither."""
+    path = Path(target).expanduser().resolve()
+    if not path.is_file():
+        raise ConfigurationError(f"Notebook does not exist: {path}")
+    if path.suffix != ".py" and path.name not in {PYPROJECT_NAME, STUDIO_NAME}:
+        raise ConfigurationError(f"Expected a Python marimo notebook: {path}")
+    return path
+
+
+def discover_studio(path: str | Path) -> StudioWorkspace | None:
+    """The workspace `path` names, or None for a notebook without one."""
+    definition = discover_studio_definition(path)
+    return None if definition is None else load_studio(definition.config_path)
+
+
+def discover_studio_definition(path: str | Path) -> StudioDefinition | None:
+    """The configuration of the workspace `path` names, or None for a notebook
+    without one. `path` is a notebook or a configuration file."""
+    resolved = Path(path).expanduser().resolve()
 
     def discover() -> StudioDefinition | None:
-        configured = _configuration_for_notebook(notebook_path)
-        if configured is None:
-            return None
-        return load_studio_definition(configured[0])
+        if resolved.suffix == ".toml":
+            return load_studio_definition(resolved)
+        configured = _configuration_for_notebook(resolved)
+        return None if configured is None else load_studio_definition(configured[0])
 
-    return while_unchanged(notebook_path, discover)
+    return while_unchanged(resolved, discover)
 
 
 def updated_studio_config_source(
@@ -658,31 +808,46 @@ def updated_studio_config_source(
 ) -> str:
     """Return configuration source after updating its marimo-studio table."""
     if studio.uses_notebook_config:
-        return updated_notebook_config_source(studio.notebook, source, update)
+        return updated_notebook_config_source(studio.config_path, source, update)
     document = tomlkit.parse(source)
-    update(document["tool"]["marimo-studio"])
+    update(
+        document
+        if studio.config_source == "studio"
+        else document["tool"]["marimo-studio"]
+    )
     return tomlkit.dumps(document)
 
 
-def default_view_source(
+def catalog_source(
     studio: StudioDefinition,
     source: str,
+    *,
+    views: Iterable[str],
     default_view: str,
 ) -> str:
-    """Return configuration source that selects one default view."""
+    """Return configuration source for the catalog `views`, in order, that
+    opens on `default_view`. Only a configuration that lists its views names
+    them."""
+    order = tuple(views)
+    if studio.default_view == default_view and studio.order in (None, order):
+        return source
 
     def select(config: MutableMapping[str, Any]) -> None:
-        config["default"] = default_view
+        if studio.default_view != default_view:
+            config["default"] = default_view
+        if studio.order is not None:
+            config["views"] = list(order)
 
     return updated_studio_config_source(studio, source, select)
 
 
-def default_view_writes(
+def catalog_config_writes(
     studio: StudioDefinition,
     source: str,
+    *,
+    views: Iterable[str],
     default_view: str,
 ) -> dict[Path, str]:
-    """Return the configuration write that selects one default view."""
-    if studio.default_view == default_view:
-        return {}
-    return {studio.config_path: default_view_source(studio, source, default_view)}
+    """Return the configuration write for a changed catalog, if it needs one."""
+    updated = catalog_source(studio, source, views=views, default_view=default_view)
+    return {} if updated == source else {studio.config_path: updated}

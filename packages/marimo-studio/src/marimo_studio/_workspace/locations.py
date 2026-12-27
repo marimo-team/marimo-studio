@@ -1,23 +1,24 @@
-"""Place a notebook's authored view catalog and its generated view state.
+"""Place a workspace's authored view catalog and its generated view state.
 
 Authored view projects live in the catalog, ``studio/<notebook-stem>/`` beside
-the notebook unless ``view_root`` selects another folder. Each view keeps its
-replaceable build state in ``<state_root>/<view>/.artifacts/``::
+a notebook or ``views/`` beside ``studio.toml``, unless ``view_root`` selects
+another folder. Each view keeps its replaceable build state in
+``<state_root>/<view>/.artifacts/``::
 
     analysis.py
     studio/analysis/dashboard/view.toml
     __marimo__/studio/analysis/dashboard/.artifacts/
 
-The notebook's state root is one folder in a state directory. Studio takes
-the state directory from the first setting that is present:
+The state root is one folder in a state directory. Studio takes the state
+directory from the first setting that is present:
 
-1. ``MARIMO_STUDIO_STATE_DIR``, which a host sets for every notebook.
-2. ``state_dir`` in the notebook's Studio configuration.
+1. ``MARIMO_STUDIO_STATE_DIR``, which a host sets for every workspace.
+2. ``state_dir`` in the workspace's configuration.
 
-Either directory holds one folder per notebook, named by a hash of the
-resolved notebook path, so notebooks and checkouts never share state. Without
-either setting, the state root is ``studio/<notebook-stem>/`` in marimo's
-output directory for the notebook.
+Either directory holds one folder per workspace, named by a hash of the
+resolved path of the file that names it, so workspaces and checkouts never
+share state. Without either setting, the state root is ``studio/<stem>/`` in
+marimo's output directory beside that file.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sys
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,6 +38,7 @@ from marimo_studio.errors import ConfigurationError
 
 MARIMO_DIRECTORY = "__marimo__"
 STUDIO_DIRECTORY = "studio"
+STUDIO_NAME = "studio.toml"
 ARTIFACT_DIRECTORY = ".artifacts"
 VIEW_MANIFEST = "view.toml"
 STATE_DIR_ENV = "MARIMO_STUDIO_STATE_DIR"
@@ -55,6 +58,12 @@ def _stem(notebook: Path) -> str:
             "Rename the notebook, then retry."
         ) from error
     return notebook.stem
+
+
+def sources_table(path: Path) -> str:
+    """The table that declares named sources in the configuration of the
+    workspace `path` names, as a person writes it."""
+    return "sources" if path.name == STUDIO_NAME else "tool.marimo-studio.sources"
 
 
 def default_view_root(notebook: Path) -> Path:
@@ -97,16 +106,21 @@ def _host_state_directory() -> Path | None:
 
 @dataclass(frozen=True)
 class CatalogLocations:
-    """Where one notebook's view projects and their generated state live."""
+    """Where one workspace's view projects and their generated state live, and
+    the notebooks those views may read."""
 
-    notebook: Path
-    """The resolved notebook that owns the catalog."""
+    path: Path
+    """The resolved file that names the workspace."""
+    notebooks: Mapping[str | None, Path | None]
+    """The notebook file of each source, by its name."""
     view_root: Path
     """Authored view projects, one directory per view."""
     state_root: Path
     """Replaceable view build state, one directory per view."""
     state_base: Path
     """The directory below which generated-state paths must not cross links."""
+    configuration: Path | None = None
+    """The file that names the notebooks, when it is not `path`."""
 
     @classmethod
     def default(cls, notebook: Path) -> CatalogLocations:
@@ -116,29 +130,49 @@ class CatalogLocations:
     @classmethod
     def resolve(
         cls,
-        notebook: Path,
+        path: Path,
         view_root: Path,
         state_dir: Path | None = None,
+        *,
+        notebooks: Mapping[str | None, Path | None] | None = None,
+        configuration: Path | None = None,
     ) -> CatalogLocations:
         """Return the locations for a catalog, choosing its state root.
 
-        ``state_dir`` is the configured state directory, if any. The host
-        setting replaces it, and marimo's output directory supplies the
-        default.
+        ``path`` names the workspace, and is its notebook unless ``notebooks``
+        names several. ``state_dir`` is the configured state directory, if
+        any. The host setting replaces it, and marimo's output directory
+        supplies the default. ``configuration`` is the file that names the
+        notebooks.
         """
-        notebook = notebook.expanduser().resolve()
+        path = path.expanduser().resolve()
+        sources = dict(notebooks or {None: path})
         directory = _host_state_directory() or state_dir
         if directory is not None:
             base = Path(os.path.realpath(directory))
-            digest = hashlib.sha256(os.fsencode(notebook)).hexdigest()[:32]
-            return cls(notebook, view_root, base / digest, base)
-        base = notebook_output_directory(notebook)
-        return cls(notebook, view_root, base / STUDIO_DIRECTORY / _stem(notebook), base)
+            digest = hashlib.sha256(os.fsencode(path)).hexdigest()[:32]
+            return cls(path, sources, view_root, base / digest, base, configuration)
+        base = notebook_output_directory(path)
+        state = base / STUDIO_DIRECTORY / _stem(path)
+        return cls(path, sources, view_root, state, base, configuration)
 
     @classmethod
     def inside_views(cls, notebook: Path, view_root: Path) -> CatalogLocations:
         """Return locations that keep each view's state inside its project."""
-        return cls(notebook, view_root, view_root, view_root)
+        return cls(
+            notebook,
+            {None: notebook},
+            view_root,
+            view_root,
+            view_root,
+        )
+
+    def tools(self, sources: Collection[str | None]) -> Path | None:
+        """The notebook whose environment supplies the tools for work on
+        `sources`: the default notebook when they hold it, or the only one."""
+        if None in sources:
+            return self.notebooks[None]
+        return self.notebooks[next(iter(sources))] if len(sources) == 1 else None
 
     @property
     def keeps_state_in_views(self) -> bool:

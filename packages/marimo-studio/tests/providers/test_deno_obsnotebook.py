@@ -28,10 +28,10 @@ def test_notebook_html_cells_and_template_declare_source_located_mounts(
 <notebook>
   <title>Unicode 🌍</title>
   <script id="1" type="text/html" output="host">
-    <span hidden mo-value=" total "></span>
-    <marimo-cell name="controls"></marimo-cell>
-    <marimo-output value="${selected}" data-marimo-allow="*"></marimo-output>
-    <marimo-cell name="${ready ? 'metric' : 'controls'}"></marimo-cell>
+    <span hidden mo-value=" theory:total "></span>
+    <marimo-cell name="lab:controls"></marimo-cell>
+    <marimo-output value="${selected}" data-marimo-allow="lab:*"></marimo-output>
+    <marimo-cell name="${ready ? 'metric' : 'lab:rows'}"></marimo-cell>
     <marimo-cell name=${
       ready ? 'controls' : 'metric'
     } data-note="${note}"></marimo-cell>
@@ -59,10 +59,10 @@ def test_notebook_html_cells_and_template_declare_source_located_mounts(
     assert [
         (site.kind, site.targets, site.source.line) for site in inspection.sites[:-1]
     ] == [
-        ("value", ("total",), 5),
-        ("cell", ("controls",), 6),
-        ("output", "*", 7),
-        ("cell", ("metric", "controls"), 8),
+        ("value", ("theory:total",), 5),
+        ("cell", ("lab:controls",), 6),
+        ("output", "lab:*", 7),
+        ("cell", ("metric", "lab:rows"), 8),
         ("cell", ("controls", "metric"), 9),
         ("output", "*", 12),
     ]

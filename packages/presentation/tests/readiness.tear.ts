@@ -214,7 +214,23 @@ export default test<Act, State, { page: typeof page }>({
       }
     }
     for (const waiter of snap.enters) {
-      expect(waiter.resolved, "entered-resolves-on-idle").toEqual(snap.idle > waiter.idleBefore);
+      if (waiter.resolved) {
+        assert(
+          waiter.resolvedIn === "ready" || waiter.resolvedIn === "error",
+          "entered-resolves-when-settled",
+          `entered() resolved while the page is ${waiter.resolvedIn}`,
+        );
+      }
+      assert(
+        waiter.resolved || snap.idle <= waiter.idleBefore,
+        "idle-resolves-entered",
+        "the page became ready with an entered() call still waiting",
+      );
+      assert(
+        waiter.resolved || snap.state !== "error",
+        "error-resolves-entered",
+        "the notebook connection failed with an entered() call still waiting",
+      );
     }
   },
 });

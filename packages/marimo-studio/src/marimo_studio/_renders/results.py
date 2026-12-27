@@ -1,4 +1,5 @@
 """`Results`: what one notebook's stream says about the results renders read.
+`Group` follows the notebooks of one render as if they were one.
 
 `Results.follow` reads the notebook's stream from the upstream host, narrowed
 to runtimes, runs, variables, cells, executions, and outputs, and keeps the
@@ -15,7 +16,7 @@ the namespace and change nothing a render reads.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 
 import anyio
@@ -32,25 +33,41 @@ RETRY = (0.25, 0.5, 1.0, 2.0, 5.0)
 """Seconds between reconnects after the stream ends, the last repeating."""
 
 
+class Changes:
+    """A signal that some of the records a session follows changed."""
+
+    def __init__(self) -> None:
+        self._changed = anyio.Event()
+
+    def notify(self) -> None:
+        changed, self._changed = self._changed, anyio.Event()
+        changed.set()
+
+    async def until(self, predicate: Callable[[], bool]) -> None:
+        """Return once `predicate` holds, checking after every change."""
+        while True:
+            changed = self._changed
+            if predicate():
+                return
+            await changed.wait()
+
+
 class Results:
     """The runtime, runs, variables, cells, executions, and outputs of
-    notebook `notebook_id` on `upstream`, as its stream last reported them.
+    one notebook, as its stream last reported them.
 
     Owner: the render session that runs `follow` in its task group. Reads are
-    pure lookups. `until` waits for the records to satisfy a predicate.
+    pure lookups. `changes` hears each change, and notebooks that one render
+    reads share one. `problem` says why the notebook cannot be read, once it
+    cannot.
     """
 
     def __init__(
-        self,
-        upstream: UpstreamHost,
-        notebook_id: protocol.NotebookId,
-        *,
-        retry: tuple[float, ...] = RETRY,
+        self, changes: Changes | None = None, *, retry: tuple[float, ...] = RETRY
     ) -> None:
-        self._upstream = upstream
-        self.notebook_id = notebook_id
+        self.changes = changes or Changes()
+        self.problem: str | None = None
         self._retry = retry
-        self._changed = anyio.Event()
         self._cursor: str | None = None
         self._clear()
         self.epoch = 0
@@ -142,24 +159,26 @@ class Results:
         """The execution's output item, absent until its code sets one."""
         return self._outputs.get(execution_id)
 
-    async def until(self, predicate: Callable[[], bool]) -> None:
-        """Return once `predicate` holds, checking after every change."""
-        while True:
-            changed = self._changed
-            if predicate():
-                return
-            await changed.wait()
+    def fail(self, problem: str | None) -> None:
+        """Say that the notebook cannot be read, for `problem`, or None once it
+        may be again."""
+        self.problem = problem
+        self.changes.notify()
 
     # Following
 
-    async def follow(self) -> None:
-        """Read the stream until the connection closes, reconnecting with the
-        last cursor whenever the stream ends or fails."""
+    async def follow(
+        self, upstream: UpstreamHost, notebook_id: protocol.NotebookId
+    ) -> None:
+        """Read the stream of notebook `notebook_id` on `upstream` until the
+        connection closes, reconnecting with the last cursor whenever the
+        stream ends or fails. Another connection then starts from none of the
+        records, since the notebook may be back on another host."""
         attempt = 0
         while True:
             try:
-                async with self._upstream.events(
-                    self.notebook_id, cursor=self._cursor, kinds=KINDS
+                async with upstream.events(
+                    notebook_id, cursor=self._cursor, kinds=KINDS
                 ) as frames:
                     if self._cursor is None:
                         self._clear()
@@ -168,12 +187,17 @@ class Results:
                         if frame.event == "ready":
                             attempt = 0
             except Closed:
+                self._cursor = None
+                self.ready = False
+                self.epoch += 1
+                self._clear()
+                self.changes.notify()
                 return
             except HostError:
                 pass
             self.ready = False
             self.epoch += 1
-            self._notify()
+            self.changes.notify()
             await anyio.sleep(self._retry[min(attempt, len(self._retry) - 1)])
             attempt += 1
 
@@ -240,11 +264,39 @@ class Results:
             }
         if frame.id is not None and (self.ready or self._cursor is not None):
             self._cursor = frame.id
-        self._notify()
+        self.changes.notify()
 
-    def _notify(self) -> None:
-        changed, self._changed = self._changed, anyio.Event()
-        changed.set()
+
+class Group:
+    """The notebooks one render reads, by source. It is settled when all of
+    them are, so a render that reads none always is."""
+
+    def __init__(self, changes: Changes, members: Mapping[str | None, Results]) -> None:
+        self._changes = changes
+        self._members = members
+
+    @property
+    def problem(self) -> str | None:
+        """Why the render has no results, or None while it may get them."""
+        for source, results in self._members.items():
+            notebook = "The notebook" if source is None else f"The notebook {source!r}"
+            if results.problem is not None:
+                return f"{notebook} cannot be read. {results.problem}"
+            if results.ended:
+                return f"{notebook} has no runtime, because its runtime ended."
+        return None
+
+    @property
+    def settled(self) -> bool:
+        return all(results.settled for results in self._members.values())
+
+    @property
+    def epoch(self) -> tuple[int, ...]:
+        return tuple(results.epoch for results in self._members.values())
+
+    async def until(self, predicate: Callable[[], bool]) -> None:
+        """Return once `predicate` holds, checking after every change."""
+        await self._changes.until(predicate)
 
 
 def _later(execution: protocol.Execution, than: protocol.Execution) -> bool:

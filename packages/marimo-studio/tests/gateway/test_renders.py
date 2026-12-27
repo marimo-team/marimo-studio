@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +23,7 @@ from marimo_studio._gateway.app import Gateway, ViewSite
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._host.grant import Grant
 from marimo_studio._providers.builtin.typst import provider
+from marimo_studio._renders.capture import RenderSource
 from marimo_studio._renders.service import Renders
 from marimo_studio._upstream.port import FrameReader
 from marimo_studio._views.build import build_view_project_sync
@@ -110,7 +111,8 @@ async def serving_view(
         async with FakeHost(tmp_path) as host:
             notebook = Notebook(host, FakeValueReader())
             views = StaticViews({"report": lease}, tmp_path / "analysis.py")
-            async with Renders(host, notebook.reader, notebook.id, views) as renders:
+            source = RenderSource(host, notebook.reader, notebook.id)
+            async with Renders(views, lambda _: nullcontext(source)) as renders:
                 gateway = Gateway(
                     host,
                     offered=host.project.operations,

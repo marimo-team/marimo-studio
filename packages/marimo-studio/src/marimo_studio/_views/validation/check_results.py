@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from marimo_studio._notebook.records import CellSpec
 from marimo_studio._views.projections.resolution import ResolvedProjection
 from marimo_studio._views.projections.studio import ResolvedStudio
@@ -42,7 +44,7 @@ def projection_results(
     )
 
 
-def source(path: object, cell: CellSpec | None = None) -> dict[str, object]:
+def source_location(path: object, cell: CellSpec | None = None) -> dict[str, object]:
     result: dict[str, object] = {"path": str(path)}
     if cell is not None:
         result.update(
@@ -56,10 +58,12 @@ def error_result(
     name: str,
     error: MarimoStudioError,
     studio: StudioWorkspace,
+    *,
+    notebook: str | None = None,
 ) -> CheckResult:
     details = error.diagnostic_details()
     if isinstance(error, NotebookSourceError):
-        details.setdefault("source", source(studio.notebook))
+        details.setdefault("source", source_location(error.path or studio.path))
     if error.public_hint:
         details["hint"] = error.public_hint
     return CheckResult(
@@ -68,11 +72,12 @@ def error_result(
         message=str(error),
         code=error.code,
         details=details or None,
+        notebook=notebook,
     )
 
 
 def runtime_cell_details(
-    studio: StudioWorkspace,
+    notebook: Path,
     target: str,
     cell: CellSpec,
     hint: str,
@@ -83,7 +88,7 @@ def runtime_cell_details(
     details: dict[str, object] = {
         "projection": projection,
         "target": target,
-        "source": source(studio.notebook, cell),
+        "source": source_location(notebook, cell),
         "hint": hint,
     }
     details["view" if len(views) == 1 else "views"] = (

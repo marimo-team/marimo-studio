@@ -40,7 +40,7 @@ from marimo_studio.view_providers import (
 )
 from marimo_studio.view_providers._targets import (
     MAX_CELL_TARGETS,
-    validate_projection_target,
+    validate_reference,
 )
 
 _STARTER_KEY = re.compile(r"[a-z0-9](?:[a-z0-9._/-]*[a-z0-9])?")
@@ -92,7 +92,6 @@ _SETTING_KEY = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _MAX_STARTER_SETTINGS = 32
 _MAX_SETTING_CHOICES = 64
 _MAX_SETTING_TEXT_BYTES = 4_096
-_MAX_VIEW_TITLE_CHARACTERS = 200
 
 
 def _validate_settings(
@@ -146,24 +145,6 @@ def _validate_settings(
     keys = tuple(cast(StarterSetting, item).key for item in settings)
     require_unique(keys, provider, f"starter {key!r} setting keys")
     return cast(tuple[StarterSetting, ...], settings)
-
-
-def view_title(view_name: str) -> str:
-    """Return the view title Studio makes from a view name."""
-    return " ".join(view_name.replace("-", " ").split()).title()
-
-
-def validate_view_title(value: object) -> str:
-    """Return a view title from creation input, or raise ``ConfigurationError``."""
-    if not isinstance(value, str) or not value.strip():
-        raise ConfigurationError("A view title must be non-empty text.")
-    title = value.strip()
-    if len(title) > _MAX_VIEW_TITLE_CHARACTERS or not title.isprintable():
-        raise ConfigurationError(
-            "A view title must be one line of at most "
-            f"{_MAX_VIEW_TITLE_CHARACTERS} characters."
-        )
-    return title
 
 
 def resolve_starter_settings(
@@ -451,7 +432,7 @@ def validate_starter_context(
         ):
             raise conformance_error(key, "requires StarterCellTarget records")
         try:
-            target = validate_projection_target("cell", item.target)
+            target = validate_reference("cell", item.target)
         except ValueError as error:
             raise conformance_error(
                 key,

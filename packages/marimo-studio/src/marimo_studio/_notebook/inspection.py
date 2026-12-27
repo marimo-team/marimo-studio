@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from marimo_studio._notebook.records import (
     CellSpec,
     InspectionContext,
     InspectionResult,
+    ListedCell,
     NotebookSpec,
     select_cells,
 )
@@ -23,7 +25,11 @@ from marimo_studio._notebook.source_generation import (
     NotebookSourceGeneration,
     capture_notebook_source_generation,
 )
-from marimo_studio._notebook.source_reader import StaticNotebook, read_notebook_source
+from marimo_studio._notebook.source_reader import (
+    StaticNotebook,
+    read_cells,
+    read_notebook_source,
+)
 from marimo_studio.errors import ConfigurationError
 
 _PREVIEW_LINES = 8
@@ -102,6 +108,16 @@ def _notebook_snapshot(
         if source is None
         else read_notebook_source(notebook_path, source)
     )
+    return _spec(notebook_path, static), static
+
+
+def inspect_cells(path: Path, cells: Iterable[ListedCell]) -> NotebookSpec:
+    """Return the inventory of cells a marimo host lists, each a name, its
+    code, and its config, for a notebook without a file here."""
+    return _spec(path, read_cells(path, cells))
+
+
+def _spec(path: Path, static: StaticNotebook) -> NotebookSpec:
     source_digests = [
         hashlib.sha256(cell.code.encode("utf-8")).hexdigest() for cell in static.cells
     ]
@@ -130,14 +146,11 @@ def _notebook_snapshot(
         )
         for index, cell in enumerate(static.cells)
     )
-    return (
-        NotebookSpec(
-            path=notebook_path,
-            revision=_revision(static, cells),
-            cells=cells,
-            app_config=static.app_config,
-        ),
-        static,
+    return NotebookSpec(
+        path=path,
+        revision=_revision(static, cells),
+        cells=cells,
+        app_config=static.app_config,
     )
 
 

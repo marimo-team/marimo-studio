@@ -1,4 +1,4 @@
-"""Admit and reclaim a runtime for each reader."""
+"""Acquire one runtime per key and release it after the last claim goes idle."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ import anyio
 from anyio.abc import TaskGroup
 
 from marimo_studio._host.errors import Closed, Full
-from marimo_studio._upstream.port import ReaderId
 
 T = TypeVar("T")
 
@@ -36,15 +35,15 @@ class _EventLoopClock:
 
 
 class _Runtime(Generic[T]):
-    """One reader's runtime: its state, its claims, and how to stop it.
+    """The lifecycle and active claims of one runtime.
 
     `state` moves `starting` to `ready` to `stopping` to `released`, or ends
     in `failed` when its context raised. `stopped` is set once the runtime
     has released everything it acquired.
     """
 
-    def __init__(self, reader: ReaderId, since: float) -> None:
-        self.reader = reader
+    def __init__(self, key: str, since: float) -> None:
+        self.key = key
         self.state: State = "starting"
         self.claims = 0
         self.idle_since = since
@@ -76,10 +75,10 @@ class _Runtime(Generic[T]):
         self.stopped.set()
 
 
-class ProcessPerReader(Generic[T]):
-    """Hold one runtime per reader while claimed or until its idle timeout.
+class RuntimePool(Generic[T]):
+    """Share a runtime across claims for the same key.
 
-    At most `limit` readers hold a runtime. A new reader reclaims the runtime
+    At most `limit` keys hold a runtime. A new key reclaims the runtime
     idle the longest. When every runtime is claimed, admission raises `Full`.
     At most `limit` runtimes are open at once, stopping ones included: a
     runtime opens once it holds one of `limit` slots and gives the slot back
@@ -93,7 +92,7 @@ class ProcessPerReader(Generic[T]):
 
     def __init__(
         self,
-        open_runtime: Callable[[], AbstractAsyncContextManager[T]],
+        open_runtime: Callable[[str], AbstractAsyncContextManager[T]],
         *,
         limit: int,
         idle: float,
@@ -101,13 +100,13 @@ class ProcessPerReader(Generic[T]):
         alive: Callable[[T], bool] | None = None,
     ) -> None:
         if limit < 1:
-            raise ValueError("A reader limit admits at least one reader")
+            raise ValueError("A pool needs at least one slot")
         self._open_runtime = open_runtime
         self._limit = limit
         self._idle = idle
         self._clock = clock or _EventLoopClock()
         self._alive = alive
-        self._runtimes: dict[ReaderId, _Runtime[T]] = {}
+        self._runtimes: dict[str, _Runtime[T]] = {}
         self._running: set[_Runtime[T]] = set()
         self._closing = False
         self._changed = anyio.Event()
@@ -115,7 +114,7 @@ class ProcessPerReader(Generic[T]):
         self._tasks: TaskGroup | None = None
         self._slots = anyio.Semaphore(limit)
 
-    async def __aenter__(self) -> ProcessPerReader[T]:
+    async def __aenter__(self) -> RuntimePool[T]:
         tasks = await self._stack.enter_async_context(anyio.create_task_group())
         self._stack.callback(tasks.cancel_scope.cancel)
         self._tasks = tasks
@@ -131,12 +130,12 @@ class ProcessPerReader(Generic[T]):
         """How many runtimes hold resources, stopping ones included."""
         return len(self._running)
 
-    async def start(self, reader: ReaderId) -> None:
-        self._admit(reader)
+    async def start(self, key: str) -> None:
+        self._admit(key)
 
     @asynccontextmanager
-    async def claim(self, reader: ReaderId) -> AsyncGenerator[T]:
-        runtime = self._admit(reader)
+    async def claim(self, key: str) -> AsyncGenerator[T]:
+        runtime = self._admit(key)
         runtime.claims += 1
         self._wake()
         try:
@@ -144,7 +143,7 @@ class ProcessPerReader(Generic[T]):
             if runtime.error is not None:
                 raise runtime.error
             if runtime.state != "ready":
-                raise Closed(f"The runtime of reader {reader} was reclaimed")
+                raise Closed("The requested runtime was reclaimed")
             # A ready runtime holds the value its context yielded.
             yield cast(T, runtime.value)
         finally:
@@ -176,13 +175,13 @@ class ProcessPerReader(Generic[T]):
             for runtime in stopping:
                 await runtime.stopped.wait()
 
-    def _admit(self, reader: ReaderId) -> _Runtime[T]:
-        """The reader's live runtime, or a new one starting. Synchronous, so
+    def _admit(self, key: str) -> _Runtime[T]:
+        """The live runtime for this key, or a new one starting. Synchronous, so
         no claim can arrive between choosing a runtime to evict and
         retiring it."""
         if self._closing or self._tasks is None:
             raise Closed("Studio stopped serving readers")
-        runtime = self._runtimes.get(reader)
+        runtime = self._runtimes.get(key)
         if runtime is not None and not self._retire_exited(runtime):
             return runtime
         if len(self._runtimes) >= self._limit:
@@ -196,16 +195,16 @@ class ProcessPerReader(Generic[T]):
                     "notebook. Try again once one leaves."
                 )
             self._retire(min(idle, key=lambda item: item.idle_since))
-        runtime = _Runtime[T](reader, self._clock.now())
-        self._runtimes[reader] = runtime
+        runtime = _Runtime[T](key, self._clock.now())
+        self._runtimes[key] = runtime
         self._running.add(runtime)
         self._tasks.start_soon(self._run, runtime)
         self._wake()
         return runtime
 
     def _retire(self, runtime: _Runtime[T]) -> None:
-        if self._runtimes.get(runtime.reader) is runtime:
-            del self._runtimes[runtime.reader]
+        if self._runtimes.get(runtime.key) is runtime:
+            del self._runtimes[runtime.key]
         runtime.retire()
         self._wake()
 
@@ -227,7 +226,7 @@ class ProcessPerReader(Generic[T]):
             # Cancel a start in progress. A ready runtime leaves its context
             # normally so its resources can close in order.
             with runtime.scope:
-                async with self._slots, self._open_runtime() as value:
+                async with self._slots, self._open_runtime(runtime.key) as value:
                     if runtime.state == "starting":
                         runtime.opened(value)
                         if not self._retire_exited(runtime):
@@ -240,8 +239,8 @@ class ProcessPerReader(Generic[T]):
         except Exception as error:
             failure = error
         finally:
-            if self._runtimes.get(runtime.reader) is runtime:
-                del self._runtimes[runtime.reader]
+            if self._runtimes.get(runtime.key) is runtime:
+                del self._runtimes[runtime.key]
             self._running.discard(runtime)
             runtime.finished(failure)
             self._wake()

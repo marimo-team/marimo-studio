@@ -14,6 +14,7 @@ import re
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Mapping
 from contextlib import ExitStack, asynccontextmanager
 from dataclasses import replace
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -961,7 +962,9 @@ def in_browser(
     wheel = BrowserWheel(
         PurePosixPath("wheels/marimo-0.0.0-py3-none-any.whl"), "https://cdn.test/"
     )
-    site = replace(_site(notebook_id, views, assets), browser=InBrowser(saved, wheel))
+    site = replace(
+        _site(notebook_id, views, assets), browser=InBrowser({None: saved}, wheel)
+    )
     return Gateway(
         fake,
         offered=fake.project.operations,
@@ -978,9 +981,8 @@ async def test_a_page_whose_notebook_runs_in_the_browser_names_its_configuration
     async with browser(in_browser) as http:
         response = await http.get("/runner/")
 
-    assert (
-        'data-marimo-studio-browser="./_studio/browser/configuration.json"'
-        in response.text
+    assert '{"":{"browser":"./_studio/browser/configuration.json"' in unescape(
+        response.text
     )
 
 

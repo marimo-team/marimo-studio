@@ -125,6 +125,13 @@ export const Send = HttpApiEndpoint.post(
   {
     params: P.notebook,
     headers: P.idempotent,
+    query: Schema.Struct({
+      runtimeId: Schema.optionalKey(
+        S.RuntimeId.annotateKey({
+          description: "Refuse the edit with 409 conflict if this runtime has been replaced.",
+        }),
+      ),
+    }).pipe(Schema.encodeKeys({ runtimeId: "runtime_id" })),
     payload: WidgetRequest,
     success: [
       S.Runtime.pipe(HttpApiSchema.status(202)).annotateKey({

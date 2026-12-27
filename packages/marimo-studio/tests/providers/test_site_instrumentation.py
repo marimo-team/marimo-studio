@@ -449,6 +449,6 @@ def test_accept_conflicts_report_each_host_once() -> None:
         for line in range(1, 6)
     )
 
-    conflicts = accept_diagnostics(sites, ())
+    conflicts = accept_diagnostics(sites, (), {None})
 
     assert [item.source.line for item in conflicts if item.source] == [2, 4]

@@ -45,6 +45,7 @@ from marimo_studio._artifacts.publication import (
     record_build_started,
     restore_cached_artifact,
 )
+from marimo_studio._artifacts.records import ArtifactSource
 from marimo_studio._artifacts.retention import ArtifactLease
 from marimo_studio._processes.cancellation import (
     ProviderOperationControl,
@@ -80,8 +81,10 @@ from marimo_studio._workspace.generation import view_generation
 from marimo_studio._workspace.mutation_lock import view_build_lock, view_mutation_lock
 from marimo_studio._workspace.project_manifest import (
     CatalogProject,
+    decode_view_manifest,
     load_view_project,
 )
+from marimo_studio._workspace.toml import read_toml
 from marimo_studio._workspace.tools import notebook_tools
 from marimo_studio._workspace.view_owners import require_view_generations
 from marimo_studio.errors import (
@@ -418,7 +421,7 @@ def publish_view(
             "Prepared view builds require both inspection and input_id"
         )
     with (
-        notebook_tools(project.locations.notebook),
+        notebook_tools(project.tools),
         view_build_lock(project.root.parent, project.name),
     ):
         current, profile, provider = _load_build_owner(project, profile)
@@ -605,13 +608,30 @@ def _publish_locked(
                     revision,
                 )
             try:
-                load_plan(snapshot.root)
+                for name in project.sources:
+                    load_plan(snapshot.root, source=name)
             except PlanError as error:
                 record_build_failure(
                     project, profile, (error.diagnostic,), started, revision
                 )
             try:
-                declared = load_values(snapshot.root)
+                manifest = decode_view_manifest(
+                    read_toml(snapshot.manifest), snapshot.manifest
+                )
+                sources = {
+                    name: ArtifactSource(
+                        source.capabilities,
+                        load_values(
+                            snapshot.root,
+                            {
+                                "values": dict(source.values),
+                                "rules": list(source.rules),
+                            },
+                            source=name,
+                        ),
+                    )
+                    for name, source in manifest.sources.items()
+                }
             except ValuesError as error:
                 record_build_failure(
                     project, profile, (error.diagnostic,), started, revision
@@ -728,7 +748,7 @@ def _publish_locked(
                 revision,
                 started,
                 template=template,
-                declared=declared,
+                sources=sources,
             )
             report = replace(
                 report,
@@ -859,7 +879,7 @@ async def build_view_project(
 
 
 async def build_view(
-    notebook: Path,
+    path: Path,
     view: str,
     *,
     profile: BuildProfile = "development",
@@ -869,7 +889,7 @@ async def build_view(
     """Build the browser page for one view."""
     if profile not in {"development", "production"}:
         raise ValueError("profile must be development or production")
-    studio = await asyncio.to_thread(load_studio, notebook)
+    studio = await asyncio.to_thread(load_studio, path)
     require_view_generations(
         studio,
         view,

@@ -1,4 +1,4 @@
-"""Write one view as a folder of static files.
+"""Write views as a folder of static files.
 
 `write_export` lays out the folder an export commits. A `snapshot` host
 answers the page from the marimo-export recording at the folder's root:
@@ -6,8 +6,9 @@ answers the page from the marimo-export recording at the folder's root:
 ```text
 recording.json                      the recording's manifest
 states/<sha256>.json                one recorded state
-media/<sha256>                      recorded values, files, and rendered files
-index.html                          the entry document, see `snapshot_document`
+media/<sha256>                      recorded values and files
+_studio/renders/...                 rendered files and their index
+index.html                          the entry document, see `exported_document`
 <artifact files>                    the view's public files, at their paths
 _marimo-studio/assets/...           the page runtime and marimo's renderer
 @file/..., public/...               the files recorded outputs reference
@@ -19,7 +20,7 @@ the files the recording holds by digest are also copied to their paths.
 A `browser` host runs the notebook in the page:
 
 ```text
-index.html                         the entry document, see `browser_document`
+index.html                         the entry document, see `exported_document`
 <artifact files>                   the view's public files, at their paths
 _marimo-studio/assets/...          the page runtime, its worker, marimo's renderer
 _marimo-studio/assets/wheels/...   the marimo wheel the worker installs
@@ -51,11 +52,11 @@ from marimo_studio._artifacts.retention import ArtifactLease
 from marimo_studio._delivery.pages.assets import browser_assets_path, page_assets
 from marimo_studio._delivery.pages.browser import BrowserWheel
 from marimo_studio._delivery.pages.html import (
-    BROWSER_CONFIGURATION,
     EXPORT_ASSETS,
-    browser_document,
-    snapshot_document,
+    Navigation,
+    exported_document,
 )
+from marimo_studio._delivery.published import page_sources
 from marimo_studio._delivery.recording import ExportWarning
 from marimo_studio._filesystem.errors import UnsafePathError
 from marimo_studio._filesystem.files import ConditionalWriteError, FileTree, Version
@@ -68,15 +69,23 @@ ENTRY = PurePosixPath("index.html")
 @dataclass(frozen=True)
 class ExportResult:
     """One committed export: where it is, what it holds, and the parts of
-    the page that show a problem, as the live page showed them."""
+    its pages that show a problem, as the live pages showed them. `views` holds
+    the artifact revision of each view, and `view` names the one an export of
+    one view holds."""
 
-    notebook: Path
-    view: str
-    revision: str
+    path: Path
+    notebook: Path | None
+    view: str | None
+    views: Mapping[str, str]
     output: Path
     files: int
     size: int
     warnings: tuple[ExportWarning, ...]
+
+    @property
+    def revision(self) -> str | None:
+        """The artifact revision of the view an export of one view holds."""
+        return None if self.view is None else self.views[self.view]
 
     @property
     def entrypoint(self) -> Path:
@@ -85,9 +94,12 @@ class ExportResult:
     def to_dict(self) -> dict[str, object]:
         return {
             "schema": 1,
-            "notebook": str(self.notebook),
-            "view": self.view,
-            "revision": self.revision,
+            "notebook": None if self.notebook is None else str(self.notebook),
+            **(
+                {"views": dict(self.views)}
+                if self.view is None
+                else {"view": self.view, "revision": self.revision}
+            ),
             "output": str(self.output),
             "entrypoint": str(self.entrypoint),
             "files": self.files,
@@ -106,7 +118,23 @@ class ExportDestination:
 def destination(
     output: Path, studio: StudioWorkspace, *, force: bool
 ) -> ExportDestination:
-    """The resolved directory an export of `studio`'s view may replace.
+    """The resolved directory an export of `studio`'s views may replace."""
+    return _destination(
+        output,
+        force,
+        (
+            studio.config_path,
+            studio.view_root,
+            *studio.notebooks,
+            *(project.root for project in studio.views.values()),
+        ),
+    )
+
+
+def _destination(
+    output: Path, force: bool, protected: Iterable[Path]
+) -> ExportDestination:
+    """Resolve an export directory that replaces no source.
 
     Raises `ExportError` for a symlink, a filesystem root, the home
     directory, a path that contains or sits within an export source, a file,
@@ -118,13 +146,7 @@ def destination(
     resolved = expanded.resolve()
     if resolved == Path(resolved.anchor) or resolved == Path.home().resolve():
         raise ExportError(f"Choose a dedicated export directory, not {resolved}")
-    sources = (
-        studio.notebook,
-        studio.view_root,
-        *(project.root for project in studio.views.values()),
-        browser_assets_path(),
-    )
-    for source in sources:
+    for source in (*protected, browser_assets_path()):
         source = source.resolve()
         if source == resolved or source.is_relative_to(resolved):
             raise ExportError(f"The export destination contains {source}")
@@ -144,11 +166,15 @@ def destination(
     return ExportDestination(resolved, force, empty)
 
 
-def _page_files(
-    lease: ArtifactLease, document: Callable[[str, str, Mapping[str, str]], str]
-) -> Iterable[tuple[PurePosixPath, bytes]]:
-    """The artifact's public files, its entry document as `document` writes
-    it, and the page assets.
+def page_files(
+    lease: ArtifactLease,
+    reach: Callable[[str | None], Mapping[str, str]],
+    *,
+    assets: str,
+    navigation: tuple[Navigation, str] | None = None,
+) -> Iterator[tuple[PurePosixPath, bytes]]:
+    """The artifact's public files and its entry document, whose page finds
+    each notebook where `reach` says and Studio's files in `assets`.
 
     Raises `ExportError` when the artifact has an `index.html` that is not
     its entry document, since the entry document takes that path.
@@ -163,31 +189,23 @@ def _page_files(
                 f"{ENTRY} would take the entry document's place in the export"
             )
         yield item.path, lease.read_bytes(item.path)
-    entry = document(
+    entry = exported_document(
         lease.read_text(artifact.document),
-        artifact.artifact_revision,
-        artifact.declared.variables,
+        page_sources(artifact, reach),
+        revision=artifact.artifact_revision,
+        assets=assets,
+        navigation=navigation,
     )
     yield ENTRY, entry.encode()
+
+
+def asset_files(wheel: BrowserWheel | None) -> Iterator[tuple[PurePosixPath, bytes]]:
+    """Studio's files, with the marimo `wheel` the notebooks that run in the
+    page need."""
     assets = browser_assets_path()
-    for path in page_assets(assets):
+    paths = [*page_assets(assets), *([] if wheel is None else [wheel.path])]
+    for path in paths:
         yield PurePosixPath(EXPORT_ASSETS) / path, (assets / path).read_bytes()
-
-
-def browser_files(
-    lease: ArtifactLease, configuration: bytes, marimo: BrowserWheel
-) -> Iterable[tuple[PurePosixPath, bytes]]:
-    """Each file of the export folder of a view whose notebook runs in the
-    browser, with `configuration` encoded and the wheel `marimo` names."""
-    yield from _page_files(lease, browser_document)
-    wheel = PurePosixPath(EXPORT_ASSETS) / marimo.path
-    yield wheel, (browser_assets_path() / marimo.path).read_bytes()
-    yield PurePosixPath(BROWSER_CONFIGURATION), configuration
-
-
-def snapshot_files(lease: ArtifactLease) -> Iterable[tuple[PurePosixPath, bytes]]:
-    """Each file of a `snapshot` export folder beside its recording."""
-    return _page_files(lease, snapshot_document)
 
 
 def recorded_files(recording: Recording) -> Iterator[tuple[PurePosixPath, bytes]]:
@@ -220,6 +238,21 @@ def recording_directory(output: Path) -> Path:
     return output.parent / f".{output.name}.{secrets.token_hex(6)}.recording"
 
 
+def stage_files(staging: Path, files: Iterable[tuple[PurePosixPath, bytes]]) -> None:
+    """Add files to an export's staging directory, preserving occupied paths."""
+    for path, data in files:
+        target = staging.joinpath(*path.parts)
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as stream:
+                stream.write(data)
+        except (FileExistsError, NotADirectoryError) as error:
+            raise ExportError(
+                f"The export path {path} is already occupied",
+                hint="Rename the view's file or give the recorded file another name.",
+            ) from error
+
+
 def write_export(
     destination: ExportDestination,
     files: Iterable[tuple[PurePosixPath, bytes]],
@@ -244,16 +277,7 @@ def write_export(
         staging = output.parent / f".{output.name}.{token}.staging"
         staging.mkdir()
     try:
-        for path, data in files:
-            target = staging.joinpath(*path.parts)
-            if target.exists():
-                raise ExportError(
-                    f"The view's file {path} takes the place of a file of its "
-                    "recording",
-                    hint="Rename the view's file.",
-                )
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
+        stage_files(staging, files)
         count = size = 0
         for item in staging.rglob("*"):
             if item.is_file():
@@ -312,6 +336,44 @@ def _replace(staging: Path, output: Path, token: str) -> None:
         raise ExportError(f"The export destination is not a directory: {output}")
 
     previous = output.parent / f".{output.name}.{token}.previous"
+    # The caller always cleans staging. Keep the old tree at a separate
+    # recovery path until we have checked the identity of the swapped entry.
+    incoming = staging.stat()
+    tree.publish(staging, previous)
+    try:
+        exchanged = tree.exchange(previous, output)
+    except OSError as error:
+        tree.remove(previous)
+        raise ExportError(
+            f"Could not replace the export at {output}: {error}"
+        ) from error
+    if exchanged:
+        try:
+            moved = tree.stat(previous)
+        except UnsafePathError:
+            moved = None
+        if moved is not None and os.path.samestat(original, moved):
+            tree.remove(previous)
+            return
+        changed = f"The export destination changed during export: {output}"
+        try:
+            current = tree.stat(output)
+            if (
+                current is not None
+                and os.path.samestat(current, incoming)
+                and tree.exchange(previous, output)
+            ):
+                recovered = tree.stat(previous)
+                if recovered is not None and os.path.samestat(recovered, incoming):
+                    tree.remove(previous)
+                    raise ExportError(changed)
+        except OSError as error:
+            raise ExportError(
+                changed, hint=f"Recover the previous entry at {previous}."
+            ) from error
+        raise ExportError(changed, hint=f"Recover the previous entry at {previous}.")
+
+    tree.publish(previous, staging)
     try:
         tree.publish(output, previous)
     except (FileNotFoundError, FileExistsError) as error:

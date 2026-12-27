@@ -9,10 +9,13 @@ from pathlib import Path
 from typing import Literal, Protocol
 
 from marimo_export import Rules
+from marimo_export.values import ValueSelector
 
+from marimo_studio._host.references import Reference
 from marimo_studio._host.values import (
     DeclarationError,
     Values,
+    declaration_scopes,
     load_declarations,
 )
 from marimo_studio._notebook.ports import NotebookInspector
@@ -31,7 +34,11 @@ from marimo_studio._views.projections.symbol_graph import (
 )
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio.errors import ConfigurationError, ViewNotFoundError, ViewProjectError
-from marimo_studio.view_providers._artifact_sites import ArtifactSite
+from marimo_studio.view_providers._artifact_sites import (
+    ArtifactSite,
+    literal_targets,
+    source_sites,
+)
 from marimo_studio.view_providers._records import (
     ProjectionKind,
     ViewProject,
@@ -95,18 +102,27 @@ class ProjectionDiagnostic:
 
 @dataclass(frozen=True)
 class ResolvedView:
+    """One view's projections, by the source each reads. `rules` holds the
+    representation rules each source's reads follow."""
+
     view: ViewProject
     sites: tuple[ArtifactSite, ...]
-    projections: tuple[ResolvedProjection, ...]
+    by_source: Mapping[str | None, tuple[ResolvedProjection, ...]]
     diagnostics: tuple[ProjectionDiagnostic, ...]
-    rules: tuple[Rules, ...] = ()
+    rules: Mapping[str | None, tuple[Rules, ...]]
+
+    @property
+    def projections(self) -> tuple[ResolvedProjection, ...]:
+        return tuple(item for found in self.by_source.values() for item in found)
 
 
 @dataclass(frozen=True)
 class ResolvedStudio:
+    """Views resolved against `notebooks`, the inventory of each source. A
+    source without a file here has one once a running host listed it."""
+
     workspace: StudioWorkspace
-    notebook: NotebookSpec
-    symbols: NotebookSymbolGraph
+    notebooks: Mapping[str | None, NotebookSpec]
     views: dict[str, ResolvedView]
 
     def view(self, name: str | None = None) -> ResolvedView:
@@ -128,23 +144,24 @@ class ResolvedStudio:
         )
 
 
-def _diagnostic(
+def _unresolved(
     view: ViewProject,
     site: ArtifactSite,
-    *,
-    code: str,
-    message: str,
-    hint: str,
-    projection: ProjectionKind,
+    error: ProjectionResolutionError,
     target: str,
+    elsewhere: tuple[str, ...] = (),
 ) -> ProjectionDiagnostic:
+    """`elsewhere` holds the references to the target in the view's other
+    notebooks, which the author may have meant."""
     return ProjectionDiagnostic(
-        code=code,
+        code=error.code,
         severity="error",
-        message=message,
-        hint=hint,
+        message=str(error),
+        hint=f"Write {' or '.join(elsewhere)} to read it from the notebook that has it."
+        if elsewhere
+        else _projection_hint(error),
         view=view.name,
-        projection=projection,
+        projection=site.kind,
         target=target,
         source=view.root / site.source.path,
         line=site.source.line,
@@ -170,19 +187,53 @@ def _projection_hint(error: ProjectionResolutionError) -> str:
     return "Fix the provider projection site, then build the view again."
 
 
-def _declarations(view: ViewProject) -> Values:
-    """The values and rules `view.toml` declares, or none when it declares
-    them wrongly, which its inspection reports."""
+def _declarations(view: ViewProject) -> dict[str | None, Values]:
+    """The values and rules `view.toml` declares for each source. One it
+    declares wrongly has none, which its inspection reports."""
     try:
         document = tomllib.loads(view.manifest.read_text("utf-8"))
-        return load_declarations(view.root, document)
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, DeclarationError):
-        return Values()
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return {None: Values()}
+    declared: dict[str | None, Values] = {}
+    for source, scope in declaration_scopes(document).items():
+        try:
+            declared[source] = load_declarations(view.root, scope)
+        except DeclarationError:
+            declared[source] = Values()
+    return declared
+
+
+def _elsewhere(
+    site: ArtifactSite,
+    target: str,
+    source: str | None,
+    graphs: Mapping[str | None, NotebookSymbolGraph],
+    declared: Mapping[str | None, Values],
+) -> tuple[str, ...]:
+    """The references to `target` in the notebooks other than `source` that
+    have such a result."""
+    found: list[str] = []
+    for name, values in declared.items():
+        graph = graphs.get(name)
+        if name == source or graph is None:
+            continue
+        if site.kind == "cell":
+            known = target in graph.cell_targets
+        elif target in values.declared:
+            known = True
+        else:
+            try:
+                known = ValueSelector(target).root in graph.variables
+            except ValueError:
+                known = False
+        if known:
+            found.append(str(Reference(name, target)))
+    return tuple(found)
 
 
 def _resolve_view(
     view: ViewProject,
-    graph: NotebookSymbolGraph,
+    graphs: Mapping[str | None, NotebookSymbolGraph],
     sites: tuple[ArtifactSite, ...],
 ) -> ResolvedView:
     site_ids = [site.id for site in sites]
@@ -194,11 +245,13 @@ def _resolve_view(
     bounded_output_targets = {
         target
         for site in sites
-        if site.kind == "output" and site.targets is not None
-        for target in site.targets
+        if site.kind == "output"
+        for target in literal_targets(site)
     }
     if len(bounded_output_targets) > MAX_UNIQUE_OUTPUT_TARGETS:
-        site = next(site for site in sites if site.kind == "output" and site.targets)
+        site = next(
+            site for site in sites if site.kind == "output" and literal_targets(site)
+        )
         raise ViewProjectError(
             f"{site.source.path}: a view may contain at most "
             f"{MAX_UNIQUE_OUTPUT_TARGETS} output selectors",
@@ -207,9 +260,8 @@ def _resolve_view(
             column=site.source.column,
         )
     diagnostics: list[ProjectionDiagnostic] = []
-    projections: list[ResolvedProjection] = []
-    declared = _declarations(view)
-    ordered_sites = sorted(
+    valid: list[ArtifactSite] = []
+    for site in sorted(
         sites,
         key=lambda item: (
             item.source.path.as_posix(),
@@ -217,57 +269,56 @@ def _resolve_view(
             item.source.column,
             item.id,
         ),
-    )
-    for site in ordered_sites:
+    ):
         try:
             validate_artifact_site(site)
         except ProjectionResolutionError as error:
-            diagnostics.append(
-                _diagnostic(
-                    view,
-                    site,
-                    code=error.code,
-                    message=str(error),
-                    hint=_projection_hint(error),
-                    projection=site.kind,
-                    target="",
-                )
-            )
+            diagnostics.append(_unresolved(view, site, error, ""))
+        else:
+            valid.append(site)
+    declared = _declarations(view)
+    by_source: dict[str | None, tuple[ResolvedProjection, ...]] = {}
+    for source, graph in graphs.items():
+        if source not in declared:
             continue
-        if site.targets is None:
-            continue
-        for index, target in enumerate(site.targets):
-            try:
-                projections.append(
-                    resolve_projection(
-                        graph,
-                        sites,
-                        ProjectionRequest(
-                            site_id=site.id,
-                            instance_id=f"static:{site.id}:{index}",
-                            target=target,
-                        ),
-                        declared.declared,
+        read = source_sites(valid, source, declared)
+        projections: list[ResolvedProjection] = []
+        for site in read:
+            for index, target in enumerate(literal_targets(site)):
+                try:
+                    projections.append(
+                        resolve_projection(
+                            graph,
+                            read,
+                            ProjectionRequest(
+                                site_id=site.id,
+                                instance_id=f"static:{site.id}:{index}",
+                                target=target,
+                            ),
+                            declared[source].declared,
+                        )
                     )
-                )
-            except ProjectionResolutionError as error:
-                diagnostics.append(
-                    _diagnostic(
-                        view,
-                        site,
-                        code=error.code,
-                        message=str(error),
-                        hint=_projection_hint(error),
-                        projection=site.kind,
-                        target=target,
+                except ProjectionResolutionError as error:
+                    # The page names it with its source when it reads several.
+                    name = source if len(declared) > 1 else None
+                    diagnostics.append(
+                        _unresolved(
+                            view,
+                            site,
+                            error,
+                            str(Reference(name, target)),
+                            _elsewhere(site, target, source, graphs, declared)
+                            if error.code.endswith("-not-found")
+                            else (),
+                        )
                     )
-                )
+        by_source[source] = tuple(projections)
     return ResolvedView(
         view=view,
         sites=sites,
-        projections=tuple(projections),
+        by_source=by_source,
         diagnostics=tuple(diagnostics),
-        rules=declared.rules,
+        rules={source: values.rules for source, values in declared.items()},
     )
 
 
@@ -276,22 +327,23 @@ def resolve_studio(
     *,
     inspect_notebook: NotebookInspector,
     inspect_sites: ViewSiteInspector | None = None,
-    include_code: bool = False,
-    notebook_source: str | None = None,
     view_name: str | None = None,
     published_sites: Mapping[str, tuple[ArtifactSite, ...]] | None = None,
+    running: Mapping[str | None, NotebookSpec] | None = None,
 ) -> ResolvedStudio:
-    """Resolve provider projection sites against one notebook graph.
+    """Resolve provider projection sites against the notebooks they read.
 
-    Pass ``notebook_source`` to resolve the source a caller already captured,
-    so the graph matches the revision that caller reports.
+    ``running`` holds the inventory of each source without a file, as its host
+    lists it. Sites over a source that has neither stay unresolved.
     """
-    notebook = inspect_notebook(
-        studio.notebook,
-        include_code=include_code,
-        source=notebook_source,
-    )
-    symbols = build_notebook_symbol_graph(notebook)
+    notebooks = dict(running or {})
+    for name, source in studio.sources.items():
+        if source.notebook is not None:
+            notebooks[name] = inspect_notebook(source.notebook)
+    graphs = {
+        name: build_notebook_symbol_graph(notebook)
+        for name, notebook in notebooks.items()
+    }
     if view_name is not None and view_name not in studio.views:
         raise ViewNotFoundError(view_name, available=tuple(studio.views))
     selected_views = (
@@ -313,9 +365,9 @@ def resolve_studio(
     resolved_views = {
         name: _resolve_view(
             view,
-            symbols,
+            graphs,
             site_catalogs[name],
         )
         for name, view in selected_views.items()
     }
-    return ResolvedStudio(studio, notebook, symbols, resolved_views)
+    return ResolvedStudio(studio, notebooks, resolved_views)

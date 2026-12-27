@@ -6,6 +6,7 @@ dependencies = ["marimo-studio"]
 
 [project.entry-points."marimo_studio.view_provider"]
 report = "fixture_provider:provider"
+summary = "fixture_provider:summary_provider"
 web = "fixture_provider:multi_provider"
 
 [build-system]

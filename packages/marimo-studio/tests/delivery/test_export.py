@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from html import unescape
 from pathlib import Path, PurePosixPath
 
 import pytest
 from marimo_export import open_recording
 
 from marimo_studio._artifacts.retention import ArtifactLease
+from marimo_studio._delivery import workflow
 from marimo_studio._delivery.export import (
     destination,
     recorded_files,
     recording_directory,
-    snapshot_files,
     write_export,
 )
 from marimo_studio._views.build import publish_view
@@ -62,8 +63,18 @@ def lease(studio: StudioWorkspace) -> Iterator[ArtifactLease]:
         yield published
 
 
-def test_an_export_lays_out_the_view_and_the_runtime(lease: ArtifactLease) -> None:
-    files = dict(snapshot_files(lease))
+def files_of(
+    studio: StudioWorkspace, lease: ArtifactLease
+) -> dict[PurePosixPath, bytes]:
+    """The files an export of the view holds beside its recording."""
+    export = workflow.Export(studio, "report", {"report": lease}, {}, {})
+    return dict(workflow.export_files(export, None))
+
+
+def test_an_export_lays_out_the_view_and_the_runtime(
+    studio: StudioWorkspace, lease: ArtifactLease
+) -> None:
+    files = files_of(studio, lease)
 
     assert files[PurePosixPath("main.js")] == b"export {};\n"
     assets = {
@@ -76,12 +87,12 @@ def test_an_export_lays_out_the_view_and_the_runtime(lease: ArtifactLease) -> No
 
 
 def test_the_entry_document_selects_the_snapshot_host_with_relative_urls(
-    lease: ArtifactLease,
+    studio: StudioWorkspace, lease: ArtifactLease
 ) -> None:
-    document = dict(snapshot_files(lease))[PurePosixPath("index.html")]
+    document = files_of(studio, lease)[PurePosixPath("index.html")]
 
-    text = document.decode()
-    assert 'data-marimo-studio-snapshot="./"' in text
+    text = unescape(document.decode())
+    assert 'data-marimo-studio-sources="{"":{"snapshot":"./"}}"' in text
     assert f'data-marimo-studio-revision="{lease.artifact.artifact_revision}"' in text
     assert '"marimo-studio":"./_marimo-studio/assets/runtime.js"' in text
     assert 'http-equiv="content-security-policy"' in text
@@ -158,7 +169,7 @@ def test_a_destination_that_holds_or_sits_in_an_export_source_is_refused(
 
 
 def test_a_committed_export_replaces_the_previous_folder(
-    studio: StudioWorkspace, tmp_path: Path
+    studio: StudioWorkspace, tmp_path: Path, filesystem_shape: str
 ) -> None:
     output = tmp_path / "site"
     output.mkdir()

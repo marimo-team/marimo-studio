@@ -22,6 +22,8 @@ class ValidationIssue:
     view: str | None = None
     target: str | None = None
     source: dict[str, object] | None = None
+    notebook: str | None = None
+    """The name of the notebook the problem is in, or None for the default."""
 
     def to_dict(self) -> dict[str, object]:
         value: dict[str, object] = {
@@ -31,6 +33,8 @@ class ValidationIssue:
             "message": self.message,
             "advice": self.advice,
         }
+        if self.notebook is not None:
+            value["notebook"] = self.notebook
         if self.view is not None:
             value["view"] = self.view
         if self.target is not None:
@@ -50,9 +54,12 @@ class CheckResult:
     message: str
     code: str | None = None
     details: dict[str, Any] | None = None
+    notebook: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         value = asdict(self)
+        if self.notebook is None:
+            value.pop("notebook")
         if self.code is None:
             value.pop("code")
         if self.details is None:
@@ -88,6 +95,7 @@ def _check_issue(
         view=view if isinstance(view, str) else default_view,
         target=target if isinstance(target, str) else None,
         source=_string_keyed_mapping(source),
+        notebook=result.notebook,
     )
 
 
@@ -123,7 +131,8 @@ def _default_check_advice(stage: str, result: CheckResult) -> str:
 class CheckReport:
     """Static checks for a Studio workspace."""
 
-    notebook: Path
+    path: Path
+    notebook: Path | None
     view: str | None
     checks: tuple[CheckResult, ...]
 
@@ -138,7 +147,7 @@ class CheckReport:
         return {
             "schema": 1,
             "ok": self.ok,
-            "notebook": str(self.notebook),
+            "notebook": None if self.notebook is None else str(self.notebook),
             "view": self.view,
             "checks": [result.to_dict() for result in self.checks],
         }
@@ -155,7 +164,8 @@ class ValidationReport:
     ``runtime`` at the runtime level.
     """
 
-    notebook: Path
+    path: Path
+    notebook: Path | None
     view: str | None
     level: ValidationLevel
     ok: bool
@@ -165,7 +175,7 @@ class ValidationReport:
     def to_dict(self) -> dict[str, object]:
         return {
             "schema": 1,
-            "notebook": str(self.notebook),
+            "notebook": None if self.notebook is None else str(self.notebook),
             "view": self.view,
             "level": self.level,
             "ok": self.ok,
@@ -192,6 +202,7 @@ class ValidationReport:
                 *_check_issues(runtime, "runtime", default_view=static.view),
             )
         return cls(
+            path=static.path,
             notebook=static.notebook,
             view=static.view,
             level=level,

@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from contextlib import suppress
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 
 from marimo_export.values import SelectorStep, ValueSelector
 
-from marimo_studio.view_providers._artifact_sites import ArtifactSite
+from marimo_studio._host.references import Reference
+from marimo_studio.view_providers._artifact_sites import ArtifactSite, literal_targets
 from marimo_studio.view_providers._records import (
     ProjectDiagnostic,
     ProjectionKind,
@@ -41,28 +41,28 @@ _DIGITS = 6
 class _Read:
     kind: ProjectionKind
     target: str
-    root: str | None
+    root: Reference | None
     path: tuple[SelectorStep, ...]
     source: SourceLocation
+
+
+def _selected(read: str) -> tuple[Reference, tuple[SelectorStep, ...]] | None:
+    """The variable a reference selects from, and its steps into it."""
+    reference = Reference.parse(read)
+    try:
+        selector = ValueSelector(reference.target)
+    except ValueError:
+        return None
+    return Reference(reference.source, selector.root), tuple(selector.path)
 
 
 def _reads(sites: tuple[ArtifactSite, ...]) -> list[_Read]:
     reads: list[_Read] = []
     for site in sites:
-        for target in site.targets or ():
-            selector = None
-            if site.kind != "cell":
-                with suppress(ValueError):
-                    selector = ValueSelector(target)
-            reads.append(
-                _Read(
-                    site.kind,
-                    target,
-                    selector.root if selector else None,
-                    tuple(selector.path) if selector else (),
-                    site.source,
-                )
-            )
+        for target in literal_targets(site):
+            selected = None if site.kind == "cell" else _selected(target)
+            root, path = selected or (None, ())
+            reads.append(_Read(site.kind, target, root, path, site.source))
     return reads
 
 
@@ -71,14 +71,13 @@ def _read(read: str, reads: list[_Read]) -> _Read | None:
     for item in reads:
         if item.target == read:
             return item
-    try:
-        selector = ValueSelector(read)
-    except ValueError:
+    selected = _selected(read)
+    if selected is None:
         return None
-    path = tuple(selector.path)
+    root, path = selected
     for item in reads:
         if (
-            item.root == selector.root
+            item.root == root
             and len(path) > len(item.path)
             and path[: len(item.path)] == item.path
         ):

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
+from marimo_export import Rules, Transform
+
 from marimo_studio._filesystem.files import TreeVersion
 from marimo_studio._host.grant import ViewCapability
+from marimo_studio._host.references import bind
 from marimo_studio._host.values import (
     NO_VALUES,
     Declared,
@@ -24,8 +27,11 @@ from marimo_studio.view_providers import (
 )
 from marimo_studio.view_providers._artifact_sites import (
     ArtifactSite,
+    literal_targets,
     page_sites,
     read_accept,
+    read_sites,
+    source_sites,
 )
 
 ViewBuildPhase = Literal["unbuilt", "building", "failed", "published", "stale"]
@@ -78,27 +84,71 @@ class ArtifactTemplate:
     renders: tuple[PurePosixPath, ...]
 
 
-def view_values(declared: Values, sites: Iterable[ArtifactSite]) -> Values:
-    """The values a page reads: those `view.toml` declares, and one for each
-    target and accept list of the page's value and output hosts, under the
-    name `host_name` gives it, with the view's rules.
+@dataclass(frozen=True)
+class ArtifactSource:
+    """What a view may do with one notebook: its capabilities, values, and rules."""
 
-    A host reads in the types `read_accept` gives it. A host that shows a
-    declared value reads that value in its types, unless the declaration
-    lists `accept`. A host whose selector the page picks at runtime lets the
-    page read any selector. A host that names an undeclared value that is not
-    a selector adds nothing, and reading it is forbidden.
+    capabilities: tuple[ViewCapability, ...]
+    values: Values = NO_VALUES
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "capabilities": list(self.capabilities),
+            "values": {
+                name: {
+                    "variable": entry.read.variable,
+                    "pointer": entry.read.pointer,
+                    "transform": (
+                        None
+                        if entry.read.transform is None
+                        else _source_record(entry.read.transform)
+                    ),
+                    "accept": (list(entry.read.accept) if entry.fixed_accept else None),
+                }
+                for name, entry in sorted(self.values.declared.items())
+            },
+            "rules": [_source_record(rules) for rules in self.values.rules],
+        }
+
+
+def _source_record(source: Transform | Rules) -> dict[str, object]:
+    record: dict[str, object] = {
+        "language": source.language,
+        "source": source.source,
+        "filename": source.filename,
+    }
+    if isinstance(source, Transform):
+        record["call"] = source.call
+    return record
+
+
+def source_records(
+    sources: Mapping[str | None, ArtifactSource],
+) -> dict[str, object]:
+    """The records of a view's sources, laid out as ``view.toml`` declares them."""
+    record = {} if None not in sources else sources[None].to_dict()
+    named = {name: item.to_dict() for name, item in sources.items() if name is not None}
+    return {**record, "sources": named} if named else record
+
+
+def view_values(declared: Values, sites: Iterable[ArtifactSite]) -> Values:
+    """The declared values of one notebook and those its page hosts read.
+
+    `sites` are the notebook's own, as `source_sites` gives them. A host reads
+    in the types `read_accept` gives it. A host that shows a declared value
+    reads that value in its types, unless the declaration lists `accept`. A
+    host whose selector the page picks at runtime lets the page read any
+    selector. A host that names an undeclared value that is not a selector
+    adds nothing, and reading it is forbidden.
     """
     hosts: dict[str, tuple[str, tuple[str, ...]]] = {}
     any_selector = False
     for site in page_sites(sites):
         if site.kind == "cell":
             continue
-        if site.targets is None:
-            any_selector = True
-            continue
+        any_selector = any_selector or isinstance(site.targets, str)
         accept = read_accept(site)
-        for target in site.targets:
+        for target in literal_targets(site):
             hosts[host_name(target, accept)] = (target, accept)
     values = dict(declared.declared)
     for name, (target, accept) in hosts.items():
@@ -117,9 +167,9 @@ def view_values(declared: Values, sites: Iterable[ArtifactSite]) -> Values:
 class ViewArtifact:
     """One immutable browser artifact published beneath a view project.
 
-    ``capabilities`` and ``values`` say what the page may do with its
-    notebook. They come from the artifact's manifest: ``declared`` holds the
-    values and rules ``view.toml`` declared when the view was built.
+    The artifact manifest captures at build time what the page may do with
+    each notebook. ``sources`` holds it by source name, with ``None`` for the
+    notebook the view sits beside.
     """
 
     root: Path
@@ -127,20 +177,40 @@ class ViewArtifact:
     document: PurePosixPath
     files: tuple[ArtifactFile, ...]
     sites: tuple[ArtifactSite, ...]
-    capabilities: tuple[ViewCapability, ...]
+    sources: Mapping[str | None, ArtifactSource]
     project_revision: str
     artifact_revision: str
     provider: ProviderProvenance
     template: ArtifactTemplate | None = None
-    declared: Values = NO_VALUES
+
+    def source_sites(self, source: str | None) -> tuple[ArtifactSite, ...]:
+        """The sites that read one notebook, with targets as it names them."""
+        return source_sites(self.sites, source, self.sources)
+
+    def source_values(self, source: str | None) -> Values:
+        """The values the page reads from one notebook."""
+        return view_values(self.sources[source].values, self.source_sites(source))
 
     @property
-    def values(self) -> Values:
-        return view_values(self.declared, self.sites)
+    def renders(self) -> Mapping[PurePosixPath, tuple[str | None, ...]]:
+        """Each render the view declares, by its source file, and the notebooks
+        it reads, in the order it reads them."""
+        if self.template is None:
+            return {}
+        return {
+            render: tuple(
+                dict.fromkeys(
+                    bind(target, self.sources).source
+                    for site in read_sites(self.sites, render)
+                    for target in literal_targets(site)
+                )
+            )
+            for render in self.template.renders
+        }
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "schema": 5,
+            "schema": 7,
             "root": str(self.root),
             "profile": self.profile,
             "document": self.document.as_posix(),
@@ -149,7 +219,7 @@ class ViewArtifact:
                 for item in self.files
             ],
             "sites": [item.to_dict() for item in self.sites],
-            "capabilities": list(self.capabilities),
+            **source_records(self.sources),
             "project_revision": self.project_revision,
             "artifact_revision": self.artifact_revision,
             "provider": self.provider.to_dict(),
@@ -160,23 +230,16 @@ class ViewArtifact:
 class ArtifactManifest:
     """Content identity stored once for every immutable artifact revision.
 
-    ``capabilities`` holds the words of the view's ``view.toml`` when it was
-    built, and ``declared`` its values and rules. ``values`` adds the values
-    the page's hosts show, derived from ``sites``. Together they bound what a
-    browser showing this revision may do with the notebook.
+    ``sources`` captures what the page may do with each notebook, as
+    ``ViewArtifact`` describes.
     """
 
     artifact_revision: str
     document: PurePosixPath
     files: tuple[ArtifactFile, ...]
     sites: tuple[ArtifactSite, ...]
-    capabilities: tuple[ViewCapability, ...]
+    sources: Mapping[str | None, ArtifactSource]
     template: ArtifactTemplate | None = None
-    declared: Values = NO_VALUES
-
-    @property
-    def values(self) -> Values:
-        return view_values(self.declared, self.sites)
 
 
 @dataclass(frozen=True)
