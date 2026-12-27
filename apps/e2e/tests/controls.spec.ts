@@ -33,7 +33,7 @@ const step = async (page: Page) => {
   return value;
 };
 
-test("moving a slider reruns the cell that reads it", async ({ studio }) => {
+test("moving a slider reruns the cell that reads it", { tag: "@marimo" }, async ({ studio }) => {
   const page = await studio.open("controls");
   const value = await step(page);
 

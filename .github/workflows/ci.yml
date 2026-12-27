@@ -177,13 +177,18 @@ jobs:
       - name: Explore the frontend models
         run: pnpm test:tear
 
-  # The live profile runs Studio against marimo hosts.
+  # The live profile runs one build of Studio against the oldest marimo it
+  # supports, and against the release it takes marimo's packages from.
   live:
-    name: Live marimo hosts (Linux)
+    name: Live marimo hosts (${{ matrix.marimo || 'newest' }})
     needs: changes
     if: fromJSON(needs.changes.outputs.contracts).python_contracts
     runs-on: "${{ vars.CI_RUNNER_MEDIUM || 'ubuntu-latest' }}"
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        marimo: ["0.26.0", ""]
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -198,6 +203,7 @@ jobs:
 
       - name: Test against live marimo hosts
         env:
+          MARIMO_VERSION: ${{ matrix.marimo }}
           PYTEST_XDIST_AUTO_NUM_WORKERS: 4
         run: node scripts/test-python.ts --profile live --parallel -- -rs --durations=30
 
@@ -232,6 +238,11 @@ jobs:
 
       - name: Run the browser suite
         run: pixi run pnpm e2e
+
+      - name: Run the main paths on the oldest marimo
+        env:
+          MARIMO_VERSION: "0.26.0"
+        run: pnpm --filter @marimo-studio/e2e e2e --grep @marimo
 
       - name: Upload browser results
         if: failure()

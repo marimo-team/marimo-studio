@@ -12,28 +12,32 @@ test("a cell's output appears and its host reaches ready", async ({ studio }) =>
   await page.close();
 });
 
-test("a rerun started outside the page updates it without a reload", async ({ studio }) => {
-  const page = await studio.open("runner");
-  const summary = page.locator(`${host("summary")} #summary`);
-  await expect(summary).toHaveText(/^Run \d+$/);
-  const before = await summary.textContent();
-  await page.evaluate((selector) => {
-    const element = document.querySelector(selector);
-    element?.addEventListener(
-      "marimo-cell-updated",
-      () => element.setAttribute("data-updated", ""),
-      {
-        once: true,
-      },
-    );
-  }, host("summary"));
+test(
+  "a rerun started outside the page updates it without a reload",
+  { tag: "@marimo" },
+  async ({ studio }) => {
+    const page = await studio.open("runner");
+    const summary = page.locator(`${host("summary")} #summary`);
+    await expect(summary).toHaveText(/^Run \d+$/);
+    const before = await summary.textContent();
+    await page.evaluate((selector) => {
+      const element = document.querySelector(selector);
+      element?.addEventListener(
+        "marimo-cell-updated",
+        () => element.setAttribute("data-updated", ""),
+        {
+          once: true,
+        },
+      );
+    }, host("summary"));
 
-  await studio.run("summary");
+    await studio.run("summary");
 
-  await expect(page.locator(host("summary"))).toHaveAttribute("data-updated");
-  await expect(summary).not.toHaveText(before ?? "");
-  await page.close();
-});
+    await expect(page.locator(host("summary"))).toHaveAttribute("data-updated");
+    await expect(summary).not.toHaveText(before ?? "");
+    await page.close();
+  },
+);
 
 test("a slow rerun keeps the old output until the cell shows or clears one", async ({ studio }) => {
   const page = await studio.open("runner");

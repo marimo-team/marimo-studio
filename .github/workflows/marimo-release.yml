@@ -1,0 +1,48 @@
+name: Newest marimo
+
+# Runs Studio against marimo's newest release on PyPI, so a release that breaks
+# Studio shows here and not in a pull request.
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  studio:
+    name: Studio on the newest marimo
+    runs-on: "${{ vars.CI_RUNNER_MEDIUM || 'ubuntu-latest' }}"
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the workspace
+        uses: ./.github/actions/setup
+
+      - name: Install Chromium
+        run: pnpm --filter @marimo-studio/e2e install-browser
+
+      - name: Build browser assets
+        run: pnpm build
+
+      # uv leaves out releases younger than `exclude-newer` in pyproject.toml.
+      - name: Find the newest marimo
+        run: echo "MARIMO_VERSION=$(uvx marimo@latest --version)" | tee -a "$GITHUB_ENV"
+
+      - name: Test against live marimo hosts
+        env:
+          PYTEST_XDIST_AUTO_NUM_WORKERS: 4
+        run: node scripts/test-python.ts --profile live --parallel -- -q
+
+      - name: Run the main paths in the browser
+        if: success() || failure()
+        run: pnpm --filter @marimo-studio/e2e e2e --grep @marimo

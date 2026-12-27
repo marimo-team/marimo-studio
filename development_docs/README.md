@@ -114,6 +114,7 @@ first.
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | CI (`ci.yml`)                         | Quality, Python profiles on Linux and Windows, live contracts, frontend tests, the browser suite in Chromium, package, installed package |
 | Platform acceptance (`platforms.yml`) | Native, Deno, and pixi contracts and installed packages on macOS and Windows                                                             |
+| Newest marimo (`marimo-release.yml`)  | Live contracts and the main browser paths on the newest marimo release, every night                                                      |
 | GitHub Pages (`pages.yml`)            | Documentation contracts, the site build, and deployment from `main`                                                                      |
 
 Each workflow starts with a `changes` job. `.github/actions/pr-validation`

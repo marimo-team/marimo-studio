@@ -33,7 +33,7 @@ const registered = (page: Page) =>
     };
   });
 
-test("native output renders with marimo's renderer", async ({ studio }) => {
+test("native output renders with marimo's renderer", { tag: "@marimo" }, async ({ studio }) => {
   const page = await studio.open("native");
   await ready(page);
 
