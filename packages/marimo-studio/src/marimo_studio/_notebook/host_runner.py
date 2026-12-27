@@ -21,6 +21,7 @@ import msgspec
 
 from marimo_studio._capabilities.values.port import ValueReader, ValueUnavailable
 from marimo_studio._host.errors import HostError, NotFound, Rejected, Unsupported
+from marimo_studio._host.executions import latest_executions
 from marimo_studio._host.failures import raised
 from marimo_studio._notebook.cell_refs import cell_refs
 from marimo_studio._notebook.ports import RUNTIME_TIMEOUT
@@ -145,10 +146,10 @@ def _listed(snapshot: Snapshot) -> tuple[ListedCell, ...]:
 
 
 def _cells(snapshot: Snapshot) -> dict[CellRef, CellRun]:
-    executions: dict[protocol.CellId, protocol.Execution] = {}
-    for message in snapshot.messages("execution", protocol.ExecutionMessage):
-        if message.execution.cell_id is not None:
-            executions[message.execution.cell_id] = message.execution
+    executions = latest_executions(
+        message.execution
+        for message in snapshot.messages("execution", protocol.ExecutionMessage)
+    )
     outputs = {
         message.output.execution_id: message.output.media
         for message in snapshot.messages("output", protocol.OutputMessage)

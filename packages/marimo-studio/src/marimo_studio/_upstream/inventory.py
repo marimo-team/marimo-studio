@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from html.parser import HTMLParser
 
+from marimo_studio._host.executions import latest_executions
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Snapshot
 
@@ -42,15 +43,6 @@ def _output(media: protocol.Media | None) -> str:
     return media.mimetype
 
 
-def _recency(execution: protocol.Execution) -> tuple[bool, float]:
-    """Order a cell's executions: pending ones first, then by creation."""
-    created = execution.created_at
-    return (
-        not isinstance(execution.state, protocol.ExecutionCompleted),
-        float("-inf") if created is None else created.timestamp(),
-    )
-
-
 _CODE = frozenset({"module", "function", "type"})
 """The types marimo names for values that are code."""
 
@@ -66,14 +58,7 @@ def inventory(
         m.execution.id: m.execution
         for m in snapshot.messages("execution", protocol.ExecutionMessage)
     }
-    executions: dict[protocol.CellId, protocol.Execution] = {}
-    for execution in every_execution.values():
-        cell_id = execution.cell_id
-        if cell_id is None or cell_id not in cells:
-            continue
-        latest = executions.get(cell_id)
-        if latest is None or _recency(execution) > _recency(latest):
-            executions[cell_id] = execution
+    executions = latest_executions(every_execution.values())
 
     def defines(variable: protocol.Variable) -> bool:
         execution = every_execution.get(variable.execution_id)
