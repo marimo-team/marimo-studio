@@ -11,7 +11,7 @@ import * as DockMessages from "../DockMessages.ts";
 import { describeCause, isUnauthorized } from "../errors.ts";
 import { useShell } from "./context.ts";
 import { Studio } from "./Studio.tsx";
-import { StudioThemeProvider, useSystemStudioTheme } from "./theme.tsx";
+import { StudioThemeProvider, useStudioTheme, useSystemStudioTheme } from "./theme.tsx";
 
 /** What the shell document reports as `<html data-marimo-studio-state>`. */
 type DocumentState = "loading" | "ready" | "reconnecting" | "session-ended" | "error";
@@ -116,10 +116,7 @@ const useDock = (): StudioTheme | null => {
 };
 
 const Mark = ({ brand }: { brand: StudioBrand }) => (
-  <picture>
-    <source srcSet={brand.marks.dark} media="(prefers-color-scheme: dark)" />
-    <img src={brand.marks.light} alt="" width={48} height={48} />
-  </picture>
+  <img src={brand.marks[useStudioTheme()]} alt="" width={48} height={48} />
 );
 
 /**

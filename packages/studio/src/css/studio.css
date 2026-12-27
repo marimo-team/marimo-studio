@@ -73,6 +73,12 @@ body,
   display: flex;
   height: 100%;
   justify-content: center;
+  pointer-events: auto;
+}
+
+/* Without the dock's header above it, the screen fills the toolbar's row too. */
+:is(.studio-opening, .studio-startup-error):only-child {
+  grid-row: 1 / -1;
 }
 
 .studio-opening {

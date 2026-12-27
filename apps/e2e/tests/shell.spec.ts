@@ -651,6 +651,45 @@ test("a used Studio link tells another browser how to open Studio", async ({ stu
   await shell.close();
 });
 
+test("the screens before the workspace fill the shell, and Reload Studio answers a click", async ({
+  studio,
+}) => {
+  const shell = await studio.context.newPage();
+  const requests = `${studio.shellOrigin}/api/**`;
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await shell.route(requests, async (route) => {
+    await held;
+    // The shell keeps trying after any answer other than a problem.
+    await route.fulfill({
+      status: 403,
+      contentType: "application/problem+json",
+      body: JSON.stringify({
+        type: "urn:marimo:problem:forbidden",
+        title: "Forbidden",
+        status: 403,
+      }),
+    });
+  });
+  await shell.goto(`${studio.shellOrigin}/`);
+  const height = shell.viewportSize()?.height;
+  const opening = shell.getByRole("status").filter({ hasText: "Opening Studio" });
+  await expect(opening).toBeVisible();
+  expect(await opening.boundingBox()).toMatchObject({ y: 0, height });
+
+  answer();
+  const failed = shell.getByRole("alert").filter({ hasText: "Studio could not open" });
+  await expect(failed).toBeVisible();
+  expect(await failed.boundingBox()).toMatchObject({ y: 0, height });
+
+  await shell.unroute(requests);
+  await failed.getByRole("button", { name: "Reload Studio" }).click();
+  await expect(shell.locator('html[data-marimo-studio-state="ready"]')).toBeAttached();
+  await shell.close();
+});
+
 /**
  * A page whose content above its text grows once the page has loaded, as
  * native outputs do when they render after the page is ready.
