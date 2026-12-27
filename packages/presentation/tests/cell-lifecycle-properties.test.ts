@@ -1,4 +1,5 @@
 import { it } from "@effect/vitest";
+import * as S from "@marimo-team/host-protocol/Schemas";
 import { Arbitrary, Schema } from "effect";
 import { expect } from "vite-plus/test";
 
@@ -24,7 +25,7 @@ const Command = Schema.Union([
   Schema.TaggedStruct("Connecting", {}),
   Schema.TaggedStruct("Unavailable", { failure: Failure }),
   Schema.TaggedStruct("Missing", {}),
-  Schema.TaggedStruct("Pending", {}),
+  Schema.TaggedStruct("Pending", { kept: Schema.Boolean, prints: Schema.Boolean }),
   Schema.TaggedStruct("Result", {
     executionId: Schema.Literals(["e1", "e2"]),
     data: Schema.Literals(["<p>1</p>", "<p>2</p>"]),
@@ -35,6 +36,20 @@ const Command = Schema.Union([
   Schema.TaggedStruct("Released", {}),
 ]);
 type Command = typeof Command.Type;
+
+const printed = Schema.decodeSync(S.Console)({
+  id: "e2-0",
+  execution_id: "e2",
+  seq: 0,
+  content: { kind: "text", stream: "stdout", text: "step 1" },
+});
+const kept: Lifecycle.Shown = {
+  cellId: "c1",
+  executionId: "e1",
+  media: { mimetype: "text/html", data: "<p>1</p>" },
+  console: [],
+  failure: null,
+};
 
 const messageOf = (command: Command): Lifecycle.Message => {
   switch (command._tag) {
@@ -47,7 +62,14 @@ const messageOf = (command: Command): Lifecycle.Message => {
     case "Missing":
       return Message.Observed({ observation: Observation.Missing({ ran: true }) });
     case "Pending":
-      return Message.Observed({ observation: Observation.Pending({ cellId: "c1" }) });
+      return Message.Observed({
+        observation: Observation.Pending({
+          cellId: "c1",
+          executionId: "e2",
+          console: command.prints ? [printed] : [],
+          previous: command.kept ? { ...kept } : null,
+        }),
+      });
     case "Result":
       return Message.Observed({
         observation: Observation.Result({
@@ -167,6 +189,23 @@ it.prop(
       }
       if (after !== "error") {
         expect(types, "error-only-in-error").not.toContain("marimo-cell-error");
+      }
+      state = step.state;
+    }
+  },
+  options,
+);
+
+it.prop(
+  "an execution on its way never takes the output from a host",
+  [received],
+  ([messages]) => {
+    let state = Lifecycle.initial;
+    for (const message of messages) {
+      const step = Lifecycle.transition(state, message);
+      if (message._tag === "Observed" && message.observation._tag === "Pending") {
+        const before = message.observation.previous ?? shownOf(state);
+        expect(shownOf(step.state)?.media ?? null, "output-stays").toEqual(before?.media ?? null);
       }
       state = step.state;
     }

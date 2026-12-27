@@ -185,7 +185,12 @@ const message = (command: CellCommand): Cells.Message => {
       });
     case "Pending":
       return Cells.Message.Observed({
-        observation: Cells.Observation.Pending({ cellId: command.cell }),
+        observation: Cells.Observation.Pending({
+          cellId: command.cell,
+          executionId: null,
+          console: [],
+          previous: null,
+        }),
       });
     case "Result":
       return Cells.Message.Observed({

@@ -35,6 +35,64 @@ test("a rerun started outside the page updates it without a reload", async ({ st
   await page.close();
 });
 
+test("a slow rerun keeps the old output until the cell shows or clears one", async ({ studio }) => {
+  const page = await studio.open("runner");
+  const paced = page.locator(host("paced"));
+  await expect(paced).toHaveAttribute("data-state", "ready");
+  await expect(paced.locator("#paced")).toHaveText(/^Pass \d+$/);
+  // Each phase and output the element has when the browser paints, in order.
+  // marimo's renderer draws in a shadow root.
+  await paced.evaluate((element) => {
+    const drawn = (root: ParentNode): string =>
+      root.querySelector("#paced")?.textContent ??
+      [...root.querySelectorAll("*")]
+        .map(({ shadowRoot }) => (shadowRoot === null ? "" : drawn(shadowRoot)))
+        .join("");
+    const seen: Array<string> = [];
+    const look = () => {
+      const now = `${element.getAttribute("data-state")} ${drawn(element)}`.trim();
+      if (seen.at(-1) !== now) {
+        seen.push(now);
+        element.setAttribute("data-seen", JSON.stringify(seen));
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  /** What the element showed so far, and the passes in it. */
+  const seen = async () => {
+    const all: ReadonlyArray<string> = JSON.parse((await paced.getAttribute("data-seen")) ?? "[]");
+    return { all, passes: [...new Set(all.flatMap((state) => state.match(/Pass \d+/) ?? []))] };
+  };
+  const [first] = (await seen()).passes;
+
+  await studio.run("paced");
+  await expect(paced).not.toContainText(first ?? "");
+  await expect(paced).toHaveAttribute("data-state", "ready");
+  const replaced = await seen();
+  const [, second] = replaced.passes;
+  expect(replaced.all[1]).toBe(`updating ${first}`);
+  expect(replaced.all.at(-1)).toBe(`ready ${second}`);
+  expect(replaced.all.filter((state) => !state.includes("Pass"))).toEqual([]);
+
+  const restore = await studio.edit(
+    "paced",
+    (code) => `${code}\ntime.sleep(0.5)\nmo.output.clear()\ntime.sleep(0.5)`,
+  );
+  await studio.run("paced");
+  await expect(paced).toHaveText("");
+  await expect(paced).toHaveAttribute("data-state", "ready");
+  const cleared = await seen();
+  const [, , third] = cleared.passes;
+  expect(cleared.all.slice(cleared.all.indexOf(`updating ${third}`))).toEqual([
+    `updating ${third}`,
+    "updating",
+    "ready",
+  ]);
+  await restore();
+  await page.close();
+});
+
 test("a cell that raises shows its error", async ({ studio }) => {
   const page = await studio.open("runner");
   const broken = page.locator(host("broken"));

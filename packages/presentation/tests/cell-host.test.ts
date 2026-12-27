@@ -7,6 +7,7 @@ import { Readiness } from "../src/Readiness.ts";
 import { resolver } from "../src/Sources.ts";
 import {
   cell as cellEvent,
+  completed,
   edited,
   execution,
   failed,
@@ -174,39 +175,111 @@ describe("<marimo-cell>", () => {
     expect(summary.querySelector("#summary")?.textContent).toBe("110");
   });
 
-  test("keeps the previous output while a running rerun has cleared its output", async () => {
+  test("empties once a running rerun clears its output, and not before", async () => {
+    const summary = mount("summary");
+    await opened();
+    await reaches(summary, "ready");
+    const running = execution("e22", "c1", {
+      status: "running",
+      started_at: "2026-11-23T12:01:00Z",
+    });
+
+    await host.send(run("c-2", { status: "queued" }), { ...running, id: "c-3" });
+    await reaches(summary, "updating");
+    expect(summary.querySelector("#summary")?.textContent).toBe("20");
+    expect(freshness(summary)).toEqual(["outdated", "replaced"]);
+
+    await host.send({
+      event: "output",
+      id: "c-4",
+      data: { output: { id: "e22:output", execution_id: "e22", media: null } },
+    });
+    await vi.waitFor(() => expect(summary.querySelector("#summary")).toBeNull());
+
+    await host.send(
+      { ...execution("e22", "c1"), id: "c-5" },
+      { event: "execution.removed", id: "c-6", data: { id: "e1" } },
+      run("c-7", completed),
+    );
+    await reaches(summary, "ready");
+    expect(summary.childElementCount).toBe(0);
+    expect(freshness(summary)).toEqual(["current", null]);
+  });
+
+  test("a rerun that shows nothing empties the element when it completes", async () => {
+    const summary = mount("summary");
+    await opened();
+    await reaches(summary, "ready");
+
+    // The run goes on with other cells after this one.
+    await host.send(
+      run("c-2", { status: "running", started_at: "2026-11-23T12:01:00Z" }),
+      { ...execution("e22", "c1", { status: "queued" }), id: "c-3" },
+      { ...execution("e22", "c1"), id: "c-4" },
+      { event: "execution.removed", id: "c-5", data: { id: "e1" } },
+    );
+
+    await vi.waitFor(() => expect(summary.childElementCount).toBe(0));
+    expect(summary.getAttribute("data-state")).toBe("ready");
+  });
+
+  test("keeps the previous output beside what a rerun prints", async () => {
     const summary = mount("summary");
     await opened();
     await reaches(summary, "ready");
     const shown = summary.querySelector("[data-marimo-cell-output]");
     const detached = watchDetach(summary, shown);
-    const updated = next(summary, "marimo-cell-updated");
 
     await host.send(
       run("c-2", { status: "running", started_at: "2026-11-23T12:01:00Z" }),
-      { event: "execution.removed", id: "c-2b", data: { id: "e1" } },
       {
         ...execution("e22", "c1", { status: "running", started_at: "2026-11-23T12:01:00Z" }),
         id: "c-3",
       },
       {
-        event: "output",
+        event: "console",
         id: "c-4",
-        data: { output: { id: "e22:output", execution_id: "e22", media: null } },
+        data: {
+          console: {
+            id: "e22-0",
+            execution_id: "e22",
+            seq: 0,
+            content: { kind: "text", stream: "stdout", text: "step 1" },
+          },
+        },
       },
     );
-    await reaches(summary, "updating");
-    expect(summary.querySelector("[data-marimo-cell-output]")).toBe(shown);
-    expect(summary.querySelector("#summary")?.textContent).toBe("20");
 
-    await host.send(
-      { ...output("e22", "<p id='summary'>110</p>"), id: "c-5" },
-      { ...execution("e22", "c1"), id: "c-6" },
+    await vi.waitFor(() =>
+      expect(summary.querySelector("[data-marimo-cell-console]")?.textContent).toBe("step 1"),
     );
-    await updated;
     expect(detached()).toBe(false);
-    expect(summary.querySelector("#summary")?.textContent).toBe("110");
+    expect(summary.querySelector("#summary")?.textContent).toBe("20");
+    expect(summary.getAttribute("data-state")).toBe("updating");
   });
+
+  test.each(["before", "after"])(
+    "a page opened during a rerun shows the previous output, listed %s the next execution",
+    async (place) => {
+      const summary = mount("summary");
+      const running = execution("e22", "c1", {
+        status: "running",
+        started_at: "2026-11-23T12:01:00Z",
+      });
+      const records = [...snapshot()];
+      records.splice(
+        place === "after" ? records.findIndex(({ event }) => event === "execution") : -1,
+        0,
+        running,
+      );
+      await host.connected();
+      await host.send(...records);
+
+      await reaches(summary, "updating");
+      expect(summary.querySelector("#summary")?.textContent).toBe("20");
+      expect(freshness(summary)).toEqual(["outdated", "replaced"]);
+    },
+  );
 
   test("keeps the previous output while a rerun removes the old output before its execution", async () => {
     const summary = mount("summary");
@@ -216,9 +289,13 @@ describe("<marimo-cell>", () => {
     const detached = watchDetach(summary, shown);
     const updated = next(summary, "marimo-cell-updated");
 
+    let updates = 0;
+    summary.addEventListener("marimo-cell-updated", () => (updates += 1));
     await host.send(run("c-2", { status: "queued" }));
     await host.send({ event: "output.removed", id: "c-3", data: { id: "e1:output" } });
+    await reaches(summary, "updating");
     await host.send({ event: "execution.removed", id: "c-4", data: { id: "e1" } });
+    expect(updates).toBe(0);
 
     await host.send(
       {

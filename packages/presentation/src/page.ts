@@ -98,7 +98,7 @@ const cellsOf = (state: State.State, grant: Grant): ReadonlyArray<CellResult> =>
         id: cell.id,
         shown: shows(grant, cell.name),
         status: statusOf(execution),
-        output: execution === undefined ? null : (State.output(state, execution.id)?.media ?? null),
+        output: State.displayed(state, cell.id)?.media ?? null,
         freshness: execution === undefined ? null : freshness(execution),
         error:
           outcome?.kind === "failed"
