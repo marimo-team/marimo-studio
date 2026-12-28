@@ -163,6 +163,10 @@ const recordingFor = (source: string | null, recording: URL): Recording => {
 };
 
 /** The root of a notebook's Studio API and files. */
+/** Requests to Studio below `baseUrl`, with the headers its server requires. */
+const session = (baseUrl: URL) =>
+  Session.layer({ baseUrl, headers: Entry.headersOf(document.documentElement) });
+
 const sourceRoot = (name: string | null): URL =>
   name === null ? viewRoot() : new URL(`sources/${name}/`, viewRoot());
 
@@ -179,7 +183,7 @@ const transport = ({ name, browser }: SourceEntry, recorded: Recording | null) =
       (Browser) => Browser.layer({ configuration }),
     );
   }
-  return Session.layer({ baseUrl: new URL("api/marimo/v1/", sourceRoot(name)) });
+  return session(new URL("api/marimo/v1/", sourceRoot(name)));
 };
 
 export const readiness = new Readiness(document.documentElement);
@@ -279,7 +283,7 @@ let stream: ManagedRuntime.ManagedRuntime<
 const viewStream = () =>
   (stream ??= ManagedRuntime.make(
     ViewStream.layer(recordings.size === 0 ? undefined : shownStates).pipe(
-      Layer.provide(Session.layer({ baseUrl: viewRoot() })),
+      Layer.provide(session(viewRoot())),
       Layer.provideMerge(Layer.succeed(AtomRegistry.AtomRegistry, AtomRegistry.make())),
     ),
   ));

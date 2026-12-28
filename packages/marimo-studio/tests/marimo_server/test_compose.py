@@ -74,6 +74,22 @@ async def test_opening_the_panel_leaves_cells_that_have_not_run_to_the_author(
     assert snapshot.messages("run", protocol.RunMessage) == ()
 
 
+async def test_the_dock_opens_a_notebook_reached_through_a_linked_folder(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "project"
+    folder.mkdir()
+    (folder / "analysis.py").write_text(SMALL, encoding="utf-8")
+    linked = tmp_path / "linked"
+    linked.symlink_to(folder, target_is_directory=True)
+    async with FakeHost(linked) as fake:
+        fake.add_notebook("analysis.py", ("load",))
+        async with compose_attached(
+            linked / "analysis.py", fake, serve=serving, framed_by=2718
+        ) as attached:
+            await open_panel(attached)
+
+
 async def test_the_dock_opens_the_studio_toml_that_names_the_notebook(
     tmp_path: Path,
 ) -> None:

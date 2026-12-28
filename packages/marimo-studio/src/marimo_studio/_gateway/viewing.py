@@ -43,6 +43,7 @@ from marimo_studio._artifacts.retention import ArtifactIntegrityError, ArtifactL
 from marimo_studio._delivery.pages.assets import ASSETS_PATH
 from marimo_studio._delivery.pages.browser import BrowserWheel, configuration
 from marimo_studio._delivery.pages.html import (
+    NO_HEADERS,
     Navigation,
     page_document,
 )
@@ -231,12 +232,15 @@ class ViewOrigin:
         *,
         claim: Claim,
         renders: Rendering,
-        framing: tuple[str, ...],
+        framing: tuple[str, ...] | None,
+        headers: Mapping[str, str] = NO_HEADERS,
     ) -> None:
         """Answer an admitted request. `framing` holds the origins that may
         frame the views' pages beside the view origin's own, such as the
-        Studio shell's."""
-        ancestors = " ".join(framing) or "'self'"
+        Studio shell's, or is None when the pages follow the framing of the
+        page that embeds them. Each entry document names `headers`, which
+        every request of its page carries."""
+        ancestors = None if framing is None else " ".join(framing) or "'self'"
         reading = scope["method"] in _READS
         segment, rest = target.segment, target.rest
         if segment == "_studio":
@@ -402,7 +406,9 @@ class ViewOrigin:
                 else None
             )
             if path is not None:
-                await self._file(scope, send, target, served, path, framing, ancestors)
+                await self._file(
+                    scope, send, target, served, path, framing, ancestors, headers
+                )
                 return
             if (
                 below.startswith((VIRTUAL_FILES, PUBLIC_FILES))
@@ -501,8 +507,9 @@ class ViewOrigin:
         target: Target,
         served: Published,
         path: PurePosixPath,
-        framing: tuple[str, ...],
-        ancestors: str,
+        framing: tuple[str, ...] | None,
+        ancestors: str | None,
+        headers: Mapping[str, str],
     ) -> None:
         lease = await self.views.lease(target.segment)
         if lease is None:
@@ -518,6 +525,7 @@ class ViewOrigin:
                     self._navigation(),
                     partial(self._reach, target.segment, target.view_root),
                     partial(self._grant, replace(served, artifact=lease.artifact)),
+                    headers,
                 )
                 if document is None:
                     await pages.send_page(
@@ -575,7 +583,7 @@ class ViewOrigin:
         view: str,
         below: str,
         renders: Rendering,
-        ancestors: str,
+        ancestors: str | None,
     ) -> None:
         """Answer one rendered file of `view`, named below `RENDERS_PATH` as
         `<bundle id>/<file path>`."""
@@ -652,11 +660,12 @@ async def _document(
     navigation: Navigation | None,
     reach: Callable[[str | None], Mapping[str, str]],
     grant: Callable[[str | None], Grant],
+    headers: Mapping[str, str],
 ) -> str | None:
     """An HTML file of the artifact, with the runtime when it is the entry
     document. `root` names the view's root relative to the document, `reach`
-    how the page finds a source, and `grant` what it holds of one. None when
-    its bytes fail verification."""
+    how the page finds a source, `grant` what it holds of one, and `headers`
+    what its requests carry. None when its bytes fail verification."""
     try:
         source = await anyio.to_thread.run_sync(lease.read_text, path)
     except ArtifactIntegrityError as error:
@@ -673,6 +682,7 @@ async def _document(
         revision=lease.artifact.artifact_revision,
         root=root,
         navigation=None if navigation is None else (navigation, page),
+        headers=headers,
     )
 
 
@@ -680,7 +690,7 @@ async def _send_document(
     scope: Scope,
     send: Send,
     document: str,
-    framing: tuple[str, ...],
+    framing: tuple[str, ...] | None,
     *,
     browser: bool,
 ) -> None:

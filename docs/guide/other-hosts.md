@@ -88,8 +88,8 @@ says so once for each notebook, and **Results** shows it beside the notebook:
 coins: Pages cannot change controls or show files that outputs link to. The host offers Studio no operation for it and no access as marimo's editor.
 ```
 
-To work with controls, open Studio
-[inside marimo's editor](work-in-studio.md#studio-inside-marimo-edit) on the server.
+To work with controls, open Studio inside marimo's editor
+[on the server](hosted-editors.md).
 
 ## Addresses
 

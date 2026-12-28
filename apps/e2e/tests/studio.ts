@@ -24,7 +24,7 @@ import { liveProcessGroupMembers } from "../scripts/process-group.ts";
 
 export const repository = resolve(appDirectory, "../..");
 export const fixtures = join(appDirectory, "fixtures");
-const version = marimoVersion();
+export const version = marimoVersion();
 // The fixture notebook shows pandas DataFrames, Plotly charts, a matplotlib
 // figure, and an anywidget, and its views read DataFrames as Arrow.
 export const marimo = `uv run --no-project --with marimo==${version} --with pandas --with plotly --with matplotlib --with pyarrow --with anywidget marimo`;

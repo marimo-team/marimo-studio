@@ -59,6 +59,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from html import escape
 from html.parser import HTMLParser
+from types import MappingProxyType
 
 from htpy import a, meta, nav, script, strong
 from markupsafe import Markup
@@ -75,6 +76,8 @@ SOURCES_ATTRIBUTE = "data-marimo-studio-sources"
 
 PageSources = Mapping[str | None, Mapping[str, object]]
 """How a page reaches each notebook it reads, by source."""
+HEADERS_ATTRIBUTE = "data-marimo-studio-headers"
+NO_HEADERS: Mapping[str, str] = MappingProxyType({})
 
 EXPORT_ROOT = "_marimo-studio"
 """The directory of an exported view that holds Studio's files. Artifacts
@@ -137,6 +140,13 @@ class _Head(HTMLParser):
             self.open_end = start + len(text)
 
 
+def headers_attribute(headers: Mapping[str, str]) -> dict[str, str]:
+    """The attribute that names the `headers` a document's requests carry."""
+    if not headers:
+        return {}
+    return {HEADERS_ATTRIBUTE: json.dumps(dict(headers), separators=(",", ":"))}
+
+
 def _source_attribute(sources: PageSources) -> dict[str, str]:
     named = {name or "": dict(entry) for name, entry in sources.items()}
     return {SOURCES_ATTRIBUTE: json.dumps(named, separators=(",", ":"))}
@@ -158,11 +168,13 @@ def page_document(
     revision: str,
     root: str,
     navigation: tuple[Navigation, str] | None = None,
+    headers: Mapping[str, str] = NO_HEADERS,
 ) -> str:
     """The entry document of a served view: the runtime tags right after its
-    `<head>` tag, and on `<html>` the `revision`, the view's `root`, and what
-    `sources` says of each notebook. `root` is relative to the document and
-    ends in `/`. `navigation` holds the bar and the view the page belongs to.
+    `<head>` tag, and on `<html>` the `revision`, the view's `root`, what
+    `sources` says of each notebook, and the `headers` the page's requests
+    carry. `root` is relative to the document and ends in `/`. `navigation`
+    holds the bar and the view the page belongs to.
 
     Raises `ViewProjectError` when the document has no `<head>`, or no
     `<body>` for the bar.
@@ -171,6 +183,7 @@ def page_document(
         REVISION_ATTRIBUTE: revision,
         ROOT_ATTRIBUTE: root,
         **_source_attribute(sources),
+        **headers_attribute(headers),
     }
     # The view's root sits one directory below the gateway's.
     tags, bar = _navigation(root, navigation)

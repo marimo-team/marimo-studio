@@ -64,13 +64,16 @@ def script_hashes(document: str) -> tuple[str, ...]:
 # from its recording by digest, such as an anywidget's module or a render's
 # PDF or HTML.
 def view_policy(
-    document: str, framing: Sequence[str] = (), *, browser: bool = False
+    document: str, framing: Sequence[str] | None = (), *, browser: bool = False
 ) -> str:
     """The content security policy of a view's HTML document, which pages
-    of its own origin and of the origins in `framing` may frame. `browser`
+    of its own origin and of the origins in `framing` may frame, or, with
+    `framing` None, any page that may frame the page embedding it. `browser`
     says the notebook runs in the page."""
-    ancestors = " ".join(("'self'", *framing))
     directives = _view_directives(document, browser=browser)
+    if framing is None:
+        return "; ".join(directives)
+    ancestors = " ".join(("'self'", *framing))
     return "; ".join((*directives, f"frame-ancestors {ancestors}"))
 
 

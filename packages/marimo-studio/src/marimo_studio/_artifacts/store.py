@@ -28,7 +28,10 @@ from marimo_studio._artifacts.paths import (
 )
 from marimo_studio._filesystem.errors import FileTooLargeError, UnsafePathError
 from marimo_studio._filesystem.files import FileTree
-from marimo_studio._filesystem.ignore import ignore_generated_directory
+from marimo_studio._filesystem.ignore import (
+    ignore_generated_directory,
+    tag_cache_directory,
+)
 from marimo_studio._filesystem.names import temporary_name
 from marimo_studio._workspace.locations import (
     STATE_DIR_ENV,
@@ -151,6 +154,11 @@ def _ensure_private_state_root(project: CatalogProject) -> None:
     ensure_secure_directory(base, state_root.parent, "View state directory")
     with suppress(FileExistsError):
         FileTree(base).create_directory(state_root)
+    cache = project.locations.cache_directory
+    if cache is not None:
+        tree = FileTree(base)
+        ignore_generated_directory(tree, cache)
+        tag_cache_directory(tree, cache)
 
 
 def _discard(tree: FileTree, directory: Path) -> None:

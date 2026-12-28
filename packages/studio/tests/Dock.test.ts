@@ -18,8 +18,11 @@ beforeEach(() => {
   requests = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string, init: RequestInit) => {
-      requests.push({ url, key: new Headers(init.headers).get(Dock.KEY_HEADER) });
+    vi.fn(async (url: URL, init: RequestInit) => {
+      requests.push({
+        url: `${url.pathname}${url.search}`,
+        key: new Headers(init.headers).get(Dock.KEY_HEADER),
+      });
       const answer = answers.shift() ?? { state: "starting" };
       return new Response(JSON.stringify(answer), {
         headers: { "content-type": "application/json" },
@@ -39,7 +42,7 @@ afterEach(() => {
 const start = (...script: Array<Dock.Answer>) => {
   answers = script;
   const element = document.createElement("script");
-  element.dataset.marimoStudioDock = "/_studio/dock";
+  element.dataset.marimoStudioDock = "_studio/dock";
   element.dataset.key = "page-key";
   stop = Dock.startDock({ marks: { dark: "dark.svg", light: "light.svg" } }, element);
 };
@@ -73,6 +76,17 @@ describe("dock", () => {
     await shown();
 
     expect(requests).toEqual([{ url: "/_studio/dock?wait=0", key: "page-key" }]);
+  });
+
+  test("opens a shell link relative to the dock's endpoint", async () => {
+    start({ state: "ready", shell: "s/shell-token/" });
+    const root = await shown();
+    await vi.waitFor(() => expect(button(root, "Open Studio").dataset.state).toBe("ready"));
+    button(root, "Open Studio").click();
+
+    expect(frame(root)?.getAttribute("src")).toBe(
+      new URL("_studio/s/shell-token/", document.baseURI).href,
+    );
   });
 
   test("a page that shows no notebook gets no dock", async () => {

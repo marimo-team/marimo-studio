@@ -34,7 +34,7 @@ when the page loads.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Collection, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass
 from functools import partial
@@ -46,6 +46,7 @@ from marimo_studio._gateway import pages
 from marimo_studio._gateway.auth import admit
 from marimo_studio._gateway.files import Assets
 from marimo_studio._gateway.intake import Intake
+from marimo_studio._gateway.mounted import Mounted
 from marimo_studio._gateway.origin import LOOPBACK, Origin, loopback_name
 from marimo_studio._gateway.problems import send_problem
 from marimo_studio._gateway.protocol.api import Upstream, answer
@@ -159,7 +160,7 @@ class Gateway:
         self._ping = ping
         self._intake = Intake()
         self._closing = False
-        self._views: set[LoopbackView] = set()
+        self._views: set[LoopbackView | Mounted] = set()
         self.origin = Origin(port)
         self._pages: ViewOrigin | None = None
         if site is not None:
@@ -204,6 +205,28 @@ class Gateway:
             return self._site.claim(source)
         assert self._upstream is not None
         return nullcontext(self._upstream)
+
+    def mounted(self, *, headers: Mapping[str, str]) -> Mounted:
+        """The shell and every view, served below `/_studio/` on the origin of
+        the server Studio runs in, whose requests carry `headers`. The caller
+        sets the shell, and the gateway closes the views in `aclose`.
+
+        Raises `RuntimeError` for a gateway without a site, or once `aclose`
+        has begun.
+        """
+        if self._site is None or self._pages is None:
+            raise RuntimeError("This gateway serves no views")
+        if self._closing:
+            raise RuntimeError("Studio is shutting down")
+        app = Mounted(
+            self._pages,
+            self._claim,
+            partial(nullcontext, self._site.renders),
+            headers=headers,
+            closed=self._views.discard,
+        )
+        self._views.add(app)
+        return app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         await self._intake.run(self._answer, scope, receive, send)

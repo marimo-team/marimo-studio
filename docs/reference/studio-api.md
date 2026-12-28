@@ -210,11 +210,14 @@ when unoffered, and `403 forbidden` when denied.
 
 ## The workspace API
 
-Served at `/api` on the Studio origin, the workspace API lists views, reads and
-writes source documents with revision preconditions, creates, renames, and
-removes views, streams build updates, and issues Preview launch URLs via
-`view.launch`. Mutations require `Idempotency-Key` and `If-Match`, returning
-`412` on stale preconditions.
+Served at `/api` on the Studio origin, or at `api/` beside the shell's
+document when Studio serves on
+[the editor's origin](../guide/hosted-editors.md#layouts), the workspace API
+lists views, reads and writes source documents with revision preconditions,
+creates, renames, and removes views, streams build updates, and issues
+Preview launch URLs via `view.launch`. A launch URL on the editor's origin is
+relative to the shell's document. Mutations require `Idempotency-Key` and
+`If-Match`, returning `412` on stale preconditions.
 
 Each view page also subscribes to `/<view>/_studio/events`, which streams the
 view's published revision and render records so standalone pages reload when a

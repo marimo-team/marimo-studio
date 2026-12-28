@@ -122,15 +122,15 @@ libraries. Ruff also rejects imports from `marimo`.
 
 ## Composition roots
 
-| Runtime        | Root                                          | Connects                                                                                      |
-| -------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `open`         | `compose_host` in `_composition.py`           | An attachment per source, the development loop, and listeners                                 |
-| `view export`  | `export_views` in `_composition.py`           | Private runs or attached notebooks, recordings per view and source, and publication           |
-| `serve`        | `compose_readers` in `_composition.py`        | `RuntimePool` over each reader's private attachments, shared recordings, and `ServingGateway` |
-| `marimo edit`  | `_marimo_server`, with `compose_attached`     | The host record of marimo's server, the dock, and the workspace of each notebook it shows     |
-| Runtime checks | `create_notebook_runner` in `_composition.py` | Attachments and a `HostNotebookRunner` for notebook validation and inspection                 |
-| View page      | `packages/presentation/src/composition.ts`    | Transport, notebook, widgets, output renderer, and view stream                                |
-| Studio shell   | `packages/studio/src/main.tsx`                | Session transport and the workspace layer                                                     |
+| Runtime        | Root                                          | Connects                                                                                                                       |
+| -------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `open`         | `compose_host` in `_composition.py`           | An attachment per source, the development loop, and listeners                                                                  |
+| `view export`  | `export_views` in `_composition.py`           | Private runs or attached notebooks, recordings per view and source, and publication                                            |
+| `serve`        | `compose_readers` in `_composition.py`        | `RuntimePool` over each reader's private attachments, shared recordings, and `ServingGateway`                                  |
+| `marimo edit`  | `_marimo_server`, with `compose_attached`     | The host record of marimo's server, the dock, and the workspace of each notebook it shows, on loopback origins or the editor's |
+| Runtime checks | `create_notebook_runner` in `_composition.py` | Attachments and a `HostNotebookRunner` for notebook validation and inspection                                                  |
+| View page      | `packages/presentation/src/composition.ts`    | Transport, notebook, widgets, output renderer, and view stream                                                                 |
+| Studio shell   | `packages/studio/src/main.tsx`                | Session transport and the workspace layer                                                                                      |
 
 Every Python root reaches marimo through `_attach.py`. `attach` takes a
 notebook file, a folder, or a `NotebookRef`, a `Launch` that says how to start
@@ -147,7 +147,10 @@ composes Studio on first request for a notebook through `compose_attached`,
 which serves views and the shell in front of that host. `Compositions` in
 `_marimo_server/registry.py` holds one composition per notebook and closes
 them all when marimo's server stops. The middleware adds the dock script to
-marimo's editor document and answers the dock on marimo's origin. A marimo
+marimo's editor document and answers the dock on marimo's origin. When
+browsers reach marimo elsewhere than at a loopback root, the middleware also
+hands each request below `_studio/` to the composition whose path token it
+names, as [Gateway](architecture/gateway.md#the-editors-origin) describes. A marimo
 host that Studio starts sets `MARIMO_STUDIO_UPSTREAM`, and the extension
 stays out of it.
 
