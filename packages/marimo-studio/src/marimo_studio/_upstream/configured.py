@@ -26,7 +26,8 @@ def connect(
         return MarimoHost.connect(address.url, token)
     except ValueError as error:
         raise ValueError(
-            f"Studio cannot reach host {name!r} at {address.url}: {error}"
+            f"Studio cannot reach host {name!r} at {address.url}: {error} "
+            f"Change url in its hosts.{name} table."
         ) from None
 
 
@@ -85,5 +86,8 @@ def refusal(name: str, address: HostAddress, error: Exception | None) -> str:
         return f"Host {name!r} refused Studio's token. Check the one in {place}."
     if status == 403:
         return f"Host {name!r} does not let Studio's token read this notebook."
-    reason = str(error or "") or "it took too long"
-    return f"Host {name!r} at {address.url} did not answer: {reason}"
+    reason = (str(error or "") or "it took too long").rstrip(".")
+    return (
+        f"Host {name!r} at {address.url} did not answer: {reason}. Check the address "
+        "and your connection. Name a private certificate authority in SSL_CERT_FILE."
+    )

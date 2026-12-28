@@ -88,8 +88,8 @@ catalogs:
       specifier: github:marimo-team/marimo#0.26.0&path:/packages/openapi
       version: 0.1.0
     '@marimo-team/marimo-export':
-      specifier: 0.3.0
-      version: 0.3.0
+      specifier: 0.4.0
+      version: 0.4.0
     '@marimo-team/smart-cells':
       specifier: github:marimo-team/marimo#0.26.0&path:/packages/smart-cells
       version: 0.1.0
@@ -367,7 +367,7 @@ importers:
         version: https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/host-protocol
       '@marimo-team/marimo-export':
         specifier: 'catalog:'
-        version: 0.3.0
+        version: 0.4.0
       effect:
         specifier: 4.2.1
         version: 4.2.1
@@ -408,7 +408,7 @@ importers:
         version: link:../hosts
       '@marimo-team/marimo-export':
         specifier: 'catalog:'
-        version: 0.3.0
+        version: 0.4.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -493,7 +493,7 @@ importers:
         version: https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/host-protocol
       '@marimo-team/marimo-export':
         specifier: 'catalog:'
-        version: 0.3.0
+        version: 0.4.0
       '@uwdata/flechette':
         specifier: 'catalog:'
         version: 2.5.0
@@ -1522,8 +1522,8 @@ packages:
     resolution: {gitHosted: true, integrity: sha512-jBwU7QOjZU3HkfpuJPNeqjZ4WjPGOHxNk1R2SHm5gWjQXeUkyhvKBcuLEbtNV8reMWfW7hDYsMYKQk+ZuN7oIg==, path: /packages/openapi, tarball: https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8}
     version: 0.1.0
 
-  '@marimo-team/marimo-export@0.3.0':
-    resolution: {integrity: sha512-DrNNzz/97jP2PCRZGguyOQYbKMKcueCPH+kws9MpbyHb6kQ8VJyxi/qA9X1mVz41xlUfHQaCg73EbDg9gl3ipA==}
+  '@marimo-team/marimo-export@0.4.0':
+    resolution: {integrity: sha512-xmp2Dk97AYD3rrlhyD/ItPuGXIQCYUAOK11ZS5TCujdphan7l3DLFdQBsvQ5pKZNtiWi5+iG7LF3kjaAnHDwog==}
 
   '@marimo-team/react-slotz@0.2.0':
     resolution: {integrity: sha512-e2rU3kZGuBfl6EnzU0tekKcoLBDiz6JNRD/Nbgaf8a56SqC8GdUokdZoAlTbZDOxhhRKTT8ykjXzQZBnvWY/5g==}
@@ -10020,7 +10020,7 @@ snapshots:
     dependencies:
       openapi-fetch: 0.9.7
 
-  '@marimo-team/marimo-export@0.3.0': {}
+  '@marimo-team/marimo-export@0.4.0': {}
 
   '@marimo-team/react-slotz@0.2.0(react@19.3.0)':
     dependencies:

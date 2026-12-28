@@ -105,11 +105,11 @@ A `hosts.NAME` table gives the address of a server that offers marimo's host
 protocol. [Use a notebook on another server](../guide/other-hosts.md) shows the
 workflow. Names follow the rule above. Set `url` and one of the other two:
 
-| Field        | Type   | Behavior                                                                                    |
-| ------------ | ------ | ------------------------------------------------------------------------------------------- |
-| `url`        | String | Address of the server's API with its base path, such as `http://127.0.0.1:4200/api/host/v1` |
-| `token_env`  | String | Environment variable that holds the bearer token                                            |
-| `token_file` | Path   | File that holds the bearer token, outside the configuration's folder. `~` expands           |
+| Field        | Type   | Behavior                                                                                                                               |
+| ------------ | ------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`        | String | Address of the server's API with its base path, such as `https://hub.example.com/api/host/v1`. `http` works for your own machine alone |
+| `token_env`  | String | Environment variable that holds the bearer token                                                                                       |
+| `token_file` | Path   | File that holds the bearer token, outside the configuration's folder. `~` expands                                                      |
 
 ### `studio.toml` {#studio-toml}
 

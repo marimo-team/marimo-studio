@@ -22,7 +22,7 @@ notebook's script header:
 # default = "dashboard"
 #
 # [tool.marimo-studio.hosts.hub]
-# url = "http://127.0.0.1:4200/api/host/v1"
+# url = "https://hub.example.com/api/host/v1"
 # token_file = "~/.config/hub/token"
 #
 # [tool.marimo-studio.sources.coins]
@@ -93,11 +93,21 @@ To work with controls, open Studio
 
 ## Addresses
 
-Studio reaches a server through
-[marimo-export](https://github.com/marimo-team/marimo-export), which accepts plain
-HTTP to `127.0.0.1`, `[::1]`, or `localhost`. Reach a server on another machine
-through a tunnel, such as `ssh -L 4200:127.0.0.1:3000 hub-server`, and name the
-local end in `url`.
+Use `https` for a server on another machine, and `http` or `https` for one on
+yours, such as `http://127.0.0.1:4200/api/host/v1`. Studio refuses `http` to
+another machine, because the token would cross the network unencrypted. It follows
+no redirect, so name the address the API answers at.
+
+Studio checks the server's certificate. For a server behind a company proxy or
+with a private certificate authority, set these environment variables before you
+run Studio:
+
+| Variable                                   | Purpose                                                 |
+| ------------------------------------------ | ------------------------------------------------------- |
+| `HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY` | The proxy to use, and the servers to reach without it   |
+| `SSL_CERT_FILE` and `SSL_CERT_DIR`         | Certificate authorities to trust, as a file or a folder |
+
+They do not apply to `localhost` and other addresses that stay on your machine.
 
 When a server refuses the token or does not answer, `open` stops with the reason,
 and **Results** shows the same one. Studio reads the token

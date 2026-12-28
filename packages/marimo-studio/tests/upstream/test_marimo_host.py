@@ -460,6 +460,14 @@ async def test_a_refused_connection_leaves_the_outcome_unknown() -> None:
         await execute(host(refuse))
 
 
+async def test_an_unreachable_host_names_the_reason() -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("certificate verify failed", request=request)
+
+    with pytest.raises(Unreachable, match="certificate verify failed"):
+        await host(refuse).catalog()
+
+
 async def test_a_host_that_stops_answering_times_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
