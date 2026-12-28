@@ -379,7 +379,7 @@ the Python API.
   `notebook-without-results`. Ask the user to run the notebook in marimo.
   Preview fills in as the cells run.
 - If several running hosts serve the notebook, these commands list an
-  `--attach HOST_ID/NOTEBOOK_ID` for each. Pass the one the user works in.
+  `--attach NOTEBOOK_ID` for each. Pass the one the user works in.
 - Otherwise they start `marimo edit --headless` with `--marimo` (default
   `marimo`) and run every cell once. Runtime checks may run beside each other.
   `view export` starts a private host on a copy of the notebook folder unless
@@ -461,7 +461,7 @@ what its frontend sends (such as a one-item list for a dropdown). Omit
 the view's hosts and `view.toml`.
 
 To record the state of a notebook the user has open in marimo, pass
-`--attach HOST_ID/NOTEBOOK_ID`, which `open --json` prints as `attach`.
+`--attach NOTEBOOK_ID`, which `marimo pair list` prints as `id`.
 Studio runs none of its cells. The export fails with a reason when results are
 outdated, a run is in progress, `states.yaml` sets controls, or an output
 refers to a notebook file. Leave out `--attach` to run the notebook fresh.

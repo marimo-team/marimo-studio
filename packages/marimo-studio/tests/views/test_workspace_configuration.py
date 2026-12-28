@@ -134,45 +134,18 @@ default = "dashboard"
             load_studio_definition(target)
 
 
-def test_notebook_configuration_selects_the_delivery_hosts(
+def test_notebook_configuration_selects_where_pages_run_the_notebook(
     notebook_path: Path,
 ) -> None:
     prepare_view(notebook_path)
+    assert load_studio(notebook_path).default_host == "server"
 
     def configure(config: MutableMapping[str, object]) -> None:
-        config["host"] = "server"
-        config["hosts"] = ["server", "browser"]
+        config["host"] = "browser"
 
     update_notebook_config(notebook_path, configure)
-    studio = load_studio(notebook_path)
-    assert studio.default_host == "server"
-    assert studio.hosts == ("server", "browser")
 
-    def enable_snapshot(config: MutableMapping[str, object]) -> None:
-        config["host"] = "browser"
-        config["hosts"] = ["server", "browser", "snapshot"]
-
-    update_notebook_config(notebook_path, enable_snapshot)
-    exported = load_studio(notebook_path)
-    assert exported.default_host == "browser"
-    assert exported.hosts == ("server", "browser", "snapshot")
-
-    def default_to_snapshot(config: MutableMapping[str, object]) -> None:
-        config["host"] = "snapshot"
-
-    update_notebook_config(notebook_path, default_to_snapshot)
-    with pytest.raises(
-        ConfigurationError, match="host must be one of: browser, server"
-    ):
-        load_studio(notebook_path)
-
-    def remove_default(config: MutableMapping[str, object]) -> None:
-        config["host"] = "browser"
-        config["hosts"] = ["server"]
-
-    update_notebook_config(notebook_path, remove_default)
-    with pytest.raises(ConfigurationError, match="host must be present"):
-        load_studio(notebook_path)
+    assert load_studio(notebook_path).default_host == "browser"
 
 
 def test_notebook_configuration_rejects_unknown_fields(
@@ -206,22 +179,14 @@ notebok = "{notebook_path.name}"
         load_studio_definition(pyproject)
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    (
-        ("host", "session"),
-        ("hosts", ["server", "wasm"]),
-    ),
-)
-def test_configuration_rejects_unsupported_hosts(
-    notebook_path: Path,
-    field: str,
-    value: object,
+@pytest.mark.parametrize("value", ["session", "snapshot", 3])
+def test_configuration_rejects_a_host_pages_cannot_use(
+    notebook_path: Path, value: object
 ) -> None:
     prepare_view(notebook_path)
 
     def configure(config: MutableMapping[str, object]) -> None:
-        config[field] = value
+        config["host"] = value
 
     update_notebook_config(notebook_path, configure)
 

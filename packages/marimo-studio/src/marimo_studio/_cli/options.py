@@ -7,8 +7,8 @@ from pathlib import Path
 import click
 
 from marimo_studio._cli.help import ColoredCommand
+from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._notebook.ports import MAX_RUNTIME_TIMEOUT, RUNTIME_TIMEOUT
-from marimo_studio._upstream.port import NotebookRef
 
 
 class OwnerGenerationType(click.ParamType[str]):
@@ -105,10 +105,10 @@ attach_option = click.option(
     "--attach",
     multiple=True,
     callback=_attached,
-    metavar="HOST_ID/NOTEBOOK_ID",
+    metavar="NOTEBOOK_ID",
     help=(
-        "Read this running notebook. Write NAME=HOST_ID/NOTEBOOK_ID for a notebook "
-        "the workspace names."
+        "Read this running notebook, by the ID `marimo pair list` prints. Write "
+        "NAME=NOTEBOOK_ID for a notebook the workspace names."
     ),
 )
 

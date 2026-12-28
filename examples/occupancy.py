@@ -10,7 +10,6 @@
 # [tool.marimo-studio]
 # default = "monitor"
 # host = "server"
-# hosts = ["server", "browser", "snapshot"]
 #
 # [tool.pixi.workspace]
 # channels = ["conda-forge"]

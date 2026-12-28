@@ -18,7 +18,7 @@ import msgspec
 
 from marimo_studio._host.errors import HostError
 from marimo_studio._protocol import protocol
-from marimo_studio._upstream.discovery import locator, names
+from marimo_studio._upstream.discovery import Locator, names
 from marimo_studio._upstream.port import UpstreamHost
 
 SAVE_WAIT = 5.0
@@ -35,9 +35,9 @@ async def unsaved_hosts(
     """The ids of running hosts that serve `notebook` and still hold unsaved
     changes after `wait` seconds. A host that cannot answer is passed over.
     Every connection closes before this returns."""
-    async with locator(environment).probe((notebook,)) as (listed, hosts):
+    async with Locator(environment=environment).probe((notebook,)) as (listed, hosts):
         serving = [
-            (target.ref, hosts[target.ref.host_id])
+            (target, hosts[target.host_id][0])
             for target in listed.targets
             if names(notebook, target)
         ]
@@ -45,9 +45,9 @@ async def unsaved_hosts(
         with anyio.move_on_after(wait):
             while True:
                 dirty = [
-                    ref.host_id
-                    for ref, host in serving
-                    if await _unsaved(host, protocol.NotebookId(ref.notebook_id))
+                    target.host_id
+                    for target, host in serving
+                    if await _unsaved(host, protocol.NotebookId(target.ref.notebook_id))
                 ]
                 if not dirty:
                     return ()

@@ -66,7 +66,6 @@ export const test = base.extend<{ inBrowser: InBrowser }, { browserExports: InBr
             "#",
             HEADER,
             '# host = "browser"',
-            '# hosts = ["browser"]',
           ].join("\n"),
         ),
       );

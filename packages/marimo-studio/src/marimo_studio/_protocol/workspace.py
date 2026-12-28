@@ -249,6 +249,18 @@ class OpenSourceRequest(Struct, frozen=True, forbid_unknown_fields=True):
     )
 
 
+class OpenedSource(Struct, frozen=True):
+    url: (
+        Annotated[
+            str,
+            Meta(
+                description="The editor's page for the client to open. Null when the host opened it in the author's browser."
+            ),
+        ]
+        | None
+    )
+
+
 if TYPE_CHECKING:
     ProviderKey = NewType("ProviderKey", str)
 else:
@@ -400,6 +412,12 @@ class RunningNotebook(Struct, frozen=True):
     ]
     name: str
     path: str | None
+    saved: Annotated[
+        bool,
+        Meta(
+            description="Whether the workspace's configuration can name the notebook. Any other takes `--attach` each time the workspace opens."
+        ),
+    ]
 
 
 class SettingChoice(Struct, frozen=True):
@@ -791,6 +809,15 @@ class NotebookSource(Struct, frozen=True):
         ),
     ]
     items: tuple[SourceItem, ...]
+    limits: (
+        Annotated[
+            str,
+            Meta(
+                description="What pages cannot do with the notebook because of its host."
+            ),
+        ]
+        | None
+    )
     name: (
         Annotated[
             str,
@@ -801,6 +828,15 @@ class NotebookSource(Struct, frozen=True):
         | None
     )
     path: str | None
+    reason: (
+        Annotated[
+            str,
+            Meta(
+                description="Why Studio does not read the notebook from the host the workspace names."
+            ),
+        ]
+        | None
+    )
     results: Annotated[
         Literal["none", "running", "live", "saved"],
         Meta(

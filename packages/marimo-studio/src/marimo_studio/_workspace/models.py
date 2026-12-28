@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from marimo_studio._filesystem.paths import PORTABLE_PATH_COMPONENT_MAX_BYTES
+from marimo_studio._host.notebooks import HostAddress, NotebookRef
 from marimo_studio._workspace.locations import CatalogLocations
 from marimo_studio._workspace.project_manifest import CatalogProject
 from marimo_studio.errors import (
@@ -72,14 +73,20 @@ class WorkspaceInitializationError(MarimoStudioError):
 class Source:
     """One notebook a workspace reads.
 
-    `notebook` is its file, or None for a notebook that runs elsewhere, which
-    `--attach` names. Under `serve`,
-    `private` delivery gives each reader a copy, and with `recorded` delivery
-    readers share one recording.
+    `notebook` is its file, and `attach` names it on a host the configuration
+    gives an address. One without either runs where `--attach` says. Under
+    `serve`, `private` delivery gives each reader a copy, and with `recorded`
+    delivery readers share one recording.
     """
 
     notebook: Path | None
     delivery: Literal["private", "recorded"] = "private"
+    attach: NotebookRef | None = None
+
+    @property
+    def reference(self) -> Path | NotebookRef | None:
+        """What finds the notebook, unless `--attach` names another."""
+        return self.attach or self.notebook
 
 
 @dataclass(frozen=True)
@@ -88,8 +95,8 @@ class StudioDefinition:
 
     `sources` is keyed by name, with the default notebook under None. A
     notebook that holds or names its own configuration is the default of its
-    workspace. `order` holds the views the configuration lists, or None when it
-    lists none.
+    workspace. `hosts` holds the hosts it names by address. `order` holds the
+    views the configuration lists, or None when it lists none.
     """
 
     config_path: Path
@@ -100,7 +107,7 @@ class StudioDefinition:
     order: tuple[str, ...] | None
     default_view: str
     default_host: str
-    hosts: tuple[str, ...]
+    hosts: Mapping[str, HostAddress]
     config_generation: str
 
     @property

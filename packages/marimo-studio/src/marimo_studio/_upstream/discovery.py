@@ -1,4 +1,9 @@
-"""Find the notebooks running hosts serve through their discovery records.
+"""Find the notebooks that hosts serve.
+
+A `Locator` searches the hosts running on this machine, through their discovery
+records, and those a workspace names by address. A notebook file finds a host of
+this machine alone, since a path on another host names a file there. Everything
+past the locator holds an open connection and does not ask where it came from.
 
 A host writes `<marimo state dir>/hosts-v1/<uuid>.json` with its API URL,
 bearer token, and process identity. marimo-export's `discover_hosts` reads
@@ -7,9 +12,9 @@ name a loopback URL and a live process. Other records belong to other
 processes, so they are skipped and never removed.
 
 A Studio gateway publishes a record of its own, named `GATEWAY_NAME`, whose
-catalog relays its upstream host's notebooks under the same paths. A search
-by path passes over it, so a notebook Studio relays has one candidate: the
-host that runs it.
+catalog relays its upstream host's notebooks under the same IDs and paths. A
+search passes over it, so a notebook Studio relays has one candidate: the host
+that runs it.
 """
 
 from __future__ import annotations
@@ -22,7 +27,7 @@ from collections.abc import (
     Mapping,
 )
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 
@@ -32,14 +37,17 @@ import psutil
 from marimo_export.host import HostRecord, discover_hosts, hosts_directory
 
 from marimo_studio._host.errors import HostError
+from marimo_studio._host.notebooks import HostAddress, NotebookRef
 from marimo_studio._protocol import protocol
+from marimo_studio._upstream.configured import connect, editor_page, refusal
 from marimo_studio._upstream.marimo import (
+    CALL_TIMEOUT,
     MarimoHost,
     _same_file_key,
     catalog_notebooks,
 )
 from marimo_studio._upstream.port import (
-    NotebookRef,
+    Launch,
     SelectionError,
     Target,
     UpstreamHost,
@@ -47,6 +55,8 @@ from marimo_studio._upstream.port import (
 
 PROBE_TIMEOUT = 5.0
 PROBE_GRACE = 1.0
+_SHOWN = 10
+"""How many notebooks of a named host an error lists."""
 GATEWAY_NAME = "Marimo Studio"
 """The name of the discovery record a Studio gateway publishes."""
 
@@ -96,42 +106,46 @@ def _running(process: psutil.Process) -> bool:
 
 @dataclass(frozen=True)
 class Listing:
-    """The notebooks each running host serves, by the host's ID and in the
-    order of the hosts' records, or None for a host that did not answer with
-    them. It carries no host URL and no token."""
+    """The notebooks each host serves, by the host's ID, with the hosts of this
+    machine first, or the reason a host did not answer with them. It carries no
+    token."""
 
-    hosts: Mapping[str, tuple[Target, ...] | None]
+    hosts: Mapping[str, tuple[Target, ...] | str]
 
     @property
     def targets(self) -> tuple[Target, ...]:
-        return tuple(target for found in self.hosts.values() for target in found or ())
+        return tuple(
+            target
+            for found in self.hosts.values()
+            if not isinstance(found, str)
+            for target in found
+        )
+
+    def refusal(self, host_id: str) -> str | None:
+        """Why host `host_id` did not answer, or None for one that did."""
+        found = self.hosts.get(host_id)
+        return found if isinstance(found, str) else None
 
 
-async def targets(environment: Mapping[str, str] | None = None) -> tuple[Target, ...]:
-    """Every notebook the running hosts serve, in the order of their records.
-    A host that does not answer lists nothing."""
-    return (await listing(environment)).targets
+@dataclass(frozen=True)
+class Found:
+    """A notebook a locator found, on the open connection to its host. `record`
+    is the discovery record of a host on this machine."""
 
+    host: UpstreamHost
+    target: Target
+    record: HostRecord | None = field(repr=False)
 
-async def listing(
-    environment: Mapping[str, str] | None = None,
-    wanted: Collection[Path | NotebookRef] = (),
-) -> Listing:
-    """What the running hosts serve, or with `wanted`, what the hosts that may
-    serve one of those notebooks do."""
-    return await locator(environment).listing(wanted)
-
-
-def locator(environment: Mapping[str, str] | None = None) -> DiscoveryLocator:
-    """The locator of the hosts that publish their records in `environment`."""
-    return DiscoveryLocator(hosts_directory(environment))
+    @property
+    def notebook(self) -> protocol.NotebookId:
+        return protocol.NotebookId(self.target.ref.notebook_id)
 
 
 def select(
     listed: Listing, reference: Path | NotebookRef, *, file: Path | None = None
 ) -> Target | None:
     """The notebook `reference` names among those `listed`, or None when none has the
-    file at a path. A path passes over relayed notebooks. `file` is the
+    file at a path. It passes over relayed notebooks. `file` is the
     notebook file the caller takes a `NotebookRef` for.
 
     Raises `SelectionError` when several hosts serve that file, when no host
@@ -150,30 +164,45 @@ def select(
         path = matches[0].path
         if file is not None and path is not None and _is_another(path, file):
             raise SelectionError(
-                f"The notebook {reference.notebook_id!r} of host "
-                f"{reference.host_id!r} is {path}, not {file}."
+                f"The notebook {str(reference)!r} is {path}, not {file}."
             )
         return matches[0]
-    if reference.host_id not in listed.hosts:
-        raise SelectionError(
-            f"No running marimo host has the ID {reference.host_id!r}."
+    raise SelectionError(_unserved(listed, reference))
+
+
+def _unserved(listed: Listing, reference: NotebookRef) -> str:
+    """Why no host serves the notebook `reference` names, and where to find the
+    ID of one."""
+    if reference.host is None:
+        silent = [found for found in listed.hosts.values() if isinstance(found, str)]
+        return " ".join(
+            (
+                "No marimo on this machine serves a notebook with the ID "
+                f"{reference.notebook_id!r}.",
+                *silent,
+                "`marimo pair list` prints the ID of each running notebook.",
+            )
         )
-    raise SelectionError(
-        f"The marimo host {reference.host_id!r} did not answer with its notebooks."
-        if listed.hosts[reference.host_id] is None
-        else f"The marimo host {reference.host_id!r} serves no notebook "
-        f"{reference.notebook_id!r}."
+    if reference.host not in listed.hosts:
+        return f"The workspace names no host {reference.host!r}."
+    if (refused := listed.refusal(reference.host)) is not None:
+        return refused
+    served = [f"{target.ref} ({target.name})" for target in listed.targets]
+    shown = ", ".join(served[:_SHOWN])
+    more = f", and {len(served) - _SHOWN} more" if len(served) > _SHOWN else ""
+    return f"Host {reference.host!r} serves no notebook {reference.notebook_id!r}. " + (
+        f"It serves {shown}{more}." if served else "It serves none."
     )
 
 
 def names(reference: Path | NotebookRef, target: Target) -> bool:
-    """Whether `reference` names `target`. A path passes over relayed notebooks."""
+    """Whether `reference` names `target`, which no relayed notebook is."""
+    if target.relayed:
+        return False
     if isinstance(reference, NotebookRef):
         return target.ref == reference
-    return (
-        not target.relayed
-        and target.path is not None
-        and _same_file_key(target.path) == _same_file_key(reference)
+    return target.path is not None and _same_file_key(target.path) == _same_file_key(
+        reference
     )
 
 
@@ -187,71 +216,101 @@ def _is_another(listed: Path, file: Path) -> bool:
         return False
 
 
-class DiscoveryLocator:
-    """Read the catalogs of running hosts and select a notebook from them.
+class Locator:
+    """Read the catalogs of hosts and select a notebook from them.
 
-    The trusted records that may serve a wanted notebook are probed at once,
-    all within `probe_timeout`. Once every wanted notebook has a host, the
-    others have `probe_grace` left to say that they serve one too. A host
-    whose catalog cannot be read is not a candidate: it fails with a
-    `HostError`, answers data outside the protocol's schemas, or misses the
-    deadline. Its record belongs to another process, possibly another marimo
-    version, so it is skipped. The connection holds only the record's bearer
-    token, so it has no editor access. `connect` opens a connection from a
-    trusted record.
+    The hosts that may serve a wanted notebook are probed at once: those with a
+    trusted record in `directory`, each within `probe_timeout`, and those in
+    `hosts`, whose tokens come from `environment`. A wanted notebook of a named
+    host may take that host `CALL_TIMEOUT`, since it may be waking up. Once
+    every wanted notebook has a host, the search ends. When one of them is a
+    file, the others have `probe_grace` left to say that they serve it too.
+
+    A host on this machine whose catalog cannot be read belongs to another
+    process, possibly another marimo version, so it only counts when a caller
+    names it. `connect` opens a connection from a trusted record. It holds the
+    record's bearer token alone, so it has no editor access.
     """
 
     def __init__(
         self,
         directory: Path | None = None,
         *,
+        hosts: Mapping[str, HostAddress] | None = None,
+        environment: Mapping[str, str] | None = None,
         connect: Callable[[HostRecord], UpstreamHost] | None = None,
         probe_timeout: float = PROBE_TIMEOUT,
         probe_grace: float = PROBE_GRACE,
     ) -> None:
-        self._directory = directory or hosts_directory()
+        self._directory = directory or hosts_directory(environment)
+        self.hosts = dict(hosts or {})
+        self._environment = environment
         self._connect = MarimoHost.from_record if connect is None else connect
         self._probe_timeout = probe_timeout
         self._probe_grace = probe_grace
 
+    @classmethod
+    def of(cls, launch: Launch) -> Locator:
+        """The locator of the hosts `launch` reaches."""
+        return cls(hosts=launch.hosts, environment=launch.environment)
+
+    def refusal(
+        self, reference: Path | NotebookRef | None, error: Exception
+    ) -> str | None:
+        """Why the host of `reference` stopped answering, when the workspace
+        names that host."""
+        name = reference.host if isinstance(reference, NotebookRef) else None
+        return (
+            refusal(name, self.hosts[name], error)
+            if name is not None and name in self.hosts
+            else None
+        )
+
+    def page(self, reference: Path | NotebookRef | None, shown: str) -> str | None:
+        """The page `shown` that the host of `reference` opened, when the author
+        has to open it. A host on this machine opens it in their browser."""
+        name = reference.host if isinstance(reference, NotebookRef) else None
+        return None if name is None else editor_page(self.hosts[name], shown)
+
     async def listing(self, wanted: Collection[Path | NotebookRef] = ()) -> Listing:
-        """What the running hosts serve, or with `wanted`, what the hosts that
-        may serve one of those notebooks do."""
+        """What the hosts serve, or with `wanted`, what the hosts that may serve
+        one of those notebooks do."""
         async with self.probe(wanted) as (listed, _hosts):
             return listed
 
     @asynccontextmanager
     async def locate(
         self, reference: Path | NotebookRef, *, file: Path | None = None
-    ) -> AsyncGenerator[tuple[UpstreamHost, protocol.NotebookId] | None]:
-        """Yield the host that serves `reference` and its ID of the notebook,
-        or None when no host serves the file at a path.
+    ) -> AsyncGenerator[Found | None]:
+        """Yield the notebook `reference` names, or None when no host serves the
+        file at a path.
 
         Every other connection closes before the body runs. Raises what
         `select` raises.
         """
         async with self.probe((reference,)) as (listed, hosts):
-            found = await anyio.to_thread.run_sync(
+            target = await anyio.to_thread.run_sync(
                 partial(select, listed, reference, file=file)
             )
-            chosen = None if found is None else found.ref.host_id
-            await _close([hosts.pop(id) for id in tuple(hosts) if id != chosen])
-            if found is None:
+            chosen = None if target is None else target.host_id
+            await _close([hosts.pop(id)[0] for id in tuple(hosts) if id != chosen])
+            if target is None:
                 yield None
             else:
-                yield (
-                    hosts[found.ref.host_id],
-                    protocol.NotebookId(found.ref.notebook_id),
-                )
+                host, record = hosts[target.host_id]
+                yield Found(host, target, record)
 
     @asynccontextmanager
     async def probe(
         self, wanted: Collection[Path | NotebookRef] = ()
-    ) -> AsyncGenerator[tuple[Listing, dict[str, UpstreamHost]]]:
-        """Yield what the running hosts serve, or with `wanted`, what the hosts
-        that may serve one of those notebooks do, and the connection to each
-        by its record's ID. Leaving closes the connections the body did not
-        take out."""
+    ) -> AsyncGenerator[
+        tuple[Listing, dict[str, tuple[UpstreamHost, HostRecord | None]]]
+    ]:
+        """Yield what the hosts serve, or with `wanted`, what the hosts that may
+        serve one of those notebooks do, and the connection to each by its ID,
+        with its record. Leaving closes the connections the body did not take
+        out."""
+        named = {item.host for item in wanted if isinstance(item, NotebookRef)}
         records = [
             record
             for _path, record in await anyio.to_thread.run_sync(
@@ -259,50 +318,77 @@ class DiscoveryLocator:
             )
             if not wanted or any(_may_serve(record, item) for item in wanted)
         ]
-        hosts: dict[str, UpstreamHost] = {}
-        listed: dict[str, tuple[Target, ...]] = {}
+        addresses = {
+            name: address
+            for name, address in self.hosts.items()
+            if not wanted or name in named
+        }
+        hosts: dict[str, tuple[UpstreamHost, HostRecord | None]] = {}
+        listed: dict[str, tuple[Target, ...] | str] = {
+            record.id: f"The one at {record.url} did not answer." for record in records
+        }
+        listed |= {
+            name: refusal(name, address, None) for name, address in addresses.items()
+        }
         search = anyio.CancelScope()
 
         def located(reference: Path | NotebookRef) -> bool:
-            return any(
-                names(reference, target)
-                for found in listed.values()
-                for target in found
-            )
+            return any(names(reference, target) for target in Listing(listed).targets)
 
-        async def probe(record: HostRecord) -> None:
-            host = hosts[record.id] = self._connect(record)
-            try:
-                notebooks = catalog_notebooks(await host.catalog())
-            except (HostError, msgspec.DecodeError):
-                return
-            listed[record.id] = tuple(
+        async def read(
+            name: str, host: UpstreamHost, record: HostRecord | None
+        ) -> None:
+            hosts[name] = host, record
+            notebooks = catalog_notebooks(await host.catalog())
+            listed[name] = tuple(
                 Target(
-                    NotebookRef(record.id, notebook.id),
+                    name,
+                    NotebookRef(notebook.id, name if record is None else None),
                     notebook.name,
-                    notebook.path,
-                    relayed=record.name == GATEWAY_NAME,
+                    None if record is None else notebook.path,
+                    relayed=record is not None and record.name == GATEWAY_NAME,
                 )
                 for notebook in notebooks
             )
             if wanted and all(located(reference) for reference in wanted):
-                grace = anyio.current_time() + self._probe_grace
-                search.deadline = min(search.deadline, grace)
+                by_file = any(isinstance(reference, Path) for reference in wanted)
+                grace = self._probe_grace if by_file else 0
+                search.deadline = min(search.deadline, anyio.current_time() + grace)
+
+        async def discovered(record: HostRecord) -> None:
+            with anyio.move_on_after(self._probe_timeout):
+                try:
+                    await read(record.id, self._connect(record), record)
+                except (HostError, msgspec.DecodeError):
+                    return
+
+        async def configured(name: str, address: HostAddress) -> None:
+            with anyio.move_on_after(CALL_TIMEOUT if wanted else self._probe_timeout):
+                try:
+                    host = await anyio.to_thread.run_sync(
+                        connect, name, address, self._environment
+                    )
+                    await read(name, host, None)
+                except (HostError, msgspec.DecodeError) as error:
+                    listed[name] = refusal(name, address, error)
+                except ValueError as error:
+                    listed[name] = str(error)
 
         try:
             with search:
-                search.deadline = anyio.current_time() + self._probe_timeout
                 async with anyio.create_task_group() as probes:
                     for record in records:
-                        probes.start_soon(probe, record)
-            yield Listing({item.id: listed.get(item.id) for item in records}), hosts
+                        probes.start_soon(discovered, record)
+                    for name, address in addresses.items():
+                        probes.start_soon(configured, name, address)
+            yield Listing(listed), hosts
         finally:
-            await _close(hosts.values())
+            await _close([host for host, _record in hosts.values()])
 
 
 def _may_serve(record: HostRecord, reference: Path | NotebookRef) -> bool:
-    if isinstance(reference, NotebookRef):
-        return record.id == reference.host_id
+    if isinstance(reference, NotebookRef) and reference.host is not None:
+        return False
     return record.name != GATEWAY_NAME
 
 

@@ -510,7 +510,7 @@ def test_config_change_refreshes_inventory_then_selected_project(
     producer = SourceChangeProducer(studio, "dashboard")
 
     def update(config: MutableMapping[str, object]) -> None:
-        config["hosts"] = ["server", "snapshot"]
+        config["title"] = "Analysis"
 
     update_notebook_config(studio.path, update)
 

@@ -16,32 +16,12 @@ from typing import NewType, Protocol, TypeVar
 import msgspec
 
 from marimo_studio._host.keys import RequestKey
+from marimo_studio._host.notebooks import HostAddress, NotebookRef
 from marimo_studio._protocol import protocol
 
 T = TypeVar("T")
 T_co = TypeVar("T_co", covariant=True)
 ReaderId = NewType("ReaderId", str)
-
-
-@dataclass(frozen=True)
-class NotebookRef:
-    """A notebook a running host serves: the ID of the host's discovery
-    record, and the host's ID of the notebook. A person writes it as
-    `HOST_ID/NOTEBOOK_ID`."""
-
-    host_id: str
-    notebook_id: str
-
-    def __str__(self) -> str:
-        return f"{self.host_id}/{self.notebook_id}"
-
-    @classmethod
-    def parse(cls, text: str) -> NotebookRef:
-        """Read `HOST_ID/NOTEBOOK_ID`. Raises `ValueError` for other text."""
-        host_id, slash, notebook_id = text.partition("/")
-        if not (host_id and slash and notebook_id):
-            raise ValueError(f"Expected HOST_ID/NOTEBOOK_ID, received {text!r}")
-        return cls(host_id, notebook_id)
 
 
 class SelectionError(Exception):
@@ -56,13 +36,15 @@ class SelectionError(Exception):
 
 @dataclass(frozen=True)
 class Launch:
-    """How Studio starts marimo: `command` runs marimo, `arguments` are added
-    to its `marimo edit`, and `environment` is the process's complete
-    environment, by default this process's own."""
+    """How Studio reaches marimo. `command` starts it, `arguments` are added to
+    its `marimo edit`, and `environment` is the process's complete environment,
+    by default this process's own, whose discovery records name the running
+    hosts. `hosts` holds those the workspace names by address."""
 
     command: Sequence[str]
     arguments: Sequence[str] = ()
     environment: Mapping[str, str] | None = None
+    hosts: Mapping[str, HostAddress] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -77,13 +59,16 @@ class PrivateCopy:
 
 @dataclass(frozen=True)
 class Target:
-    """A notebook a running host lists, as an author picks one.
+    """A notebook a host lists, as an author picks one.
 
-    `path` is the notebook's file, or None when the catalog gives no file for
-    it, such as an unsaved notebook. `relayed` marks a notebook of a Studio
-    gateway, which another host runs.
+    `path` is the notebook's file on this machine, or None without one, as for
+    an unsaved notebook or a host the workspace names, which may run on another
+    machine. `relayed` marks a notebook of a Studio
+    gateway, which another host runs. `host_id` is the ID of the host's
+    discovery record, or the name the workspace gives it.
     """
 
+    host_id: str
     ref: NotebookRef
     name: str
     path: Path | None
@@ -421,10 +406,10 @@ class UpstreamHost(Protocol):
 
     async def open_notebook(
         self, notebook_id: protocol.NotebookId, key: RequestKey
-    ) -> None:
+    ) -> str:
         """`notebook.open`: ask the host to show the notebook in its own
-        interface. The address it answers with can carry its access token, so
-        no caller receives it."""
+        interface. Returns the address it showed, which can carry the host's
+        access token."""
         ...
 
     async def run(

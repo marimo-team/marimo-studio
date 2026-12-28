@@ -15,7 +15,9 @@ afterEach(async () => {
   await shell?.dispose();
 });
 
-const live = { results: "live", editor: "closed" } as const;
+/** A host on this machine opens its editor itself. */
+const here = { kind: "accept", body: { url: null } } as const;
+const live = { results: "live", editor: "closed", reason: null, limits: null } as const;
 
 const html: typeof Api.Snippets.Type = {
   view: "report",
@@ -51,7 +53,7 @@ test("opens a notebook in marimo through its host", async () => {
     available: [],
   });
   fireEvent.click(await screen.findByRole("button", { name: "Open lab in marimo" }));
-  const asked = await shell.run(shell.server.answer({ kind: "accept" }, "source.open"));
+  const asked = await shell.run(shell.server.answer(here, "source.open"));
   expect(asked.payload).toEqual({ name: "lab" });
   // A second tab of a notebook that is open would only watch the first.
   expect(screen.queryByRole("button", { name: "Open survey in marimo" })).toBeNull();
@@ -59,7 +61,7 @@ test("opens a notebook in marimo through its host", async () => {
 });
 
 test("the picker distinguishes matching filenames by folder", async () => {
-  const notebook = { name: "analysis.py" };
+  const notebook = { name: "analysis.py", saved: false };
   await open({
     sources: [],
     available: [
@@ -80,11 +82,12 @@ test("the picker distinguishes matching filenames by folder", async () => {
 });
 
 test("returns to the picker if the selected notebook disappears during refresh", async () => {
-  const notebook = { attach: "a/analysis", name: "analysis.py", path: null };
+  const notebook = { attach: "a/analysis", name: "analysis.py", path: null, saved: true };
   await open({ sources: [], available: [notebook] });
   fireEvent.click(await screen.findByRole("button", { name: "Add notebook" }));
   fireEvent.click(await screen.findByRole("button", { name: "analysis.py" }));
   expect(screen.getByLabelText("Name")).toBeInTheDocument();
+  expect(screen.queryByText(/next time you open Studio/)).toBeNull();
 
   await shell.run(
     shell.server.answer(
@@ -257,6 +260,16 @@ test.each([
   [{ results: "saved" }, stopped, true],
   [{ results: "running" }, "Running…", false],
   [{ status: "offline" }, "This notebook is not open in marimo.", false],
+  [
+    { status: "offline", reason: "Host 'hub' refused Studio's token." },
+    "Host 'hub' refused Studio's token.",
+    false,
+  ],
+  [
+    { results: "live", limits: "Pages cannot change controls." },
+    "Pages cannot change controls.",
+    false,
+  ],
 ] as const)("a notebook with %o leads to marimo", async (source, text, opens) => {
   await open(list(source));
   expect(await screen.findByText(text)).toBeInTheDocument();
@@ -270,6 +283,15 @@ test("a host that refuses to open the notebook says why", async () => {
   await shell.run(shell.server.answer({ kind: "reject", problem }, "source.open"));
   expect(await screen.findByText("This notebook is not running.")).toHaveAttribute("role", "alert");
   expect(screen.getByRole("button", { name: "Open in marimo" })).toBeEnabled();
+});
+
+test("the author's browser opens the page of a host on another machine", async () => {
+  const page = "https://hub.example.com/notebooks/coins";
+  const opened = vi.spyOn(window, "open").mockReturnValue(null);
+  await open(list({}));
+  fireEvent.click(await screen.findByRole("button", { name: "Open in marimo" }));
+  await shell.run(shell.server.answer({ kind: "accept", body: { url: page } }, "source.open"));
+  await vi.waitFor(() => expect(opened).toHaveBeenCalledWith(page, "_blank", "noopener"));
 });
 
 const preview = async () => {
@@ -316,7 +338,7 @@ test("the preview leads to marimo until the notebook runs there", async () => {
   await answer({});
 
   fireEvent.click(await screen.findByRole("button", { name: "Open in marimo" }));
-  await shell.run(shell.server.answer({ kind: "accept" }, "source.open"));
+  await shell.run(shell.server.answer(here, "source.open"));
   fireEvent.focus(window);
   await answer({ results: "live", editor: "open" });
   await vi.waitFor(() => expect(screen.queryByText(ran)).toBeNull());

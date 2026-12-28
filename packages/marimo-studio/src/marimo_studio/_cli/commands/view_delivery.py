@@ -25,7 +25,8 @@ from marimo_studio._cli.print import yellow
 from marimo_studio._cli.targets import resolve_environment_target, resolve_workspace
 from marimo_studio._composition import export_views
 from marimo_studio._delivery.recording import RECORD_TIMEOUT
-from marimo_studio._upstream.port import Launch, NotebookRef
+from marimo_studio._host.notebooks import NotebookRef
+from marimo_studio._upstream.port import Launch
 from marimo_studio._views.build import build_view
 from marimo_studio.view_providers import BuildProfile
 

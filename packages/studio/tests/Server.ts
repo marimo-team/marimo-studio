@@ -166,7 +166,7 @@ export const make = Effect.fnUntraced(function* () {
       addSource: ({ headers, payload }) =>
         respond(request("source.add", { headers, payload }), Schema.Void),
       openSource: ({ headers, payload }) =>
-        respond(request("source.open", { headers, payload }), Schema.Void),
+        respond(request("source.open", { headers, payload }), Api.OpenedSource),
       listViews: () => respond(request("view.list"), Api.ViewList),
       listBuilds: () => respond(request("build.list"), Api.BuildList),
       createView: ({ headers, payload }) =>

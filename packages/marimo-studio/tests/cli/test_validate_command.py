@@ -8,6 +8,7 @@ import pytest
 from click.testing import CliRunner, Result
 
 from marimo_studio._cli.main import cli
+from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._notebook.inspection import inspect_notebook
 from marimo_studio._notebook.records import (
     CellRun,
@@ -16,7 +17,7 @@ from marimo_studio._notebook.records import (
     ValueFailure,
     ValueRequest,
 )
-from marimo_studio._upstream.port import Launch, NotebookRef
+from marimo_studio._upstream.port import Launch
 from marimo_studio._views.create import prepare_view
 
 from ..helpers import replace_app_shell
@@ -63,7 +64,11 @@ class Runner:
         self.references: list[Mapping[str | None, NotebookRef]] = []
 
     def create(
-        self, launch: Launch, *, attach: Mapping[str | None, NotebookRef]
+        self,
+        launch: Launch,
+        _workspace: Path,
+        *,
+        attach: Mapping[str | None, NotebookRef],
     ) -> Runner:
         self.commands.append(tuple(launch.command))
         self.arguments.append(tuple(launch.arguments))
@@ -275,12 +280,10 @@ def test_attach_names_the_running_notebook_a_runtime_check_reads(
     _project_doubled(notebook_path)
     runner = Runner()
 
-    result = _validate(
-        notebook_path, runner, monkeypatch, *flags, "--attach", "host-1/nb-1"
-    )
+    result = _validate(notebook_path, runner, monkeypatch, *flags, "--attach", "nb-1")
 
     if flags:
-        assert runner.references == [{None: NotebookRef("host-1", "nb-1")}]
+        assert runner.references == [{None: NotebookRef("nb-1")}]
     else:
         assert result.exit_code == 2
         assert "--attach needs --level runtime" in result.output

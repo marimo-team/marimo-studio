@@ -30,19 +30,19 @@ You can declare the minimum Studio version alongside the default view.
 # ///
 ```
 
-| Field                   | Type                                           | Default                                         | Behavior                                                                                                                    |
-| ----------------------- | ---------------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `default`               | View name                                      | Required with views                             | View that `open` selects first and `serve` redirects `/` to                                                                 |
-| `title`                 | String                                         | Omitted                                         | Adds a bar with this name to every page, which links the views                                                              |
-| `views`                 | Array of view names                            | Omitted                                         | Order of the views in that bar. Others follow by name. It can name a view that has no folder yet, which `validate` warns of |
-| `host`                  | `"server"` or `"browser"`                      | `"server"`                                      | Default result host. `"browser"` runs the notebook in [Pyodide](https://pyodide.org/) in the reader's browser               |
-| `hosts`                 | Array of `"server"`, `"browser"`, `"snapshot"` | `[host]`                                        | Result hosts the views target. Must contain `host` once, and `"snapshot"` is valid only in `hosts`                          |
-| `view_root`             | Relative path                                  | `studio/<stem>/`                                | Directory holding the notebook's view projects                                                                              |
-| `state_dir`             | Relative path                                  | See [Files Studio writes](#files-studio-writes) | Directory for build state, organized by notebook path hash                                                                  |
-| `provider_dependencies` | Array of PEP 508 requirements                  | Omitted                                         | Third-party provider requirements Studio added to script `dependencies`. Rejected in `pyproject.toml`                       |
-| `notebook`              | Relative path                                  | Required in `pyproject.toml`                    | Notebook `.py` file inside the project directory. Valid only in `pyproject.toml`                                            |
+| Field                   | Type                          | Default                                         | Behavior                                                                                                                    |
+| ----------------------- | ----------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `default`               | View name                     | Required with views                             | View that `open` selects first and `serve` redirects `/` to                                                                 |
+| `title`                 | String                        | Omitted                                         | Adds a bar with this name to every page, which links the views                                                              |
+| `views`                 | Array of view names           | Omitted                                         | Order of the views in that bar. Others follow by name. It can name a view that has no folder yet, which `validate` warns of |
+| `host`                  | `"server"` or `"browser"`     | `"server"`                                      | Default result host. `"browser"` runs the notebook in [Pyodide](https://pyodide.org/) in the reader's browser               |
+| `view_root`             | Relative path                 | `studio/<stem>/`                                | Directory holding the notebook's view projects                                                                              |
+| `state_dir`             | Relative path                 | See [Files Studio writes](#files-studio-writes) | Directory for build state, organized by notebook path hash                                                                  |
+| `provider_dependencies` | Array of PEP 508 requirements | Omitted                                         | Third-party provider requirements Studio added to script `dependencies`. Rejected in `pyproject.toml`                       |
+| `notebook`              | Relative path                 | Required in `pyproject.toml`                    | Notebook `.py` file inside the project directory. Valid only in `pyproject.toml`                                            |
 
-[Other notebooks](#other-notebooks) go in `sources` tables.
+[Other notebooks](#other-notebooks) go in `sources` tables, and the servers they
+run on in [`hosts`](#hosts) tables.
 
 Studio rejects unknown fields with `configuration-error`. Paths resolve from
 the file holding the table, must stay relative, and cannot start with `~`.
@@ -90,13 +90,26 @@ A `sources.NAME` table adds a notebook views read by name.
 as `[tool.marimo-studio.sources.NAME]` in a script block or `pyproject.toml`,
 and as `[sources.NAME]` in `studio.toml`:
 
-| Field      | Type                        | Default     | Behavior                                                                                         |
-| ---------- | --------------------------- | ----------- | ------------------------------------------------------------------------------------------------ |
-| `notebook` | Relative path               | Omitted     | Notebook `.py` file below the configuration's folder. Without it, `--attach` names a running one |
-| `delivery` | `"private"` or `"recorded"` | `"private"` | Under `serve`, `"private"` gives each reader a copy, and `"recorded"` shares one recording       |
+| Field      | Type                        | Default     | Behavior                                                                                             |
+| ---------- | --------------------------- | ----------- | ---------------------------------------------------------------------------------------------------- |
+| `notebook` | Relative path               | Omitted     | Notebook `.py` file below the configuration's folder. Without it, `--attach` names a running one     |
+| `attach`   | `"HOST/NOTEBOOK_ID"`        | Omitted     | The notebook on a server that [`hosts`](#hosts) names, by the server's ID of it. Excludes `notebook` |
+| `delivery` | `"private"` or `"recorded"` | `"private"` | Under `serve`, `"private"` gives each reader a copy, and `"recorded"` shares one recording           |
 
 A name starts with a lowercase letter and holds lowercase letters, digits, and
 dashes.
+
+### Servers {#hosts}
+
+A `hosts.NAME` table gives the address of a server that offers marimo's host
+protocol. [Use a notebook on another server](../guide/other-hosts.md) shows the
+workflow. Names follow the rule above. Set `url` and one of the other two:
+
+| Field        | Type   | Behavior                                                                                    |
+| ------------ | ------ | ------------------------------------------------------------------------------------------- |
+| `url`        | String | Address of the server's API with its base path, such as `http://127.0.0.1:4200/api/host/v1` |
+| `token_env`  | String | Environment variable that holds the bearer token                                            |
+| `token_file` | Path   | File that holds the bearer token, outside the configuration's folder. `~` expands           |
 
 ### `studio.toml` {#studio-toml}
 

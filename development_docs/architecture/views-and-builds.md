@@ -12,7 +12,8 @@ saved files.
 `StudioWorkspace` (`_workspace/models.py`) is the one model behind every
 command, the Python API, the shell, and the dock: sources, views, and a default
 view. A `Source` is a notebook file, or a name a running notebook is attached
-to, with its `delivery` setting. `sources` is keyed by name, and
+to, with its `delivery` setting. `attach` names it on a server the
+workspace gives an address. `sources` is keyed by name, and
 the default notebook's key is `None`. Code that loops over sources serves one
 notebook and several alike, and nothing a person writes for one notebook names
 a source.
@@ -76,11 +77,11 @@ unless `view_root` names another folder, and build state in
 hash.
 
 The configuration (`_workspace/config.py`) accepts `default`, `title`,
-`views`, `host`, `hosts`, `state_dir`, `view_root`, `delivery`, and
+`views`, `host`, `hosts`, `state_dir`, `view_root`, `attach`, `delivery`, and
 `sources`, with `provider_dependencies` in script metadata and `notebook` in
 `pyproject.toml` and `studio.toml`. `host` is `server` or `browser` and defaults to
-`server`. `hosts` lists the hosts the views offer, from `server`, `browser`, and
-`snapshot`, and must contain `host`.
+`server`. `hosts` gives servers an address, and `attach` names a notebook on one
+([Upstream host](upstream-host.md#hosts-a-workspace-names)).
 
 `view.toml` (`_workspace/project_manifest.py`) accepts `schema = 2`, `provider`,
 `title`, `options`, `sources`, and the source keys `capabilities`, `cells`,

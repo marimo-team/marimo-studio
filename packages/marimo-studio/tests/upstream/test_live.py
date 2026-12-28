@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import AsyncIterator, Iterator
 from contextlib import AbstractAsyncContextManager
@@ -9,18 +10,28 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
+import anyio
 import httpx
 import pytest
 from marimo_export.host import HostRecord
 
 from marimo_studio._attach import attach
 from marimo_studio._capabilities.media.client import ClientFiles
+from marimo_studio._gateway.startup import OpenRun, Ran
 from marimo_studio._host.keys import new_key
+from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.connection import start_upstream
-from marimo_studio._upstream.discovery import DiscoveryLocator, read_records
+from marimo_studio._upstream.discovery import (
+    Locator,
+    read_records,
+)
 from marimo_studio._upstream.marimo import MarimoHost
-from marimo_studio._upstream.port import Forward, Launch, NotebookRef, UpstreamHost
+from marimo_studio._upstream.port import (
+    Forward,
+    Launch,
+    UpstreamHost,
+)
 
 from ..live_support import (
     MARIMO,
@@ -110,9 +121,9 @@ class TestLiveMarimoHost(UpstreamHostContract):
     async def upstream(
         self, kit_host: KitHost, notebook: Path
     ) -> AsyncIterator[UpstreamHost]:
-        async with DiscoveryLocator(kit_host.records).locate(notebook) as found:
+        async with Locator(kit_host.records).locate(notebook) as found:
             assert found is not None
-            yield found[0]
+            yield found.host
         notebook_id = await kit_host.host.resolve(notebook)
         stop = Forward(
             "DELETE",
@@ -203,10 +214,10 @@ async def test_files_the_notebook_does_not_have_are_not_found(live: Live) -> Non
 async def test_discovery_attaches_to_a_running_host(live: Live) -> None:
     async with (
         live.managed() as (started, _ids),
-        DiscoveryLocator(live.records).locate(live.notebook) as attached,
+        Locator(live.records).locate(live.notebook) as attached,
     ):
         assert attached is not None
-        host, notebook_id = attached
+        host, notebook_id = attached.host, attached.notebook
         assert isinstance(host, MarimoHost)
         editor_access = host.client.editor_access
         ids = (notebook_id, await started.resolve(live.notebook))
@@ -233,7 +244,7 @@ async def test_discovery_ignores_a_stale_record(live: Live, tmp_path: Path) -> N
         stale.chmod(0o600)
         stale_data = stale.read_text().replace(str(record.pid), str(2**22 - 1))
         stale.write_text(stale_data)
-        async with DiscoveryLocator(live.records, connect=connect).locate(
+        async with Locator(live.records, connect=connect).locate(
             live.notebook
         ) as found:
             assert found is not None
@@ -259,13 +270,25 @@ async def test_attaching_to_a_file_starts_a_host_when_none_serves_it(
     assert not attachment.alive()
 
 
+async def test_attach_takes_the_id_marimo_prints(live: Live) -> None:
+    async with live.managed() as (host, (notebook_id,)):
+        assert isinstance(await OpenRun(host, notebook_id).run(), Ran)
+        listed = await anyio.run_process(
+            [*MARIMO, "pair", "list"], env=live.environment
+        )
+        (printed,) = json.loads(listed.stdout)["notebooks"]
+        launch = Launch(("marimo-not-started",), environment=live.environment)
+        async with attach(NotebookRef.parse(printed["id"]), launch) as attachment:
+            assert attachment.notebook == notebook_id
+            assert str(attachment.reference) == printed["id"]
+
+
 async def test_attaching_to_a_file_or_an_id_finds_the_host_that_runs(
     live: Live,
 ) -> None:
     launch = Launch(("marimo-not-started",), environment=live.environment)
     async with live.managed() as (_host, (notebook_id,)):
-        ((_path, record),) = read_records(live.records)
-        for reference in (live.notebook, NotebookRef(record.id, notebook_id)):
+        for reference in (live.notebook, NotebookRef(notebook_id)):
             async with attach(reference, launch) as attachment:
                 assert not attachment.started
                 assert attachment.alive()

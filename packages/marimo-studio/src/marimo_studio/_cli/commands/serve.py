@@ -18,8 +18,9 @@ from marimo_studio._cli.options import (
 from marimo_studio._cli.output import echo_json, render_readers
 from marimo_studio._cli.signals import until_signal
 from marimo_studio._composition import compose_readers
+from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._serving import Server
-from marimo_studio._upstream.port import Launch, NotebookRef
+from marimo_studio._upstream.port import Launch
 
 MAX_READERS = 4
 IDLE_TIMEOUT = 600.0

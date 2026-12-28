@@ -14,6 +14,7 @@ server, agent, build, validation, and export entry points.
 from __future__ import annotations
 
 import hashlib
+import re
 import stat
 from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
 from dataclasses import fields, replace
@@ -31,6 +32,7 @@ from marimo_studio._filesystem.paths import (
     validate_portable_path_component,
 )
 from marimo_studio._filesystem.settle import while_unchanged
+from marimo_studio._host.notebooks import HostAddress, NotebookRef
 from marimo_studio._workspace.generation import (
     directory_generation,
     view_generation,
@@ -74,9 +76,10 @@ from marimo_studio.errors import (
     WorkspaceGenerationConflictError,
 )
 
-_SOURCE_FIELDS = frozenset({"notebook", "delivery"})
+_SOURCE_FIELDS = frozenset({"notebook", "attach", "delivery"})
 _COMMON_CONFIG_FIELDS = frozenset(
     {
+        "attach",
         "default",
         "delivery",
         "host",
@@ -95,10 +98,8 @@ _OWN_FIELD = {
 }
 """The field each configuration file holds beside the common ones."""
 _VIEWS_DIRECTORY = "views"
-_SUPPORTED_HOSTS = ("browser", "server", "snapshot")
-# A snapshot replays states recorded at export, so it serves exports and
-# cannot be the default host.
-_DEFAULT_HOSTS = ("browser", "server")
+_PAGE_HOSTS = ("browser", "server")
+_HOST_NAME = re.compile(r"[a-z][a-z0-9-]*")
 _WORKSPACE_MATERIALIZATION_LIMIT = 8
 
 
@@ -140,23 +141,50 @@ def validate_view_name(name: str) -> str:
     return name
 
 
-def _host(value: object, field: str, supported: tuple[str, ...]) -> str:
-    if not isinstance(value, str) or value not in supported:
-        raise ConfigurationError(f"{field} must be one of: {', '.join(supported)}")
-    return value
+def _hosts(config_path: Path, data: Mapping[str, Any]) -> dict[str, HostAddress]:
+    tables = data.get("hosts", {})
+    if not isinstance(tables, dict):
+        raise ConfigurationError(f"hosts must be a TOML table in {config_path}")
+    return {name: _address(config_path, name, table) for name, table in tables.items()}
 
 
-def _hosts(data: Mapping[str, Any]) -> tuple[str, tuple[str, ...]]:
-    default = _host(data.get("host", "server"), "host", _DEFAULT_HOSTS)
-    raw = data.get("hosts", [default])
-    if not isinstance(raw, list) or not raw:
-        raise ConfigurationError("hosts must be a non-empty array")
-    values = tuple(_host(value, "hosts entries", _SUPPORTED_HOSTS) for value in raw)
-    if len(set(values)) != len(values):
-        raise ConfigurationError("hosts must not contain duplicates")
-    if default not in values:
-        raise ConfigurationError("host must be present in hosts")
-    return default, values
+def _address(config_path: Path, name: str, table: object) -> HostAddress:
+    field = f"hosts.{name}"
+    if _HOST_NAME.fullmatch(name) is None:
+        raise ConfigurationError(
+            f"Invalid host name {name!r} in {config_path}. Use lowercase letters, "
+            "digits, and dashes, starting with a letter."
+        )
+    if not isinstance(table, dict):
+        raise ConfigurationError(f"{field} must be a TOML table in {config_path}")
+    if unknown := sorted(set(table) - {"url", "token_env", "token_file"}):
+        raise ConfigurationError(
+            f"Unsupported field {field}.{unknown[0]} in {config_path}"
+        )
+    values = {
+        key: value.strip()
+        for key, value in table.items()
+        if isinstance(value, str) and value.strip()
+    }
+    if "url" not in values or len(values) != 2 or len(table) != 2:
+        raise ConfigurationError(
+            f"Set {field}.url, and either {field}.token_env or {field}.token_file, "
+            f"in {config_path}"
+        )
+    if (variable := values.get("token_env")) is not None:
+        if not variable.isidentifier():
+            raise ConfigurationError(
+                f"{field}.token_env must name an environment variable in {config_path}"
+            )
+        return HostAddress(values["url"], token_env=variable)
+    root = config_path.parent.resolve()
+    file = root / Path(values["token_file"]).expanduser()
+    if file.resolve().is_relative_to(root):
+        raise ConfigurationError(
+            f"{field}.token_file in {config_path} is inside {root}. Keep the token "
+            "outside the project's folder, or name a variable with token_env."
+        )
+    return HostAddress(values["url"], token_file=file)
 
 
 def _pyproject_config(
@@ -404,13 +432,19 @@ def _sources(
     sources: dict[str | None, Source] = {}
     if top or default is not None:
         source = _source(config_path, top, "")
-        notebook = default or source.notebook
-        if notebook is None:
+        if default is not None:
+            if source.attach is not None:
+                raise ConfigurationError(
+                    f"attach in {config_path} names another notebook than its file. "
+                    "Move it to a [sources.NAME] table."
+                )
+            source = replace(source, notebook=default)
+        elif source.reference is None:
             raise ConfigurationError(
-                f"Set notebook beside {min(top)} in {config_path}, or move it to a "
-                "[sources.NAME] table."
+                f"Set notebook or attach beside {min(top)} in {config_path}, or move "
+                "it to a [sources.NAME] table."
             )
-        sources[None] = replace(source, notebook=notebook)
+        sources[None] = source
     tables = data.get("sources", {})
     if not isinstance(tables, dict):
         raise ConfigurationError(f"sources must be a TOML table in {config_path}")
@@ -444,12 +478,24 @@ def _source(config_path: Path, table: Mapping[str, Any], prefix: str) -> Source:
             raise ConfigurationError(
                 f"{field} in {config_path} names no notebook file: {notebook}"
             )
+    attach = None
+    if "attach" in table:
+        if notebook is not None:
+            raise ConfigurationError(
+                f"Set either {prefix}notebook or {prefix}attach in {config_path}"
+            )
+        try:
+            attach = NotebookRef.parse(str(table["attach"]))
+        except ValueError as error:
+            raise ConfigurationError(
+                f"{prefix}attach in {config_path}: {error}"
+            ) from None
     delivery = table.get("delivery", "private")
     if delivery not in ("private", "recorded"):
         raise ConfigurationError(
             f'{prefix}delivery must be "private" or "recorded" in {config_path}'
         )
-    return Source(notebook, "recorded" if delivery == "recorded" else "private")
+    return Source(notebook, "recorded" if delivery == "recorded" else "private", attach)
 
 
 def _configured_state_dir(
@@ -591,6 +637,20 @@ def _studio_definition(
     # `_project_notebook` allows a project notebook that does not exist yet.
     declared = {key: value for key, value in data.items() if key != "notebook"}
     sources = _sources(config_path, declared if default else data, default)
+    hosts = _hosts(config_path, data)
+    for source in sources.values():
+        if source.attach is None:
+            continue
+        if source.attach.host is None:
+            raise ConfigurationError(
+                f'attach = "{source.attach}" in {config_path} needs the name of its '
+                f"host, as HOST/{source.attach}."
+            )
+        if source.attach.host not in hosts:
+            raise ConfigurationError(
+                f'attach = "{source.attach}" in {config_path} names a host without '
+                f"an address. Add a hosts.{source.attach.host} table."
+            )
     if data.get("view_root") is not None:
         view_root = _relative_path(config_path, data["view_root"], "view_root")
     FileTree(config_path.parent).stat(view_root)
@@ -612,7 +672,9 @@ def _studio_definition(
         raise ConfigurationError(
             f"The default view in {config_path} is invalid. {error}"
         ) from error
-    default_host, hosts = _hosts(data)
+    default_host = data.get("host", "server")
+    if default_host not in _PAGE_HOSTS:
+        raise ConfigurationError(f"host must be one of: {', '.join(_PAGE_HOSTS)}")
     config_generation = hashlib.sha256(
         repr(
             (
@@ -639,7 +701,7 @@ def _studio_definition(
         order=order,
         default_view=default_view,
         default_host=default_host,
-        hosts=hosts,
+        hosts=MappingProxyType(hosts),
         config_generation=config_generation,
     )
 

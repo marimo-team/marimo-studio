@@ -12,6 +12,7 @@ from collections.abc import (
 )
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import cast
 
 import anyio
 import httpx
@@ -20,15 +21,17 @@ import psutil
 import pytest
 from marimo_export.host import HostRecord
 
-from marimo_studio._host.errors import Closed
+from marimo_studio._host.errors import Closed, Rejected
+from marimo_studio._host.notebooks import HostAddress, NotebookRef
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream import discovery
+from marimo_studio._upstream.configured import connect
 from marimo_studio._upstream.discovery import (
     GATEWAY_NAME,
-    DiscoveryLocator,
+    Found,
     Listing,
+    Locator,
     select,
-    targets,
 )
 from marimo_studio._upstream.marimo import (
     CatalogNotebook,
@@ -38,7 +41,6 @@ from marimo_studio._upstream.marimo import (
 )
 from marimo_studio._upstream.port import (
     Frame,
-    NotebookRef,
     SelectionError,
     Snapshot,
     Target,
@@ -114,8 +116,8 @@ def hosts(tmp_path: Path) -> Hosts:
 
 async def located(
     records: Path, hosts: Hosts, reference: Path | NotebookRef | None = None
-) -> tuple[UpstreamHost, protocol.NotebookId] | None:
-    locator = DiscoveryLocator(records, connect=hosts)
+) -> Found | None:
+    locator = Locator(records, connect=hosts)
     async with locator.locate(reference or hosts.notebook) as found:
         return found
 
@@ -138,11 +140,11 @@ async def test_a_host_that_does_not_serve_the_notebook_is_passed_over(
     write(records, "a.json", record_data(url="http://127.0.0.1:1001/api/marimo/v1"))
     write(records, "b.json", record_data(url="http://127.0.0.1:1002/api/marimo/v1"))
 
-    locator = DiscoveryLocator(records, connect=hosts)
+    locator = Locator(records, connect=hosts)
 
     async with locator.locate(hosts.notebook) as found:
         assert found is not None
-        host, notebook_id = found
+        host, notebook_id = found.host, found.notebook
         assert await host.resolve(hosts.notebook) == notebook_id
 
 
@@ -164,49 +166,48 @@ async def test_a_file_several_hosts_serve_is_a_choice(
     with pytest.raises(SelectionError, match="2 running marimo hosts") as refused:
         await located(records, hosts)
 
-    assert [choice.host_id for choice in refused.value.choices] == ["a", "b"]
+    assert len(refused.value.choices) == 2
     for host in hosts.opened:
         with pytest.raises(Closed):
             await host.operations()
 
 
-async def test_a_studio_gateway_is_attached_by_id_alone(
-    records: Path, hosts: Hosts
-) -> None:
+async def test_a_studio_gateway_is_passed_over(records: Path, hosts: Hosts) -> None:
     write(records, "gateway.json", record_data(name=GATEWAY_NAME))
 
     assert await located(records, hosts) is None
-    assert hosts.connected == []
+    with pytest.raises(SelectionError, match="No marimo on this machine"):
+        await located(records, hosts, NotebookRef("nb-1"))
 
-    gateway = FakeHost(hosts.notebook.parent)
-    notebook_id = gateway.add_notebook(hosts.notebook.name, ("answer",))
-    locator = DiscoveryLocator(records, connect=lambda _record: gateway)
-    async with locator.locate(NotebookRef("gateway", notebook_id)) as found:
-        assert found == (gateway, notebook_id)
+    assert hosts.connected == []
 
 
 @pytest.mark.parametrize(
-    ("host_id", "message"),
-    [("a", "serves no notebook 'nb-other'"), ("b", "No running marimo host")],
+    ("reference", "message"),
+    [
+        (NotebookRef("nb-other"), "`marimo pair list` prints the ID"),
+        (NotebookRef("nb-other", "hub"), "The workspace names no host 'hub'"),
+    ],
+    ids=["here", "named"],
 )
 async def test_an_id_no_host_serves_is_refused(
-    records: Path, hosts: Hosts, host_id: str, message: str
+    records: Path, hosts: Hosts, reference: NotebookRef, message: str
 ) -> None:
     write(records, "a.json", record_data())
 
     with pytest.raises(SelectionError, match=message):
-        await located(records, hosts, NotebookRef(host_id, "nb-other"))
+        await located(records, hosts, reference)
 
 
-async def test_a_host_named_by_id_that_stays_silent_did_not_answer(
+async def test_an_id_no_host_serves_names_a_host_that_stays_silent(
     records: Path,
 ) -> None:
     write(records, "a.json", record_data(url="http://127.0.0.1:1001/api/marimo/v1"))
     upstream = Upstream({1001: silent(anyio.Event())})
-    locator = DiscoveryLocator(records, connect=upstream, probe_timeout=0.05)
+    locator = Locator(records, connect=upstream, probe_timeout=0.05)
 
-    with pytest.raises(SelectionError, match="'a' did not answer"):
-        async with locator.locate(NotebookRef("a", "nb-1")):
+    with pytest.raises(SelectionError, match="1001/api/marimo/v1 did not answer"):
+        async with locator.locate(NotebookRef("nb-1")):
             pass
 
     assert upstream.closed == [1001]
@@ -226,7 +227,7 @@ async def test_a_slower_host_that_serves_the_file_too_is_still_a_choice(
     upstream = Upstream({1001: slow, 1002: prompt})
 
     with pytest.raises(SelectionError, match="2 running marimo hosts"):
-        async with DiscoveryLocator(records, connect=upstream).locate(notebook):
+        async with Locator(records, connect=upstream).locate(notebook):
             pass
 
 
@@ -239,7 +240,7 @@ async def test_leaving_the_context_closes_the_attached_connection(
 
     assert found is not None
     with pytest.raises(Closed):
-        await found[0].operations()
+        await found.host.operations()
 
 
 class Upstream:
@@ -375,9 +376,9 @@ async def test_a_host_whose_catalog_cannot_be_read_is_skipped(
     two_hosts(records)
     upstream = Upstream({1001: unreadable(notebook), 1002: serving(notebook)})
 
-    async with DiscoveryLocator(records, connect=upstream).locate(notebook) as found:
+    async with Locator(records, connect=upstream).locate(notebook) as found:
         assert found is not None
-        assert await found[0].resolve(notebook) is not None
+        assert await found.host.resolve(notebook) is not None
 
     assert sorted(upstream.closed) == [1001, 1002]
 
@@ -390,9 +391,7 @@ async def test_a_host_that_never_reaches_ready_is_passed_over_for_a_healthy_one(
     opened = anyio.Event()
     upstream = Upstream({1001: silent(opened), 1002: serving(notebook)})
     # The silent host has an hour to answer until the other one matches.
-    locator = DiscoveryLocator(
-        records, connect=upstream, probe_timeout=3600, probe_grace=0.05
-    )
+    locator = Locator(records, connect=upstream, probe_timeout=3600, probe_grace=0.05)
 
     with anyio.fail_after(30):
         async with locator.locate(notebook) as found:
@@ -411,7 +410,7 @@ async def test_a_host_that_misses_the_probe_deadline_is_skipped(
     notebook = tmp_path / "small.py"
     write(records, "a.json", record_data(url="http://127.0.0.1:1001/api/marimo/v1"))
     upstream = Upstream({1001: silent(anyio.Event())})
-    locator = DiscoveryLocator(records, connect=upstream, probe_timeout=0.05)
+    locator = Locator(records, connect=upstream, probe_timeout=0.05)
 
     async with locator.locate(notebook) as found:
         assert found is None
@@ -427,7 +426,7 @@ async def test_a_programming_error_in_a_probe_propagates(
             raise KeyError("catalog")
 
     write(records, "a.json", record_data())
-    locator = DiscoveryLocator(records, connect=lambda _record: Broken(tmp_path))
+    locator = Locator(records, connect=lambda _record: Broken(tmp_path))
 
     with pytest.RaisesGroup(KeyError):
         async with locator.locate(tmp_path / "small.py"):
@@ -637,12 +636,12 @@ async def test_targets_lists_every_notebook_on_a_shared_host(
     shared = Shared({"a": ("first.py", "second.py"), "b": ("third.py",)})
     _connect_to(shared, monkeypatch)
 
-    listed = await targets(environment=_environment(records))
+    listed = (await Locator(environment=_environment(records)).listing()).targets
 
     assert list(listed) == [
-        Target(NotebookRef("a", "nb-first"), "first", Path("/project/first.py")),
-        Target(NotebookRef("a", "nb-second"), "second", Path("/project/second.py")),
-        Target(NotebookRef("b", "nb-third"), "third", Path("/project/third.py")),
+        Target("a", NotebookRef("nb-first"), "first", Path("/project/first.py")),
+        Target("a", NotebookRef("nb-second"), "second", Path("/project/second.py")),
+        Target("b", NotebookRef("nb-third"), "third", Path("/project/third.py")),
     ]
     assert sorted(shared.closed) == ["a", "b"]
     assert all("host-token" not in repr(target) for target in listed)
@@ -676,7 +675,7 @@ async def test_targets_closes_all_hosts_when_a_probe_fails(
     )
 
     with pytest.RaisesGroup(KeyError):
-        await targets(environment=_environment(records))
+        await Locator(environment=_environment(records)).listing()
 
     assert sorted(closed) == ["a", "b"]
 
@@ -713,9 +712,9 @@ async def test_targets_keeps_record_order_and_skips_unreadable_catalogs(
         classmethod(lambda _cls, record: connect(record)),
     )
 
-    listed = await targets(environment=_environment(records))
+    listed = (await Locator(environment=_environment(records)).listing()).targets
 
-    assert [target.ref.host_id for target in listed] == ["a", "b", "c"]
+    assert [target.host_id for target in listed] == ["a", "b", "c"]
 
 
 async def test_an_ambiguous_path_ignores_a_catalog_that_cannot_be_read(
@@ -743,32 +742,36 @@ async def test_an_ambiguous_path_ignores_a_catalog_that_cannot_be_read(
     )
 
     with pytest.raises(SelectionError) as ambiguous:
-        async with DiscoveryLocator(records).locate(Path("/project/same.py")):
+        async with Locator(records).locate(Path("/project/same.py")):
             pytest.fail("an ambiguous path was located")
 
-    assert {choice.host_id for choice in ambiguous.value.choices} == {"a", "b"}
+    assert len(ambiguous.value.choices) == 2
 
 
 def test_select_uses_path_identity_and_requires_one_match(tmp_path: Path) -> None:
     same = tmp_path / "same.py"
-    first = Target(NotebookRef("host-a", "nb-1"), "First", same)
-    second = Target(NotebookRef("host-b", "nb-2"), "Second", same)
-    other = Target(NotebookRef("host-a", "nb-3"), "Other", tmp_path / "other.py")
-    relayed = Target(NotebookRef("gateway", "nb-1"), "First", same, relayed=True)
+    first = Target("host-a", NotebookRef("nb-1"), "First", same)
+    second = Target("host-b", NotebookRef("nb-2"), "Second", same)
+    other = Target("host-a", NotebookRef("nb-3"), "Other", tmp_path / "other.py")
+    relayed = Target("gateway", NotebookRef("nb-1"), "First", same, relayed=True)
     listed = Listing(
-        {"host-a": (first, other), "gateway": (relayed,), "silent": None, "empty": ()}
+        {
+            "host-a": (first, other),
+            "gateway": (relayed,),
+            "silent": "The one at http://127.0.0.1:9 did not answer.",
+            "hub": "Host 'hub' refused Studio's token.",
+            "empty": (),
+        }
     )
 
     assert select(listed, same) == first
     assert select(listed, other.ref) == other
-    assert select(listed, relayed.ref) == relayed
     assert select(listed, tmp_path / "absent.py") is None
 
     for reference, message in (
-        (second.ref, "No running marimo host has the ID"),
-        (NotebookRef("host-a", "nb-2"), "serves no notebook 'nb-2'"),
-        (NotebookRef("empty", "nb-2"), "serves no notebook 'nb-2'"),
-        (NotebookRef("silent", "nb-2"), "'silent' did not answer"),
+        (second.ref, "http://127.0.0.1:9 did not answer"),
+        (NotebookRef("nb-1", "hub"), "refused Studio's token"),
+        (NotebookRef("nb-1", "lab"), "names no host 'lab'"),
     ):
         with pytest.raises(SelectionError, match=message):
             select(listed, reference)
@@ -789,8 +792,9 @@ async def test_locating_a_path_closes_the_other_connections_first(
     shared = Shared({"a": ("first.py", "second.py"), "b": ("third.py",)})
     _connect_to(shared, monkeypatch)
 
-    async with DiscoveryLocator(records).locate(Path("/project/first.py")) as found:
-        assert found == (shared.only("a").host, "nb-first")
+    async with Locator(records).locate(Path("/project/first.py")) as found:
+        assert found is not None
+        assert (found.host, found.notebook) == (shared.only("a").host, "nb-first")
         assert shared.closed == ["b"]
         assert "a-secret" not in repr(found)
         assert "b-secret" not in repr(found)
@@ -798,18 +802,20 @@ async def test_locating_a_path_closes_the_other_connections_first(
     assert sorted(shared.closed) == ["a", "b"]
 
 
-async def test_locating_an_id_opens_its_host_alone(
+async def test_locating_an_id_keeps_the_host_that_serves_it(
     records: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_at(records, "a.json", "http://127.0.0.1:1001/api/marimo/v1")
     _write_at(records, "b.json", "http://127.0.0.1:1002/api/marimo/v1")
-    shared = Shared({"a": ("first.py", "second.py"), "b": ("second.py",)})
+    shared = Shared({"a": ("first.py", "second.py"), "b": ("third.py",)})
     _connect_to(shared, monkeypatch)
 
-    async with DiscoveryLocator(records).locate(NotebookRef("a", "nb-second")) as found:
-        assert found == (shared.only("a").host, "nb-second")
+    async with Locator(records).locate(NotebookRef("nb-second")) as found:
+        assert found is not None
+        assert (found.host, found.notebook) == (shared.only("a").host, "nb-second")
+        assert shared.closed == ["b"]
 
-    assert shared.closed == ["a"]
+    assert sorted(shared.closed) == ["a", "b"]
 
 
 async def test_locate_keeps_the_selected_connection_and_closes_it_after_an_error(
@@ -835,7 +841,7 @@ async def test_locate_keeps_the_selected_connection_and_closes_it_after_an_error
     def connect(record: HostRecord) -> UpstreamHost:
         return Located(record, notebook)
 
-    locator = DiscoveryLocator(records, connect=connect)
+    locator = Locator(records, connect=connect)
 
     with pytest.raises(RuntimeError, match="boom"):
         async with locator.locate(notebook) as found:
@@ -868,7 +874,7 @@ async def test_locate_closes_unselected_connections_when_selection_fails(
     def connect(record: HostRecord) -> UpstreamHost:
         return Located(record, notebook)
 
-    locator = DiscoveryLocator(records, connect=connect)
+    locator = Locator(records, connect=connect)
 
     with pytest.raises(SelectionError):
         async with locator.locate(notebook):
@@ -895,7 +901,7 @@ async def test_a_close_failure_does_not_leave_other_connections_open(
                 raise RuntimeError("close failed")
 
     with pytest.raises(RuntimeError, match="close failed"):
-        await DiscoveryLocator(records, connect=Failing).listing()
+        await Locator(records, connect=Failing).listing()
 
     assert sorted(closed) == ["a", "b"]
 
@@ -940,3 +946,103 @@ async def test_a_host_with_unsaved_changes_is_reported_until_it_saves(
     assert unsaved == ("marimo",)
     assert saved == ()
     assert sorted(shared.closed).count("marimo") == 2
+
+
+HUB = HostAddress("http://127.0.0.1:9/hub/api", token_env="HUB_TOKEN")
+
+
+class Remote(FakeHost):
+    """A host that answers 401 to a token it does not know."""
+
+    token = ""
+
+    async def catalog(self) -> Snapshot:
+        if self.token != "good":
+            raise Rejected(protocol.UnauthorizedProblem())
+        return await super().catalog()
+
+
+async def test_a_named_host_answers_beside_the_ones_of_this_machine(
+    records: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same path on another machine is another notebook, and looking for a
+    file asks no other machine."""
+    notebook = tmp_path / "small.py"
+    write(records, "a.json", record_data(url="http://127.0.0.1:1001/api/marimo/v1"))
+    here = FakeHost(tmp_path)
+    local = here.add_notebook("small.py", ("answer",))
+    remote = Remote(tmp_path)
+    other = remote.add_notebook("small.py", ("answer",))
+    asked: list[str] = []
+
+    def connect(name: str, address: HostAddress, environment: object) -> UpstreamHost:
+        assert address == HUB
+        asked.append(name)
+        remote.token = cast("dict[str, str]", environment)["HUB_TOKEN"]
+        return remote.connection()
+
+    monkeypatch.setattr(discovery, "connect", connect)
+
+    def locator(token: str) -> Locator:
+        return Locator(
+            records,
+            hosts={"hub": HUB},
+            environment={"HUB_TOKEN": token},
+            connect=lambda _record: here.connection(),
+        )
+
+    async with locator("good").locate(notebook) as found:
+        assert found is not None and found.notebook == local
+        assert found.record is not None
+    assert asked == []
+    listed = await locator("good").listing()
+    async with locator("good").locate(NotebookRef(other, "hub")) as found:
+        assert found is not None and found.notebook == other
+        assert found.record is None
+
+    assert [(item.ref.host, item.path) for item in listed.targets][1:] == [
+        ("hub", None)
+    ]
+    with pytest.raises(SelectionError, match=f"It serves hub/{other} \\(small\\)"):
+        async with locator("good").locate(NotebookRef("nb-gone", "hub")):
+            pytest.fail("Located a notebook its host does not serve")
+    refused = await locator("stale").listing()
+    assert refused.refusal("hub") == (
+        "Host 'hub' refused Studio's token. Check the one in HUB_TOKEN."
+    )
+    with pytest.raises(SelectionError, match="refused Studio's token"):
+        async with locator("stale").locate(NotebookRef(other, "hub")):
+            pytest.fail("Located a notebook on a host that refused the token")
+
+
+@pytest.mark.parametrize(
+    ("address", "environment", "message"),
+    [
+        (HUB, {}, "Set HUB_TOKEN to the bearer token of host 'hub'"),
+        (HostAddress(HUB.url, token_file=Path("gone")), {}, "could not read the token"),
+        (
+            HostAddress("ftp://hub.example/api", token_env="T"),
+            {"T": "secret"},
+            "cannot reach host 'hub' at ftp://hub.example/api",
+        ),
+    ],
+    ids=["variable", "file", "address"],
+)
+async def test_a_named_host_studio_cannot_ask_says_why(
+    records: Path, address: HostAddress, environment: dict[str, str], message: str
+) -> None:
+    listed = await Locator(
+        records, hosts={"hub": address}, environment=environment
+    ).listing()
+
+    assert message in (listed.refusal("hub") or "")
+    assert "secret" not in str(listed)
+
+
+def test_a_token_file_is_read_as_studio_connects(tmp_path: Path) -> None:
+    token = tmp_path / "token"
+    token.write_text("from-file\n")
+
+    host = connect("hub", HostAddress(HUB.url, token_file=token), {})
+
+    assert host.client.api_url == HUB.url

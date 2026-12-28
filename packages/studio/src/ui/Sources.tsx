@@ -121,8 +121,6 @@ const AddNotebook = ({
       </div>
     );
   }
-  const folder = workspace.notebook.slice(0, -filename(workspace.notebook).length);
-  const local = selected.path?.startsWith(folder);
   const submit = async () => {
     if (busy) {
       return;
@@ -161,7 +159,7 @@ const AddNotebook = ({
       <p>
         Pages write its results as <code>{name || "name"}:result</code>.
       </p>
-      {local ? null : (
+      {selected.saved ? null : (
         <p>
           This notebook is outside the folder. The next time you open Studio, add{" "}
           <code>
@@ -258,6 +256,7 @@ const Browse = ({
           const results = (
             <>
               {text === null ? null : <Absence workspace={workspace} source={source} text={text} />}
+              {source.limits === null ? null : <p>{source.limits}</p>}
               {text === null && items.length === 0 ? <p>No named cells or variables yet.</p> : null}
               {(["variable", "cell"] as const).map((kind) => {
                 const entries = items.filter((item) => item.kind === kind);

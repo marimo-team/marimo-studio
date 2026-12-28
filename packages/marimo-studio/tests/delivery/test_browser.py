@@ -40,7 +40,6 @@ HEADER = (
     "# [tool.marimo-studio]\n"
     '# default = "report"\n'
     '# host = "browser"\n'
-    '# hosts = ["browser"]\n'
     "# ///\n\n"
 )
 

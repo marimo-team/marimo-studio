@@ -138,11 +138,10 @@ running:
 
 ```console
 marimo-studio view export dashboard --target analysis.py --output dist/dashboard \
-  --attach HOST_ID/NOTEBOOK_ID
+  --attach NOTEBOOK_ID
 ```
 
-`marimo-studio open analysis.py` prints `HOST_ID/NOTEBOOK_ID` on its `attach`
-line. Studio runs none of the notebook's cells and changes none of its controls.
+`marimo pair list` prints `NOTEBOOK_ID` as the notebook's `id`. Studio runs none of the notebook's cells and changes none of its controls.
 The view and `states.yaml` come from the files beside `--target`, which must be
 the file that notebook runs from.
 
@@ -226,7 +225,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-Pass `attach="HOST_ID/NOTEBOOK_ID"` to record a running notebook, and call
+Pass `attach="NOTEBOOK_ID"` to record a running notebook, and call
 `export()` on the workspace to export every view.
 
 See [Python API](../reference/python-api.md) for `ExportResult` and progress

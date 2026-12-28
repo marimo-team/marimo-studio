@@ -236,10 +236,7 @@ export const test = base.extend<
       if (!source.includes(TABLE)) {
         throw new Error(`${notebook} has no ${TABLE}`);
       }
-      await writeFile(
-        notebook,
-        source.replace(TABLE, [TABLE, '# host = "browser"', '# hosts = ["browser"]'].join("\n")),
-      );
+      await writeFile(notebook, source.replace(TABLE, `${TABLE}\n# host = "browser"`));
       const { server, origin } = await exportAll(starters, notebook, join(root, "site"), []);
       try {
         await use({ url: (provider) => `${origin}/${provider}/` });

@@ -160,7 +160,8 @@ output.
 `open` warns with `notebook-without-results` when it attached to a running
 notebook whose cells have not run, and with `notebook-without-runtime` when they
 have not run in a live runtime, so pages show saved cell outputs alone. Run the
-notebook in marimo.
+notebook in marimo. `notebook-limited` says what pages cannot do because of a
+notebook's host.
 
 ## Validation codes
 

@@ -32,11 +32,19 @@ from marimo_studio._attach import attach_running
 from marimo_studio._cli.main import cli, main
 from marimo_studio._cli.output import render_served
 from marimo_studio._gateway.startup import OpenRun, Ran
+from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._protocol import protocol, workspace
 from marimo_studio._upstream import connection
-from marimo_studio._upstream.discovery import read_records, targets
+from marimo_studio._upstream.discovery import (
+    Locator,
+    read_records,
+)
 from marimo_studio._upstream.marimo import MarimoHost
-from marimo_studio._upstream.port import Frame, FrameReader, Launch, NotebookRef
+from marimo_studio._upstream.port import (
+    Frame,
+    FrameReader,
+    Launch,
+)
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
 from ..live_support import (
@@ -149,12 +157,12 @@ async def test_multi_notebook_demo_runs_both_hosts_until_interrupted(
                 served = await result_of(process)
                 pages = {page["view"]: page for page in served["views"]}
                 assert set(pages) == {"compare", "lesson"}
-                running = await targets(env)
+                running = (await Locator(environment=env).listing()).targets
                 assert {item.path for item in running} == {
                     folder / "theory.py",
                     folder / "lab.py",
                 }
-                assert len({item.ref.host_id for item in running}) == 2
+                assert len({item.host_id for item in running}) == 2
                 result = await anyio.run_process(
                     [
                         *STUDIO,
@@ -517,14 +525,16 @@ async def test_open_reports_read_only_controls_when_attaching(
                     output = b""
                     async for chunk in process.stderr:
                         output += chunk
-                        if b"Press Ctrl+C to stop." in output:
+                        if b"cannot change controls" in output and output.endswith(
+                            b"\n"
+                        ):
                             break
                     (notice,) = [
                         line
                         for line in output.decode().splitlines()
-                        if "read-only" in line
+                        if "cannot change controls" in line
                     ]
-                    assert "Stop" in notice and "let Studio start" in notice
+                    assert "Stop" in notice and "starts marimo itself" in notice
             finally:
                 process.send_signal(signal.SIGINT)
                 await process.wait()
@@ -539,14 +549,14 @@ def test_a_folder_has_no_notebook_to_attach_to(tmp_path: Path) -> None:
     assert "needs a notebook file" in result.output
 
 
-@pytest.mark.parametrize("value", ["host", "host/", "/notebook"])
-def test_attach_takes_a_host_and_a_notebook(tmp_path: Path, value: str) -> None:
+@pytest.mark.parametrize("value", ["", "host/", "/notebook"])
+def test_attach_takes_the_id_of_a_notebook(tmp_path: Path, value: str) -> None:
     notebook = notebook_in(tmp_path)
 
     result = CliRunner().invoke(cli, ["open", str(notebook), "--attach", value])
 
     assert result.exit_code == 2
-    assert "Expected HOST_ID/NOTEBOOK_ID" in result.output
+    assert "Expected NOTEBOOK_ID or HOST/NOTEBOOK_ID" in result.output
 
 
 @posix
@@ -574,7 +584,9 @@ async def test_open_leads_to_marimo_for_a_notebook_whose_runtime_ended(
                 try:
                     await result_of(process)
                     assert process.stderr is not None
-                    warning = json.loads(await process.stderr.receive())
+                    warning = json.loads(
+                        (await process.stderr.receive()).splitlines()[0]
+                    )
                 finally:
                     process.send_signal(signal.SIGINT)
                     await process.wait()
@@ -598,7 +610,6 @@ async def test_open_runs_nothing_in_a_notebook_marimo_already_serves(
         host,
         (notebook_id,),
     ):
-        ((record, _),) = read_records(state / "marimo" / "hosts-v1")
         with anyio.fail_after(DEADLINE):
             async with await anyio.open_process(
                 [*STUDIO, "open", str(notebook), "--json"],
@@ -608,13 +619,15 @@ async def test_open_runs_nothing_in_a_notebook_marimo_already_serves(
                 try:
                     served = await result_of(process)
                     assert process.stderr is not None
-                    warning = json.loads(await process.stderr.receive())
+                    warning = json.loads(
+                        (await process.stderr.receive()).splitlines()[0]
+                    )
                     snapshot = await host.notebook(notebook_id)
                 finally:
                     process.send_signal(signal.SIGINT)
                     await process.wait()
 
-    assert served["attach"] == f"{record.stem}/{notebook_id}"
+    assert served["attach"] == notebook_id
     assert warning["code"] == "notebook-without-results"
     assert warning["message"] == "This notebook has no results yet. Run it in marimo."
     assert not snapshot.has_results
@@ -630,14 +643,14 @@ def test_open_prints_the_editor_and_attach_text_of_each_notebook(
             "http://127.0.0.1:4101/open",
             [],
             editors={None: "http://a/", "lab": "http://b/"},
-            attach={None: NotebookRef("host-1", "nb-1"), "lab": NotebookRef("b", "nb")},
+            attach={None: NotebookRef("nb-1"), "lab": NotebookRef("nb", "hub")},
             api="http://127.0.0.1:4100/api/marimo/v1",
             record=Path("record.json"),
         )
 
     printed = unstyle(capsys.readouterr().out)
     assert "  notebook http://a/\n  notebook lab http://b/\n" in printed
-    assert "  attach host-1/nb-1\n  attach lab=b/nb\n" in printed
+    assert "  attach nb-1\n  attach lab=hub/nb\n" in printed
 
 
 @posix

@@ -19,12 +19,20 @@ from marimo_export.host import HostClient
 from marimo_studio import _composition
 from marimo_studio._delivery.progress import StaticExportProgress
 from marimo_studio._gateway.startup import OpenRun, Ran
+from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._protocol import protocol
 from marimo_studio._serving import serving
 from marimo_studio._upstream.connection import start_upstream
-from marimo_studio._upstream.discovery import DiscoveryLocator, Listing, targets
+from marimo_studio._upstream.discovery import (
+    Listing,
+    Locator,
+)
 from marimo_studio._upstream.marimo import MarimoHost
-from marimo_studio._upstream.port import Launch, NotebookRef, Target, UpstreamHost
+from marimo_studio._upstream.port import (
+    Launch,
+    Target,
+    UpstreamHost,
+)
 from marimo_studio.errors import ConfigurationError, ExportError
 
 from ..cli.test_export import states_notebook_in
@@ -35,7 +43,7 @@ from ..paper_support import paper_workspace
 MAIN = """#import "marimo.typ": marimo_value
 Total: #marimo_value("value", default: 0)
 """
-REF = NotebookRef("host-1", "nb-1")
+REF = NotebookRef("nb-1")
 
 live = [
     pytest.mark.marimo_host,
@@ -101,8 +109,8 @@ async def test_a_readers_private_copy_of_a_running_notebook_is_refused(
     ("bindings", "message"),
     [
         ({"theory": REF}, "no notebook of that name"),
-        ({"lab": NotebookRef("host-2", "nb-1")}, "No running marimo host has the ID"),
-        ({}, "Pass --attach lab=HOST_ID/NOTEBOOK_ID"),
+        ({"lab": NotebookRef("nb-absent")}, "No marimo on this machine serves"),
+        ({}, "Pass --attach lab=NOTEBOOK_ID"),
     ],
 )
 async def test_a_source_needs_a_notebook_that_runs(
@@ -129,9 +137,9 @@ async def test_a_binding_names_the_file_its_source_does(
 
     @asynccontextmanager
     async def listed(*_args: object) -> AsyncGenerator[object]:
-        yield Listing({REF.host_id: (Target(REF, "lab", other),)}), {}
+        yield Listing({"host-1": (Target("host-1", REF, "lab", other),)}), {}
 
-    monkeypatch.setattr(DiscoveryLocator, "probe", listed)
+    monkeypatch.setattr(Locator, "probe", listed)
     launch = Launch(MARIMO)
 
     refusals = []
@@ -151,7 +159,7 @@ async def test_a_binding_names_the_file_its_source_does(
 
     for refusal in refusals:
         assert f"is {other}, not {course / 'lab.py'}" in refusal
-        assert "--attach lab=HOST_ID/NOTEBOOK_ID" in refusal
+        assert "--attach lab=NOTEBOOK_ID" in refusal
 
 
 def render_of(page: Path) -> dict[str, Any]:
@@ -247,7 +255,7 @@ async def running(
     async with start_upstream(authored, Launch(MARIMO, environment=env)) as (host, ids):
         if ran:
             assert isinstance(await OpenRun(host, ids[0]).run(), Ran)
-        (target,) = await targets(env)
+        (target,) = (await Locator(environment=env).listing()).targets
         # The command fails, so nothing Studio starts can stand in for the host.
         launch = Launch(("sh", "-c", "exit 1"), environment=env)
         yield Running(course, launch, host, ids[0], target.ref)
