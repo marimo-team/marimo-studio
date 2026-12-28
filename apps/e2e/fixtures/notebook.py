@@ -29,6 +29,14 @@ def summary(mo, time):
 
 
 @app.cell
+def paced(mo, time):
+    # A page shows what this cell last displayed while it runs again.
+    time.sleep(0.5)
+    mo.output.replace(mo.md(f"<p id='paced'>Pass {time.time_ns()}</p>"))
+    return
+
+
+@app.cell
 def broken():
     1 / 0
     return

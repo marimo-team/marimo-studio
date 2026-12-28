@@ -15,6 +15,7 @@ from typing import NewType, Protocol, TypeVar
 
 import msgspec
 
+from marimo_studio._host.executions import latest_executions
 from marimo_studio._host.failures import FailedCell, failed_cells
 from marimo_studio._host.keys import RequestKey
 from marimo_studio._host.notebooks import HostAddress, NotebookRef
@@ -290,11 +291,10 @@ class Snapshot:
         """The cells that failed, in the notebook's order."""
         return failed_cells(
             (message.cell for message in self.messages("cell", protocol.CellMessage)),
-            {
-                message.execution.cell_id: message.execution
+            latest_executions(
+                message.execution
                 for message in self.messages("execution", protocol.ExecutionMessage)
-                if message.execution.cell_id is not None
-            },
+            ),
         )
 
     @property

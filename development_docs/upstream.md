@@ -121,6 +121,13 @@ MARIMO_VERSION=0.26.0 node scripts/test-python.ts --profile live
 MARIMO_VERSION=0.26.0 pnpm e2e
 ```
 
+CI builds Studio once per job and runs the live profile on the oldest release
+Studio supports and on the newest one it knows. The browser tests tagged
+`@marimo` cover opening Studio, outputs, controls, the editor's panel, and
+export. They run on the oldest release too, and `marimo-release.yml` runs both
+suites on the newest release on PyPI every night. When it fails, move Studio to
+that release.
+
 ## The marimo-export pin
 
 Studio reaches marimo through `marimo_export.host`, the host client of

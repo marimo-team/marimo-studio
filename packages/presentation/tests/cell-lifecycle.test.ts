@@ -20,6 +20,12 @@ const result = (executionId: string, data: string, completed = true) =>
       shown: shown(executionId, data),
     }),
   });
+const PENDING: Omit<Extract<Lifecycle.Observation, { _tag: "Pending" }>, "_tag"> = {
+  cellId: "c1",
+  executionId: "e2",
+  console: [],
+  previous: null,
+};
 const observed = (observation: Lifecycle.Observation) => Message.Observed({ observation });
 
 const run = (
@@ -52,7 +58,7 @@ describe("Lifecycle.transition", () => {
   test("a rerun keeps the previous result updating until the new execution sets output", () => {
     const ready = run([result("e1", "<p>20</p>")]).state;
     const pending = run([observed(Observation.Missing({ ran: true }))], ready);
-    const queued = run([observed(Observation.Pending({ cellId: "c1" }))], ready);
+    const queued = run([observed(Observation.Pending(PENDING))], ready);
 
     expect(Lifecycle.phase(queued.state)).toBe("updating");
     expect(queued.effects).toEqual([]);
@@ -63,7 +69,7 @@ describe("Lifecycle.transition", () => {
   test("the next completed result fires marimo-cell-updated", () => {
     const { state, effects } = run([
       result("e1", "<p>20</p>"),
-      observed(Observation.Pending({ cellId: "c1" })),
+      observed(Observation.Pending(PENDING)),
       result("e2", "<p>110</p>", false),
       result("e2", "<p>110</p>"),
     ]);
@@ -85,9 +91,23 @@ describe("Lifecycle.transition", () => {
   });
 
   test("a first pending result is loading", () => {
-    const { state } = run([observed(Observation.Pending({ cellId: "c1" }))]);
+    const { state } = run([observed(Observation.Pending(PENDING))]);
 
     expect(Lifecycle.phase(state)).toBe("loading");
+  });
+
+  test("a page opened during a rerun shows the result the host still keeps", () => {
+    const previous = shown("e1", "<p>20</p>");
+    const { state, effects } = run([observed(Observation.Pending({ ...PENDING, previous }))]);
+
+    expect(state).toEqual(
+      HostState.Updating({
+        readied: false,
+        shown: previous,
+        freshness: { kind: "outdated", reason: "replaced" },
+      }),
+    );
+    expect(effects).toEqual([Lifecycle.Effect.Render({ shown: previous })]);
   });
 
   test("a failed execution enters error once and shows its failure", () => {

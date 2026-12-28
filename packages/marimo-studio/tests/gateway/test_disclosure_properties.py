@@ -16,7 +16,11 @@ read of the notebook's cells, executions, and outputs.
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncGenerator, AsyncIterator, Collection, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from typing import cast
 
 import msgspec
 from hypothesis import given
@@ -26,11 +30,13 @@ from marimo_studio._gateway.protocol.disclosure import SEEDED, Results
 from marimo_studio._gateway.protocol.frames import relay
 from marimo_studio._gateway.protocol.grants import STABLE, WIDGETS, Access
 from marimo_studio._gateway.protocol.shown import Answered, Call
+from marimo_studio._gateway.protocol.surface import Surface
 from marimo_studio._host import operations
 from marimo_studio._host.grant import VIEW_OPERATIONS, WHOLE, Grant
 from marimo_studio._host.operations import Operation
-from marimo_studio._upstream.port import Frame
+from marimo_studio._upstream.port import Frame, UpstreamHost
 
+from .. import rerun_support as rerun
 from .marimo_markup import control
 from .test_grants_properties import subsets
 
@@ -316,10 +322,88 @@ def test_every_result_the_grant_shows_reaches_the_client(
     assert [marker for marker in shown if marker not in text] == []
 
 
+class _Host:
+    """A host that holds `frames`, as its snapshots list them."""
+
+    def __init__(self, frames: Sequence[Frame]) -> None:
+        self.frames = frames
+        self.reads = 0
+
+    @asynccontextmanager
+    async def events(
+        self, _notebook: object, *, kinds: Collection[str]
+    ) -> AsyncGenerator[AsyncIterator[Frame]]:
+        self.reads += 1
+
+        async def read() -> AsyncIterator[Frame]:
+            for frame in self.frames:
+                if frame.event in kinds:
+                    yield frame
+            yield Frame.of("ready", b"{}", "cursor")
+
+        yield read()
+
+
+@given(
+    st.permutations(
+        [
+            *(
+                rerun.record("cell", id=f"c-{name}", name=name)
+                for name in ("shown", "hidden")
+            ),
+            *(
+                frame
+                for cell in ("shown", "hidden")
+                for frame in (
+                    rerun.execution(f"{cell}-e1", 1, cell=f"c-{cell}"),
+                    rerun.output(f"{cell}-e1", f"MARK-{cell}-e1"),
+                    rerun.execution(f"{cell}-e3", 3, "running", cell=f"c-{cell}"),
+                    rerun.output(f"{cell}-e3", f"MARK-{cell}-e3"),
+                )
+            ),
+            rerun.execution("scratch", 4, cell=None),
+            rerun.output("scratch", "MARK-scratch"),
+        ]
+    ),
+    st.integers(0, 12),
+)
+def test_a_snapshot_shows_both_executions_of_a_shown_cell_in_any_order(
+    frames: list[Frame], known: int
+) -> None:
+    """The record starts from what the host held before the stream opened, here
+    the first `known` frames, and the host names records in any order."""
+    grant = Grant(WIDGETS & VIEW_OPERATIONS, cells=frozenset({"shown"}))
+    surface = Surface("view:page", Access.of(STABLE, WIDGETS, grant), "nb")
+    host = _Host(frames[:known])
+
+    async def sent() -> list[Frame]:
+        decide = await surface.rule(cast(UpstreamHost, host), "nb")
+        host.frames = frames
+        return [frame for item in frames if (frame := await decide(item))]
+
+    outputs = [frame for frame in asyncio.run(sent()) if frame.event == "output"]
+
+    assert outputs == [frame for frame in frames if b"MARK-shown" in frame.data]
+    assert host.reads <= 2
+
+
+def test_an_item_the_host_no_longer_holds_is_looked_up_once() -> None:
+    grant = Grant(WIDGETS & VIEW_OPERATIONS, cells=frozenset({"shown"}))
+    surface = Surface("view:page", Access.of(STABLE, WIDGETS, grant), "nb")
+    host = _Host([rerun.record("cell", id="c", name="shown")])
+
+    async def sent() -> list[Frame | None]:
+        decide = await surface.rule(cast(UpstreamHost, host), "nb")
+        return [await decide(rerun.output("gone", "MARK")) for _ in range(3)]
+
+    assert asyncio.run(sent()) == [None] * 3
+    assert host.reads == 2
+
+
 CONTROLS = ("one", "two", "three")
 
 # A step on the outputs of two executions of a shown cell: an output renders
-# the controls it names, or is cleared or removed, or its execution is.
+# the controls it names, or is cleared, or its execution is removed.
 output_steps = st.lists(
     st.one_of(
         st.tuples(
@@ -328,7 +412,7 @@ output_steps = st.lists(
             subsets(CONTROLS).map(frozenset),
         ),
         st.tuples(
-            st.sampled_from(["clear", "remove"]),
+            st.just("clear"),
             st.sampled_from(["ex-0/a", "ex-0/b", "ex-1/a"]),
             st.just(frozenset[str]()),
         ),
@@ -371,9 +455,6 @@ def test_a_client_hears_exactly_the_controls_its_outputs_now_render(
             )
             if execution in retained:
                 shown[target] = controls
-        elif step == "remove":
-            frame = Frame.of("output.removed", msgspec.json.encode({"id": target}))
-            shown.pop(target, None)
         else:
             frame = Frame.of("execution.removed", msgspec.json.encode({"id": target}))
             retained.discard(target)

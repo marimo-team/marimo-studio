@@ -76,25 +76,25 @@ catalogs:
       specifier: 5.0.3
       version: 5.0.3
     '@marimo-team/client':
-      specifier: github:marimo-team/marimo#0.26.0&path:/packages/client
+      specifier: github:marimo-team/marimo#0.26.1&path:/packages/client
       version: 0.1.0
     '@marimo-team/frontend':
-      specifier: 0.26.0
-      version: 0.26.0
+      specifier: 0.26.1
+      version: 0.26.1
     '@marimo-team/host-protocol':
-      specifier: github:marimo-team/marimo#0.26.0&path:/packages/host-protocol
+      specifier: github:marimo-team/marimo#0.26.1&path:/packages/host-protocol
       version: 0.1.0
     '@marimo-team/islands':
-      specifier: 0.26.0
-      version: 0.26.0
+      specifier: 0.26.1
+      version: 0.26.1
     '@marimo-team/marimo-api':
-      specifier: github:marimo-team/marimo#0.26.0&path:/packages/openapi
+      specifier: github:marimo-team/marimo#0.26.1&path:/packages/openapi
       version: 0.1.0
     '@marimo-team/marimo-export':
       specifier: 0.4.0
       version: 0.4.0
     '@marimo-team/smart-cells':
-      specifier: github:marimo-team/marimo#0.26.0&path:/packages/smart-cells
+      specifier: github:marimo-team/marimo#0.26.1&path:/packages/smart-cells
       version: 0.1.0
     '@oxlint/plugins':
       specifier: 1.96.0
@@ -307,6 +307,9 @@ importers:
       vue:
         specifier: 'catalog:'
         version: 3.5.43(typescript@7.0.2)
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
 
   apps/e2e:
     devDependencies:
@@ -370,7 +373,7 @@ importers:
         version: link:../protocol
       '@marimo-team/host-protocol':
         specifier: 'catalog:'
-        version: https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/host-protocol
+        version: https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/host-protocol
       '@marimo-team/marimo-export':
         specifier: 'catalog:'
         version: 0.4.0
@@ -383,7 +386,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       '@marimo-team/frontend':
         specifier: 'catalog:'
-        version: 0.26.0(@babel/runtime@7.29.7)(@babel/template@7.29.17)(@lezer/javascript@1.5.5)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@standard-schema/spec@1.1.0)(@types/node@26.6.6)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ajv@8.20.0)(codemirror@6.0.2)(effect@4.2.1)(lodash@4.18.1)(mapbox-gl@1.13.3)(postcss@8.5.28)(react-dom@19.3.0(react@19.3.0))(react-responsive-carousel@3.2.23)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))(vega-embed@7.5.0(vega-lite@6.5.0(vega@6.4.0))(vega@6.4.0))
+        version: 0.26.1(@babel/runtime@7.29.7)(@babel/template@7.29.17)(@lezer/javascript@1.5.5)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@standard-schema/spec@1.1.0)(@types/node@26.6.6)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ajv@8.20.0)(codemirror@6.0.2)(effect@4.2.1)(lodash@4.18.1)(postcss@8.5.28)(react-dom@19.3.0(react@19.3.0))(react-responsive-carousel@3.2.23)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))(vega-embed@7.5.0(vega-lite@6.5.0(vega@6.4.0))(vega@6.4.0))
       '@types/jsdom':
         specifier: 'catalog:'
         version: 30.0.0
@@ -404,7 +407,7 @@ importers:
         version: link:../protocol
       '@marimo-team/host-protocol':
         specifier: 'catalog:'
-        version: https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/host-protocol
+        version: https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/host-protocol
       effect:
         specifier: 4.2.1
         version: 4.2.1
@@ -438,7 +441,7 @@ importers:
         version: link:../protocol
       '@marimo-team/host-protocol':
         specifier: 'catalog:'
-        version: https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/host-protocol
+        version: https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/host-protocol
       effect:
         specifier: 4.2.1
         version: 4.2.1
@@ -448,19 +451,19 @@ importers:
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       '@marimo-team/client':
         specifier: 'catalog:'
-        version: https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/client
+        version: https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/client
       '@marimo-team/frontend':
         specifier: 'catalog:'
-        version: 0.26.0(@babel/runtime@7.29.7)(@babel/template@7.29.17)(@lezer/javascript@1.5.5)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@standard-schema/spec@1.1.0)(@types/node@26.6.6)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ajv@8.20.0)(codemirror@6.0.2)(effect@4.2.1)(lodash@4.18.1)(mapbox-gl@1.13.3)(postcss@8.5.28)(react-dom@19.3.0(react@19.3.0))(react-responsive-carousel@3.2.23)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))(vega-embed@7.5.0(vega-lite@6.5.0(vega@5.33.1))(vega@5.33.1))
+        version: 0.26.1(@babel/runtime@7.29.7)(@babel/template@7.29.17)(@lezer/javascript@1.5.5)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@standard-schema/spec@1.1.0)(@types/node@26.6.6)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ajv@8.20.0)(codemirror@6.0.2)(effect@4.2.1)(lodash@4.18.1)(postcss@8.5.28)(react-dom@19.3.0(react@19.3.0))(react-responsive-carousel@3.2.23)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))(vega-embed@7.5.0(vega-lite@6.5.0(vega@5.33.1))(vega@5.33.1))
       '@marimo-team/islands':
         specifier: 'catalog:'
-        version: 0.26.0(@babel/runtime@7.29.7)(@babel/template@7.29.17)(@lezer/javascript@1.5.5)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@standard-schema/spec@1.1.0)(@types/node@26.6.6)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ajv@8.20.0)(codemirror@6.0.2)(effect@4.2.1)(lodash@4.18.1)(mapbox-gl@1.13.3)(postcss@8.5.28)(react-dom@19.3.0(react@19.3.0))(react-responsive-carousel@3.2.23)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))(vega-embed@7.5.0(vega-lite@6.5.0(vega@5.33.1))(vega@5.33.1))
+        version: 0.26.1(@babel/runtime@7.29.7)(@babel/template@7.29.17)(@lezer/javascript@1.5.5)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@standard-schema/spec@1.1.0)(@types/node@26.6.6)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ajv@8.20.0)(codemirror@6.0.2)(effect@4.2.1)(lodash@4.18.1)(postcss@8.5.28)(react-dom@19.3.0(react@19.3.0))(react-responsive-carousel@3.2.23)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))(vega-embed@7.5.0(vega-lite@6.5.0(vega@5.33.1))(vega@5.33.1))
       '@marimo-team/marimo-api':
         specifier: 'catalog:'
-        version: https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/openapi
+        version: https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/openapi
       '@marimo-team/smart-cells':
         specifier: 'catalog:'
-        version: https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/smart-cells
+        version: https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/smart-cells
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.0
@@ -502,7 +505,7 @@ importers:
         version: link:../protocol
       '@marimo-team/host-protocol':
         specifier: 'catalog:'
-        version: https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/host-protocol
+        version: https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/host-protocol
       '@marimo-team/marimo-export':
         specifier: 'catalog:'
         version: 0.4.0
@@ -539,7 +542,7 @@ importers:
     dependencies:
       '@marimo-team/host-protocol':
         specifier: 'catalog:'
-        version: https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/host-protocol
+        version: https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/host-protocol
       effect:
         specifier: 4.2.1
         version: 4.2.1
@@ -618,7 +621,7 @@ importers:
         version: link:../protocol
       '@marimo-team/host-protocol':
         specifier: 'catalog:'
-        version: https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/host-protocol
+        version: https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/host-protocol
       '@replit/codemirror-lang-svelte':
         specifier: 'catalog:'
         version: 6.0.0(@codemirror/autocomplete@6.20.3)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@codemirror/lang-javascript@6.2.5)(@codemirror/language@6.12.4)(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)(@lezer/common@1.5.3)(@lezer/highlight@1.2.5)(@lezer/javascript@1.5.5)(@lezer/lr@1.4.10)
@@ -1453,53 +1456,40 @@ packages:
     peerDependencies:
       react: '>=16'
 
-  '@mapbox/geojson-rewind@0.5.2':
-    resolution: {integrity: sha512-tJaT+RbYGJYStt7wI3cq4Nl4SXxG8W7JDG5DMJu97V25RnbNg3QtQtf+KD+VLjNpWKYsRvXDNmNrBgEETr1ifA==}
-    hasBin: true
-
-  '@mapbox/geojson-types@1.0.2':
-    resolution: {integrity: sha512-e9EBqHHv3EORHrSfbR9DqecPNn+AmuAoQxV6aL8Xu30bJMJR1o8PZLZzpk1Wq7/NfCbuhmakHTPYRhoqLsXRnw==}
-
   '@mapbox/jsonlint-lines-primitives@2.0.3':
     resolution: {integrity: sha512-0SElaV0uMxEnxzBhhX9WTuPyUeMsAN/SS0i16tjuba4/mio63MG9khjC1a0JAiPGXAwvwm4UfHJURCN7nyudQg==}
     engines: {node: '>= 22'}
 
-  '@mapbox/mapbox-gl-supported@1.5.0':
-    resolution: {integrity: sha512-/PT1P6DNf7vjEEiPkVIRJkvibbqWtqnyGaBz3nfRdcxclNSnSdaLU5tfAgcD7I8Yt5i+L19s406YLl1koLnLbg==}
-    peerDependencies:
-      mapbox-gl: '>=0.32.1 <2.0.0'
-
-  '@mapbox/point-geometry@0.1.0':
-    resolution: {integrity: sha512-6j56HdLTwWGO0fJPlrZtdU/B13q8Uwmo18Ck2GnGgN9PCFyKTZ3UbXeEdRFh18i9XQ92eH2VdtpJHpBD3aripQ==}
-
-  '@mapbox/tiny-sdf@1.2.5':
-    resolution: {integrity: sha512-cD8A/zJlm6fdJOk6DqPUV8mcpyJkRz2x2R+/fYcWDYG3oWbG7/L7Yl/WqQ1VZCjnL9OTIMAn6c+BC5Eru4sQEw==}
+  '@mapbox/point-geometry@1.1.0':
+    resolution: {integrity: sha512-YGcBz1cg4ATXDCM/71L9xveh4dynfGmcLDqufR+nQQy3fKwsAZsWd/x4621/6uJaeB9mwOHE6hPeDgXz9uViUQ==}
 
   '@mapbox/tiny-sdf@2.3.0':
     resolution: {integrity: sha512-gBvcNDBBB66bgQYvnaJ6Jk+VCaMmVq5+IZR2kWPisT88Z8s0kBQt6hfVi8QgRW8Vpg0UWZzBA4ZSyzHHC+VeRA==}
 
-  '@mapbox/unitbezier@0.0.0':
-    resolution: {integrity: sha512-HPnRdYO0WjFjRTSwO3frz1wKaU649OBFPX3Zo/2WZvuRi6zMiRGui8SnPQiQABgqCf8YikDe5t3HViTVw1WUzA==}
+  '@mapbox/unitbezier@1.0.0':
+    resolution: {integrity: sha512-fqd515fjBmANKGGsQ286E2Wvj/XvDFpGzwJxq4CI6jMQue6Oy04uCKp+JWKF00xRTmk6cEu1jPJ9p3xqH8YWqQ==}
 
-  '@mapbox/unitbezier@0.0.1':
-    resolution: {integrity: sha512-nMkuDXFv60aBr9soUG5q+GvZYL+2KZHVvsqFCzqnkGEf46U2fvmytHaEVc1/YZbiLn8X+eR3QzX1+dwDO1lxlw==}
+  '@mapbox/vector-tile@3.0.0':
+    resolution: {integrity: sha512-Qf10S1uIHMk20ri/IVBnpS+esUEkVaR5Hftmz88jTInrpmWgPGJfPe3LVjjlE77trLx8tH6qjTG7uWH9hIq/0Q==}
 
-  '@mapbox/vector-tile@1.3.1':
-    resolution: {integrity: sha512-MCEddb8u44/xfQ3oD+Srl/tNcQoqTw3goGk2oLsrFxOTc3dUp+kAnby3PvAeeBYSMSjSPD1nd1AJA6W49WnoUw==}
+  '@maplibre/geojson-vt@7.0.1':
+    resolution: {integrity: sha512-xq3+TiG4hZtx9lHjq/oZginEBtJLJTJqRVmEIhPDSznlkl231z/p4foorEqASpD233EHO9+GVnnu6GNA4Pl+YQ==}
 
-  '@mapbox/whoots-js@3.1.0':
-    resolution: {integrity: sha512-Es6WcD0nO5l+2BOQS4uLfNPYQaNDfbot3X1XUoloz+x0mPDS3eeORZJl06HXjwBG1fOGwCRnzK88LMdxKRrd6Q==}
-    engines: {node: '>=6.0.0'}
-
-  '@maplibre/maplibre-gl-style-spec@20.4.0':
-    resolution: {integrity: sha512-AzBy3095fTFPjDjmWpR2w6HVRAZJ6hQZUCwk5Plz6EyfnfuQW1odeW5i2Ai47Y6TBA2hQnC+azscjBSALpaWgw==}
+  '@maplibre/maplibre-gl-style-spec@26.11.0':
+    resolution: {integrity: sha512-MQMBqOkmVm7fLLun2l/bwOv9bURkvyEVISo/OYleb9/nsnfjQ6gs29isysARt5FK/k9RFM4SmH4eMTUQGlv0Pw==}
     hasBin: true
+
+  '@maplibre/mlt@1.4.0':
+    resolution: {integrity: sha512-kDjapA8mGAkSAAZr+ZF875w38PdJg7xS79oEADD7S/QdXELmd4hNHgZR/o5WRkWLBgWjKHJdHj/yRyYmU9Inbg==}
+
+  '@maplibre/vt-pbf@4.3.5':
+    resolution: {integrity: sha512-2loiHy9DHRxNihvx59J1S8xl2xf75DztBQjkrWeBiO7sv7yP0i8CrPH9zN/x594APWnQMxWe7dnmJaG8MeeXvA==}
 
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
 
-  '@marimo-team/client@https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/client':
-    resolution: {gitHosted: true, integrity: sha512-jBwU7QOjZU3HkfpuJPNeqjZ4WjPGOHxNk1R2SHm5gWjQXeUkyhvKBcuLEbtNV8reMWfW7hDYsMYKQk+ZuN7oIg==, path: /packages/client, tarball: https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8}
+  '@marimo-team/client@https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/client':
+    resolution: {gitHosted: true, integrity: sha512-j6AdO/7znOFYvQNxaLLzvliLXvU6WJGbuOnBx5gfiXpGosI0urD43fOmd9Kl9JmcqprMw5ZYd92O5t+I39O+ZA==, path: /packages/client, tarball: https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0}
     version: 0.1.0
 
   '@marimo-team/codemirror-ai@0.3.11':
@@ -1532,24 +1522,24 @@ packages:
       '@codemirror/state': ^6
       '@codemirror/view': ^6
 
-  '@marimo-team/frontend@0.26.0':
-    resolution: {integrity: sha512-BOsgU5Gq0lEdMz+ZFHulNYA3le2119FWJJ8eH95jqL1jRiXQNmBUQWu2F07pTaDQLFNk5DJTP8vfs9brDuJBlQ==}
+  '@marimo-team/frontend@0.26.1':
+    resolution: {integrity: sha512-udauRmjpc/gcdpMWTJCtlI1AtKoK6jJlbUiJu0zGWA7qfN3cNspelr37RHs4ncqMlmOe4xGF2XHhukysr07ofQ==}
     peerDependencies:
       react: ^17 || ^18 || ^19
       react-dom: ^17 || ^18 || ^19
 
-  '@marimo-team/host-protocol@https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/host-protocol':
-    resolution: {gitHosted: true, integrity: sha512-jBwU7QOjZU3HkfpuJPNeqjZ4WjPGOHxNk1R2SHm5gWjQXeUkyhvKBcuLEbtNV8reMWfW7hDYsMYKQk+ZuN7oIg==, path: /packages/host-protocol, tarball: https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8}
+  '@marimo-team/host-protocol@https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/host-protocol':
+    resolution: {gitHosted: true, integrity: sha512-j6AdO/7znOFYvQNxaLLzvliLXvU6WJGbuOnBx5gfiXpGosI0urD43fOmd9Kl9JmcqprMw5ZYd92O5t+I39O+ZA==, path: /packages/host-protocol, tarball: https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0}
     version: 0.1.0
 
-  '@marimo-team/islands@0.26.0':
-    resolution: {integrity: sha512-+CGDnE6iX2L+kf+T+k4W6GBMwoKOemjRClbwR+oTdWBcPLNF06VtgKXpDoI+OwM1GvtkWJ80oxP2is6yiV+bfw==}
+  '@marimo-team/islands@0.26.1':
+    resolution: {integrity: sha512-HzegBb45uldR0NMcioWuAnXcNCQdJa8/4+pNGgc/CtRgVawBsn2kII/zty+HS5X9o1USGarSLe0C+pDgH/HHvg==}
     peerDependencies:
       react: ^17 || ^18 || ^19
       react-dom: ^17 || ^18 || ^19
 
-  '@marimo-team/marimo-api@https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/openapi':
-    resolution: {gitHosted: true, integrity: sha512-jBwU7QOjZU3HkfpuJPNeqjZ4WjPGOHxNk1R2SHm5gWjQXeUkyhvKBcuLEbtNV8reMWfW7hDYsMYKQk+ZuN7oIg==, path: /packages/openapi, tarball: https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8}
+  '@marimo-team/marimo-api@https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/openapi':
+    resolution: {gitHosted: true, integrity: sha512-j6AdO/7znOFYvQNxaLLzvliLXvU6WJGbuOnBx5gfiXpGosI0urD43fOmd9Kl9JmcqprMw5ZYd92O5t+I39O+ZA==, path: /packages/openapi, tarball: https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0}
     version: 0.1.0
 
   '@marimo-team/marimo-export@0.4.0':
@@ -1560,8 +1550,8 @@ packages:
     peerDependencies:
       react: ^18 || ^19
 
-  '@marimo-team/smart-cells@https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/smart-cells':
-    resolution: {gitHosted: true, integrity: sha512-jBwU7QOjZU3HkfpuJPNeqjZ4WjPGOHxNk1R2SHm5gWjQXeUkyhvKBcuLEbtNV8reMWfW7hDYsMYKQk+ZuN7oIg==, path: /packages/smart-cells, tarball: https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8}
+  '@marimo-team/smart-cells@https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/smart-cells':
+    resolution: {gitHosted: true, integrity: sha512-j6AdO/7znOFYvQNxaLLzvliLXvU6WJGbuOnBx5gfiXpGosI0urD43fOmd9Kl9JmcqprMw5ZYd92O5t+I39O+ZA==, path: /packages/smart-cells, tarball: https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0}
     version: 0.1.0
 
   '@mermaid-js/parser@1.2.1':
@@ -1950,16 +1940,11 @@ packages:
   '@plotly/d3-sankey-circular@0.33.1':
     resolution: {integrity: sha512-FgBV1HEvCr3DV7RHhDsPXyryknucxtfnLwPtCKKxdolKyTFYoLX/ibEfX39iFYIL7DYbVeRtP43dbFcrHNE+KQ==}
 
-  '@plotly/d3-sankey@0.7.2':
-    resolution: {integrity: sha512-2jdVos1N3mMp3QW0k2q1ph7Gd6j5PY1YihBrwpkFnKqO+cqtZq3AdEYUeSGXMeLsBDQYiqTVcihYfk8vr5tqhw==}
+  '@plotly/d3-sankey@0.12.3':
+    resolution: {integrity: sha512-GvR0JmTO5bN1iyU3Z4lhq/68De+JAh2NBjNkFWPO6ThExLVrnysxir2riqeDMTgiPbx5iBonAy29/OEd8uak5Q==}
 
   '@plotly/d3@3.8.2':
     resolution: {integrity: sha512-wvsNmh1GYjyJfyEBPKJLTMzgf2c2bEbSIL50lmqVUi+o1NHaLPi1Lb4v7VxXXJn043BhNyrxUrWI85Q+zmjOVA==}
-
-  '@plotly/mapbox-gl@1.13.4':
-    resolution: {integrity: sha512-sR3/Pe5LqT/fhYgp4rT4aSFf1rTsxMbGiH6Hojc7PH36ny5Bn17iVFUjpzycafETURuFbLZUfjODO8LvSI+5zQ==}
-    engines: {node: '>=6.4.0'}
-    deprecated: This package is deprecated as of August 2026. plotly.js v4 uses MapLibre for map traces — see https://github.com/maplibre/maplibre-gl-js.
 
   '@plotly/point-cluster@3.1.9':
     resolution: {integrity: sha512-MwaI6g9scKf68Orpr1pHZ597pYx9uP8UEFXLPbsCmuw3a84obwz6pnMXGc90VhgDNeNiLEdlmuK7CPo+5PIxXw==}
@@ -3325,9 +3310,6 @@ packages:
   '@turf/area@7.5.1':
     resolution: {integrity: sha512-T5fJSnEIJ3MZCf92ffse6SKi1wR2rmIeep4VMLhQ5J8JNxsZ/AyQwDve3LbEUPQQbShbG9Mk7TOGE1+BEVR85Q==}
 
-  '@turf/bbox@7.5.1':
-    resolution: {integrity: sha512-sueTEkqIuNlMArMnYkuStZ+tMidc1rQqB4utIo+CwD9lqJ+wvNAzmuy3YQndqWELnZsP7QKqvU1kpVSJ9tA4xA==}
-
   '@turf/centroid@7.5.1':
     resolution: {integrity: sha512-jRCq029paRxqKlQ95/QxE+PPH7PL3muKqz8q80JV55S6ARb2y0GZ4dsKEcuqOzgVO8v7WFX7LZwPvcQlRWDWuQ==}
 
@@ -3436,6 +3418,9 @@ packages:
   '@types/d3-zoom@3.0.9':
     resolution: {integrity: sha512-0sE1406XBYJGiqD3AusTl9ZqC//2mIXix51tbom25gDCA8ri4xnSZg28CaSE8Srl6FClqABUKfsn0qghgdepMA==}
 
+  '@types/d3@3.5.53':
+    resolution: {integrity: sha512-8yKQA9cAS6+wGsJpBysmnhlaaxlN42Qizqkw+h2nILSlS+MAG2z4JdO6p+PJrJ+ACvimkmLJL281h157e52psQ==}
+
   '@types/d3@7.4.3':
     resolution: {integrity: sha512-lZXZ9ckh5R8uiFVt8ogUNf+pIrK4EsWrx2Np75WvF/eTpJ0FMHNhjXk8CKEx/+gpHbNQyJWehbFaTvqmHWB3ww==}
 
@@ -3462,9 +3447,6 @@ packages:
 
   '@types/filewriter@0.0.33':
     resolution: {integrity: sha512-xFU8ZXTw4gd358lb2jw25nxY9QAgqn2+bKKjKOYfNCzN4DKCFetK7sPtrlpg66Ywe3vWY9FNxprZawAh9wfJ3g==}
-
-  '@types/geojson-vt@3.2.5':
-    resolution: {integrity: sha512-qDO7wqtprzlpe8FfQ//ClPV9xiuoh2nkIgiouIptON9w5jvD/fA4szvP9GBlDVdJ5dldAl0kX/sy3URbWwLx0g==}
 
   '@types/geojson@7946.0.16':
     resolution: {integrity: sha512-6C8nqWur3j98U6+lXDfTUWIfgvZU+EumvpHKcYjujKH7woYyLj2sUmff0tRhrqM7BohUw7Pz3ZB1jj2gW9Fvmg==}
@@ -3493,12 +3475,6 @@ packages:
   '@types/linkify-it@5.0.0':
     resolution: {integrity: sha512-sVDA58zAw4eWAffKOaQH5/5j3XeayukzDk+ewSsnv3p4yJEZHCCzMDiZM8e0OUrRvmpGZ85jf4yDHkHsgBNr9Q==}
 
-  '@types/mapbox__point-geometry@0.1.4':
-    resolution: {integrity: sha512-mUWlSxAmYLfwnRBmgYV86tgYmMIICX4kza8YnE/eIlywGe2XoOxlpVnXWwir92xRLjwyarqwpu2EJKD2pk0IUA==}
-
-  '@types/mapbox__vector-tile@1.3.4':
-    resolution: {integrity: sha512-bpd8dRn9pr6xKvuEBQup8pwQfD4VUyqO/2deGjfpe6AwC8YRlyEipvefyRJUSiCJTZuCb8Pl1ciVV5ekqJ96Bg==}
-
   '@types/markdown-it@14.2.0':
     resolution: {integrity: sha512-NoQ2yGlLWj4wpxMs+TYmRKk3thDrQ97agr7sFqfLsAlvoS8SNQuTrlObhFqG9iugdTtgOE9jpJ6FNM4ZGsa5xQ==}
 
@@ -3519,9 +3495,6 @@ packages:
 
   '@types/parse-json@4.0.2':
     resolution: {integrity: sha512-dISoDXWWQwUquiKsyZ4Ng+HX2KsPL7LyHKHQwgGFEA3IaKac4Obd+h2a/a6waisAoepJlBcx9paWqjA8/HVjCw==}
-
-  '@types/pbf@3.0.5':
-    resolution: {integrity: sha512-j3pOPiEcWZ34R6a6mN07mUkM4o4Lwf6hPNt8eilOeZhTFbxFXmKhvXl9Y28jotFPaI1bpPDJsbCprUoNke6OrA==}
 
   '@types/pegjs@0.10.6':
     resolution: {integrity: sha512-eLYXDbZWXh2uxf+w8sXS8d6KSoXTswfps6fvCUuVAGN8eRpfe7h9eSRydxiSJvo9Bf+GzifsDOr9TMQlmJdmkw==}
@@ -3544,9 +3517,6 @@ packages:
 
   '@types/react@19.3.0':
     resolution: {integrity: sha512-N0rFCuH9YoxG9/m61l9MfpJKfmLOVU0em7ipIz6TRgSSkvReLB9vL85GB+yr8Bs5leqpvg96JSwF4ZS1s4viQg==}
-
-  '@types/supercluster@7.1.3':
-    resolution: {integrity: sha512-Z0pOY34GDFl3Q6hUFYf3HkTwKEE02e7QgtJppBt+beEAxnyOpJua+voGFvxINBHa06GwLFFym7gRPY2SiKIfIA==}
 
   '@types/tough-cookie@4.0.5':
     resolution: {integrity: sha512-/Ad8+nIOV7Rl++6f1BdKxFSMgmoqEoYbHRpPcx3JEfv8VRsQe9Z4mCXeJBzxs7mbHY/XOZZuXlRNfhpVPbs6ZA==}
@@ -4412,24 +4382,14 @@ packages:
   color-name@1.1.4:
     resolution: {integrity: sha512-dOy+3AuW3a2wNbZHIuMZpTcgjGuLU/uBL/ubcZF9OXbDo8ff4O8yVp5Bf0efS8uEoYo5q4Fx7dY9OgQGXgAsQA==}
 
-  color-name@2.1.1:
-    resolution: {integrity: sha512-p2FdgwVx1a9yWBHP2wI0VgShkDpgN4kZISkxdNipGBJWpa5G6b04OINlVWCyJj0JmfvcPrgqt95E9k8yvaOJFg==}
-    engines: {node: '>=12.20'}
-
   color-normalize@1.5.0:
     resolution: {integrity: sha512-rUT/HDXMr6RFffrR53oX3HGWkDOP9goSAQGBkUaAYKjOE2JxozccdGyufageWDlInRAjm/jYPrf/Y38oa+7obw==}
 
   color-parse@1.4.3:
     resolution: {integrity: sha512-BADfVl/FHkQkyo8sRBwMYBqemqsgnu7JZAwUgvBvuwwuNUZAhSvLTbsEErS5bQXzOjDR0dWzJ4vXN2Q+QoPx0A==}
 
-  color-parse@2.2.0:
-    resolution: {integrity: sha512-VnwiJDEGueFpC37QvftF8OiFUn+WstToFD7tylHHGi/zocuZsZTVvu2J0ZFkeV7HY0dGHhXVfHEOO7CmTsEUjg==}
-
   color-rgba@2.4.0:
     resolution: {integrity: sha512-Nti4qbzr/z2LbUWySr7H9dk3Rl7gZt7ihHAxlgT4Ho90EXWkjtkL1avTleu9yeGuqrt/chxTB6GKK8nZZ6V0+Q==}
-
-  color-rgba@3.0.0:
-    resolution: {integrity: sha512-PPwZYkEY3M2THEHHV6Y95sGUie77S7X8v+h1r6LSAPF3/LL2xJ8duUXSrkic31Nzc4odPwHgUbiX/XuTYzQHQg==}
 
   color-space@2.3.2:
     resolution: {integrity: sha512-BcKnbOEsOarCwyoLstcoEztwT0IJxqqQkNwDuA3a65sICvvHL2yoeV13psoDFh5IuiOMnIOKdQDwB4Mk3BypiA==}
@@ -4516,8 +4476,9 @@ packages:
     resolution: {integrity: sha512-AdmX6xUzdNASswsFtmwSt7Vj8po9IuqXm0UXz7QKPuEUmPB4XyjGfaAr2PSuELMwkRMVH1EpIkX5bTZGRB3eCA==}
     engines: {node: '>=10'}
 
-  country-regex@1.1.0:
-    resolution: {integrity: sha512-iSPlClZP8vX7MC3/u6s3lrDuoQyhQukh5LyABJ3hvfzbQ3Yyayd4fp04zjLnfi267B/B2FkumcWWgrbban7sSA==}
+  country-iso-search@0.1.2:
+    resolution: {integrity: sha512-7VMhhWPSNg/ivAUwp3BvxEGDycCfqiTggaV+hAW+N5+F+jzbEuY5HqvSMnGeP9CxKXBWO0fydbUgLUHmKj89vA==}
+    engines: {node: '>=20'}
 
   crelt@1.0.7:
     resolution: {integrity: sha512-aK6BbWfhf4U/wCcLHKPJl/xa6VkVstRaPywWtMKGwuOLc/wZTyQYuoxgvZnNsBvv7Kg3YTBQYYBCggcviQczuA==}
@@ -4571,9 +4532,6 @@ packages:
   css.escape@1.5.1:
     resolution: {integrity: sha512-YUifsXXuknHlUsmlgyY0PKzgPOr7/FjCePfHNt0jxm83wHZi44VDMQ7/fGNkjY3/jV1MC+1CmZbaHzugyeRtpg==}
 
-  csscolorparser@1.0.3:
-    resolution: {integrity: sha512-umPSgYwZkdFoUrH5hIq5kf0wPSXiro51nPw0j2K/c83KflkPSTBGMz6NJvMB+07VlL0y7VPo6QJcDjcgKTTm3w==}
-
   cssesc@3.0.0:
     resolution: {integrity: sha512-/Tb/JcjK111nNScGob5MNtsntNM1aCNUDipB/TkwZFhyDrrE47SOx/18wF2bbjgc3ZzCSKW1T5nt5EbFoAz/Vg==}
     engines: {node: '>=4'}
@@ -4603,6 +4561,10 @@ packages:
 
   csstype@3.2.3:
     resolution: {integrity: sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==}
+
+  culori@4.0.2:
+    resolution: {integrity: sha512-1+BhOB8ahCn4O0cep0Sh2l9KCOfOdY+BXJnKMHFFzDEouSr/el18QwXEMRlOj9UY5nCeA8UN3a/82rUWRBeyBw==}
+    engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
 
   cytoscape-cose-bilkent@4.1.0:
     resolution: {integrity: sha512-wgQlVIUJF13Quxiv5e1gstZ08rnZj2XaLHGoFMYXz7SkNfCDOOteKBE6SYRfA9WxxI/iBc3ajfDoc6hb/MRAHQ==}
@@ -4958,9 +4920,6 @@ packages:
   domutils@3.2.2:
     resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
 
-  draw-svg-path@1.0.0:
-    resolution: {integrity: sha512-P8j3IHxcgRMcY6sDzr0QvJDLzBnJJqpTG33UZ2Pvp8rw0apCHhJCWqYprqrXjrgHnJ6tuhP1iTJSAodPDHxwkg==}
-
   dtype@2.0.0:
     resolution: {integrity: sha512-s2YVcLKdFGS0hpFqJaTwscsyt0E8nNFdmo73Ocd81xNPj4URI4rj6D60A+vFMIw7BXWlb4yRkEwfBqcZzPGiZg==}
     engines: {node: '>= 0.8.0'}
@@ -5306,12 +5265,6 @@ packages:
   function-bind@1.1.2:
     resolution: {integrity: sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA==}
 
-  geojson-vt@3.2.1:
-    resolution: {integrity: sha512-EvGQQi/zPrDA6zr6BnJD/YhwAkBP8nnJ9emh3EnHQKVMfg/MRVtPbMYdgVy/IaEmn4UfagD2a6fafPDL5hbtwg==}
-
-  geojson-vt@4.0.3:
-    resolution: {integrity: sha512-jR1MwkLaZGa8Zftct9ZFruyWFrdl9ZyD2OliXNy9Qq5bBPeg5wHVpBQF9p5GjnicSDQqvBVpysxTPKmWdsfWMA==}
-
   get-caller-file@1.0.3:
     resolution: {integrity: sha512-3t6rVToeoZfYSGd8YoLFR2DJkiQrIiUrGcjvFX2mDw3bn6k2OtwHN0TNCLbBO+w8qTvimhDkv+LSscbJY1vE6w==}
 
@@ -5338,10 +5291,6 @@ packages:
     resolution: {integrity: sha512-sTSfBjoXBp89JvIKIefqw7U2CCebsc74kiY6awiGogKtoSGbgjYE/G/+l9sF3MWFPNc9IcoOC4ODfKHfxFmp0g==}
     engines: {node: '>= 0.4'}
 
-  get-stream@6.0.1:
-    resolution: {integrity: sha512-ts6Wi+2j3jQjqi70w5AlN8DFnkSwC+MqmxEzdEALB2qXZYV3X/b1CTfgPLGJNMeAWxdPfU8FO1ms3NUfaHCPYg==}
-    engines: {node: '>=10'}
-
   getpass@0.1.7:
     resolution: {integrity: sha512-0fzj9JxOLfJ+XGLhR8ze3unN0KZCgZwiSSDz168VERjK8Wl8kVSdcu2kspd4s4wtAa1y/qrVRiAA0WclVsu0ng==}
 
@@ -5360,10 +5309,6 @@ packages:
   glob@7.1.7:
     resolution: {integrity: sha512-OvD9ENzPLbegENnYP5UUfJIirTg4+XwMWGaQfQTY0JenxNvvIKP3U3/tAQSPIu/lHxXYSZmpXlUHeqAIdKzBLQ==}
     deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
-
-  global-prefix@4.0.0:
-    resolution: {integrity: sha512-w0Uf9Y9/nyHinEk5vMJKRie+wa4kR5hmDbEhGGds/kG1PwGLLHKRoNMeJOyCQjjBkANlnScqgzcFwGHgmgLkVA==}
-    engines: {node: '>=16'}
 
   glsl-inject-defines@1.0.3:
     resolution: {integrity: sha512-W49jIhuDtF6w+7wCMcClk27a2hq8znvHtlGnrYkSWEr8tHe9eA2dcnohlcAmxLYBSpSSdzOkRdyPTrx9fw49+A==}
@@ -5417,9 +5362,6 @@ packages:
 
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
-
-  grid-index@1.1.0:
-    resolution: {integrity: sha512-HZRwumpOGUrHyxO5bqKZL0B0GlUpwtCAzZ42sgxUPniu33R1LSFH5yrIcBCHjkctCAh3mtWKcKd9J4vDDdeVHA==}
 
   hachure-fill@0.5.2:
     resolution: {integrity: sha512-3GKBOn+m2LX9iq+JC1064cSFprJY4jL1jCXTcpnfER5HYE2l/4EfWSGzkPa/ZDBmYI0ZOEj5VHV/eKnPGkHuOg==}
@@ -5576,9 +5518,6 @@ packages:
     resolution: {integrity: sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==}
     engines: {node: '>=0.10.0'}
 
-  ieee754@1.2.1:
-    resolution: {integrity: sha512-dcyqhDvX1C46lXZcVqCpK+FtMRQVdIMN6/Df5js2zouUsqG7I6sFxitIC+7KYK29KdXOLHdu9zL4sFnoVQnqaA==}
-
   img-comparison-slider@8.0.7:
     resolution: {integrity: sha512-BALViPtL2FgcCa9K8KkrmhWuyeDkVu6XVwBoRm9pU8Y6P1rjw31zujuEMBWTz2w6W30zzdQZNTccvg7J9Gf/LQ==}
 
@@ -5599,10 +5538,6 @@ packages:
 
   inherits@2.0.4:
     resolution: {integrity: sha512-k/vGaX4/Yla3WzyMCvTQOXYeIHvqOKtnqBduzTHpzpQZzAskKMhZ2K+EnBiSM9zGSoIFeMpXKxa4dYeZIQqewQ==}
-
-  ini@4.1.3:
-    resolution: {integrity: sha512-X7rqawQBvfdjS10YU1y1YVreA3SsLrW9dX2CewP2EbBJM4ypVNLDkO5y04gejPwKIY9lR+7r9gn3rFPt/kmWFg==}
-    engines: {node: ^14.17.0 || ^16.13.0 || >=18.0.0}
 
   inline-style-parser@0.2.7:
     resolution: {integrity: sha512-Nb2ctOyNR8DqQoR0OwRG95uNWIC0C1lCgf5Naz5H6Ji72KZ8OcFZLz2P5sNgwlyoJ8Yif11oMuYs5pBQa86csA==}
@@ -5675,8 +5610,8 @@ packages:
   is-hexadecimal@2.0.1:
     resolution: {integrity: sha512-DgZQp241c8oO6cA1SbTEWiXeoxV42vlcJxgH+B3hi1AiqqKruZR3ZGF8In3fj4+/y/7rHvlOZLZtgJ/4ttYGZg==}
 
-  is-mobile@4.0.0:
-    resolution: {integrity: sha512-mlcHZA84t1qLSuWkt2v0I2l61PYdyQDt4aG1mLIXF5FDMm4+haBCxCPYSr/uwqQNRk1MiTizn0ypEuRAOLRAew==}
+  is-mobile@5.0.0:
+    resolution: {integrity: sha512-Tz/yndySvLAEXh+Uk8liFCxOwVH6YutuR74utvOcu7I9Di+DwM0mtdPVZNaVvvBUM2OXxne/NhOs1zAO7riusQ==}
 
   is-obj@1.0.1:
     resolution: {integrity: sha512-l4RyHgRqGN4Y3+9JHVrNqO+tN0rV5My76uW5/nuO4K1b6vw5G8d/cmFjP9tRfEsdhZNt0IFdZuK/c2Vr4Nb+Qg==}
@@ -5719,10 +5654,6 @@ packages:
 
   isexe@2.0.0:
     resolution: {integrity: sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==}
-
-  isexe@3.1.5:
-    resolution: {integrity: sha512-6B3tLtFqtQS4ekarvLVMZ+X+VlvQekbe4taUkf/rhVO3d/h0M2rfARm/pXLcPEsjjMsFgrFgSrhQIxcSVrBz8w==}
-    engines: {node: '>=18'}
 
   isstream@0.1.2:
     resolution: {integrity: sha512-Yljz7ffyPbrLpLngrMtZ7NduUgVvi6wG9RJ9IUcyCd59YQ911PBJphODUcbOVbqYfxe1wuYf/LJ8PauMRwsM/g==}
@@ -5825,16 +5756,9 @@ packages:
     resolution: {integrity: sha512-Eeo8Ys1doU1z+x8AZsPpQu+p/QcZBI5PeOo7QGQdy2x2m0MU/hYagBbGOmXwr5KVbEfVuWv9LpnQWeehogurjg==}
     hasBin: true
 
-  katex@0.19.0:
-    resolution: {integrity: sha512-v6Tznz3zJ7u3niRCoDTsumM2+HA2XXcCu+WAacCeHD2z3p9A9Ks987o5FzfTGBN0e8A0vjEgIDvLbICrXpdw/Q==}
-    hasBin: true
-
   katex@0.19.1:
     resolution: {integrity: sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA==}
     hasBin: true
-
-  kdbush@3.0.0:
-    resolution: {integrity: sha512-hRkd6/XW4HTsA9vjVpY9tuXJYLSlelnkTmVFu4M9/7MIYQtFcHpbugAU7UbOfjOiVSVYl2fqgBuJ32JUmRo5Ew==}
 
   kdbush@4.1.0:
     resolution: {integrity: sha512-e9vurzrXJQrFX6ckpHP3bvj5l+9CnYzkxDNnNQ1h2QTqdWsUAJgXiKdGNcOa1EY85dU8KbQ+z/FdQdB7P+9yfQ==}
@@ -6008,12 +5932,8 @@ packages:
   map-limit@0.0.1:
     resolution: {integrity: sha512-pJpcfLPnIF/Sk3taPW21G/RQsEEirGaFpCW3oXRwH9dnFHPHNGjNyvh++rdmC2fNqEaTw2MhYJraoJWAHx8kEg==}
 
-  mapbox-gl@1.13.3:
-    resolution: {integrity: sha512-p8lJFEiqmEQlyv+DQxFAOG/XPWN0Wp7j/Psq93Zywz7qt9CcUKFYDBOoOEKzqe6gudHVJY8/Bhqw6VDpX2lSBg==}
-    engines: {node: '>=6.4.0'}
-
-  maplibre-gl@4.7.1:
-    resolution: {integrity: sha512-lgL7XpIwsgICiL82ITplfS7IGwrB1OJIw/pCvprDp2dhmSSEBgmPzYRvwYYYvJGJD7fxUv1Tvpih4nZ6VrLuaA==}
+  maplibre-gl@6.20.0:
+    resolution: {integrity: sha512-7manvqXeNoN0mKRzenYDopkb3VW9j7iag45RvopkOVFZ7c+La7CBWtK8eBS5bKrI6NyxqAIxPxIG1PMcotcY1w==}
     engines: {node: '>=16.14.0', npm: '>=8.1.0'}
 
   mark.js@8.11.1:
@@ -6333,9 +6253,6 @@ packages:
   normalize-package-data@2.5.0:
     resolution: {integrity: sha512-/5CMN3T0R4XTj4DcGaexo+roZSdSFW/0AOOTROrjxzCG1wrWXEsGbRKevjlIL+ZDE4sZlJr5ED4YW0yqmkK+eA==}
 
-  normalize-svg-path@0.1.0:
-    resolution: {integrity: sha512-1/kmYej2iedi5+ROxkRESL/pI02pkg0OBnaR4hJkSIX6+ORzepwbuUXfrdZaPjysTsJInj0Rj5NuX027+dMBvA==}
-
   normalize-svg-path@1.1.0:
     resolution: {integrity: sha512-r9KHKG2UUeB5LoTouwDzBy2VxXlHsiM6fyLQvnJa0S5hrhzqElH/CH7TUGhT1fVvIYBIKf3OpY4YJ4CK+iaqHg==}
 
@@ -6492,6 +6409,9 @@ packages:
   parse-svg-path@0.1.2:
     resolution: {integrity: sha512-JyPSBnkTJ0AI8GGJLfMXvKq42cj5c006fnLz6fXy6zfoVjJizi8BNTpu8on8ziI1cKy9d9DGNuY17Ce7wuejpQ==}
 
+  parse-svg-path@0.2.0:
+    resolution: {integrity: sha512-Tf7FFIrguPKQwzD4pWnYkR2VOv3raoHeKED80Bm+BYHI3KxC8KsgsGC5+fSMzAGDA6UEk4bHvmi+RsjmL3khpg==}
+
   parse-unit@1.0.1:
     resolution: {integrity: sha512-hrqldJHokR3Qj88EIlV/kAyAi/G5R2+R56TBANxNMy0uPlYcttx0jnMW6Yx5KsKPSbC3KddM/7qQm3+0wEXKxg==}
 
@@ -6551,8 +6471,8 @@ packages:
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
 
-  pbf@3.3.0:
-    resolution: {integrity: sha512-XDF38WCH3z5OV/OVa8GKUNtLAyneuzbCisx7QUCF8Q6Nutx0WnJrQe5O+kOtBlLfRNUws98Y58Lblp+NJG5T4Q==}
+  pbf@5.2.1:
+    resolution: {integrity: sha512-5s6y6g3akGMF98eemb+3QZAWTCUHyox40TJOwcY4M1w40RvoXrfbRUVmY02RlRiEPyE6KVaM0xxfF4+4vjSJTQ==}
     hasBin: true
 
   pdfjs-dist@6.3.289:
@@ -6605,9 +6525,9 @@ packages:
     engines: {node: '>=20'}
     hasBin: true
 
-  plotly.js@3.7.0:
-    resolution: {integrity: sha512-r17/w3Ob/E+A1vqN382PV/6Dz+IAxAsxNCpWcnGfGFLqE0M6vPUa+ve7HPhivrl9LMicZg2Fy0U5GbpauHo32A==}
-    engines: {node: '>=18.0.0'}
+  plotly.js@4.3.1:
+    resolution: {integrity: sha512-tTtKJzU5m/o8Tscr2NHd3cDM/IDOC5jef8gdlISF4j9AVqh/TP1Va11s0e3AmGN1Sb12ttrnOSPeFC+zYJz5eg==}
+    engines: {node: '>=22.0.0'}
 
   pngjs@7.0.0:
     resolution: {integrity: sha512-LKWqWJRhstyYo9pGvgor/ivk2w94eSjE3RGVuzLGlr3NmD8bf7RcYGze1mNdEHRP6TRP6rMuDHk5t44hnTRyow==}
@@ -6808,9 +6728,6 @@ packages:
     resolution: {integrity: sha512-RRuzqDtt5Y9h3quz5hWhK+TPnsmVs6WwSU6LkJMeY4HstUEDuYTG8UJSdawMRzmzAtV+KEoG8N3Qg2qLy5vM/A==}
     engines: {node: ^10 || ^12 || >=14}
 
-  potpack@1.0.2:
-    resolution: {integrity: sha512-choctRBIV9EMT9WGAZHn3V7t0Z2pMQyl0EZE6pFc/6ml3ssw7Dlf/oAOvFwjm1HVsqfQN8GfeFyJ+d8tRzqueQ==}
-
   potpack@2.1.0:
     resolution: {integrity: sha512-pcaShQc1Shq0y+E7GqJqvZj8DTthWV1KeHGdi0Z6IAin2Oi3JnLCOfwnCo84qc+HAp52wT9nK9H7FAJp5a44GQ==}
 
@@ -6894,9 +6811,6 @@ packages:
   qs@6.5.6:
     resolution: {integrity: sha512-+idRMW1DheByzOJ3QvEyRQsF+FQoQdJU7TvLNb9kaKzn3IVeGGTVGUE66xsW8YRztp0JmzobGY80OQDPDMtXmw==}
     engines: {node: '>=0.6'}
-
-  quickselect@2.0.0:
-    resolution: {integrity: sha512-RKJ22hX8mHe3Y6wH/N3wCM6BWtjaxIyyUIkpHOvfFnxdI4yD4tBXEBKSbriGujF6jnSVkJrffuo6vxACiSSxIw==}
 
   quickselect@3.0.0:
     resolution: {integrity: sha512-XdjUArbK4Bm5fLLvlm5KpTFOiOThgfWWI4axAZDWg4E/0mKdZyI9tNEfds27qCi1ze/vwTR16kvmmGhRra3c2g==}
@@ -7264,9 +7178,6 @@ packages:
     resolution: {integrity: sha512-pb/MYmXstAkysRFx8piNI1tGFNQIFA3vkE3Gq4EuA1dF6gHp/+vgZqsCGJapvy8N3Q+4o7FwvquPJcnZ7RYy4g==}
     engines: {node: '>=4'}
 
-  resolve-protobuf-schema@2.1.0:
-    resolution: {integrity: sha512-kI5ffTiZWmJaS/huM8wZfEMer1eRd7oJQhDuxeCLe3t7N7mX3z94CN0xPxBQxFYQTSNz9T0i+v6inKqSdK8xrQ==}
-
   resolve@0.6.3:
     resolution: {integrity: sha512-UHBY3viPlJKf85YijDUcikKX6tmF4SokIDp518ZDVT92JNDcG5uKIthaT/owt3Sar0lwtOafsQuwrg22/v2Dwg==}
 
@@ -7550,12 +7461,6 @@ packages:
   stylis@4.4.0:
     resolution: {integrity: sha512-5Z9ZpRzfuH6l/UAvCPAPUo3665Nk2wLaZU3x+TLHKVzIz33+sbJqbtrYoC3KD4/uVOr2Zp+L0LySezP9OHV9yA==}
 
-  supercluster@7.1.5:
-    resolution: {integrity: sha512-EulshI3pGUM66o6ZdH3ReiFcvHpM3vAigyK+vcxdjpJyEbIIrtbmBdY23mGgnI24uXiGFvrGq9Gkum/8U7vJWg==}
-
-  supercluster@8.0.1:
-    resolution: {integrity: sha512-IiOea5kJ9iqzD2t7QJq/cREyLHTtSmUT6gQsweojg9WH2sYJqZK9SswTu6jrscO6D1G5v5vYZ9ru/eq85lXeZQ==}
-
   supports-preserve-symlinks-flag@1.0.0:
     resolution: {integrity: sha512-ot0WnXS9fgdkgIcePe6RHNk1WA8+muPa6cSjeR3V8K27q9BB1rTE3R1p7Hv0z1ZyAc8s6Vvv8DIyWf681MAt0w==}
     engines: {node: '>= 0.4'}
@@ -7566,8 +7471,8 @@ packages:
   svg-path-bounds@1.0.2:
     resolution: {integrity: sha512-H4/uAgLWrppIC0kHsb2/dWUYSmb4GE5UqH06uqWBcg6LBjX2fu0A8+JrO2/FJPZiSsNOKZAhyFFgsLTdYUvSqQ==}
 
-  svg-path-sdf@1.1.3:
-    resolution: {integrity: sha512-vJJjVq/R5lSr2KLfVXVAStktfcfa1pNFjFOgyJnzZFXlO/fDZ5DmM8FpnSKKzLPfEYTVeXuVBTHF296TpxuJVg==}
+  svg-path-sdf@2.0.0:
+    resolution: {integrity: sha512-vcYvz5ZR0hxZvuJE3ft4StgkpuSBPUrrfWdkTRtDhGZ1v+Qel64Sk/uZwYhxWYkjj2WTCMeaM2VYdE/bZR1tjg==}
 
   svgo@4.1.0:
     resolution: {integrity: sha512-bkxnTg1kSU0guhIBmibA6UUhrQmPVA1XsQLN+ylCd+UWzbnLkySOcXpyk1mrl05f+pcaCx2eHb+sp6BgMZWX+Q==}
@@ -7635,9 +7540,6 @@ packages:
     resolution: {integrity: sha512-SQ52jEncXxbMCzJuY2A/jGIbbAu6NYsBWW7grz2pNE+EnzQdoGaoBfpk4qC/opE7qiUcGmGgaGIz5EoHdS1O9w==}
     engines: {node: '>=20.0.0'}
 
-  tinycolor2@1.6.0:
-    resolution: {integrity: sha512-XPaBkWQJdsf3pLKJV9p4qN/S+fm2Oj8AIPo1BTUhg5oxkvm9+SVEGFdhyOz7tTdUTfvxMiAs4sp6/eZO2Ew+pw==}
-
   tinyexec@1.3.1:
     resolution: {integrity: sha512-GCvB3aoys96IuDFBMcTB46JOR6mdMtAToqwiW8JlWhsoh1mhHi/xn9ss/Dg7N555GiJyEt2qzoG/NHCwM6h1EA==}
     engines: {node: '>=18'}
@@ -7649,9 +7551,6 @@ packages:
   tinypool@2.2.0:
     resolution: {integrity: sha512-jBrmx4lYmaC9k/mgPbylxs7kBUxHtD8256up+HjLaDFfXScKJQyil+SWXSvhAtT7XHo+yTVlpB81PGmHP8oLSQ==}
     engines: {node: ^20.0.0 || >=22.0.0}
-
-  tinyqueue@2.0.3:
-    resolution: {integrity: sha512-ppJZNDuKGgxzkHihX8v9v9G5f+18gzaTfrukGrq6ueg0lmH4nqVnA2IPG0AEH3jKEk2GRJCUhDoqpoiw3PHLBA==}
 
   tinyqueue@3.0.0:
     resolution: {integrity: sha512-gRa9gwYU3ECmQYv3lslts5hxuIa90veaEcxDYuu3QGOIAEM2mOZkVHp48ANJuu1CURtRdHKUBY5Lm1tHV+sD4g==}
@@ -8281,9 +8180,6 @@ packages:
   vscode-languageserver-types@3.18.6:
     resolution: {integrity: sha512-DEDtik4YupS+nOg4JxqJ2H5ec/m4tTD9a5mGcBVGYkQKZQo1AIF3ZToiP8+A0kUzyhyqX5dMnPDEnhtmzts7GA==}
 
-  vt-pbf@3.1.3:
-    resolution: {integrity: sha512-2LzDFzt0mZKZ9IpVF2r69G9bXaP2Q2sArJCmcCgvfTdCCZzSyz4aCLoQyUilu37Ll56tCblIZrXFIjNUpGIlmA==}
-
   vue@3.5.43:
     resolution: {integrity: sha512-o5qZoksdnjIKvW1srZ3ab7pcDNYAerBjRe54D0LBLfRdCYFrSgBHVXokMas35czQc0//lmx4/tuY4ZNQ+Rf2Ng==}
     peerDependencies:
@@ -8342,11 +8238,6 @@ packages:
   which@2.0.2:
     resolution: {integrity: sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA==}
     engines: {node: '>= 8'}
-    hasBin: true
-
-  which@4.0.0:
-    resolution: {integrity: sha512-GlaYyEb07DPxYCKhKzplCWBJtvxZcZMrL+4UkrTSJHHPyZU4mYYTv3qaOe77H7EODLSSopAUFAc6W8U4yqvscg==}
-    engines: {node: ^16.13.0 || >=18.0.0}
     hasBin: true
 
   why-is-node-running@3.2.1:
@@ -9420,48 +9311,46 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@mapbox/geojson-rewind@0.5.2':
-    dependencies:
-      get-stream: 6.0.1
-      minimist: 1.2.8
-
-  '@mapbox/geojson-types@1.0.2': {}
-
   '@mapbox/jsonlint-lines-primitives@2.0.3': {}
 
-  '@mapbox/mapbox-gl-supported@1.5.0(mapbox-gl@1.13.3)':
-    dependencies:
-      mapbox-gl: 1.13.3
-
-  '@mapbox/point-geometry@0.1.0': {}
-
-  '@mapbox/tiny-sdf@1.2.5': {}
+  '@mapbox/point-geometry@1.1.0': {}
 
   '@mapbox/tiny-sdf@2.3.0': {}
 
-  '@mapbox/unitbezier@0.0.0': {}
+  '@mapbox/unitbezier@1.0.0': {}
 
-  '@mapbox/unitbezier@0.0.1': {}
-
-  '@mapbox/vector-tile@1.3.1':
+  '@mapbox/vector-tile@3.0.0':
     dependencies:
-      '@mapbox/point-geometry': 0.1.0
+      '@mapbox/point-geometry': 1.1.0
+      '@types/geojson': 7946.0.16
+      pbf: 5.2.1
 
-  '@mapbox/whoots-js@3.1.0': {}
+  '@maplibre/geojson-vt@7.0.1':
+    dependencies:
+      kdbush: 4.1.0
 
-  '@maplibre/maplibre-gl-style-spec@20.4.0':
+  '@maplibre/maplibre-gl-style-spec@26.11.0':
     dependencies:
       '@mapbox/jsonlint-lines-primitives': 2.0.3
-      '@mapbox/unitbezier': 0.0.1
+      '@mapbox/unitbezier': 1.0.0
       json-stringify-pretty-compact: 4.0.0
       minimist: 1.2.8
-      quickselect: 2.0.0
-      rw: 1.3.3
+      quickselect: 3.0.0
       tinyqueue: 3.0.0
+
+  '@maplibre/mlt@1.4.0':
+    dependencies:
+      '@mapbox/point-geometry': 1.1.0
+
+  '@maplibre/vt-pbf@4.3.5':
+    dependencies:
+      '@mapbox/point-geometry': 1.1.0
+      '@types/geojson': 7946.0.16
+      pbf: 5.2.1
 
   '@marijn/find-cluster-break@1.0.4': {}
 
-  '@marimo-team/client@https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/client':
+  '@marimo-team/client@https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/client':
     dependencies:
       zod: 4.6.7
 
@@ -9495,7 +9384,7 @@ snapshots:
       '@codemirror/view': 6.43.13
       node-sql-parser: 5.4.0
 
-  '@marimo-team/frontend@0.26.0(@babel/runtime@7.29.7)(@babel/template@7.29.17)(@lezer/javascript@1.5.5)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@standard-schema/spec@1.1.0)(@types/node@26.6.6)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ajv@8.20.0)(codemirror@6.0.2)(effect@4.2.1)(lodash@4.18.1)(mapbox-gl@1.13.3)(postcss@8.5.28)(react-dom@19.3.0(react@19.3.0))(react-responsive-carousel@3.2.23)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))(vega-embed@7.5.0(vega-lite@6.5.0(vega@5.33.1))(vega@5.33.1))':
+  '@marimo-team/frontend@0.26.1(@babel/runtime@7.29.7)(@babel/template@7.29.17)(@lezer/javascript@1.5.5)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@standard-schema/spec@1.1.0)(@types/node@26.6.6)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ajv@8.20.0)(codemirror@6.0.2)(effect@4.2.1)(lodash@4.18.1)(postcss@8.5.28)(react-dom@19.3.0(react@19.3.0))(react-responsive-carousel@3.2.23)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))(vega-embed@7.5.0(vega-lite@6.5.0(vega@5.33.1))(vega@5.33.1))':
     dependencies:
       '@ai-sdk/react': 4.0.201(react@19.3.0)(zod@4.6.7)
       '@anywidget/types': 0.4.0
@@ -9581,14 +9470,14 @@ snapshots:
       jotai: 2.20.3(@babel/template@7.29.17)(@types/react@19.3.0)(react@19.3.0)
       jotai-scope: 0.12.3(jotai@2.20.3(@babel/template@7.29.17)(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
       js-cookie: 3.0.8
-      katex: 0.19.0
+      katex: 0.19.1
       lodash-es: 4.18.1
       lucide-react: 0.577.0(react@19.3.0)
       lz-string: 1.5.0
       marked: 15.0.12
       mermaid: 11.17.2
       path-to-regexp: 8.4.2
-      plotly.js: 3.7.0(mapbox-gl@1.13.3)
+      plotly.js: 4.3.1(@types/react@19.3.0)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))
       pyodide: 314.0.0
       radix-ui: 1.8.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       react: 19.3.0
@@ -9664,7 +9553,6 @@ snapshots:
       - io-ts
       - joi
       - lodash
-      - mapbox-gl
       - nope-validator
       - postcss
       - react-responsive-carousel
@@ -9679,7 +9567,7 @@ snapshots:
       - vest
       - yup
 
-  '@marimo-team/frontend@0.26.0(@babel/runtime@7.29.7)(@babel/template@7.29.17)(@lezer/javascript@1.5.5)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@standard-schema/spec@1.1.0)(@types/node@26.6.6)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ajv@8.20.0)(codemirror@6.0.2)(effect@4.2.1)(lodash@4.18.1)(mapbox-gl@1.13.3)(postcss@8.5.28)(react-dom@19.3.0(react@19.3.0))(react-responsive-carousel@3.2.23)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))(vega-embed@7.5.0(vega-lite@6.5.0(vega@6.4.0))(vega@6.4.0))':
+  '@marimo-team/frontend@0.26.1(@babel/runtime@7.29.7)(@babel/template@7.29.17)(@lezer/javascript@1.5.5)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@standard-schema/spec@1.1.0)(@types/node@26.6.6)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ajv@8.20.0)(codemirror@6.0.2)(effect@4.2.1)(lodash@4.18.1)(postcss@8.5.28)(react-dom@19.3.0(react@19.3.0))(react-responsive-carousel@3.2.23)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))(vega-embed@7.5.0(vega-lite@6.5.0(vega@6.4.0))(vega@6.4.0))':
     dependencies:
       '@ai-sdk/react': 4.0.201(react@19.3.0)(zod@4.6.7)
       '@anywidget/types': 0.4.0
@@ -9765,14 +9653,14 @@ snapshots:
       jotai: 2.20.3(@babel/template@7.29.17)(@types/react@19.3.0)(react@19.3.0)
       jotai-scope: 0.12.3(jotai@2.20.3(@babel/template@7.29.17)(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
       js-cookie: 3.0.8
-      katex: 0.19.0
+      katex: 0.19.1
       lodash-es: 4.18.1
       lucide-react: 0.577.0(react@19.3.0)
       lz-string: 1.5.0
       marked: 15.0.12
       mermaid: 11.17.2
       path-to-regexp: 8.4.2
-      plotly.js: 3.7.0(mapbox-gl@1.13.3)
+      plotly.js: 4.3.1(@types/react@19.3.0)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))
       pyodide: 314.0.0
       radix-ui: 1.8.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       react: 19.3.0
@@ -9848,7 +9736,6 @@ snapshots:
       - io-ts
       - joi
       - lodash
-      - mapbox-gl
       - nope-validator
       - postcss
       - react-responsive-carousel
@@ -9863,11 +9750,11 @@ snapshots:
       - vest
       - yup
 
-  '@marimo-team/host-protocol@https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/host-protocol':
+  '@marimo-team/host-protocol@https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/host-protocol':
     dependencies:
       effect: 4.2.1
 
-  '@marimo-team/islands@0.26.0(@babel/runtime@7.29.7)(@babel/template@7.29.17)(@lezer/javascript@1.5.5)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@standard-schema/spec@1.1.0)(@types/node@26.6.6)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ajv@8.20.0)(codemirror@6.0.2)(effect@4.2.1)(lodash@4.18.1)(mapbox-gl@1.13.3)(postcss@8.5.28)(react-dom@19.3.0(react@19.3.0))(react-responsive-carousel@3.2.23)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))(vega-embed@7.5.0(vega-lite@6.5.0(vega@5.33.1))(vega@5.33.1))':
+  '@marimo-team/islands@0.26.1(@babel/runtime@7.29.7)(@babel/template@7.29.17)(@lezer/javascript@1.5.5)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@standard-schema/spec@1.1.0)(@types/node@26.6.6)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ajv@8.20.0)(codemirror@6.0.2)(effect@4.2.1)(lodash@4.18.1)(postcss@8.5.28)(react-dom@19.3.0(react@19.3.0))(react-responsive-carousel@3.2.23)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))(vega-embed@7.5.0(vega-lite@6.5.0(vega@5.33.1))(vega@5.33.1))':
     dependencies:
       '@ai-sdk/react': 4.0.201(react@19.3.0)(zod@4.6.7)
       '@anywidget/types': 0.4.0
@@ -9953,14 +9840,14 @@ snapshots:
       jotai: 2.20.3(@babel/template@7.29.17)(@types/react@19.3.0)(react@19.3.0)
       jotai-scope: 0.12.3(jotai@2.20.3(@babel/template@7.29.17)(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
       js-cookie: 3.0.8
-      katex: 0.19.0
+      katex: 0.19.1
       lodash-es: 4.18.1
       lucide-react: 0.577.0(react@19.3.0)
       lz-string: 1.5.0
       marked: 15.0.12
       mermaid: 11.17.2
       path-to-regexp: 8.4.2
-      plotly.js: 3.7.0(mapbox-gl@1.13.3)
+      plotly.js: 4.3.1(@types/react@19.3.0)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))
       pyodide: 314.0.0
       radix-ui: 1.8.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       react: 19.3.0
@@ -10036,7 +9923,6 @@ snapshots:
       - io-ts
       - joi
       - lodash
-      - mapbox-gl
       - nope-validator
       - postcss
       - react-responsive-carousel
@@ -10051,7 +9937,7 @@ snapshots:
       - vest
       - yup
 
-  '@marimo-team/marimo-api@https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/openapi':
+  '@marimo-team/marimo-api@https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/openapi':
     dependencies:
       openapi-fetch: 0.9.7
 
@@ -10062,7 +9948,7 @@ snapshots:
       mitt: 3.0.1
       react: 19.3.0
 
-  '@marimo-team/smart-cells@https://codeload.github.com/marimo-team/marimo/tar.gz/36cee2261f84000f8a50617f93fc049d81af5cd8#path:/packages/smart-cells':
+  '@marimo-team/smart-cells@https://codeload.github.com/marimo-team/marimo/tar.gz/9fcf34d611ce4dcd3bac728fdef514499f0e1fe0#path:/packages/smart-cells':
     dependencies:
       '@codemirror/lang-python': 6.2.1
       '@lezer/common': 1.5.3
@@ -10295,40 +10181,12 @@ snapshots:
       d3-shape: 1.3.7
       elementary-circuits-directed-graph: 1.3.1
 
-  '@plotly/d3-sankey@0.7.2':
+  '@plotly/d3-sankey@0.12.3':
     dependencies:
-      d3-array: 1.2.4
-      d3-collection: 1.0.7
+      d3-array: 2.12.1
       d3-shape: 1.3.7
 
   '@plotly/d3@3.8.2': {}
-
-  '@plotly/mapbox-gl@1.13.4(mapbox-gl@1.13.3)':
-    dependencies:
-      '@mapbox/geojson-rewind': 0.5.2
-      '@mapbox/geojson-types': 1.0.2
-      '@mapbox/jsonlint-lines-primitives': 2.0.3
-      '@mapbox/mapbox-gl-supported': 1.5.0(mapbox-gl@1.13.3)
-      '@mapbox/point-geometry': 0.1.0
-      '@mapbox/tiny-sdf': 1.2.5
-      '@mapbox/unitbezier': 0.0.0
-      '@mapbox/vector-tile': 1.3.1
-      '@mapbox/whoots-js': 3.1.0
-      csscolorparser: 1.0.3
-      earcut: 2.2.4
-      geojson-vt: 3.2.1
-      gl-matrix: 3.4.4
-      grid-index: 1.1.0
-      murmurhash-js: 1.0.0
-      pbf: 3.3.0
-      potpack: 1.0.2
-      quickselect: 2.0.0
-      rw: 1.3.3
-      supercluster: 7.1.5
-      tinyqueue: 2.0.3
-      vt-pbf: 3.1.3
-    transitivePeerDependencies:
-      - mapbox-gl
 
   '@plotly/point-cluster@3.1.9':
     dependencies:
@@ -11684,13 +11542,6 @@ snapshots:
       '@types/geojson': 7946.0.16
       tslib: 2.9.1
 
-  '@turf/bbox@7.5.1':
-    dependencies:
-      '@turf/helpers': 7.5.1
-      '@turf/meta': 7.5.1
-      '@types/geojson': 7946.0.16
-      tslib: 2.9.1
-
   '@turf/centroid@7.5.1':
     dependencies:
       '@turf/helpers': 7.5.1
@@ -11802,6 +11653,8 @@ snapshots:
       '@types/d3-interpolate': 3.0.4
       '@types/d3-selection': 3.0.14
 
+  '@types/d3@3.5.53': {}
+
   '@types/d3@7.4.3':
     dependencies:
       '@types/d3-array': 3.2.2
@@ -11857,10 +11710,6 @@ snapshots:
 
   '@types/filewriter@0.0.33': {}
 
-  '@types/geojson-vt@3.2.5':
-    dependencies:
-      '@types/geojson': 7946.0.16
-
   '@types/geojson@7946.0.16': {}
 
   '@types/geojson@7946.0.4': {}
@@ -11885,18 +11734,10 @@ snapshots:
     dependencies:
       '@types/node': 26.6.6
       '@types/tough-cookie': 4.0.5
-      parse5: 8.1.1
+      parse5: 8.0.1
       undici-types: 8.9.0
 
   '@types/linkify-it@5.0.0': {}
-
-  '@types/mapbox__point-geometry@0.1.4': {}
-
-  '@types/mapbox__vector-tile@1.3.4':
-    dependencies:
-      '@types/geojson': 7946.0.16
-      '@types/mapbox__point-geometry': 0.1.4
-      '@types/pbf': 3.0.5
 
   '@types/markdown-it@14.2.0':
     dependencies:
@@ -11919,8 +11760,6 @@ snapshots:
 
   '@types/parse-json@4.0.2': {}
 
-  '@types/pbf@3.0.5': {}
-
   '@types/pegjs@0.10.6': {}
 
   '@types/picomatch@2.3.4': {}
@@ -11940,10 +11779,6 @@ snapshots:
   '@types/react@19.3.0':
     dependencies:
       csstype: 3.2.3
-
-  '@types/supercluster@7.1.3':
-    dependencies:
-      '@types/geojson': 7946.0.16
 
   '@types/tough-cookie@4.0.5': {}
 
@@ -12722,8 +12557,6 @@ snapshots:
 
   color-name@1.1.4: {}
 
-  color-name@2.1.1: {}
-
   color-normalize@1.5.0:
     dependencies:
       clamp: 1.0.1
@@ -12734,18 +12567,9 @@ snapshots:
     dependencies:
       color-name: 1.1.4
 
-  color-parse@2.2.0:
-    dependencies:
-      color-name: 2.1.1
-
   color-rgba@2.4.0:
     dependencies:
       color-parse: 1.4.3
-      color-space: 2.3.2
-
-  color-rgba@3.0.0:
-    dependencies:
-      color-parse: 2.2.0
       color-space: 2.3.2
 
   color-space@2.3.2: {}
@@ -12823,7 +12647,7 @@ snapshots:
       path-type: 4.0.0
       yaml: 1.10.3
 
-  country-regex@1.1.0: {}
+  country-iso-search@0.1.2: {}
 
   crelt@1.0.7: {}
 
@@ -12883,8 +12707,6 @@ snapshots:
 
   css.escape@1.5.1: {}
 
-  csscolorparser@1.0.3: {}
-
   cssesc@3.0.0: {}
 
   cssnano-preset-default@7.0.17(postcss@8.5.28):
@@ -12936,6 +12758,8 @@ snapshots:
       css-tree: 2.2.1
 
   csstype@3.2.3: {}
+
+  culori@4.0.2: {}
 
   cytoscape-cose-bilkent@4.1.0(cytoscape@3.35.1):
     dependencies:
@@ -13315,11 +13139,6 @@ snapshots:
       domelementtype: 2.3.0
       domhandler: 5.0.3
 
-  draw-svg-path@1.0.0:
-    dependencies:
-      abs-svg-path: 0.1.1
-      normalize-svg-path: 0.1.0
-
   dtype@2.0.0: {}
 
   dunder-proto@1.0.1:
@@ -13665,10 +13484,6 @@ snapshots:
 
   function-bind@1.1.2: {}
 
-  geojson-vt@3.2.1: {}
-
-  geojson-vt@4.0.3: {}
-
   get-caller-file@1.0.3: {}
 
   get-caller-file@2.0.5: {}
@@ -13696,8 +13511,6 @@ snapshots:
     dependencies:
       dunder-proto: 1.0.1
       es-object-atoms: 1.1.2
-
-  get-stream@6.0.1: {}
 
   getpass@0.1.7:
     dependencies:
@@ -13745,12 +13558,6 @@ snapshots:
       minimatch: 3.1.5
       once: 1.4.0
       path-is-absolute: 1.0.1
-
-  global-prefix@4.0.0:
-    dependencies:
-      ini: 4.1.3
-      kind-of: 6.0.3
-      which: 4.0.0
 
   glsl-inject-defines@1.0.3:
     dependencies:
@@ -13837,8 +13644,6 @@ snapshots:
   gopd@1.2.0: {}
 
   graceful-fs@4.2.12: {}
-
-  grid-index@1.1.0: {}
 
   hachure-fill@0.5.2: {}
 
@@ -14078,8 +13883,6 @@ snapshots:
     dependencies:
       safer-buffer: 2.1.2
 
-  ieee754@1.2.1: {}
-
   img-comparison-slider@8.0.7: {}
 
   import-fresh@3.3.1:
@@ -14097,8 +13900,6 @@ snapshots:
       wrappy: 1.0.2
 
   inherits@2.0.4: {}
-
-  ini@4.1.3: {}
 
   inline-style-parser@0.2.7: {}
 
@@ -14147,7 +13948,7 @@ snapshots:
 
   is-hexadecimal@2.0.1: {}
 
-  is-mobile@4.0.0: {}
+  is-mobile@5.0.0: {}
 
   is-obj@1.0.1: {}
 
@@ -14174,8 +13975,6 @@ snapshots:
   isarray@2.0.5: {}
 
   isexe@2.0.0: {}
-
-  isexe@3.1.5: {}
 
   isstream@0.1.2: {}
 
@@ -14268,15 +14067,9 @@ snapshots:
     dependencies:
       commander: 8.3.0
 
-  katex@0.19.0:
-    dependencies:
-      commander: 15.1.0
-
   katex@0.19.1:
     dependencies:
       commander: 15.1.0
-
-  kdbush@3.0.0: {}
 
   kdbush@4.1.0: {}
 
@@ -14415,59 +14208,32 @@ snapshots:
     dependencies:
       once: 1.3.3
 
-  mapbox-gl@1.13.3:
+  maplibre-gl@6.20.0(@types/react@19.3.0)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0)):
     dependencies:
-      '@mapbox/geojson-rewind': 0.5.2
-      '@mapbox/geojson-types': 1.0.2
-      '@mapbox/jsonlint-lines-primitives': 2.0.3
-      '@mapbox/mapbox-gl-supported': 1.5.0(mapbox-gl@1.13.3)
-      '@mapbox/point-geometry': 0.1.0
-      '@mapbox/tiny-sdf': 1.2.5
-      '@mapbox/unitbezier': 0.0.0
-      '@mapbox/vector-tile': 1.3.1
-      '@mapbox/whoots-js': 3.1.0
-      csscolorparser: 1.0.3
-      earcut: 2.2.4
-      geojson-vt: 3.2.1
-      gl-matrix: 3.4.4
-      grid-index: 1.1.0
-      murmurhash-js: 1.0.0
-      pbf: 3.3.0
-      potpack: 1.0.2
-      quickselect: 2.0.0
-      rw: 1.3.3
-      supercluster: 7.1.5
-      tinyqueue: 2.0.3
-      vt-pbf: 3.1.3
-
-  maplibre-gl@4.7.1:
-    dependencies:
-      '@mapbox/geojson-rewind': 0.5.2
-      '@mapbox/jsonlint-lines-primitives': 2.0.3
-      '@mapbox/point-geometry': 0.1.0
+      '@mapbox/point-geometry': 1.1.0
       '@mapbox/tiny-sdf': 2.3.0
-      '@mapbox/unitbezier': 0.0.1
-      '@mapbox/vector-tile': 1.3.1
-      '@mapbox/whoots-js': 3.1.0
-      '@maplibre/maplibre-gl-style-spec': 20.4.0
+      '@mapbox/unitbezier': 1.0.0
+      '@mapbox/vector-tile': 3.0.0
+      '@maplibre/geojson-vt': 7.0.1
+      '@maplibre/maplibre-gl-style-spec': 26.11.0
+      '@maplibre/mlt': 1.4.0
+      '@maplibre/vt-pbf': 4.3.5
       '@types/geojson': 7946.0.16
-      '@types/geojson-vt': 3.2.5
-      '@types/mapbox__point-geometry': 0.1.4
-      '@types/mapbox__vector-tile': 1.3.4
-      '@types/pbf': 3.0.5
-      '@types/supercluster': 7.1.3
+      bidi-js: 1.1.0
       earcut: 3.2.4
-      geojson-vt: 4.0.3
       gl-matrix: 3.4.4
-      global-prefix: 4.0.0
       kdbush: 4.1.0
       murmurhash-js: 1.0.0
-      pbf: 3.3.0
+      pbf: 5.2.1
       potpack: 2.1.0
       quickselect: 3.0.0
-      supercluster: 8.0.1
       tinyqueue: 3.0.0
-      vt-pbf: 3.1.3
+      zustand: 5.1.0(@types/react@19.3.0)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))
+    transitivePeerDependencies:
+      - '@types/react'
+      - immer
+      - react
+      - use-sync-external-store
 
   mark.js@8.11.1: {}
 
@@ -15013,8 +14779,6 @@ snapshots:
       semver: 5.7.3
       validate-npm-package-license: 3.0.4
 
-  normalize-svg-path@0.1.0: {}
-
   normalize-svg-path@1.1.0:
     dependencies:
       svg-arc-to-cubic-bezier: 3.2.0
@@ -15191,6 +14955,8 @@ snapshots:
 
   parse-svg-path@0.1.2: {}
 
+  parse-svg-path@0.2.0: {}
+
   parse-unit@1.0.1: {}
 
   parse5@7.3.0:
@@ -15237,10 +15003,9 @@ snapshots:
 
   pathe@2.0.3: {}
 
-  pbf@3.3.0:
+  pbf@5.2.1:
     dependencies:
-      ieee754: 1.2.1
-      resolve-protobuf-schema: 2.1.0
+      protocol-buffers-schema: 3.6.1
 
   pdfjs-dist@6.3.289:
     optionalDependencies:
@@ -15274,20 +15039,20 @@ snapshots:
     dependencies:
       playwright-core: 1.65.1
 
-  plotly.js@3.7.0(mapbox-gl@1.13.3):
+  plotly.js@4.3.1(@types/react@19.3.0)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0)):
     dependencies:
       '@plotly/d3': 3.8.2
-      '@plotly/d3-sankey': 0.7.2
+      '@plotly/d3-sankey': 0.12.3
       '@plotly/d3-sankey-circular': 0.33.1
-      '@plotly/mapbox-gl': 1.13.4(mapbox-gl@1.13.3)
+      '@plotly/point-cluster': 3.1.9
       '@plotly/regl': 2.1.2
       '@turf/area': 7.5.1
-      '@turf/bbox': 7.5.1
       '@turf/centroid': 7.5.1
+      '@turf/meta': 7.5.1
+      '@types/d3': 3.5.53
       base64-arraybuffer: 1.0.2
-      color-normalize: 1.5.0
-      color-rgba: 3.0.0
-      country-regex: 1.1.0
+      country-iso-search: 0.1.2
+      culori: 4.0.2
       d3-force: 1.2.1
       d3-format: 1.4.5
       d3-geo: 1.12.1
@@ -15301,11 +15066,11 @@ snapshots:
       gl-text: 1.4.0
       has-hover: 1.0.1
       has-passive-events: 1.0.0
-      is-mobile: 4.0.0
-      maplibre-gl: 4.7.1
+      is-mobile: 5.0.0
+      maplibre-gl: 6.20.0(@types/react@19.3.0)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))
       mouse-event-offset: 3.0.2
       native-promise-only: 0.8.1
-      parse-svg-path: 0.1.2
+      parse-svg-path: 0.2.0
       point-in-polygon: 1.1.0
       polybooljs: 1.2.2
       probe-image-size: 7.5.0
@@ -15314,14 +15079,16 @@ snapshots:
       regl-scatter2d: 3.4.0
       regl-splom: 1.0.14
       strongly-connected-components: 1.0.1
-      svg-path-sdf: 1.1.3
-      tinycolor2: 1.6.0
+      svg-path-sdf: 2.0.0
       topojson-client: 3.1.0
       webgl-context: 2.2.0
       world-calendars: 1.0.4
     transitivePeerDependencies:
-      - mapbox-gl
+      - '@types/react'
+      - immer
+      - react
       - supports-color
+      - use-sync-external-store
 
   pngjs@7.0.0: {}
 
@@ -15506,8 +15273,6 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.1
 
-  potpack@1.0.2: {}
-
   potpack@2.1.0: {}
 
   prelude-ls@1.1.2: {}
@@ -15613,8 +15378,6 @@ snapshots:
       side-channel: 1.1.1
 
   qs@6.5.6: {}
-
-  quickselect@2.0.0: {}
 
   quickselect@3.0.0: {}
 
@@ -16208,10 +15971,6 @@ snapshots:
 
   resolve-from@4.0.0: {}
 
-  resolve-protobuf-schema@2.1.0:
-    dependencies:
-      protocol-buffers-schema: 3.6.1
-
   resolve@0.6.3: {}
 
   resolve@1.22.14:
@@ -16588,14 +16347,6 @@ snapshots:
 
   stylis@4.4.0: {}
 
-  supercluster@7.1.5:
-    dependencies:
-      kdbush: 3.0.0
-
-  supercluster@8.0.1:
-    dependencies:
-      kdbush: 4.1.0
-
   supports-preserve-symlinks-flag@1.0.0: {}
 
   svg-arc-to-cubic-bezier@3.2.0: {}
@@ -16607,10 +16358,9 @@ snapshots:
       normalize-svg-path: 1.1.0
       parse-svg-path: 0.1.2
 
-  svg-path-sdf@1.1.3:
+  svg-path-sdf@2.0.0:
     dependencies:
       bitmap-sdf: 1.0.4
-      draw-svg-path: 1.0.0
       is-svg-path: 1.0.2
       parse-svg-path: 0.1.2
       svg-path-bounds: 1.0.2
@@ -16683,8 +16433,6 @@ snapshots:
 
   tinybench@6.2.4: {}
 
-  tinycolor2@1.6.0: {}
-
   tinyexec@1.3.1: {}
 
   tinyglobby@0.2.17:
@@ -16693,8 +16441,6 @@ snapshots:
       picomatch: 4.0.7
 
   tinypool@2.2.0: {}
-
-  tinyqueue@2.0.3: {}
 
   tinyqueue@3.0.0: {}
 
@@ -17756,12 +17502,6 @@ snapshots:
 
   vscode-languageserver-types@3.18.6: {}
 
-  vt-pbf@3.1.3:
-    dependencies:
-      '@mapbox/point-geometry': 0.1.0
-      '@mapbox/vector-tile': 1.3.1
-      pbf: 3.3.0
-
   vue@3.5.43(typescript@7.0.2):
     dependencies:
       '@vue/compiler-dom': 3.5.43
@@ -17822,10 +17562,6 @@ snapshots:
   which@2.0.2:
     dependencies:
       isexe: 2.0.0
-
-  which@4.0.0:
-    dependencies:
-      isexe: 3.1.5
 
   why-is-node-running@3.2.1: {}
 

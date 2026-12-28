@@ -127,6 +127,26 @@ describe("connect()", () => {
     notebook.close();
   });
 
+  test("gives a cell's previous output until its rerun sets or clears one", async () => {
+    const pending = connect();
+    await host.connected();
+    await host.send(...snapshot({ records: [execution("next", "c1", { status: "queued" })] }));
+    const notebook = await pending;
+    expect(notebook.cell("summary")).toMatchObject({
+      status: "queued",
+      output: { data: "<p id='summary'>20</p>" },
+      freshness: null,
+    });
+
+    await host.send({
+      event: "output",
+      id: "c-2",
+      data: { output: { id: "next:output", execution_id: "next", media: null } },
+    });
+    await vi.waitFor(() => expect(notebook.cell("summary")?.output).toBeNull());
+    notebook.close();
+  });
+
   test("delivers each new snapshot to subscribers", async () => {
     const notebook = await opened();
     const delivered = new Promise((resolve) => {

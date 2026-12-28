@@ -271,6 +271,9 @@ interface Media {
   whatever the cell produced, while `status` and `freshness` stay current.
 - `status` is `"idle"` before a cell executes. `freshness` is `null` while the
   cell runs or has no result.
+- While a cell is queued or running, `output` is its previous output until the
+  cell shows or clears one. It is `null` when the notebook host has already
+  removed the previous result, as marimo 0.26.0 does.
 - `Media.data` holds plain text for text media types and base64 for binary
   media types.
 

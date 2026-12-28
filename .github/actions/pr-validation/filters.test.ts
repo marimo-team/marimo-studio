@@ -71,6 +71,18 @@ test("scripts package changes run its tests and the package candidate", () => {
   }
 });
 
+test("the packaged example runs the jobs that export, open, and ship it", () => {
+  for (const path of [
+    "examples/multi-notebook/lab.py",
+    "examples/multi-notebook/views/compare/index.html",
+  ]) {
+    for (const name of ["python_contracts", "frontend_contracts", "distribution", "docs_site"]) {
+      assert.equal(matches(name, path), true, `${name} ${path}`);
+    }
+  }
+  assert.equal(matches("python_contracts", "examples/athletes.py"), false);
+});
+
 test("portable product changes defer platform contracts until after merge", () => {
   for (const path of [
     "packages/marimo-studio/src/marimo_studio/_views/projections/resolution.py",

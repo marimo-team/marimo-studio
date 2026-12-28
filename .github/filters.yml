@@ -12,6 +12,10 @@ pages_control: &pages_control
   - ".github/actions/setup/**"
   - "package.json"
 
+# The Coin Lab ships in the package, and the export and browser tests run it.
+coin_lab: &coin_lab
+  - "examples/multi-notebook/**"
+
 # Publication scripts are tested through their command boundary.
 publication_scripts: &publication_scripts
   - "scripts/release.ts"
@@ -25,6 +29,7 @@ python_inputs: &python_inputs
   - "packages/marimo-studio/pyproject.toml"
   - "packages/marimo-studio/src/**"
   - "packages/marimo-studio/tests/**"
+  - *coin_lab
   - "protocols/**"
   - "scripts/test-python.ts"
   - "scripts/tex-packages.ts"
@@ -47,6 +52,7 @@ frontend_inputs: &frontend_inputs
   - "packages/presentation/**"
   - "packages/protocol/**"
   - "packages/studio/**"
+  - *coin_lab
   - "protocols/**"
   - "scripts/*.ts"
   - "scripts/lib/**"
@@ -209,6 +215,7 @@ distribution:
   - "packages/marimo-studio/LICENSE"
   - "packages/marimo-studio/src/**"
   - *browser_assets
+  - *coin_lab
   - "skills/marimo-studio/**"
   - "apps/e2e/fixtures-provider/provider/**"
   - *publication_scripts
@@ -232,6 +239,7 @@ installed_distribution:
   - "packages/marimo-studio/pyproject.toml"
   - "packages/marimo-studio/src/**"
   - *browser_assets
+  - *coin_lab
   - "apps/e2e/fixtures-provider/provider/**"
   - "packages/marimo-studio/tests/distribution/**"
   - "scripts/package.ts"

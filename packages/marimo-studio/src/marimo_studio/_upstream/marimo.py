@@ -538,13 +538,13 @@ def catalog_notebooks(snapshot: Snapshot) -> tuple[CatalogNotebook, ...]:
             projects.pop(project.id, None)
             projects[project.id] = project
         elif frame.event == "project.removed":
-            projects.pop(frame.decode(protocol.RemovedMessage).id, None)
+            projects.pop(frame.decode(protocol.ProjectRemovedMessage).id, None)
         elif frame.event == "notebook":
             notebook = frame.decode(protocol.NotebookMessage).notebook
             notebooks.pop(notebook.id, None)
             notebooks[notebook.id] = notebook
         elif frame.event == "notebook.removed":
-            notebooks.pop(frame.decode(protocol.RemovedMessage).id, None)
+            notebooks.pop(frame.decode(protocol.NotebookRemovedMessage).id, None)
     return tuple(
         CatalogNotebook(
             notebook.id,
@@ -604,7 +604,7 @@ async def follow(stream: AsyncIterator[Frame], run_id: protocol.RunId) -> protoc
         elif frame.event == "ready" and not seen:
             raise Uncertain(f"The host retains no record of run {run_id}")
         elif frame.event == "run.removed":
-            if frame.decode(protocol.RemovedMessage).id == run_id:
+            if frame.decode(protocol.RunRemovedMessage).id == run_id:
                 raise Uncertain(f"The host removed run {run_id} before it completed")
         elif frame.event == "run":
             run = frame.decode(protocol.RunMessage).run

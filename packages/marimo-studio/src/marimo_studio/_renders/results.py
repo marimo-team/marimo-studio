@@ -17,11 +17,11 @@ the namespace and change nothing a render reads.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import datetime, timezone
 
 import anyio
 
 from marimo_studio._host.errors import Closed, HostError, Unauthorized
+from marimo_studio._host.executions import latest_executions
 from marimo_studio._host.keys import is_own
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Frame, UpstreamHost
@@ -145,15 +145,9 @@ class Results:
         return self._cells.get(execution.cell_id)
 
     def latest(self, cell_id: str) -> protocol.Execution | None:
-        """The cell's latest execution: the one not yet completed when there is
-        one, otherwise the most recently created."""
-        latest: protocol.Execution | None = None
-        for execution in self._executions.values():
-            if execution.cell_id != cell_id:
-                continue
-            if latest is None or _later(execution, latest):
-                latest = execution
-        return latest
+        """The cell's latest execution, as `latest_executions` picks it."""
+        own = (item for item in self._executions.values() if item.cell_id == cell_id)
+        return latest_executions(own).get(protocol.CellId(cell_id))
 
     def output(self, execution_id: str) -> protocol.Output | None:
         """The execution's output item, absent until its code sets one."""
@@ -229,17 +223,17 @@ class Results:
                 self._runs[message.run.id] = message.run
                 self.epoch += 1
         elif event == "run.removed":
-            self._runs.pop(frame.decode(protocol.RemovedMessage).id, None)
+            self._runs.pop(frame.decode(protocol.RunRemovedMessage).id, None)
         elif event == "variable":
             variable = frame.decode(protocol.VariableMessage).variable
             self._variables[variable.id] = variable
         elif event == "variable.removed":
-            self._variables.pop(frame.decode(protocol.RemovedMessage).id, None)
+            self._variables.pop(frame.decode(protocol.VariableRemovedMessage).id, None)
         elif event == "cell":
             cell = frame.decode(protocol.CellMessage).cell
             self._cells[cell.id] = cell
         elif event == "cell.removed":
-            self._cells.pop(frame.decode(protocol.RemovedMessage).id, None)
+            self._cells.pop(frame.decode(protocol.CellRemovedMessage).id, None)
         elif event == "execution":
             execution = frame.decode(protocol.ExecutionMessage).execution
             if execution.cell_id is None:
@@ -247,7 +241,7 @@ class Results:
             else:
                 self._executions[execution.id] = execution
         elif event == "execution.removed":
-            removed = frame.decode(protocol.RemovedMessage).id
+            removed = frame.decode(protocol.ExecutionRemovedMessage).id
             self._executions.pop(removed, None)
             self._outputs.pop(removed, None)
             self._scratch.discard(removed)
@@ -259,13 +253,6 @@ class Results:
                 isinstance(request, str) and is_own(request)
             ):
                 self._outputs[output.execution_id] = output
-        elif event == "output.removed":
-            removed = frame.decode(protocol.RemovedMessage).id
-            self._outputs = {
-                execution: output
-                for execution, output in self._outputs.items()
-                if output.id != removed
-            }
         if frame.id is not None and (self.ready or self._cursor is not None):
             self._cursor = frame.id
         self.changes.notify()
@@ -301,13 +288,3 @@ class Group:
     async def until(self, predicate: Callable[[], bool]) -> None:
         """Return once `predicate` holds, checking after every change."""
         await self._changes.until(predicate)
-
-
-def _later(execution: protocol.Execution, than: protocol.Execution) -> bool:
-    pending = not isinstance(execution.state, protocol.ExecutionCompleted)
-    if pending != (not isinstance(than.state, protocol.ExecutionCompleted)):
-        return pending
-    return (execution.created_at or _NEVER) > (than.created_at or _NEVER)
-
-
-_NEVER = datetime.min.replace(tzinfo=timezone.utc)

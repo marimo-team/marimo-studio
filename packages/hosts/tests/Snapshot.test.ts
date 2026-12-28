@@ -1171,6 +1171,20 @@ it.effect("subscribes to one run's variable records", () =>
   }).pipe(against()),
 );
 
+it.effect("one run's records include items the recording lists before their execution", () => {
+  const files = changed(fixtureFiles, (manifest, state) => {
+    const events = isRecord(state) && isArray(state["notebook"]) ? state["notebook"] : [];
+    return [
+      manifest,
+      replaced(state, ["notebook"], [...events.slice(0, -1).toReversed(), ...events.slice(-1)]),
+    ];
+  });
+  return Effect.gen(function* () {
+    const body = yield* Effect.flatMap(HttpClient.HttpClient, (http) => filtered(http, "n1"));
+    expect(body).toContain('"id":"v-days"');
+  }).pipe(against(loaded(files).recorded));
+});
+
 it.effect("shares a pending widget send and its accepted response", () =>
   Effect.gen(function* () {
     const source = Snapshot.fromRecorded(loaded().recorded);

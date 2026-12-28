@@ -40,7 +40,6 @@ from collections.abc import (
 )
 from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -55,6 +54,7 @@ from marimo_export.recording import Extension, Recording, RecordingError
 from marimo_studio._artifacts.records import ViewArtifact, view_values
 from marimo_studio._delivery.view_host import Rule, ViewHost, view_drivers
 from marimo_studio._host.capability import Shown
+from marimo_studio._host.executions import latest_executions
 from marimo_studio._host.failures import FailedCell, failed_cells
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.values import Values
@@ -399,27 +399,10 @@ def _executions(context: ExtensionContext) -> dict[str, str]:
 
 
 def _latest(context: ExtensionContext) -> dict[protocol.CellId, protocol.Execution]:
-    """The latest execution of each cell in the captured state: the one not yet
-    completed when there is one, otherwise the newest."""
-    latest: dict[protocol.CellId, protocol.Execution] = {}
-    for row in _rows(context, "execution"):
-        execution = msgspec.convert(row, protocol.Execution)
-        if execution.cell_id is None:
-            continue
-        held = latest.get(execution.cell_id)
-        if held is None or _later(execution, held):
-            latest[execution.cell_id] = execution
-    return latest
-
-
-def _later(execution: protocol.Execution, than: protocol.Execution) -> bool:
-    pending = not isinstance(execution.state, protocol.ExecutionCompleted)
-    if pending != (not isinstance(than.state, protocol.ExecutionCompleted)):
-        return pending
-    return (execution.created_at or _NEVER) > (than.created_at or _NEVER)
-
-
-_NEVER = datetime.min.replace(tzinfo=timezone.utc)
+    """The latest execution of each cell in the captured state."""
+    return latest_executions(
+        msgspec.convert(row, protocol.Execution) for row in _rows(context, "execution")
+    )
 
 
 def _check_current(source: Source, context: ExtensionContext, read: set[str]) -> None:

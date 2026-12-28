@@ -35,22 +35,26 @@ const open = async (page: Page, url: string) => {
   };
 };
 
-test("an exported page shows its cells' outputs from the recording", async ({ page, exported }) => {
-  const opened = await open(page, exported.url("native"));
+test(
+  "an exported page shows its cells' outputs from the recording",
+  { tag: "@marimo" },
+  async ({ page, exported }) => {
+    const opened = await open(page, exported.url("native"));
 
-  for (const name of ["summary", "medals", "medal_chart", "identity", "level", "plain"]) {
-    await expect(page.locator(host(name))).toHaveAttribute("data-state", "ready");
-  }
-  await expect(page.locator(`${host("summary")} #summary`)).toHaveText(/^Run \d+$/);
-  await expect(page.locator(host("plain"))).toHaveText("plain text");
-  // The export copies the file the recording holds to its path in the folder.
-  const attachment = page.locator(`${host("attachment")} img`);
-  await expect(attachment).toHaveAttribute("src", /^\.\/@file\/\d+-[^/]+\.png$/);
-  await expect(attachment).toHaveJSProperty("complete", true);
-  expect(await attachment.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
-  expect(opened.elsewhere(exported.origin)).toEqual([]);
-  expect(opened.refused).toEqual([]);
-});
+    for (const name of ["summary", "medals", "medal_chart", "identity", "level", "plain"]) {
+      await expect(page.locator(host(name))).toHaveAttribute("data-state", "ready");
+    }
+    await expect(page.locator(`${host("summary")} #summary`)).toHaveText(/^Run \d+$/);
+    await expect(page.locator(host("plain"))).toHaveText("plain text");
+    // The export copies the file the recording holds to its path in the folder.
+    const attachment = page.locator(`${host("attachment")} img`);
+    await expect(attachment).toHaveAttribute("src", /^\.\/@file\/\d+-[^/]+\.png$/);
+    await expect(attachment).toHaveJSProperty("complete", true);
+    expect(await attachment.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
+    expect(opened.elsewhere(exported.origin)).toEqual([]);
+    expect(opened.refused).toEqual([]);
+  },
+);
 
 test("an exported page shows the cells it hosts and lists alone", async ({ page, exported }) => {
   await open(page, exported.url("viewer"));

@@ -86,7 +86,7 @@ jobs:
     name: Site
     needs: changes
     if: fromJSON(needs.changes.outputs.contracts).site
-    runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
+    runs-on: "${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}"
     timeout-minutes: 45
     permissions:
       contents: read

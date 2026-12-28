@@ -60,8 +60,16 @@ export type Observation = Data.TaggedEnum<{
    * tells whether any cell of the notebook has a result.
    */
   Missing: { readonly ran: boolean };
-  /** The cell's next result is on its way: its execution has not set an output yet. */
-  Pending: { readonly cellId: string };
+  /** The cell's next result is on its way: its execution has not set or cleared an output yet. */
+  Pending: {
+    readonly cellId: string;
+    /** The execution on its way, or null before the host names it. */
+    readonly executionId: string | null;
+    /** What that execution has printed. */
+    readonly console: ReadonlyArray<State.State["consoles"][string]>;
+    /** The cell's previous result, or null when the host does not keep one. */
+    readonly previous: Shown | null;
+  };
   /** The cell's latest execution and what it shows so far. */
   Result: {
     readonly runtimeId: string | null;
@@ -252,18 +260,27 @@ export function transition(state: HostState, message: Message): Step {
         state: HostState.Missing({ readied, ran: observation.ran }),
         effects: shown === null ? [] : [Effect.Clear()],
       };
-    case "Pending":
+    case "Pending": {
+      const { cellId, executionId, console, previous } = observation;
+      const held = previous ?? shown;
+      if (held === null && console.length === 0) {
+        return { state: HostState.Loading({ readied }), effects: [] };
+      }
+      // What the execution prints takes the place of the previous console. The
+      // previous output stays until the execution sets or clears its own.
+      const next: Shown =
+        held !== null && console.length === 0
+          ? held
+          : { cellId, executionId, media: held?.media ?? null, console, failure: null };
       return {
-        state:
-          shown === null
-            ? HostState.Loading({ readied })
-            : HostState.Updating({
-                readied,
-                shown,
-                freshness: { kind: "outdated", reason: "replaced" },
-              }),
-        effects: [],
+        state: HostState.Updating({
+          readied,
+          shown: next,
+          freshness: held === null ? null : { kind: "outdated", reason: "replaced" },
+        }),
+        effects: render(shown, next),
       };
+    }
     case "Result": {
       const { shown: next, freshness } = observation;
       const context: Detail = {
@@ -387,35 +404,38 @@ export function observe(input: {
       },
     });
   }
+  const shownBy = (execution: State.State["executions"][string]): Shown => ({
+    cellId: cell.id,
+    executionId: execution.id,
+    media: State.output(state, execution.id)?.media ?? null,
+    console: State.console(state, execution.id),
+    failure:
+      execution.state.status === "completed"
+        ? outcomeFailure(state, cell.id, execution.state.outcome)
+        : null,
+  });
   const execution = State.latestExecution(state, cell.id);
   if (execution === undefined) {
-    // A rerun removes the cell's execution before the next one appears, while
-    // its run is already queued or running.
-    return pending(state) ? Observation.Pending({ cellId: cell.id }) : missing();
+    // A host may remove the cell's execution before the next one appears,
+    // while its run is already queued or running.
+    return pending(state)
+      ? Observation.Pending({ cellId: cell.id, executionId: null, console: [], previous: null })
+      : missing();
   }
-  const output = State.output(state, execution.id);
   const completed = execution.state.status === "completed";
-  const logs = State.console(state, execution.id);
-  // The next result has not arrived while the execution runs with a cleared
-  // output, as marimo clears it at the start, or while a rerun has removed
-  // the output of the execution it is about to remove.
-  const replacing = output === undefined && pending(state);
-  if ((output?.media ?? null) === null && logs.length === 0 && (!completed || replacing)) {
-    return Observation.Pending({ cellId: cell.id });
+  if (!completed && State.output(state, execution.id) === undefined) {
+    const previous = State.result(state, cell.id);
+    return Observation.Pending({
+      cellId: cell.id,
+      executionId: execution.id,
+      console: State.console(state, execution.id),
+      previous: previous === undefined ? null : shownBy(previous),
+    });
   }
   return Observation.Result({
     runtimeId: execution.runtime_id,
     completed,
     freshness: forState(state)(execution),
-    shown: {
-      cellId: cell.id,
-      executionId: execution.id,
-      media: output?.media ?? null,
-      console: logs,
-      failure:
-        execution.state.status === "completed"
-          ? outcomeFailure(state, cell.id, execution.state.outcome)
-          : null,
-    },
+    shown: shownBy(execution),
   });
 }

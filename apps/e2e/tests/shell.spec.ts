@@ -94,21 +94,25 @@ const replaceText = async (shell: Page, text: string) => {
   await shell.keyboard.insertText(text);
 };
 
-test("the Studio link opens the shell with the notebook's views", async ({ studio }) => {
-  const shell = await openShell(studio);
-  await expect(shell.getByLabel("Switch view: runner")).toBeVisible();
-  await shell.getByLabel("Switch view: runner").click();
-  const views = shell.getByRole("group", { name: "Views" });
-  await expect(views.getByRole("button", { name: "runner, default" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  for (const name of ["controls", "plain", "shell", "values"]) {
-    await expect(views.getByRole("button", { name, exact: true })).toBeVisible();
-  }
-  await expect(preview(shell, "runner").locator('marimo-cell[name="summary"]')).toBeAttached();
-  await shell.close();
-});
+test(
+  "the Studio link opens the shell with the notebook's views",
+  { tag: "@marimo" },
+  async ({ studio }) => {
+    const shell = await openShell(studio);
+    await expect(shell.getByLabel("Switch view: runner")).toBeVisible();
+    await shell.getByLabel("Switch view: runner").click();
+    const views = shell.getByRole("group", { name: "Views" });
+    await expect(views.getByRole("button", { name: "runner, default" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    for (const name of ["controls", "plain", "shell", "values"]) {
+      await expect(views.getByRole("button", { name, exact: true })).toBeVisible();
+    }
+    await expect(preview(shell, "runner").locator('marimo-cell[name="summary"]')).toBeAttached();
+    await shell.close();
+  },
+);
 
 test("switching views shows the chosen view in the preview", async ({ studio }) => {
   const shell = await openShell(studio);

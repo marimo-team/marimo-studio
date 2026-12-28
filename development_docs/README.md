@@ -114,6 +114,7 @@ first.
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | CI (`ci.yml`)                         | Quality, Python profiles on Linux and Windows, live contracts, frontend tests, the browser suite in Chromium, package, installed package |
 | Platform acceptance (`platforms.yml`) | Native, Deno, and pixi contracts and installed packages on macOS and Windows                                                             |
+| Newest marimo (`marimo-release.yml`)  | Live contracts and the main browser paths on the newest marimo release, every night                                                      |
 | GitHub Pages (`pages.yml`)            | Documentation contracts, the site build, and deployment from `main`                                                                      |
 
 Each workflow starts with a `changes` job. `.github/actions/pr-validation`
@@ -126,10 +127,15 @@ covers the browser suite in `ci.yml`.
 
 `.github/actions/setup` installs Node.js and pnpm from `package.json`, the
 workspace's packages, and uv. Jobs that only run repository commands install the
-scripts package alone. Jobs run the root scripts contributors run, such as `pnpm lint`, `pnpm e2e`, and
-`pnpm package`.
+scripts package alone. The browser suite runs under pixi for the Quarto and
+LaTeX views. Jobs run the root scripts
+contributors run, such as `pnpm lint`, `pnpm e2e`, and `pnpm package`.
 
 The browser suite keeps `playwright-results` for seven days when it fails.
+
+A stacked pull request relies on the run of the one below it and checks only its
+own changes. If you change its base by hand, close and reopen it, so that its
+checks run against the new base.
 
 ## Authored and generated files
 

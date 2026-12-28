@@ -140,7 +140,7 @@ def _permissions_after(
                 record = frame.decode(NotebookPermissionsMessage).notebook
                 return record if record.id == notebook_id else current
             case "notebook.removed":
-                removed = frame.decode(protocol.RemovedMessage).id
+                removed = frame.decode(protocol.NotebookRemovedMessage).id
                 return None if removed == notebook_id else current
     except msgspec.DecodeError as error:
         raise Unreachable("The catalog sent an invalid notebook event") from error

@@ -7,11 +7,17 @@
  * with the same id, `<kind>.removed` deletes it, `execution.removed` also
  * drops the execution's items, and `reset` starts over.
  *
+ * A host may keep a cell's completed execution until the next one completes, so
+ * two executions of a cell can be present, in any order. `latestExecution`,
+ * `result`, and `displayed` choose between them.
+ *
  * @module
  */
 import type { NotebookEvent } from "@marimo-studio/protocol/Client";
 import type { Schemas as Experimental } from "@marimo-team/host-protocol/experimental";
 import type * as S from "@marimo-team/host-protocol/Schemas";
+
+import { Schema } from "effect";
 
 import * as Assembly from "./internal/document.ts";
 
@@ -92,6 +98,19 @@ function withoutExecution<T extends { readonly execution_id: string }>(
   return Object.fromEntries(Object.entries(records).filter(([, item]) => item.execution_id !== id));
 }
 
+function withoutResult(records: Records, id: string): Records {
+  return {
+    ...records,
+    executions: without(records.executions, id),
+    consoles: withoutExecution(records.consoles, id),
+    outputs: withoutExecution(records.outputs, id),
+    variables: withoutExecution(records.variables, id),
+    inputs: withoutExecution(records.inputs, id),
+  };
+}
+
+const isRemoval = Schema.is(Schema.Struct({ id: Schema.String }));
+
 function describes(analysis: Analysis, document: typeof S.Document.Type | undefined): boolean {
   return analysis.notebook_id === document?.notebook_id && analysis.document_etag === document.etag;
 }
@@ -99,7 +118,15 @@ function describes(analysis: Analysis, document: typeof S.Document.Type | undefi
 /** Apply one event. Throws when the stream breaks the document's invariants. */
 export function reduce(records: Records, event: NotebookEvent): Records {
   if ("_tag" in event) {
-    return records;
+    // The protocol of marimo 0.26.0 has `output.removed`, which that host sends
+    // only to remove an execution: first its output, then each other item, and
+    // the execution last. Dropping them together keeps a half-removed result
+    // from standing as the cell's own.
+    const owner =
+      event.event === "output.removed" && isRemoval(event.data)
+        ? records.outputs[event.data.id]?.execution_id
+        : undefined;
+    return owner === undefined ? records : withoutResult(records, owner);
   }
   if (event.event === "reset") {
     return initial();
@@ -146,14 +173,7 @@ export function reduce(records: Records, event: NotebookEvent): Records {
         executions: { ...records.executions, [event.data.execution.id]: event.data.execution },
       };
     case "execution.removed":
-      return {
-        ...records,
-        executions: without(records.executions, event.data.id),
-        consoles: withoutExecution(records.consoles, event.data.id),
-        outputs: withoutExecution(records.outputs, event.data.id),
-        variables: withoutExecution(records.variables, event.data.id),
-        inputs: withoutExecution(records.inputs, event.data.id),
-      };
+      return withoutResult(records, event.data.id);
     case "console":
       return {
         ...records,
@@ -166,8 +186,6 @@ export function reduce(records: Records, event: NotebookEvent): Records {
         ...records,
         outputs: { ...records.outputs, [event.data.output.id]: event.data.output },
       };
-    case "output.removed":
-      return { ...records, outputs: without(records.outputs, event.data.id) };
     case "variable":
       return {
         ...records,
@@ -225,37 +243,88 @@ export function cell(state: State, name: string): Cell | undefined {
   return state.document?.cells.find((candidate) => candidate.name === name);
 }
 
-const executionsByCell = new WeakMap<State["executions"], Map<string, Execution>>();
+/** A cell's executions that count, by what they are to the cell. */
+interface CellExecutions {
+  readonly latest: Execution;
+  readonly result: Execution | undefined;
+}
+
+const executionsByCell = new WeakMap<State["executions"], Map<string, CellExecutions>>();
 const outputsByExecution = new WeakMap<State["outputs"], Map<string, Output>>();
 
-/**
- * The cell's latest execution: the one not yet completed when there is one,
- * otherwise the most recently created.
- */
-export function latestExecution(state: State, cellId: string): Execution | undefined {
+/** Whether the host skipped the attempt for another, so it is no result of its cell. */
+function superseded({ state }: Execution): boolean {
+  return (
+    state.status === "completed" &&
+    state.outcome.kind === "skipped" &&
+    state.outcome.reason === "superseded"
+  );
+}
+
+function executionsOf(state: State, cellId: string): CellExecutions | undefined {
   let byCell = executionsByCell.get(state.executions);
   if (byCell === undefined) {
-    byCell = new Map<string, Execution>();
+    byCell = new Map<string, CellExecutions>();
     for (const execution of Object.values(state.executions)) {
-      if (execution.cell_id === null) {
+      if (execution.cell_id === null || superseded(execution)) {
         continue;
       }
-      const latest = byCell.get(execution.cell_id);
-      if (latest === undefined || later(execution, latest)) {
-        byCell.set(execution.cell_id, execution);
-      }
+      const { latest, result } = byCell.get(execution.cell_id) ?? {};
+      byCell.set(execution.cell_id, {
+        latest: latest === undefined || later(execution, latest) ? execution : latest,
+        result:
+          execution.state.status === "completed" &&
+          (result === undefined || later(execution, result))
+            ? execution
+            : result,
+      });
     }
     executionsByCell.set(state.executions, byCell);
   }
   return byCell.get(cellId);
 }
 
+/**
+ * The cell's latest execution: the one not yet completed when there is one,
+ * otherwise the most recently created. An attempt skipped as `superseded`
+ * never counts.
+ */
+export function latestExecution(state: State, cellId: string): Execution | undefined {
+  return executionsOf(state, cellId)?.latest;
+}
+
+/**
+ * The cell's latest completed execution, whose result stays the cell's while
+ * the next execution is queued or running.
+ */
+export function result(state: State, cellId: string): Execution | undefined {
+  return executionsOf(state, cellId)?.result;
+}
+
+/** Of two executions created at the same time, the one the stream named last is later. */
 function later(execution: Execution, than: Execution): boolean {
   const pending = execution.state.status !== "completed";
   if (pending !== (than.state.status !== "completed")) {
     return pending;
   }
-  return (execution.created_at ?? "") > (than.created_at ?? "");
+  return (execution.created_at ?? "") >= (than.created_at ?? "");
+}
+
+/**
+ * The output the cell displays: its latest execution's, or the one of its
+ * `result` while the latest runs and has set none.
+ */
+export function displayed(state: State, cellId: string): Output | undefined {
+  const { latest, result } = executionsOf(state, cellId) ?? {};
+  if (latest === undefined) {
+    return undefined;
+  }
+  return (
+    output(state, latest.id) ??
+    (latest.state.status === "completed" || result === undefined
+      ? undefined
+      : output(state, result.id))
+  );
 }
 
 /** The execution's output item, absent until its code first sets one. */

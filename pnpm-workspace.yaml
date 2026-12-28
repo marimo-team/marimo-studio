@@ -64,12 +64,12 @@ catalog:
   "@marimo-team/marimo-export": 0.4.0
   # marimo's packages, all from one release. npm has the frontend and its islands
   # build. The others come from the release's tag, and pnpm builds what they need.
-  "@marimo-team/frontend": 0.26.0
-  "@marimo-team/islands": 0.26.0
-  "@marimo-team/client": github:marimo-team/marimo#0.26.0&path:/packages/client
-  "@marimo-team/host-protocol": github:marimo-team/marimo#0.26.0&path:/packages/host-protocol
-  "@marimo-team/marimo-api": github:marimo-team/marimo#0.26.0&path:/packages/openapi
-  "@marimo-team/smart-cells": github:marimo-team/marimo#0.26.0&path:/packages/smart-cells
+  "@marimo-team/frontend": 0.26.1
+  "@marimo-team/islands": 0.26.1
+  "@marimo-team/client": github:marimo-team/marimo#0.26.1&path:/packages/client
+  "@marimo-team/host-protocol": github:marimo-team/marimo#0.26.1&path:/packages/host-protocol
+  "@marimo-team/marimo-api": github:marimo-team/marimo#0.26.1&path:/packages/openapi
+  "@marimo-team/smart-cells": github:marimo-team/marimo#0.26.1&path:/packages/smart-cells
   jotai: 2.20.3
   "@fontsource/rubik": 5.3.0
   "@fontsource/fira-mono": 5.3.0

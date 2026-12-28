@@ -201,23 +201,24 @@ const saveInEditor = async (page: Page, editor: FrameLocator | Page, notebook: s
  * editor.
  */
 export const proxiedCases = (framed: boolean) => {
-  test("an author builds a view in marimo's editor reached through a proxy", async ({
-    page,
-    proxied,
-  }) => {
-    const kernelStarted = kernelStart(page);
-    await editorPage(page, framed ? proxied.framing : proxied.editor);
-    const editor = framed ? page.frameLocator('iframe[title="Notebook editor"]') : page;
-    const shell = await authorAView(page, editor, kernelStarted);
+  test(
+    "an author builds a view in marimo's editor reached through a proxy",
+    { tag: "@marimo" },
+    async ({ page, proxied }) => {
+      const kernelStarted = kernelStart(page);
+      await editorPage(page, framed ? proxied.framing : proxied.editor);
+      const editor = framed ? page.frameLocator('iframe[title="Notebook editor"]') : page;
+      const shell = await authorAView(page, editor, kernelStarted);
 
-    await switchEditors(page, editor, shell);
-    await openStudioTab(page, shell);
-    await saveInEditor(page, editor, proxied.notebook);
-    const saved = await readFile(proxied.notebook, "utf8");
-    expect(saved).toContain("[tool.marimo-studio]");
-    expect(saved).toContain('default = "report"');
-    await expect(shell.getByLabel("Switch view: report")).toBeVisible();
-  });
+      await switchEditors(page, editor, shell);
+      await openStudioTab(page, shell);
+      await saveInEditor(page, editor, proxied.notebook);
+      const saved = await readFile(proxied.notebook, "utf8");
+      expect(saved).toContain("[tool.marimo-studio]");
+      expect(saved).toContain('default = "report"');
+      await expect(shell.getByLabel("Switch view: report")).toBeVisible();
+    },
+  );
 
   test("the panel can be closed when its shell cannot load again", async ({ page, proxied }) => {
     await editorPage(page, framed ? proxied.framing : proxied.editor);

@@ -14,12 +14,11 @@ inputs:
     default: full
   cache:
     description: >-
-      Restore and save the pnpm, uv, and marimo caches. Release jobs pass
-      "false" so they build from the locked sources alone.
+      Restore the pnpm and uv caches, which pushes to main save. Every
+      branch can read a cache from main, while one from a pull request serves
+      that pull request alone. Release jobs pass "false" so they build from the
+      locked sources alone.
     default: "true"
-  python-version:
-    description: Python version for uv.
-    default: "3.12"
 
 runs:
   using: composite
@@ -37,6 +36,7 @@ runs:
         node-version-file: package.json
         version: 1.7.0
         cache: ${{ inputs.cache }}
+        cache-save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run-install: false
 
     # Node.js 26 ships without Corepack, which provides the pnpm version that
@@ -69,11 +69,12 @@ runs:
       uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       with:
         enable-cache: ${{ inputs.cache }}
+        save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         cache-dependency-glob: uv.lock
         # A job that only runs the scripts package may start no uv command
         # and leave no cache folder to save.
         ignore-nothing-to-cache: true
-        python-version: ${{ inputs.python-version }}
+        python-version: "3.12"
 
     - name: Sync the Python environment
       if: inputs.workspace == 'full'
