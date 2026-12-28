@@ -41,23 +41,49 @@ class ConfigurationError(MarimoStudioError):
     code = "configuration-error"
 
 
-class ViewProjectMissingError(ConfigurationError):
-    """A view the catalog names has no project folder on disk."""
+class UnknownConfigurationError(ConfigurationError):
+    """The configuration holds a field, value, or schema this Studio does not
+    read, as a project made with an earlier Studio does."""
 
-    code = "view-project-missing"
-    status_code = 404
+    public_hint = (
+        "To move a project from Studio 0.4, see "
+        "https://marimo-team.github.io/marimo-studio/reference/upgrade"
+    )
 
-    def __init__(self, name: str, root: Path) -> None:
-        super().__init__(f"View {name!r} has no project folder. {root} was removed.")
-        self.name = name
-        self.root = root
-        self.public_hint = (
-            f"Run `marimo-studio view create {name}` to start the view again, or "
-            "choose another default view with `marimo-studio view default VIEW`."
-        )
+
+class BrowserRequirementError(ConfigurationError):
+    """The notebook pins a package version the browser runtime cannot install.
+
+    ``conflicts`` pairs each requirement with the version the runtime
+    provides.
+    """
+
+    code = "browser-requirement-conflict"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        path: Path,
+        runtime: str,
+        conflicts: tuple[tuple[str, str], ...],
+        hint: str,
+    ) -> None:
+        super().__init__(message)
+        self.path = path
+        self.runtime = runtime
+        self.conflicts = conflicts
+        self.public_hint = hint
 
     def diagnostic_details(self) -> dict[str, object]:
-        return {"view": self.name, "path": str(self.root)}
+        return {
+            "path": str(self.path),
+            "runtime": self.runtime,
+            "conflicts": [
+                {"requirement": requirement, "provided": provided}
+                for requirement, provided in self.conflicts
+            ],
+        }
 
 
 class NotebookSourceError(ConfigurationError):
@@ -109,23 +135,28 @@ class ViewProjectError(ConfigurationError):
         line: int | None = None,
         column: int | None = None,
         hint: str | None = None,
+        diagnostic_code: str | None = None,
     ) -> None:
         super().__init__(message)
         self.source = source
         self.line = line
         self.column = column
+        self.diagnostic_code = diagnostic_code
         if hint is not None:
             self.public_hint = hint
 
     def diagnostic_details(self) -> dict[str, object]:
+        details: dict[str, object] = (
+            {} if self.diagnostic_code is None else {"diagnostic": self.diagnostic_code}
+        )
         if self.source is None:
-            return {}
+            return details
         source: dict[str, object] = {"path": str(self.source)}
         if self.line is not None:
             source["line"] = self.line
         if self.column is not None:
             source["column"] = self.column
-        return {"source": source}
+        return {**details, "source": source}
 
 
 class ProtocolError(ConfigurationError):
@@ -144,21 +175,6 @@ class RuntimeTimeoutError(MarimoStudioError):
         "Increase runtime_timeout for expected setup work, or fix the notebook "
         "operation that did not finish. The CLI option is --runtime-timeout."
     )
-
-
-class CapabilityInputError(MarimoStudioError):
-    """A capability request contains an invalid field or value."""
-
-    exit_code = 2
-    status_code = 400
-
-    def __init__(self, code: str, field: str, message: str) -> None:
-        super().__init__(message)
-        self.code = code
-        self.field = field
-
-    def diagnostic_details(self) -> dict[str, object]:
-        return {"field": self.field}
 
 
 class DependencyError(ConfigurationError):
@@ -260,10 +276,16 @@ class StarterNotFoundError(ConfigurationError):
     code = "starter-not-found"
     status_code = 404
 
-    def __init__(self, key: str, *, available: tuple[str, ...] = ()) -> None:
+    def __init__(
+        self, key: str, *, available: tuple[str, ...] = (), closest: str | None = None
+    ) -> None:
         super().__init__(
             f"Unknown view starter {key!r}. "
-            f"Installed starters: {', '.join(available) or 'none'}"
+            + (
+                f"Installed starters: {', '.join(available) or 'none'}"
+                if closest is None
+                else f"Did you mean {closest!r}?"
+            )
         )
         self.key = key
         self.available = available
@@ -450,7 +472,8 @@ class ViewInUseError(MarimoStudioError):
         label = "process" if len(processes) == 1 else "processes"
         holders = ", ".join(str(process) for process in processes)
         super().__init__(
-            f"View {name!r} is in use by {label} {holders}. Stop the {label} and retry."
+            f"Studio is serving view {name!r} in {label} {holders}. Rename or remove "
+            f"it in that Studio, or stop the {label} and retry."
         )
         self.name = name
         self.processes = processes
@@ -552,7 +575,6 @@ class NoHostRecordError(MarimoStudioError):
 
 __all__ = [
     "BrowserConfigurationTooLargeError",
-    "CapabilityInputError",
     "ConfigurationError",
     "DependencyError",
     "ExportError",

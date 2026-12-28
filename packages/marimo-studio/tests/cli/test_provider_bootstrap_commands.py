@@ -20,7 +20,7 @@ from ..helpers import script_metadata
 @pytest.mark.parametrize(
     ("arguments", "module"),
     (
-        (["status"], "marimo_studio._cli.commands.status"),
+        (["view", "list"], "marimo_studio._cli.commands.view_catalog"),
         (
             ["view", "create", "appendix"],
             "marimo_studio._cli.commands.view_catalog",
@@ -33,8 +33,8 @@ from ..helpers import script_metadata
             ["view", "read", "dashboard", "index.html"],
             "marimo_studio._cli.commands.view_source",
         ),
-        (["view", "build", "dashboard"], "marimo_studio._cli.commands.view_delivery"),
-        (["validate"], "marimo_studio._cli.commands.validate"),
+        (["view", "build", "dashboard"], "marimo_studio._cli.commands.view_source"),
+        (["check"], "marimo_studio._cli.commands.check"),
     ),
 )
 def test_provider_commands_reenter_before_loading_the_workspace(
@@ -52,9 +52,9 @@ def test_provider_commands_reenter_before_loading_the_workspace(
     monkeypatch.setattr(f"{module}.provider_bootstrap_required", requires_bootstrap)
     monkeypatch.setattr(f"{module}.run_in_environment", lambda _target, _args: 19)
 
+    command = 1 if arguments == ["check"] else 2
     result = CliRunner().invoke(
-        cli,
-        [*arguments, "--target", str(notebook_path)],
+        cli, [*arguments[:command], str(notebook_path), *arguments[command:]]
     )
 
     assert result.exit_code == 19, result.output
@@ -88,6 +88,7 @@ def test_view_write_admits_its_owner_before_provider_reentry(
         [
             "view",
             "write",
+            str(notebook_path),
             "dashboard",
             "index.html",
             "--expected-revision",
@@ -98,8 +99,6 @@ def test_view_write_admits_its_owner_before_provider_reentry(
             studio.view_generations["dashboard"],
             "--from",
             "-",
-            "--target",
-            str(notebook_path),
         ],
     )
 
@@ -118,14 +117,7 @@ def test_first_vanilla_view_create_uses_the_base_studio_environment(
 
     result = CliRunner().invoke(
         cli,
-        [
-            "view",
-            "create",
-            "dashboard",
-            "--target",
-            str(notebook_path),
-            "--json",
-        ],
+        ["view", "create", str(notebook_path), "dashboard", "--json"],
     )
 
     assert result.exit_code == 0, result.output
@@ -173,9 +165,8 @@ dependencies = ["example-suite==1.0.0"]
         [
             "view",
             "create",
-            "dashboard",
-            "--target",
             str(notebook_path),
+            "dashboard",
             "--starter",
             "example-suite/report:default",
         ],

@@ -1,6 +1,6 @@
 ---
 title: Limits
-description: Every size, count, and timeout limit marimo Studio enforces across names, files, hosts, values, renders, recorded states, servers, and view providers.
+description: Every size, count, and timeout limit marimo Studio enforces across names, files, elements, values, renders, recorded states, servers, and view providers.
 ---
 
 # Limits
@@ -23,12 +23,12 @@ an export. The last column describes what happens at each limit. See
 
 A notebook has no fixed limit on the number of views.
 
-## Hosts and selectors
+## Elements and selectors
 
 | Limit                                 | Value                               | When exceeded                 |
 | ------------------------------------- | ----------------------------------- | ----------------------------- |
 | Selector                              | 4,096 UTF-8 bytes, 64 steps         | `projection-target-too-large` |
-| Targets of one host                   | 256 cells, or 100 values or outputs | `projection-site-invalid`     |
+| Targets of one element                | 256 cells, or 100 values or outputs | `projection-site-invalid`     |
 | Distinct output selectors in one view | 100                                 | `view-project-error`          |
 | Media types in an `accept` list       | 32                                  | `projection-accept-invalid`   |
 
@@ -62,9 +62,9 @@ A notebook has no fixed limit on the number of views.
 
 | Limit                                  | Value                                           | When exceeded                    |
 | -------------------------------------- | ----------------------------------------------- | -------------------------------- |
-| States (including matrix rows)         | 10,000                                          | `prepared-states-invalid`        |
-| State name                             | 255 UTF-8 bytes                                 | `prepared-states-invalid`        |
-| Integer value                          | ±(2^53 − 1)                                     | `prepared-states-invalid`        |
+| States (including matrix rows)         | 10,000                                          | `recorded-states-invalid`        |
+| State name                             | 255 UTF-8 bytes                                 | `recorded-states-invalid`        |
+| Integer value                          | ±(2^53 − 1)                                     | `recorded-states-invalid`        |
 | State document, recorded value or file | 64 MiB (`limits.member_bytes`)                  | `export-error`, `too-large`      |
 | Recording manifest                     | 16 MiB (`limits.manifest_bytes`)                | `export-error`                   |
 | Renders of recorded states             | 10,000 per page, 512 MiB (`limits.total_bytes`) | `export-error`                   |
@@ -84,7 +84,7 @@ A notebook has no fixed limit on the number of views.
 | Upstream event stream idle timeout           | 45 seconds                                     | `internal` problem                                    |
 | `Idempotency-Key` receipt retention          | 300 seconds                                    | Subsequent calls execute again                        |
 | `serve --max-readers`                        | At least 1, default 4                          | `503` page for browsers, `500 internal` for API calls |
-| `serve --idle-timeout`                       | Above 0 seconds, default 600                   | Reader marimo process stops                           |
+| `serve --session-ttl`                        | At least 1 second, default 120                 | Reader marimo process stops                           |
 | `serve --max-copy-size`                      | At least 0 MB, default 1000                    | `serve` refuses to start, or reader gets `internal`   |
 | Workspace API request body                   | 64 KiB (384 MiB for document writes)           | `invalid-request`                                     |
 | Widget message body                          | 32 MiB                                         | `invalid-request`                                     |

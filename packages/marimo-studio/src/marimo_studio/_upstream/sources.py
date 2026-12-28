@@ -203,7 +203,7 @@ async def inspect_sources(
             available=tuple(
                 _running(target, locator, folder)
                 for target in listed.targets
-                if not target.relayed and target not in used
+                if target not in used
             ),
             unanswered=tuple(
                 workspace.UnansweredHost(name=name, reason=reason)

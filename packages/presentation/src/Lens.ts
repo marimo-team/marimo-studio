@@ -5,8 +5,8 @@
  * `data-marimo-lens-cell-id` and `data-marimo-lens-selector` from a selected
  * element and records them as one of the selection's `sources`.
  *
- * A host names the source of what it shows and nothing while it shows
- * nothing. A `<marimo-cell>` host shows the cell's own output, so it also
+ * An element names the source of what it shows and nothing while it shows
+ * nothing. A `<marimo-cell>` element shows the cell's own output, so it also
  * names the cell in `data-marimo-lens-output-cell-id`, which marks the
  * element Lens captures as that cell's image. Other `data-marimo-lens-*`
  * attributes, such as an author's label, belong to the page.

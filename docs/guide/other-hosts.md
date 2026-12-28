@@ -59,7 +59,7 @@ capabilities = ["values"]
 <span mo-value="coins:heads"></span> <marimo-cell name="coins:chart"></marimo-cell>
 ```
 
-`open`, `validate`, `serve`, and `view export` then read the notebook where it
+`open`, `check`, `serve`, and `export` then read the notebook where it
 runs. `serve` needs `delivery = "recorded"` for it, since a reader's private copy
 needs a file. `--attach coins=hub/NOTEBOOK_ID` reads another notebook under that
 name for one command.

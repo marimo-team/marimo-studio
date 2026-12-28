@@ -51,14 +51,12 @@ These rules follow from the data:
   one on each name.
 - `states.yaml` beside `view.toml` plans the default notebook's recording, and
   `states.NAME.yaml` the recording of a named one.
-- `host = "browser"` runs each source that has a file in a worker of its own.
+- `runtime = "browser"` runs each source that has a file in a worker of its own.
 - A page reaches the default notebook at the view's root, and another below
   `sources/NAME/`.
 
-Two operations need a default notebook. Studio's own host API relays one marimo
-host, so `open` serves it for the default notebook alone. A command about one
-notebook's cells, such as `notebook inspect`, asks for a file when there is no
-default.
+Studio's own host API relays one marimo host, so `open` serves it for the default
+notebook alone.
 
 ## Files on disk
 
@@ -88,9 +86,9 @@ follows the notebook path, so a notebook restored to another path builds its
 views again.
 
 The configuration (`_workspace/config.py`) accepts `default`, `title`,
-`views`, `host`, `hosts`, `state_dir`, `view_root`, `attach`, `delivery`, and
+`views`, `runtime`, `hosts`, `state_dir`, `view_root`, `attach`, `delivery`, and
 `sources`, with `provider_dependencies` in script metadata and `notebook` in
-`pyproject.toml` and `studio.toml`. `host` is `server` or `browser` and defaults to
+`pyproject.toml` and `studio.toml`. `runtime` is `server` or `browser` and defaults to
 `server`. `hosts` gives servers an address, and `attach` names a notebook on one
 ([Upstream host](upstream-host.md#hosts-a-workspace-names)).
 
@@ -232,7 +230,7 @@ revision.
 `read_notebook_source` in `_notebook/source_reader.py` uses Python's standard
 library to parse marimo notebook source. It reads cell configuration from
 decorators and analyzes each cell body for definitions and references. View
-creation, inspection, and static validation call `inspect_notebook` in
+creation, inspection, and `check` call `inspect_notebook` in
 `_notebook/inspection.py` to read the cell inventory.
 
 `_views/project_inspection.py` reads provider project metadata and projection
@@ -240,23 +238,22 @@ sites for builds and view inspection. `_views/projections/studio.py`
 resolves those sites against the saved notebook. Validation can also use the
 sites recorded in a published artifact to check the targets the page serves.
 
-`validate --level runtime` and `notebook inspect --runtime` use
-`HostNotebookRunner` (`_notebook/host_runner.py`), built by
+`check --runtime` uses `HostNotebookRunner` (`_notebook/host_runner.py`), built by
 `create_notebook_runner`. The runner reads the results of a running host that
 serves the notebook when its cells ran in a live runtime, since values are
 read from one. Beside such a host, the cells run on a private copy. When no host
 serves the notebook, they run on a host started in place, where relative paths
-such as `../data` and the project of `uv run marimo` resolve. Its discovery
+such as `../data` and the project of `uv run marimo` resolve. Its host
 record goes to a private state directory (`_undiscovered` in
 `_composition.py`), so checks of one notebook never attach to each other.
 `_views/validation/` checks the saved notebook and views before running
 runtime checks.
 
 The CLI (`_cli/`) and the Python API (`marimo_studio.authoring`,
-`open_workspace`) expose the same operations: `status`, `doctor`,
-`starters`, `validate`, `notebook inspect`, and the `view` group (`create`,
-`default`, `rename`, `remove`, `inspect`, `read`, `write`, `hold`, `release`,
-`build`, `export`). Every command takes `--json`.
+`open_workspace`) expose the same operations: `check`, `export`, and the `view` group (`list`,
+`starters`, `create`, `default`, `rename`, `remove`, `inspect`, `read`, `write`,
+`hold`, `release`, `build`). Every command takes `--json`. A command names its
+notebook first, as marimo's commands do, then the view.
 
 ## Tests
 

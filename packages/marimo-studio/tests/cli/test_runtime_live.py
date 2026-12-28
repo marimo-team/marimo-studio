@@ -1,4 +1,4 @@
-"""`validate --level runtime` and `notebook inspect --runtime` on marimo hosts."""
+"""`check --runtime` on a marimo host."""
 
 from __future__ import annotations
 
@@ -98,15 +98,16 @@ class Host:
         self.temporary = root / "tmp"
         self.temporary.mkdir()
 
-    def run(self, *arguments: str) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
-        """Run a Studio command with `--json` and return its exit status,
-        result, and diagnostic events."""
+    def check(self, view: str) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
+        """Check a view against a notebook run, and return the command's exit
+        status, result, and diagnostic events."""
         completed = subprocess.run(
             [
                 STUDIO,
-                *arguments,
-                "--target",
+                "check",
                 str(self.notebook),
+                view,
+                "--runtime",
                 "--marimo",
                 shlex.join(MARIMO),
                 "--json",
@@ -145,9 +146,9 @@ def _codes(report: dict[str, Any]) -> set[tuple[str, str]]:
 
 
 def test_a_view_whose_projections_resolve_passes(host: Host) -> None:
-    code, report, _ = host.run("validate", "good", "--level", "runtime")
+    code, report, _ = host.check("good")
 
-    assert (code, report["level"], report["ok"]) == (0, "runtime", True)
+    assert (code, report["ok"]) == (0, True)
     checks = {check["name"]: check for check in report["evidence"]["runtime"]["checks"]}
     assert checks["runtime-cell:summary"]["message"] == (
         "Cell completed with application/json"
@@ -158,7 +159,7 @@ def test_a_view_whose_projections_resolve_passes(host: Host) -> None:
 
 
 def test_a_view_of_names_the_notebook_lacks_fails_before_the_run(host: Host) -> None:
-    code, report, events = host.run("validate", "absent", "--level", "runtime")
+    code, report, events = host.check("absent")
 
     assert (code, report["ok"]) == (1, False)
     assert _codes(report) == {
@@ -174,7 +175,7 @@ def test_a_view_of_names_the_notebook_lacks_fails_before_the_run(host: Host) -> 
 
 
 def test_a_failing_cell_and_an_unbound_variable_fail_the_run(host: Host) -> None:
-    code, report, _ = host.run("validate", "failing", "--level", "runtime")
+    code, report, _ = host.check("failing")
 
     assert (code, report["ok"]) == (1, False)
     assert _codes(report) == {
@@ -185,38 +186,12 @@ def test_a_failing_cell_and_an_unbound_variable_fail_the_run(host: Host) -> None
         issue for issue in report["issues"] if issue["code"] == "cell-execution-error"
     )
     assert failed["stage"] == "runtime"
-    assert failed["message"].startswith("ValueError: invalid literal for int()")
-    assert host.released()
-
-
-def test_runtime_inspection_reports_each_cell_s_execution(host: Host) -> None:
-    code, result, _ = host.run("notebook", "inspect", "--runtime")
-
-    assert code == 0
-    runs = {cell["name"]: cell["runtime"] for cell in result["cells"]}
-    summary = runs["summary"]
-    assert (summary["status"], summary["outcome"], summary["output"]) == (
-        "completed",
-        "succeeded",
-        "application/json",
-    )
-    (metrics,) = summary["variables"]
-    assert (set(metrics), metrics["name"], metrics["type"]) == (
-        {"name", "type", "preview"},
-        "metrics",
-        "dict",
-    )
-    assert runs["broken"]["outcome"] == "failed"
-    assert runs["broken"]["errors"][0].startswith("ValueError: invalid literal")
-    assert (runs["sometimes"]["outcome"], runs["sometimes"]["variables"]) == (
-        "succeeded",
-        [],
-    )
+    assert " raised ValueError: invalid literal for int()" in failed["message"]
     assert host.released()
 
 
 @pytest.mark.anyio
-async def test_validation_reads_the_results_of_a_notebook_open_in_marimo(
+async def test_a_check_reads_the_results_of_a_notebook_open_in_marimo(
     host: Host,
 ) -> None:
     async with (
@@ -242,9 +217,7 @@ async def test_validation_reads_the_results_of_a_notebook_open_in_marimo(
         )
         await upstream.follow_run(notebook_id, opened.id)
 
-        code, report, _ = await anyio.to_thread.run_sync(
-            host.run, "validate", "good", "--level", "runtime"
-        )
+        code, report, _ = await anyio.to_thread.run_sync(host.check, "good")
         runs = (await upstream.notebook(notebook_id)).messages(
             "run", protocol.RunMessage
         )
@@ -259,7 +232,7 @@ async def test_validation_reads_the_results_of_a_notebook_open_in_marimo(
 
 
 @pytest.mark.anyio
-async def test_validation_leaves_a_running_notebook_without_results_alone(
+async def test_a_check_leaves_a_running_notebook_without_results_alone(
     host: Host,
 ) -> None:
     async with (
@@ -267,9 +240,7 @@ async def test_validation_leaves_a_running_notebook_without_results_alone(
             host.notebook, Launch(MARIMO, environment=environment(host.state))
         ) as (upstream, (notebook_id,)),
     ):
-        code, report, _ = await anyio.to_thread.run_sync(
-            host.run, "validate", "good", "--level", "runtime"
-        )
+        code, report, _ = await anyio.to_thread.run_sync(host.check, "good")
         snapshot = await upstream.notebook(notebook_id)
 
     assert (code, report["ok"]) == (0, True)
@@ -284,15 +255,13 @@ async def test_runtime_checks_of_one_notebook_run_beside_each_other(
 ) -> None:
     codes: list[int] = []
 
-    async def inspect() -> None:
-        code, _, _ = await anyio.to_thread.run_sync(
-            host.run, "notebook", "inspect", "--runtime"
-        )
+    async def check() -> None:
+        code, _, _ = await anyio.to_thread.run_sync(host.check, "good")
         codes.append(code)
 
     async with anyio.create_task_group() as checks:
         for _ in range(3):
-            checks.start_soon(inspect)
+            checks.start_soon(check)
             await anyio.sleep(0.5)
 
     assert codes == [0, 0, 0]

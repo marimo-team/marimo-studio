@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import shutil
 import signal
@@ -10,16 +11,21 @@ import time
 from importlib.metadata import version
 from itertools import pairwise
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, TextIO, cast
 
 import psutil
 import pytest
+from click.testing import CliRunner
 
+import marimo_studio._cli.diagnostics as diagnostics_module
 import marimo_studio._cli.environment as environment_module
 from marimo_studio._cli.environment import (
+    SANDBOX_ENV,
     environment_command,
     run_in_notebook_environment,
 )
+from marimo_studio._cli.main import cli
 from marimo_studio._cli.targets import NotebookTarget
 from marimo_studio._providers.builtin import _deno
 from marimo_studio._providers.builtin.deno_react import (
@@ -104,7 +110,7 @@ default = "dashboard"
 
     result = run_in_notebook_environment(
         NotebookTarget(studio.root, studio.path),
-        ["validate", str(studio.path), "--json"],
+        ["check", str(studio.path), "--json"],
         capture_result=True,
         diagnostic_stream=lambda output: lines.append(output.read()),
         process_stream=lambda output: process_lines.append(output.read()),
@@ -117,7 +123,7 @@ default = "dashboard"
     assert command[command.index("--project") + 1] == str(studio.root)
     assert "--frozen" in command
     assert command[command.index("--") + 1] == "marimo-studio"
-    assert command[-3:] == ["validate", str(studio.notebook), "--json"]
+    assert command[-3:] == ["check", str(studio.notebook), "--json"]
     assert ["--with", "marimo-studio==1.2.3"] in [
         list(pair) for pair in pairwise(command)
     ]
@@ -314,3 +320,39 @@ def test_a_signal_to_the_parent_cli_stops_the_cli_in_the_notebook_environment(
     assert (tmp_path / "stopped").read_text() == str(int(stop))
     assert output.strip() == str(128 + stop)
     assert not child.is_running()
+
+
+@pytest.mark.parametrize("machine", [False, True], ids=["text", "json"])
+def test_a_notebook_that_asks_for_another_studio_says_which_one_answers(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch, machine: bool
+) -> None:
+    source = notebook_path.read_text(encoding="utf-8")
+    # The other version reads settings this one refuses.
+    notebook_path.write_text(
+        '# /// script\n# dependencies = ["marimo-studio==0.3.0"]\n#\n'
+        "# [tool.marimo-studio]\n# setting-of-0-3 = true\n# ///\n" + source,
+        encoding="utf-8",
+    )
+    monkeypatch.delenv(SANDBOX_ENV, raising=False)
+    ran: list[list[str]] = []
+
+    def run(_target: object, args: list[str], **_options: object) -> object:
+        ran.append(args)
+        return SimpleNamespace(returncode=0, result="{}" if machine else "")
+
+    monkeypatch.setattr(diagnostics_module, "run_in_notebook_environment", run)
+    arguments = ["check", str(notebook_path), *(["--json"] if machine else [])]
+    monkeypatch.setattr(sys, "argv", ["marimo-studio", *arguments])
+
+    result = CliRunner().invoke(cli, arguments)
+
+    assert result.exit_code == 0, result.output
+    assert ran == [arguments]
+    message = (
+        "analysis.py asks for marimo-studio==0.3.0, so that version runs this command."
+    )
+    if machine:
+        event = json.loads(result.stderr.splitlines()[0])
+        assert (event["code"], event["message"]) == ("studio-version", message)
+    else:
+        assert message in result.stderr

@@ -7,7 +7,7 @@ import pytest
 from click import unstyle
 from click.testing import CliRunner
 
-from marimo_studio._cli.commands import view_delivery
+from marimo_studio._cli.commands import view_source
 from marimo_studio._cli.main import cli
 from marimo_studio._views.records import ViewBuild
 from marimo_studio.view_providers import ProjectDiagnostic
@@ -24,13 +24,12 @@ def test_new_command_errors_emit_the_complete_diagnostic_command(
         browser_assets,
         "view",
         "build",
-        "dashboard",
-        "--target",
         str(tmp_path / "missing.py"),
+        "dashboard",
         "--json",
     )
 
-    assert result.returncode == 3, result.stderr
+    assert result.returncode == 2, result.stderr
     event = json.loads(result.stderr)
     assert event["event"] == "diagnostic"
     assert event["command"] == "view build"
@@ -57,16 +56,13 @@ def test_view_build_prints_build_warnings(
             ),
         )
 
-    monkeypatch.setattr(view_delivery, "build_view", build)
+    monkeypatch.setattr(view_source, "build_view", build)
     monkeypatch.setattr(
-        view_delivery, "_bootstrap_provider_environment", lambda *_args: None
+        view_source, "_bootstrap_provider_environment", lambda *_args: None
     )
 
-    result = CliRunner().invoke(
-        cli, ["view", "build", "dashboard", "--target", str(notebook)]
-    )
+    result = CliRunner().invoke(cli, ["view", "build", str(notebook), "dashboard"])
 
     assert result.exit_code == 0, result.output
     output = unstyle(result.output)
-    assert "warning projection-site-missing" in output
-    assert "The built page dropped the host at index.html:4:7." in output
+    assert "warning[projection-site-missing]: The built page" in output

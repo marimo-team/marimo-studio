@@ -9,7 +9,7 @@ import { glossaryLinks } from "./glossary.ts";
 import {
   authoringItems,
   conceptItems,
-  deliveryItems,
+  connectionItems,
   exampleItems,
   headIcon,
   normalizeBasePath,
@@ -137,7 +137,7 @@ export default defineConfig({
       { text: "Guides", link: routes.guide.index, activeMatch: "^/guide/" },
       {
         text: "Concepts",
-        link: routes.concepts.hostProtocol,
+        link: routes.concepts.viewsAndProjects,
         activeMatch: "^/concepts/",
       },
       { text: "Examples", link: routes.examples.index, activeMatch: "^/examples/" },
@@ -154,19 +154,19 @@ export default defineConfig({
           items: startItems,
         },
         {
-          text: "Concepts",
-          collapsed: false,
-          items: conceptItems,
-        },
-        {
-          text: "Build views",
+          text: "Build further",
           collapsed: false,
           items: authoringItems,
         },
         {
-          text: "Ship views",
-          collapsed: false,
-          items: deliveryItems,
+          text: "Other notebooks and servers",
+          collapsed: true,
+          items: connectionItems,
+        },
+        {
+          text: "Concepts",
+          collapsed: true,
+          items: conceptItems,
         },
         { text: "Examples", link: routes.examples.index },
         { text: "Reference", link: routes.reference.index },

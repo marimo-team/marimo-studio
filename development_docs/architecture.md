@@ -28,7 +28,7 @@ view page    -- its origin   --> gateway: grants, relay, features -> host API
 | Grants, the relay, experimental features, media handles      | Studio: `_gateway`, `_host`, `_capabilities`  |
 | Value read, media, and widget emulation, widget receipts     | marimo-export's `marimo_export.host`          |
 | Rendered files of Typst and LaTeX renders                    | Studio: `_renders`                            |
-| Page state: the notebook stream, result hosts, the page API  | `packages/notebook`, `packages/presentation`  |
+| Page state: the notebook stream, elements, the page API      | `packages/notebook`, `packages/presentation`  |
 | Studio shell state: chosen view, layout, documents, previews | `packages/studio`                             |
 | Exported recordings                                          | Studio: `_delivery`, read by `packages/hosts` |
 
@@ -37,28 +37,8 @@ forwards it, rewrites it one for one, or drops it.
 
 ## Invariants
 
-1. **Forward, rewrite one for one, or drop.** The relay never inserts or
-   reorders events, so upstream cursors stay valid and the gateway keeps no
-   event log. Recoverable state is a read: `studio.widget.read` serves widget
-   state after `reset`.
-2. **A view sees only what its manifest grants.** `view.toml` `capabilities`
-   map to operations. The gateway rewrites `operations` on `host`, `project`,
-   and `notebook` records and checks every request in order: `501` for an
-   operation Studio does not serve, then `403` for one the grant leaves out.
-3. **Emulation does not leak.** Runs the gateway starts for emulation carry
-   request keys with a private per-process prefix, and the relay drops their
-   events.
-4. **Opaque means opaque.** Ids, etags, cursors, revisions, and media ids are
-   compared for equality and never parsed.
-5. **One owner per piece of state**, and every resource has an owner that
-   releases it on every exit path and refuses acquisitions after close begins.
-6. **Dependencies point inward.** Contracts and the host domain import
-   nothing outward. Only a composition root names adapters.
-7. **Probe, forward, emulate, omit.** Each capability forwards when the
-   upstream host offers its operation, emulates when it can, and otherwise
-   stays out of `operations`.
-8. **Zero legacy.** Replace a contract directly. Keep no aliases, shims, or
-   old shapes.
+[Durable boundaries](../AGENTS.md#durable-boundaries) lists the rules every
+change keeps. The pages of each package say how it keeps them.
 
 ## Packages
 
@@ -87,7 +67,7 @@ The Python source lives in `packages/marimo-studio/src/marimo_studio`.
 | `view_providers`            | Public provider records and helpers, plus the `testing.check_provider` contract kit         |
 | `_providers`                | Provider discovery, subprocess execution, provenance, and built-in provider implementations |
 | `_workspace`                | Studio discovery, configuration, the view catalog, and workspace mutation locks             |
-| `_views`                    | View project operations, projection resolution, and static and runtime validation           |
+| `_views`                    | View project operations, projection resolution, and the checks behind `check`               |
 | `_artifacts`                | Immutable publications and retention                                                        |
 | `_notebook`                 | Notebook source and runtime inspection                                                      |
 | `_workspace_api`            | Studio shell operations and the development loop                                            |
@@ -125,19 +105,19 @@ libraries. Ruff also rejects imports from `marimo`.
 | Runtime        | Root                                          | Connects                                                                                                                       |
 | -------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `open`         | `compose_host` in `_composition.py`           | An attachment per source, the development loop, and listeners                                                                  |
-| `view export`  | `export_views` in `_composition.py`           | Private runs or attached notebooks, recordings per view and source, and publication                                            |
+| `export`       | `export_views` in `_composition.py`           | Private runs or attached notebooks, recordings per view and source, and publication                                            |
 | `serve`        | `compose_readers` in `_composition.py`        | `RuntimePool` over each reader's private attachments, shared recordings, and `ServingGateway`                                  |
 | `marimo edit`  | `_marimo_server`, with `compose_attached`     | The host record of marimo's server, the dock, and the workspace of each notebook it shows, on loopback origins or the editor's |
-| Runtime checks | `create_notebook_runner` in `_composition.py` | Attachments and a `HostNotebookRunner` for notebook validation and inspection                                                  |
+| Runtime checks | `create_notebook_runner` in `_composition.py` | Attachments and a `HostNotebookRunner` for `check --runtime`                                                                   |
 | View page      | `packages/presentation/src/composition.ts`    | Transport, notebook, widgets, output renderer, and view stream                                                                 |
 | Studio shell   | `packages/studio/src/main.tsx`                | Session transport and the workspace layer                                                                                      |
 
 Every Python root reaches marimo through `_attach.py`. `attach` takes a
-notebook file, a folder, or a `NotebookRef`, a `Launch` that says how to start
+notebook file, a folder of notebooks, or a `NotebookRef`, a `Launch` that says how to start
 marimo, and an optional `PrivateCopy`, and yields an `Attachment`: the host,
 its capabilities, and its renders. `attach_host` does the same for a connected
-host, which the dock has. `Attachment.started` tells a host Studio started from
-one it found, whose cells Studio runs only when the user asks.
+host, which the dock has. Studio runs a notebook's cells once, only on a host it
+started, which `Attachment.started` tells.
 
 When `marimo-studio` is installed beside marimo, marimo's server loads
 `_marimo_server/extension.py` from its `marimo.server.asgi.lifespan` and
@@ -157,7 +137,7 @@ stays out of it.
 `compose_host` enters its resources on an `AsyncExitStack`. Leaving it stops
 the open run, the Studio origin, every view origin, the host surface, the
 development loop, renders, capabilities, and the upstream connection with any
-process it started, then withdraws the discovery record and closes sockets.
+process it started, then removes its record and closes sockets.
 
 ## Trace a change
 

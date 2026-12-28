@@ -7,8 +7,9 @@ description: Run Studio inside marimo's editor when the browser reaches marimo t
 
 Studio works in marimo's editor when the browser reaches marimo through a
 reverse proxy, a path prefix, a forwarded port, or a hosted notebook service.
-Studio then serves its panel, the Studio shell, and every view on the
-editor's own address, below `_studio/`, so the proxy forwards one address.
+It serves its panel and every view on the editor's own address, below
+`_studio/`, so the proxy forwards one address. For marimohub, see
+[Use Studio in marimohub](marimohub.md).
 
 Start marimo with Studio installed, listening where the proxy reaches it:
 
@@ -44,9 +45,8 @@ notebooks.example.com {
 }
 ```
 
-Open `https://notebooks.example.com/notebooks/analysis/` and click
-the Studio icon on the right edge. Everything in
-[Work in the Studio shell](work-in-studio.md) works the same way.
+Open `https://notebooks.example.com/notebooks/analysis/` and
+[work in Studio](work-in-studio.md).
 
 ## Where Studio serves its pages {#layouts}
 
@@ -104,10 +104,6 @@ cookies. A page on another site cannot send a request that changes state:
 it cannot learn the token, and marimo requires its `Marimo-Server-Token`
 header on every such request, which Studio's pages send.
 
-With marimo's editor credential, or under `--no-token`, Studio drives
-controls in Preview. A slider moved in a view reruns the cells that read it,
-in the editor's kernel.
-
 ## What the proxy forwards
 
 | Traffic               | Requirement                                                                                                                                       |
@@ -120,10 +116,3 @@ in the editor's kernel.
 
 Studio writes every URL relative to the page that holds it, so a prefix the
 proxy strips works as well as one marimo knows from `--base-url`.
-
-## Example: marimohub
-
-[marimohub](https://marimohub.docs.marimo.io/) runs `marimo edit` in a
-sandbox and reaches it on a per-session subdomain or below
-`/proxy/<token>/` on the hub's own address. Both shapes use the editor's
-origin. See [Use Studio in marimohub](marimohub.md).

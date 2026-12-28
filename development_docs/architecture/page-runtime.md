@@ -21,14 +21,14 @@ the `data-marimo-studio-revision`, `data-marimo-studio-root`, and
 `data-marimo-studio-sources` attributes (`_delivery/pages/html.py`).
 `packages/presentation/src/runtime.ts` adopts the
 runtime stylesheet, defines `marimo-cell` and `marimo-output`, starts the
-`mo-value` hosts, and follows revisions.
+`mo-value` elements, and follows revisions.
 
 `data-marimo-studio-sources` lists the notebooks the page reads by source name,
 with the empty name for the one the view sits beside. Each entry holds the
 variable each declared value reads, such as
 `{"values":{"order-counts":"orders"}}`, and may name where its results come
 from. `packages/presentation/src/composition.ts` gives each notebook its own
-connection, renderer, and host claims, over the transport its entry chooses:
+connection, renderer, and element claims, over the transport its entry chooses:
 
 | Entry      | Layer                                                                  |
 | ---------- | ---------------------------------------------------------------------- |
@@ -36,7 +36,7 @@ connection, renderer, and host claims, over the transport its entry chooses:
 | `browser`  | `Browser.layer`, loaded on demand                                      |
 | Neither    | `Session.layer` on `<root>/api/marimo/v1/`, or below `sources/<name>/` |
 
-Hosts and page code pass the reference they were given to `resolve` in
+Elements and page code pass the reference they were given to `resolve` in
 `Sources.ts`, which returns the notebook and the name it knows the result by.
 See [References](references.md).
 
@@ -45,7 +45,7 @@ learns its notebook id from the one `notebook` record on the catalog stream,
 then follows that notebook's stream. `Connection.ts` opens the connection on
 the first hold and closes it after the last release. While it is open, the
 connection reports the notebook's state to `Readiness`, runs the Lens dock,
-and shares value reads: hosts and page code that read the same value at the
+and shares value reads: elements and page code that read the same value at the
 same record share one request through `src/values/Reads.ts`, and the last
 holder's release interrupts a read still on its way.
 
@@ -57,7 +57,7 @@ notebook: `cells` lists the cells, or is absent for every cell, and `code` marks
 a page that shows tracebacks.
 
 `src/Grant.ts` cuts the notebook's state to that once per connection, before
-a host or the page API reads it. A cell outside the grant keeps its status and
+an element or the page API reads it. A cell outside the grant keeps its status and
 its exception's name, and has no output, console, or error message.
 `CellResult.shown` is false for it, as for `lab:summary` when the grant for `lab`
 leaves out `summary`, and a `<marimo-cell>` that names it reports
@@ -66,20 +66,20 @@ content out already. A notebook that runs in the page holds all of it.
 
 ## Result hosts
 
-| Host                             | Module                | Shows                                                      |
+| Element                          | Module                | Shows                                                      |
 | -------------------------------- | --------------------- | ---------------------------------------------------------- |
 | `<marimo-cell name>`             | `src/cells/Host.ts`   | One cell's output, console, and error                      |
 | `<marimo-output value [accept]>` | `src/outputs/Host.ts` | One value, rendered by marimo's renderer or as plain media |
 | `<marimo-output render>`         | `src/renders/Host.ts` | The files a render published                               |
 | `mo-value` on any element        | `src/values/Host.ts`  | One value as text and as the `marimoValue` property        |
 
-Each host's lifecycle is a pure `transition` over tagged states. A custom
+Each element's lifecycle is a pure `transition` over tagged states. A custom
 element runs its work on a lease of the connection, and its disconnect
-releases the lease, which interrupts that work. Every host reports through
+releases the lease, which interrupts that work. Every element reports through
 `Readiness.report`, which writes `data-state`, `aria-busy`, `data-freshness`,
-`data-freshness-reason`, `data-marimo-diagnostic-code`, and the host's Lens
+`data-freshness-reason`, `data-marimo-diagnostic-code`, and the element's Lens
 marks. `Freshness.forState` in `packages/notebook` computes freshness once per
-notebook state. A cell host reports its execution's. A value or output host
+notebook state. A cell element reports its execution's. A value or output element
 compares the revision it shows with the variable's record: a gone or rebound
 variable is `replaced`, a later update is `updated`, and otherwise the value is
 as fresh as the execution that bound it.
@@ -88,8 +88,8 @@ as fresh as the execution that bound it.
 `marimo-studio:runtime-ready`, and hands the connections' diagnostics to the
 notice in `src/Notice.ts`, with `state-unrecorded` while an export's controls
 select no recorded state.
-It also owns the page's diagnostics: a host in `error` reports its failure, a
-host in `missing` a warning once its notebook has run a cell, and
+It also owns the page's diagnostics: an element in `error` reports its failure, an
+element in `missing` a warning once its notebook has run a cell, and
 `src/PageErrors.ts` the errors the page's own scripts leave uncaught, without
 those of the runtime's modules. In a Preview frame, `composition.ts` posts
 `Entry.PAGE_DIAGNOSTICS` to the shell's origin once the shell's `FRAME_SHOWN`
@@ -98,27 +98,27 @@ the shell says itself that a notebook or Studio does not answer.
 `_delivery/pages/html.py` inserts the runtime without adding lines, so a line a
 browser reports is the line in the view's source.
 
-A value or output host names a value: one the view's `view.toml` declares,
+A value or output element names a value: one the view's `view.toml` declares,
 such as `order-counts`, or a selector, such as `summary.total`. It reads that
 value through `studio.value.read` under the name `hostName` in
 `@marimo-studio/protocol/experimental/ValueNames` gives it for its media
 types:
 
-| Host                                   | Request                                                               |
+| Element                                | Request                                                               |
 | -------------------------------------- | --------------------------------------------------------------------- |
 | `mo-value="summary"`                   | `summary?accept=application/vnd.apache.arrow.stream,application/json` |
 | `<marimo-output value="summary">`      | `summary@display?accept=*/*`                                          |
 | `<marimo-output value="chart" accept>` | `chart@image/svg+xml,image/png?accept=image/svg+xml,image/png`        |
 
 The request carries the name and the media types, never a variable id, a
-pointer, or code. A host follows the `variable` record of the variable its
+pointer, or code. An element follows the `variable` record of the variable its
 value reads, and reads again when that record's revision changes: the
 declared value's variable, which `data-marimo-studio-sources` names, or the
 selector's root. `notebook.value(name)` reads the same names in the one type
 its `codec` asks for. A read tied to a variable sends its revision as
 `execution_id` and `update`. The client checks the response's variable ID
 and revision before fetching a handle. `protocols/studio/values/conformance/cases/` holds the
-selector, host name, and host accept-list cases the gateway's tests read too.
+selector, element name, and element accept-list cases the gateway's tests read too.
 
 ## Page API
 
@@ -126,7 +126,7 @@ selector, host name, and host accept-list cases the gateway's tests read too.
 over every notebook of the page, with `source()`, `snapshot()`, `subscribe()`, `cell()`, `run()`,
 `set()`, `value()`, `follow()`, and `close()`, and failures are `StudioError` with a stable `code`.
 `src/values/Follow.ts` runs a follower on the lifecycle and shared reads of a
-`mo-value` host, on a lease of its own that stopping it releases. A follower does
+`mo-value` element, on a lease of its own that stopping it releases. A follower does
 not count toward the page's readiness. The React and Svelte starters place
 `_deno/page-api.d.ts`, the parts of the API their code uses, in a new view. An
 example declares its own. `apps/browser/tests/page-types.test.ts` compiles each
@@ -134,14 +134,14 @@ file against `api.ts`.
 
 `set()` waits until every variable is bound and the page may send, then posts
 one `set_controls` request per notebook through `Widgets.set`, and reads the
-widget state again so the controls on the page follow. Each host resolves a
+widget state again so the controls on the page follow. Each element resolves a
 variable to its control where it holds the answer:
 
-| Host       | Finds the control                                                           | Whether the page shows it                              |
-| ---------- | --------------------------------------------------------------------------- | ------------------------------------------------------ |
-| Gateway    | `WidgetChannel.resolve`, which reads the variable's HTML with marimo-export | `Shown.admit`, as for every send                       |
-| `Browser`  | The variable's HTML from the read program, in `internal/controls.ts`        | The outputs of shown cells, and values a host displays |
-| `Snapshot` | The recorded state's `controls`                                             | The recorded outputs and displayed reads               |
+| Transport  | Finds the control                                                           | Whether the page shows it                                  |
+| ---------- | --------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Gateway    | `WidgetChannel.resolve`, which reads the variable's HTML with marimo-export | `Shown.admit`, as for every send                           |
+| `Browser`  | The variable's HTML from the read program, in `internal/controls.ts`        | The outputs of shown cells, and values an element displays |
+| `Snapshot` | The recorded state's `controls`                                             | The recorded outputs and displayed reads                   |
 
 `apps/e2e/tests/set-controls.ts` holds the one expectation all three meet.
 
@@ -181,7 +181,7 @@ first reconnects can succeed unseen, then reports `reconnecting` with a
 warning, and after 30 seconds `Lost` with an error. The page is `error` once
 every connection is lost or failed. The client keeps reconnecting every
 10 seconds, and the next `ready` makes the connection `Live` again. The
-gateway answers `502 host-unauthorized` when the host refuses Studio's
+gateway answers `502 host-unauthorized` when marimo refuses Studio's
 token, which no wait fixes, so that failure is `Lost` at once. Only a
 connection to a host the page does not control, the `Session` transport,
 reports a missing runtime: `Idle` waits 3 seconds, since Studio may be
@@ -207,14 +207,14 @@ page holds no state of, or when a model's state comes to name one.
 a control shows. With no edit pending, it shows what the runtime last
 reported. An edit shows at once and stays while the runtime reports the
 page's pending values, or the value before them. A read of another value
-shows once the host answers the newest send, and `CONFIRM_WAIT` after that
+shows once marimo answers the newest send, and `CONFIRM_WAIT` after that
 answer the control shows the last value a read reported since the edit.
 A failed send reverts to the runtime's value.
-[`Controls.tla`](../testing.md#controls) checks that pages setting one
+[`Controls.tla`](../../tests/model-check/README.md#controls) checks that pages setting one
 control converge on the runtime's value.
 
 A served view's page posts `Entry.CONTROLS_SENT` to the window that frames it
-after the host accepts a value for a control of the view's own notebook
+after marimo accepts a value for a control of the view's own notebook
 (`announcing` in `composition.ts`). marimo's editor keeps its own controls at
 their earlier values after another client sets them, so the shell marks the
 Notebook pane, or the dock, behind until marimo's editor reloads.
@@ -234,8 +234,8 @@ zero-height element at the end of `<body>`, outside `#app-shell`, and keeps
 it across reads that find the same runtime's Lens. A runtime change, a read
 that finds no Lens, or a grant without the operation removes it.
 
-`<marimo-cell>` hosts also write `data-marimo-lens-output-cell-id` while they
-show output (`src/Lens.ts`), so Lens captures a cell's image from the host.
+`<marimo-cell>` elements also write `data-marimo-lens-output-cell-id` while they
+show output (`src/Lens.ts`), so Lens captures a cell's image from the element.
 
 ## Extend
 
@@ -247,18 +247,18 @@ modules from `@marimo-studio/hosts` and `@marimo-studio/outputs`, which
 
 ## Tests
 
-| Invariant                                                 | Test                                                                                                                             |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Every transport meets the `Notebook` contract             | `packages/notebook/tests/Notebook.test.ts`, `Browser.test.ts`, `Snapshot.test.ts`                                                |
-| The page API, `follow()` included                         | `packages/presentation/tests/page-api.test.ts`                                                                                   |
-| State reduction and freshness                             | `packages/notebook/tests/State.test.ts`, `Freshness.test.ts`                                                                     |
-| A view shows the same cells on every host                 | `packages/presentation/tests/page-api.test.ts`, `cell-host.test.ts`, and `apps/e2e/tests/shown-cells.ts` on each transport       |
-| Host lifecycles                                           | `packages/presentation/tests/cell-lifecycle.test.ts`, `value-lifecycle.test.ts`, `render-lifecycle.test.ts`                      |
-| Shared value reads and the connection's lifetime          | `packages/presentation/tests/value-reads.test.ts`, `connection.test.ts`                                                          |
-| A connection reports down, lost, recovered, and idle      | `packages/presentation/tests/connection-lifecycle.test.ts`, `connection.test.ts`, `notice.test.ts`                               |
-| One Lens dock, of the runtime the stream reports          | `packages/presentation/tests/dock-lifecycle.test.ts`, `lens-dock.test.ts`                                                        |
-| Selectors, host names, and accept lists match the gateway | `packages/protocol/tests/values/names.test.ts`                                                                                   |
-| Revision reloads                                          | `packages/presentation/tests/revisions.test.ts`                                                                                  |
-| A reload and a Preview frame keep the person's place      | `packages/presentation/tests/revisions.test.ts`, `preview-scroll-properties.test.ts`, `apps/e2e/tests/shell.spec.ts`             |
-| Cells, values, outputs, controls, reconnects in Chromium  | `apps/e2e/tests/cells.spec.ts`, `values.spec.ts`, `outputs.spec.ts`, `controls.spec.ts`, `reconnect.spec.ts`, `page-api.spec.ts` |
-| A page loses and recovers a notebook's host in Chromium   | `apps/e2e/tests/course.spec.ts`                                                                                                  |
+| Invariant                                                    | Test                                                                                                                             |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Every transport meets the `Notebook` contract                | `packages/notebook/tests/Notebook.test.ts`, `Browser.test.ts`, `Snapshot.test.ts`                                                |
+| The page API, `follow()` included                            | `packages/presentation/tests/page-api.test.ts`                                                                                   |
+| State reduction and freshness                                | `packages/notebook/tests/State.test.ts`, `Freshness.test.ts`                                                                     |
+| A view shows the same cells on every transport               | `packages/presentation/tests/page-api.test.ts`, `cell-host.test.ts`, and `apps/e2e/tests/shown-cells.ts` on each transport       |
+| Element lifecycles                                           | `packages/presentation/tests/cell-lifecycle.test.ts`, `value-lifecycle.test.ts`, `render-lifecycle.test.ts`                      |
+| Shared value reads and the connection's lifetime             | `packages/presentation/tests/value-reads.test.ts`, `connection.test.ts`                                                          |
+| A connection reports down, lost, recovered, and idle         | `packages/presentation/tests/connection-lifecycle.test.ts`, `connection.test.ts`, `notice.test.ts`                               |
+| One Lens dock, of the runtime the stream reports             | `packages/presentation/tests/dock-lifecycle.test.ts`, `lens-dock.test.ts`                                                        |
+| Selectors, element names, and accept lists match the gateway | `packages/protocol/tests/values/names.test.ts`                                                                                   |
+| Revision reloads                                             | `packages/presentation/tests/revisions.test.ts`                                                                                  |
+| A reload and a Preview frame keep the person's place         | `packages/presentation/tests/revisions.test.ts`, `preview-scroll-properties.test.ts`, `apps/e2e/tests/shell.spec.ts`             |
+| Cells, values, outputs, controls, reconnects in Chromium     | `apps/e2e/tests/cells.spec.ts`, `values.spec.ts`, `outputs.spec.ts`, `controls.spec.ts`, `reconnect.spec.ts`, `page-api.spec.ts` |
+| A page loses and recovers a notebook's host in Chromium      | `apps/e2e/tests/course.spec.ts`                                                                                                  |

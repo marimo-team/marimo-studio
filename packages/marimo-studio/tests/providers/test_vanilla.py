@@ -157,8 +157,8 @@ def test_vanilla_projection_diagnostics_locate_authored_sources(
         (
             '<marimo-cell name="summary"><marimo-output render="main.typ">'
             "</marimo-output></marimo-cell>",
-            "projection-host-nested",
-            "A host cannot contain another host",
+            "projection-element-nested",
+            "An element cannot contain another element",
         ),
     ),
     ids=("with-value", "parent", "absolute", "empty", "backslash", "nested"),
@@ -283,7 +283,7 @@ def test_vanilla_rejects_nested_projection_hosts(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     diagnostic = provider.inspect(inspection_request(project)).diagnostics[0]
-    assert diagnostic.code == "projection-host-nested"
+    assert diagnostic.code == "projection-element-nested"
 
 
 def test_vanilla_build_preserves_crlf_line_endings(tmp_path: Path) -> None:

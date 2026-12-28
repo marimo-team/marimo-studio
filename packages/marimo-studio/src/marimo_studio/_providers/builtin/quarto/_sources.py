@@ -1,4 +1,4 @@
-"""Find projection hosts and includes in Quarto Markdown.
+"""Find projection elements and includes in Quarto Markdown.
 
 Authors place notebook results with the ``marimo`` shortcode, such as
 ``{{< marimo cell="summary" >}}``, or with raw HTML hosts. Pandoc passes raw
@@ -40,7 +40,7 @@ _USAGE_HINT = (
     'Write {{< marimo cell="summary" >}}, {{< marimo output="chart" >}}, or '
     '{{< marimo value="metrics.total" >}}.'
 )
-# The host each shortcode kind becomes, with the attribute that holds its target.
+# The element each shortcode kind becomes, with the attribute that holds its target.
 _HOSTS: dict[ProjectionKind, tuple[str, str]] = {
     "cell": ("marimo-cell", "name"),
     "output": ("marimo-output", "value"),
@@ -330,7 +330,7 @@ def _shortcode_sites(
             and not _standalone(text, match)
         ):
             result = ProjectDiagnostic(
-                "projection-host-inline",
+                "projection-element-inline",
                 "error",
                 f"A marimo {kind} shortcode must be a paragraph of its own.",
                 "Put the shortcode on its own line with a blank line before and "
@@ -347,7 +347,7 @@ def _shortcode_sites(
 def _shortcode_diagnostic(
     diagnostic: ProjectDiagnostic, kind: ProjectionKind
 ) -> ProjectDiagnostic:
-    """Describe a host problem in the shortcode syntax the author wrote."""
+    """Describe an element problem in the shortcode syntax the author wrote."""
     # host_site() messages end with the parser's reason after the first ": ".
     reason = diagnostic.message.partition(": ")[2]
     if diagnostic.code == "projection-target-missing":
@@ -369,7 +369,7 @@ def quarto_sites(
     path: PurePosixPath,
     source: bytes,
 ) -> tuple[tuple[ProjectionSite, ...], tuple[ProjectDiagnostic, ...]]:
-    """Return the projection hosts in one document, in source order."""
+    """Return the projection elements in one document, in source order."""
     text = _decoded(path, source)
     if isinstance(text, ProjectDiagnostic):
         return (), (text,)

@@ -446,20 +446,11 @@ export const test = base.extend<{
       const output = join(web, prefix);
       await mkdir(dirname(output), { recursive: true });
       const result = await studio(
-        [
-          "view",
-          "export",
-          "--target",
-          join(workspace.project, "studio.toml"),
-          "--output",
-          output,
-          "--marimo",
-          marimo,
-        ],
+        ["export", join(workspace.project, "studio.toml"), "--output", output, "--marimo", marimo],
         workspace.state,
       );
       if (result.code !== 0) {
-        throw new Error(`marimo-studio view export exited with ${result.code}: ${result.stderr}`);
+        throw new Error(`marimo-studio export exited with ${result.code}: ${result.stderr}`);
       }
       const { server, origin } = await serve(web);
       try {

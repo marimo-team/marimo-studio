@@ -20,6 +20,7 @@ from marimo_studio._cli.environment import (
     _RESULT_CHANNEL_ENV,
     SANDBOX_ENV,
     EnvironmentTarget,
+    other_studio,
     run_in_notebook_environment,
 )
 from marimo_studio.errors import DependencyError
@@ -122,18 +123,18 @@ class DiagnosticStream:
         return True
 
     def emit_progress(self, progress: StaticExportProgress) -> None:
-        """Write export progress to stderr without changing result stdout."""
-        if self.format == "jsonl":
-            self._write(
-                {
-                    "schema": 1,
-                    "event": "progress",
-                    "command": self.command,
-                    "progress": progress.to_dict(),
-                }
-            )
+        """Write one export step for a program that reads stderr. A person sees
+        what the heartbeat says of it."""
+        if self.format != "jsonl":
             return
-        self.write_activity(progress.format_message())
+        self._write(
+            {
+                "schema": 1,
+                "event": "progress",
+                "command": self.command,
+                "progress": progress.to_dict(),
+            }
+        )
 
     def _trusted_event(self, line: str) -> dict[str, object] | None:
         if len(line) > _MAX_DIAGNOSTIC_EVENT_CHARS:
@@ -301,7 +302,7 @@ json_option = click.option(
     is_flag=True,
     is_eager=True,
     callback=_configure_json,
-    help="Write JSON to stdout and JSON Lines diagnostics to stderr.",
+    help="Print JSON.",
 )
 
 
@@ -435,6 +436,13 @@ def run_in_environment(target: EnvironmentTarget, args: list[str]) -> int:
     stream = diagnostics()
     errors_before = stream.error_count
     machine_result = stream.format == "jsonl"
+    if (studio := other_studio(target)) is not None:
+        message = (
+            f"{target.notebook.name} asks for {studio}, so that version runs this "
+            "command."
+        )
+        if not stream.emit(code="studio-version", message=message, severity="info"):
+            stream.write_activity(message)
     completed = run_in_notebook_environment(
         target,
         args,

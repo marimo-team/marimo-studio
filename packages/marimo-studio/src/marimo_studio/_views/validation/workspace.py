@@ -1,4 +1,4 @@
-"""Validation shared by the CLI and Python API."""
+"""The check the command line and the Python API share."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from marimo_studio._notebook.ports import (
     LiveNotebookRunner,
     check_runtime_timeout,
 )
-from marimo_studio._views.validation.records import ValidationLevel, ValidationReport
+from marimo_studio._views.validation.records import CheckReport
 from marimo_studio._views.validation.service import validate_studio
 from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.view_owners import require_view_generations
@@ -19,19 +19,14 @@ from marimo_studio._workspace.view_owners import require_view_generations
 async def validate_workspace(
     path: Path,
     *,
-    level: ValidationLevel = "static",
     view: str | None = None,
     runtime_timeout: float = RUNTIME_TIMEOUT,
     run_notebook: LiveNotebookRunner | None = None,
     expected_catalog_generation: str | None = None,
     expected_generation: str | None = None,
-) -> ValidationReport:
-    """Validate the views of the workspace `path` names, and run its notebooks
-    for runtime checks."""
-    if level not in {"static", "runtime"}:
-        raise ValueError("level must be static or runtime")
-    if level == "runtime" and run_notebook is None:
-        raise ValueError("runtime validation requires a notebook runner")
+) -> CheckReport:
+    """Check the views of the workspace `path` names. `run_notebook` runs its
+    notebooks to check what the views read as well."""
     check_runtime_timeout(runtime_timeout)
     studio = await asyncio.to_thread(load_studio, path)
     require_view_generations(
@@ -52,7 +47,7 @@ async def validate_workspace(
         studio,
         view_name=view,
         expected_generations=expected_generations,
-        run_notebook=run_notebook if level == "runtime" else None,
+        run_notebook=run_notebook,
         runtime_timeout=runtime_timeout,
     )
     if revalidate_owner:

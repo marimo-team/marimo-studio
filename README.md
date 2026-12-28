@@ -34,7 +34,7 @@ Try an editable dashboard with [uv](https://docs.astral.sh/uv/getting-started/in
 uvx marimo-studio demo
 ```
 
-Open the Studio link and move **Target** to **125**. Change `revenue = 120`
+Studio opens in your browser. Move **Target** to **125**. Change `revenue = 120`
 to `revenue = 130` in the Python editor and press **Shift+Enter**.
 The dashboard updates to **$5k above target**.
 
@@ -54,9 +54,6 @@ Start with HTML, React, Svelte, Reveal.js, Observable Notebook Kit,
 [view provider](https://marimo-team.github.io/marimo-studio/guide/view-providers)
 in Python.
 
-A page can also show results from
-[another notebook](https://marimo-team.github.io/marimo-studio/guide/several-notebooks).
-
 > [!NOTE]
 > Studio is experimental. In saved projects, specify the versions of
 > `marimo-studio` and third-party view providers you’ve tested.
@@ -71,7 +68,6 @@ these cells compute a solution and draw a plot.
 def solution(q, solve):
     solution = solve(q)
     return (solution,)
-
 
 @app.cell
 def level_curves(bowl, draw_problem, region, solution):
@@ -147,16 +143,7 @@ run this command in `studio-demo/`. For your own project, use the name
 you chose when you created the view.
 
 ```sh
-kernel="marimo>=0.26.0"  # Run the notebook with marimo
-view=dashboard           # View created by marimo-studio demo
-target=analysis.py       # Read results from this notebook
-output=dist/dashboard    # Write the static site here
-
-uvx --with "$kernel" \
-  marimo-studio view export \
-  "$view" \
-  --target "$target" \
-  --output "$output"
+uvx --with "marimo>=0.26.0" marimo-studio export analysis.py dashboard -o dist/dashboard
 ```
 
 Publish the contents of `dist/dashboard/` on an HTTPS site. Readers can try

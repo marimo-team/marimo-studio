@@ -1,9 +1,9 @@
 ---
-title: Work in the Studio shell
-description: Open a notebook with marimo-studio open or inside marimo edit, use the Notebook pane, find results, add and edit views, and follow builds.
+title: Work in Studio
+description: Open a notebook in Studio or inside marimo edit, arrange the panes, find results, and create and edit views.
 ---
 
-# Work in the Studio shell
+# Work in Studio
 
 Edit Python in the **Notebook** pane and your view in **Code**.
 **Preview** shows the result. To start with a working project,
@@ -15,21 +15,17 @@ Run this command beside a [marimo](https://marimo.io/) notebook you trust.
 Replace `analysis.py` with its filename. Studio runs the cells when it starts.
 
 ```sh
-# uvx          Run Studio with marimo
-# analysis.py  Your notebook file
-
-uvx --with "marimo>=0.26.0" \
-  marimo-studio open \
-  analysis.py
+uvx --with "marimo>=0.26.0" marimo-studio open analysis.py
 ```
 
 [uv](https://docs.astral.sh/uv/getting-started/installation/) supplies
 `uvx`, which runs Studio and marimo together. If your notebook imports
 other packages, include them with `--with`, for example `--with polars`
-before `marimo-studio`.
+before `marimo-studio`. If its `# /// script` header lists them, answer yes when
+Studio asks to run in a sandbox, or pass `--sandbox`.
 
-Follow **Open Studio at** in the terminal. Each link signs one browser in
-once. If the editor says **Reconnected**, it has joined the kernel Studio
+Studio opens in your browser. The link in the terminal opens it in one more
+browser, once. If the editor says **Reconnected**, it has joined the kernel Studio
 started. You can keep working.
 
 To create a view, give an output cell a name in marimo and save the
@@ -64,12 +60,12 @@ existing editor and rerun the command to use controls in Preview, or
 If your project already provides `marimo`, run `uvx marimo-studio open analysis.py`.
 Use [`--marimo`](../reference/cli.md#open) to choose a different command
 for the kernel. Studio runs it in the notebook’s directory, so use absolute
-paths inside that command. Studio stops any host it starts when you exit.
+paths inside that command. Studio stops the marimo it started when you exit.
 :::
 
 ::: details Edit Python in an external editor
 
-Append `-- --watch` to the command and add
+Add `--watch` to the command, and add
 [`watcher_on_save`](https://docs.marimo.io/guides/configuration/runtime_configuration/)
 inside the notebook’s `# /// script` block to rerun changed cells on save.
 
@@ -112,7 +108,7 @@ Preview to rerun dependent cells, or run a cell in the editor to update
 Preview. Outputs of cells that haven’t run stay empty until you run those
 cells in marimo.
 
-With [`host = "browser"`](../concepts/delivery-modes.md), each page runs
+With [`runtime = "browser"`](../concepts/delivery-modes.md), each page runs
 the saved notebook in a separate browser kernel.
 
 ::: details When the Studio panel is available
@@ -135,14 +131,9 @@ Click **Code** to edit view files alongside **Notebook** and **Preview**.
 Click **Notebook** to hide the Python editor and give the other panes more
 room. The toolbar highlights each visible pane. At least one stays open.
 
-Drag a divider to resize the panes. Studio remembers each split’s sizes in
-your browser. In a narrow window, click a pane name to switch to it. Widen
-the window to return to your split.
-
-Open **Workspace options** and choose **Arrange panes** to swap sides or
-stack panes. Each pane’s **Arrange** menu lets you move, add, or close a
-pane. Click **Done** to return to the toolbar. Studio restores your custom
-arrangement when you show the same set of panes again.
+Drag a divider to resize the panes. In a narrow window, click a pane name to
+switch to it. To move or stack panes, open **Workspace options** and choose
+**Arrange panes**. Your browser remembers the arrangement.
 
 ## Find a result {#find-a-result}
 
@@ -152,8 +143,6 @@ press <kbd>Enter</kbd> to copy it, then paste it into your page.
 
 **Stale** means the code or an input has changed since the cell ran. If the
 notebook has not run or has stopped, click **Open in marimo** and run it there.
-
-You can also [use another notebook](several-notebooks.md) on the same page.
 
 ## Add a view
 
@@ -174,15 +163,10 @@ For example, to create a [Typst report](formats.md#typst) from the terminal, run
 
 ```sh
 # uvx        Include the Typst compiler
-# report     New view name
-# --target   Add the view to this notebook
 # --starter  Typst report starter
 # --setting  Page size for the PDF
 
-uvx --from "marimo-studio[typst]" \
-  marimo-studio view create \
-  report \
-  --target analysis.py \
+uvx --from "marimo-studio[typst]" marimo-studio view create analysis.py report \
   --starter marimo-studio/typst:default \
   --setting paper=us-letter
 ```
@@ -211,54 +195,33 @@ a conflict prompt:
 
 ## Builds and Preview
 
-Saving any [build input](../reference/glossary.md#build-input) in Code, an
-external editor, or a coding agent triggers a build. Click the status indicator
-(**Not built**, **Building**, **Build failed**, **Published with problems**,
-or **Up to date**) to open **Build status**:
+Studio rebuilds the view when you save a file it is
+[built from](../reference/glossary.md#build-input), in Code or in any other
+editor. Preview keeps the last page until the new one has loaded. When a build
+fails, Preview shows the error over that page, with a link to the failing line
+in Code. Click the status beside the tabs, such as **Up to date** or **Build
+failed**, to read what it means for Preview.
 
-| Build status            | What Preview displays                                                                                          |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Up to date              | The page built from the current saved source                                                                   |
-| Published with problems | The page built from the current saved source, which names a cell or value it cannot show or has a script error |
-| Building                | The last published page until the new revision finishes                                                        |
-| Failed                  | The last published page with the error and its file location                                                   |
-
-A failed build overlays a diagnostic with **What you can do**,
-**Technical details**, and a link to the failing line in Code. Preview swaps
-in a new revision only after it finishes loading. Following a relative link to
-another view (such as `<a href="../report/">`) switches the view menu to that
-view.
-
-When you rerun a cell in marimo, Studio updates the affected outputs and values
-in Preview without rebuilding the view. If marimo stops, Preview keeps the last
-results under **This notebook is not open in marimo.** and follows the notebook
-again once you open it.
+When a cell runs in marimo, Preview shows the new results without a build. If
+marimo stops, Preview keeps the last results under **This notebook is not open in
+marimo.** and follows the notebook again once you open it.
 
 When the page names a cell or value the notebook does not have, Preview says so
 in its place, such as `No notebook value for “total_next_halff”`. **Problems on
 this page** collects these and opens by itself for a script error, with a link
-to its line in Code. Errors in the notebook's own cells show on the page and in
-marimo. Readers of a served or exported page see an empty host instead of these
-notes.
+to its line in Code. Readers of a served or exported page see an empty space
+instead of these notes.
 
-## Manage views and standalone tabs
+## Manage views {#manage-views-and-standalone-tabs}
 
-Open the view menu to inspect each view's provider, build status, and revision,
-or to run:
+Open the view menu to switch views, or to:
 
-- **Make `<name>` the default view** to serve it at the notebook's main route
-- **Rename `<name>` view** to rename its folder and URL
-- **Remove `<name>` view** to delete its folder after confirmation (a notebook
-  keeps at least one view)
+- **Make `<name>` the default view**, which readers see first
+- **Rename `<name>` view**, with its folder and URL
+- **Remove `<name>` view**, with its folder. A notebook keeps at least one view
 
-If another command changes the views while the menu is open, Studio shows
-**This view changed since you opened it.** with **Continue from the current
-state**.
+To open a view in a tab of its own, choose **Open preview in new tab** under
+**Workspace options**. The tab reloads after each build.
 
-To open one view without the shell, follow its `view <name>` link in the
-terminal or choose **Open preview in new tab** under **Workspace options**.
-Standalone tabs reload when a new revision publishes and preserve scroll
-position.
-
-Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal to stop Studio, stop any
-marimo process it started, and remove its local host record.
+Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal to stop Studio and the marimo
+it started.

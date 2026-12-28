@@ -1,7 +1,7 @@
 /**
  * Each notebook tracks which <marimo-output> displays each output target.
  *
- * The first host that claims a name owns it. A later host for the same name
+ * The first element that claims a name owns it. A later element for the same name
  * waits, and owns the name once every earlier claim is released.
  *
  * @module
@@ -35,12 +35,12 @@ export class Claims {
     };
   }
 
-  /** The host that holds the first claim on `name`. */
+  /** The element that holds the first claim on `name`. */
   owner(name: string): Element | undefined {
     return this.#claims.get(name)?.[0];
   }
 
-  /** Call `listener` when a name passes to another host. */
+  /** Call `listener` when a name passes to another element. */
   subscribe(listener: () => void): () => void {
     this.#listeners.add(listener);
     return () => {

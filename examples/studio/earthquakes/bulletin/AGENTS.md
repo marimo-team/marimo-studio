@@ -23,7 +23,7 @@ through `value` shortcodes, interactive passages embed notebook cells, and
 
 Follow `DESIGN.md`, which shares the Story view's broadsheet palette and type.
 `bulletin.scss` holds the Quarto theme, `fonts.html` loads the web fonts, and
-`states.yaml` lists the prepared control states for static exports.
+`states.yaml` lists the control settings an export records.
 
 ## Place notebook results
 

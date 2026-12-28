@@ -15,11 +15,9 @@ provider = "marimo-studio/vanilla"
 capabilities = ["run", "controls", "values"]
 ```
 
-Studio turns those [capabilities](../reference/glossary.md#capability) and the
-view's declared values into a **[grant](../reference/glossary.md#grant)**. On
-every stream and HTTP request, Studio's
-[gateway](../reference/glossary.md#gateway) narrows marimo's host protocol to
-that grant.
+Those [capabilities](../reference/glossary.md#capability) and the values the view
+declares are its **[grant](../reference/glossary.md#grant)**. Studio checks every
+request of the page against it, and against what the notebook allows.
 
 Turn off **values** and check the response to **Read a declared value**.
 Then compare the operations available when you open and serve the view.
@@ -76,7 +74,7 @@ stream and in the answers to the page's own requests:
 
 | Content                                                        | Reaches the page                                                                                                                                                                                                  |
 | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A cell's output, console, `input()` prompts, and error message | When a `<marimo-cell>` host on the page names the cell, `cells` in `view.toml` lists it, or a host on the page picks its cell at runtime                                                                          |
+| A cell's output, console, `input()` prompts, and error message | When a `<marimo-cell>` element on the page names the cell, `cells` in `view.toml` lists it, or an element on the page picks its cell at runtime                                                                   |
 | Cell source, and tracebacks in errors and consoles             | With `code`                                                                                                                                                                                                       |
 | Variable values                                                | Through `values`, for the values the view declares. Variable records carry no preview or type                                                                                                                     |
 | Scratch runs and their results                                 | Never                                                                                                                                                                                                             |
@@ -98,10 +96,7 @@ cells = ["regions"]
 `notebook.cell("regions").output` then holds the output. For a cell the page
 does not show, `shown` is `false` and `output` is `null`, and a
 `<marimo-cell>` that a script points at it reports
-`projection-target-not-allowed`. For
-[another notebook](../guide/several-notebooks.md), put `cells` in its
-`[sources.NAME]` table. `cells = ["regions"]` in `[sources.lab]` lets the page
-read `notebook.cell("lab:regions")`.
+`projection-target-not-allowed`.
 
 A view with `edit` or `execute` can change or run the notebook's code, so its
 page receives the notebook stream as marimo sends it. `marimo-studio serve`
@@ -128,38 +123,19 @@ under its grant, as readers see it. `notebook.snapshot().cells` in the
 [Page API](../reference/page-api.md) lists every named cell, and `shown` says
 whether the page receives its results.
 
-The same rule covers `marimo-studio open`, views inside `marimo edit`,
-`serve`, every notebook of a view, and [exports](../guide/export.md): an export
-records cell source and tracebacks only with `code`. A page whose notebook runs
-in the [reader's browser](../guide/export.md) shows the same cells, errors, and
-tracebacks, and its files hold the notebook's source, so a reader can open
-them.
-
-## How the gateway enforces a grant
-
-The gateway checks both the page's grant and the notebook's current
-permissions.
-
-1. **Advertised `operations`.** On `host` and `notebook` records, the gateway
-   rewrites `operations` to the intersection of what the gateway serves for the
-   attached host and what the view's grant allows. A notebook can restrict
-   those operations further.
-2. **Request check order (`501` then `403`).** For an operation the gateway does
-   not serve, it answers `501 unsupported-operation`. For an operation the
-   gateway serves that the view or notebook disallows, it answers `403 forbidden`,
-   and the [Page API](../reference/page-api.md) rejects with a `StudioError`
-   whose `code` is `forbidden`.
+The same rule covers `open`, `serve`, and [exports](../guide/export.md). A page
+whose notebook runs in the
+[reader's browser](../guide/export.md#the-notebook-in-the-browser) shows the same
+content, but its files hold the notebook, so a reader can open it.
 
 ## Choose which variables a view can read {#value-narrowing}
 
 With `values`, a view can read the selectors in its page and the values you
 declare in `[values.NAME]` entries in `view.toml`. For example, declaring
 `summary.orders` lets the page request the order count. Reading all of
-`summary` requires its own declaration. The gateway rejects undeclared reads with `403 forbidden`
-before they reach the kernel.
+`summary` requires its own declaration. Any other read fails with `forbidden`.
 
-See [Read and transform values](../guide/values.md) for selector syntax,
-transforms, conversion rules, `accept` negotiation, and `data-marimo-allow="*"`.
+See [Read and transform values](../guide/values.md) for how to declare them.
 
 ## How grants change across modes
 
@@ -167,45 +143,30 @@ transforms, conversion rules, `accept` negotiation, and `data-marimo-allow="*"`.
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `marimo-studio open` / `marimo edit` dock | Every capability in `view.toml`, plus `studio.lens.read` when `controls` is granted                                  |
 | `marimo-studio serve`                     | Readers keep the granted `values`, `controls`, and `run` capabilities. Studio withholds `edit`, `execute`, and Lens. |
-| `marimo-studio view export` (recorded)    | Readers can see saved values and switch between the control settings in `states.yaml`.                               |
+| `marimo-studio export` (recorded)         | Readers can see saved values and switch between the control settings in `states.yaml`.                               |
 
-Under `open` and the `marimo edit` dock, a build that fails keeps the last
-published page. Its grant then holds only the capabilities that both the
-published page and the `view.toml` on disk name, so removing a capability
-takes effect even when the same edit breaks the build. A `view.toml` Studio
-cannot read names none, and the page keeps its notebook streams alone until
-the view builds again: controls turn read-only and `notebook.run()` rejects
-with `forbidden`. The Studio shell shows the failed build's diagnostic as
-for any failed build. Declared values and `cells` follow the published page
-until the view builds again. `serve` and exports serve the publication they built
-when they started.
+When a build fails, the page keeps its last version, with only the capabilities
+that `view.toml` still names, and none while Studio cannot read that file.
 
 ## How controls behave on a page {#controls-on-a-page}
 
 A [control](../reference/glossary.md#control) is an interactive element a cell
 creates with `mo.ui` or an [anywidget](https://anywidget.dev/) model. A
-`<marimo-cell>` host renders it with marimo's output renderer.
+`<marimo-cell>` element renders it with marimo's output renderer.
 
 When the view holds `controls` and the gateway offers widget operations, moving
 a control sends `studio.widget.send` through the gateway to marimo. marimo
 reruns dependent cells, and every open view updates with the new results.
 
-The page applies the new control value immediately and keeps it while marimo
-applies the page's values in order. When another page sets the same control
-at nearly the same time, each page shows the value marimo kept once marimo
-answers its request. When that value matches one the page sent earlier, the
-page shows it 10 seconds after the answer. If the notebook rejects the value
-or the request fails, the control reverts to the notebook's value.
+The control shows its new value at once. When two pages set it at nearly the same
+time, both end on the value marimo kept. When marimo refuses a value, the control
+returns to the notebook's.
 
 marimo's own editor, in the Notebook pane or around the `marimo edit` dock,
 keeps showing a control at its earlier value after a view moves it, while
 its outputs follow the new value. The Notebook pane then offers **Reload
 notebook**, and the dock offers **Reload editor**, to bring marimo's editor
 up to date.
-
-If the notebook withdraws write access, the page cancels pending edits and
-shows the last confirmed values. Controls become interactive again when
-access returns.
 
 Without `controls`, controls show the notebook's current value and stay disabled
 (`aria-disabled="true"`). Controls also stay disabled whenever the host cannot

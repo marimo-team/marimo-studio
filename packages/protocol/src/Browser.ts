@@ -1,7 +1,7 @@
 /**
  * The configuration a `browser` host runs a view's notebook from.
  *
- * A view whose notebook sets `host = "browser"` runs that notebook in the
+ * A view whose notebook sets `runtime = "browser"` runs that notebook in the
  * reader's browser, in [Pyodide](https://pyodide.org/), the CPython
  * interpreter compiled to WebAssembly. The entry document names its
  * `Configuration` in `Entry.SOURCES`. The page starts a worker that loads
@@ -85,7 +85,7 @@ export const Grant = Schema.Struct({
   }),
   values: Schema.Record(Schema.String, Value).annotateKey({
     description:
-      "The values the page may read, by name: those `view.toml` declares\nand those the page's hosts show.\n",
+      "The values the page may read, by name: those `view.toml` declares\nand those the page's elements show.\n",
   }),
   rules: Schema.Array(Source).annotateKey({
     description:
@@ -93,7 +93,7 @@ export const Grant = Schema.Struct({
   }),
   any_value: Schema.Boolean.annotateKey({
     description:
-      "Whether the page may also read any selector it names, for hosts\nwhose selectors are chosen at run time.\n",
+      "Whether the page may also read any selector it names, for elements\nwhose selectors are chosen at run time.\n",
   }),
 }).annotate({
   description: "What the view's page may do with its notebook.",

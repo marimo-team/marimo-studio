@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +10,7 @@ import pytest
 from click import unstyle
 from click.testing import CliRunner, Result
 
+import marimo_studio._cli.commands.view_source as view_source_module
 import marimo_studio._views.sources as sources_module
 from marimo_studio._cli.main import cli
 from marimo_studio._views.create import prepare_view
@@ -47,15 +48,7 @@ def _read_document(
 ) -> dict[str, Any]:
     result = runner.invoke(
         cli,
-        [
-            "view",
-            "read",
-            "dashboard",
-            path,
-            "--target",
-            str(notebook),
-            "--json",
-        ],
+        ["view", "read", str(notebook), "dashboard", path, "--json"],
     )
     assert result.exit_code == 0, result.output
     return json.loads(result.stdout)
@@ -73,10 +66,9 @@ def _write_document(
     arguments = [
         "view",
         "write",
+        str(notebook),
         "dashboard",
         path,
-        "--target",
-        str(notebook),
         "--expected-revision",
         str(document["revision"]),
         *_owner_arguments(document),
@@ -95,42 +87,34 @@ def test_view_inspect_human_output_renders_the_provider_project_catalog(
 
     result = CliRunner().invoke(
         cli,
-        ["view", "inspect", "dashboard", "--target", str(notebook_path)],
+        ["view", "inspect", str(notebook_path), "dashboard"],
     )
     machine = CliRunner().invoke(
         cli,
-        [
-            "view",
-            "inspect",
-            "dashboard",
-            "--target",
-            str(notebook_path),
-            "--json",
-        ],
+        ["view", "inspect", str(notebook_path), "dashboard", "--json"],
     )
 
     output = unstyle(result.output)
     assert result.exit_code == 0, result.output
     assert machine.exit_code == 0, machine.output
-    assert "build unbuilt" in output
-    assert "documents" in output
-    assert "diagnostics" in output
-    assert "index.html" in output
+    lines = output.splitlines()
+    assert lines[0] == "dashboard  marimo-studio/vanilla"
+    assert any(line.endswith("dashboard/index.html") for line in lines)
+    assert lines[-1] == "  build unbuilt"
     payload = json.loads(machine.stdout)
     assert payload["freshness"] == "unbuilt"
     assert payload["build"] is None
 
 
-def test_view_inspect_human_output_includes_repair_and_retained_build(
+def test_view_inspect_human_output_says_what_to_repair(
     notebook_path: Path,
 ) -> None:
     setup = prepare_view(notebook_path)
     built = CliRunner().invoke(
         cli,
-        ["view", "build", "dashboard", "--target", str(notebook_path), "--json"],
+        ["view", "build", str(notebook_path), "dashboard", "--json"],
     )
     assert built.exit_code == 0, built.output
-    revision = json.loads(built.stdout)["revision"]
     document = setup.root / "index.html"
     document.write_text(
         replace_app_shell(
@@ -142,14 +126,17 @@ def test_view_inspect_human_output_includes_repair_and_retained_build(
 
     result = CliRunner().invoke(
         cli,
-        ["view", "inspect", "dashboard", "--target", str(notebook_path)],
+        ["view", "inspect", str(notebook_path), "dashboard"],
     )
 
     output = unstyle(result.output)
     assert result.exit_code == 0, result.output
-    assert "projection-cell-not-found" in output
-    assert "repair" in output
-    assert revision in output
+    assert (
+        "error[projection-cell-not-found]: The notebook has no cell named 'missing': "
+        "give a cell that name.\n"
+    ) in output
+    assert f" --> {document}:" in output
+    assert "  build stale\n" in output
 
 
 def test_view_read_and_write_share_revision_aware_source_contract(
@@ -174,7 +161,19 @@ def test_view_read_and_write_share_revision_aware_source_contract(
     assert written.exit_code == 0, written.output
     updated = json.loads(written.stdout)
     assert updated["revision"] != document["revision"]
-    assert "CLI dashboard" in updated["content"]
+    assert "content" not in updated
+    again = _write_document(
+        runner,
+        notebook_path,
+        "index.html",
+        updated,
+        content.replace("CLI dashboard", "Second dashboard"),
+    )
+    assert again.exit_code == 0, again.output
+    assert (
+        "Second dashboard"
+        in _read_document(runner, notebook_path, "index.html")["content"]
+    )
     stale = _write_document(
         runner,
         notebook_path,
@@ -184,6 +183,67 @@ def test_view_read_and_write_share_revision_aware_source_contract(
     )
     assert stale.exit_code != 0
     assert isinstance(stale.exception, SourceConflictError)
+
+
+def _another_writer_edits(root: Path) -> None:
+    document = root / "index.html"
+    document.write_text(
+        document.read_text(encoding="utf-8").replace("Mine", "Theirs"),
+        encoding="utf-8",
+    )
+
+
+def _another_writer_recreates_the_view(root: Path) -> None:
+    retired = root.with_name("retired-dashboard")
+    root.rename(retired)
+    shutil.copytree(retired, root)
+    shutil.rmtree(retired)
+
+
+@pytest.mark.parametrize(
+    ("intervene", "conflict"),
+    [
+        (_another_writer_edits, SourceConflictError),
+        (_another_writer_recreates_the_view, ViewGenerationConflictError),
+    ],
+)
+def test_view_write_acknowledges_its_own_write_when_another_writer_follows(
+    notebook_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    intervene: Callable[[Path], None],
+    conflict: type[Exception],
+) -> None:
+    root = prepare_view(notebook_path).root
+    runner = CliRunner()
+    document = _read_document(runner, notebook_path, "index.html")
+    mine = document["content"].replace("Dashboard", "Mine")
+    run_operation = view_source_module.run_provider_operation
+
+    async def run_then_intervene(operation: Callable[[], Any]) -> Any:
+        result = await run_operation(operation)
+        monkeypatch.setattr(view_source_module, "run_provider_operation", run_operation)
+        intervene(root)
+        return result
+
+    monkeypatch.setattr(
+        view_source_module, "run_provider_operation", run_then_intervene
+    )
+    written = _write_document(
+        runner, notebook_path, "index.html", document, mine, json_output=True
+    )
+    assert written.exit_code == 0, written.output
+    current = root.joinpath("index.html").read_text(encoding="utf-8")
+
+    again = _write_document(
+        runner,
+        notebook_path,
+        "index.html",
+        json.loads(written.stdout),
+        mine.replace("Mine", "Mine again"),
+    )
+
+    assert isinstance(again.exception, conflict)
+    assert root.joinpath("index.html").read_text(encoding="utf-8") == current
 
 
 def test_view_write_rejects_an_identical_recreated_view(
@@ -241,15 +301,7 @@ def test_view_manifest_read_rejects_a_replacement_during_owner_capture(
 
     result = CliRunner().invoke(
         cli,
-        [
-            "view",
-            "read",
-            "dashboard",
-            "view.toml",
-            "--target",
-            str(notebook_path),
-            "--json",
-        ],
+        ["view", "read", str(notebook_path), "dashboard", "view.toml", "--json"],
     )
 
     assert isinstance(result.exception, ViewGenerationConflictError)
@@ -277,15 +329,7 @@ def test_view_source_read_rejects_a_replacement_during_owner_capture(
 
     result = CliRunner().invoke(
         cli,
-        [
-            "view",
-            "read",
-            "dashboard",
-            "index.html",
-            "--target",
-            str(notebook_path),
-            "--json",
-        ],
+        ["view", "read", str(notebook_path), "dashboard", "index.html", "--json"],
     )
 
     assert isinstance(result.exception, ViewGenerationConflictError)
@@ -379,10 +423,9 @@ def test_view_write_rejects_malformed_owner_generations_before_admission(
         [
             "view",
             "write",
+            str(notebook_path),
             "dashboard",
             "index.html",
-            "--target",
-            str(notebook_path),
             "--expected-revision",
             "sha256:revision",
             "--catalog-generation",
@@ -409,10 +452,9 @@ def test_view_write_reports_a_missing_view_as_an_owner_conflict(
         [
             "view",
             "write",
+            str(notebook_path),
             "missing",
             "index.html",
-            "--target",
-            str(notebook_path),
             "--expected-revision",
             "sha256:revision",
             "--catalog-generation",
@@ -454,7 +496,17 @@ def test_view_manifest_read_and_write_repair_a_malformed_manifest_without_bootst
     )
 
     assert written.exit_code == 0, written.output
-    assert json.loads(written.stdout)["content"] == repaired
+    assert json.loads(written.stdout)["revision"] != document["revision"]
+    assert _read_document(runner, notebook_path, "view.toml")["content"] == repaired
+    # The repaired catalog has another generation than the malformed one.
+    again = _write_document(
+        runner,
+        notebook_path,
+        "view.toml",
+        json.loads(written.stdout),
+        repaired + "\n# Reviewed\n",
+    )
+    assert again.exit_code == 0, again.output
 
 
 @pytest.mark.parametrize("malformed", ["schema = [\n", "schema = 2\n"])
@@ -467,7 +519,7 @@ def test_view_inspect_reports_a_malformed_manifest_as_a_repair_record(
 
     result = CliRunner().invoke(
         cli,
-        ["view", "inspect", "dashboard", "--target", str(notebook_path), "--json"],
+        ["view", "inspect", str(notebook_path), "dashboard", "--json"],
     )
 
     assert result.exit_code == 0, result.output
@@ -494,7 +546,7 @@ def test_view_inspect_reports_an_environment_error_for_an_intact_view(
 
     result = CliRunner().invoke(
         cli,
-        ["view", "inspect", "dashboard", "--target", str(notebook_path), "--json"],
+        ["view", "inspect", str(notebook_path), "dashboard", "--json"],
     )
 
     assert isinstance(result.exception, ConfigurationError)
@@ -509,12 +561,13 @@ def test_view_inspect_human_output_names_a_diagnostic_file_without_a_line(
 
     result = CliRunner().invoke(
         cli,
-        ["view", "inspect", "dashboard", "--target", str(notebook_path)],
+        ["view", "inspect", str(notebook_path), "dashboard"],
     )
 
     output = unstyle(result.output)
     assert result.exit_code == 0, result.output
-    assert "view.toml · view.toml\n" in output
+    place = setup.root / "view.toml"
+    assert f" --> {place}\n" in output
     assert "None" not in output
 
 
@@ -597,7 +650,8 @@ def test_view_manifest_write_keeps_an_external_provider_independent(
     )
 
     assert written.exit_code == 0, written.output
-    assert json.loads(written.stdout)["content"] == updated
+    assert json.loads(written.stdout)["revision"] != document["revision"]
+    assert _read_document(runner, notebook_path, "view.toml")["content"] == updated
 
 
 def test_view_read_rejects_an_invalid_path_before_provider_bootstrap(
@@ -612,14 +666,7 @@ def test_view_read_rejects_an_invalid_path_before_provider_bootstrap(
 
     result = CliRunner().invoke(
         cli,
-        [
-            "view",
-            "read",
-            "dashboard",
-            "../view.toml",
-            "--target",
-            str(notebook_path),
-        ],
+        ["view", "read", str(notebook_path), "dashboard", "../view.toml"],
     )
 
     assert isinstance(result.exception, SourceNotFoundError)
@@ -639,15 +686,7 @@ def test_view_manifest_read_does_not_adopt_a_reserved_view_name(
 
     result = CliRunner().invoke(
         cli,
-        [
-            "view",
-            "read",
-            "api",
-            "view.toml",
-            "--target",
-            str(notebook_path),
-            "--json",
-        ],
+        ["view", "read", str(notebook_path), "api", "view.toml", "--json"],
     )
 
     assert isinstance(result.exception, SourceNotFoundError)
@@ -668,7 +707,7 @@ def test_view_manifest_commands_admit_the_notebook_before_source_io(
         "marimo_studio._cli.commands.view_source.read_source_input",
         lambda _source: pytest.fail("invalid target consumed source input"),
     )
-    arguments = ["view", command, "dashboard", "view.toml"]
+    arguments = ["view", command, str(target), "dashboard", "view.toml"]
     if command == "write":
         arguments.extend(
             [
@@ -683,12 +722,10 @@ def test_view_manifest_commands_admit_the_notebook_before_source_io(
             ]
         )
 
-    result = CliRunner().invoke(
-        cli,
-        [*arguments, "--target", str(target)],
-    )
+    result = CliRunner().invoke(cli, arguments)
 
-    assert isinstance(result.exception, ConfigurationError)
+    assert result.exit_code == 2
+    assert "is not a Python notebook" in result.output
 
 
 def test_view_write_bounds_and_decodes_replacement_source(
@@ -708,10 +745,9 @@ def test_view_write_bounds_and_decodes_replacement_source(
     arguments = [
         "view",
         "write",
+        str(notebook_path),
         "dashboard",
         "index.html",
-        "--target",
-        str(notebook_path),
         "--expected-revision",
         document["revision"],
         *_owner_arguments(document),

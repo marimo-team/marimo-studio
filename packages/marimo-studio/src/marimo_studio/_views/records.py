@@ -76,6 +76,9 @@ class ViewSetupResult:
     updated: tuple[Path, ...]
     dry_run: bool
     launch_requirements: tuple[str, ...]
+    header_changes: tuple[tuple[str, object, object], ...] = ()
+    """The notebook's PEP 723 settings the command changes, as (key,
+    before, after)."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -90,6 +93,10 @@ class ViewSetupResult:
             "updated": [str(path) for path in self.updated],
             "dry_run": self.dry_run,
             "launch_requirements": list(self.launch_requirements),
+            "header_changes": [
+                {"key": key, "before": before, "after": after}
+                for key, before, after in self.header_changes
+            ],
         }
 
 
@@ -137,7 +144,7 @@ class StudioOverview:
     state_root: Path
     """Replaceable view build state, one directory per view."""
     default_view: str | None
-    default_host: str | None
+    runtime: str | None
     views: tuple[ViewOverview, ...]
     launch_requirements: tuple[str, ...]
 
@@ -162,7 +169,7 @@ class StudioOverview:
             "view_root": str(self.view_root),
             "state_root": str(self.state_root),
             "default_view": self.default_view,
-            "default_host": self.default_host,
+            "runtime": self.runtime,
             "views": [view.to_dict() for view in self.views],
             "launch_requirements": list(self.launch_requirements),
         }
@@ -357,7 +364,7 @@ class ViewInspection:
             "freshness": self.freshness,
             "build": self.build.to_dict() if self.build is not None else None,
             "root": str(self.root),
-            "generation": self.generation,
+            "view_generation": self.generation,
             "catalog_generation": self.catalog_generation,
             "project_revision": self.project_revision,
             "published_project_revision": self.published_project_revision,

@@ -9,7 +9,7 @@
 #
 # [tool.marimo-studio]
 # default = "monitor"
-# host = "server"
+# runtime = "server"
 #
 # [tool.pixi.workspace]
 # channels = ["conda-forge"]

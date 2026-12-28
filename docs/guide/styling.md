@@ -23,7 +23,7 @@ inside a bordered panel.
 
 ```html
 <main id="app-shell" class="report">
-  <p class="kicker">Quarterly review</p>
+  <h1>Quarterly review</h1>
   <section class="card">
     <marimo-output value="revenue_chart"></marimo-output>
   </section>
@@ -53,13 +53,6 @@ body {
   padding-block: clamp(2rem, 7vw, 6rem);
 }
 
-.kicker {
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
 .card {
   padding: 1.5rem;
   border: 1px solid var(--border);
@@ -73,14 +66,11 @@ Quarto, Typst, and LaTeX views use their own document themes and templates
 
 ## Follow light and dark
 
-marimo renders cell outputs and controls in the page's theme. It reads a `dark`
-or `light` class or `data-theme` on `<body>` or `<html>` first, then the
-page's `color-scheme`, then the background color of `<body>` or `<html>`. A
-page that sets `color-scheme: light` stays light when the reader's system is
-dark. Setting `color-scheme: light dark` on `:root` follows the reader's
-`prefers-color-scheme` so system colors such as `Canvas` and `CanvasText`
-adapt. For explicit color palettes, define both
-themes:
+marimo draws outputs and controls light or dark to match the page. It looks for a
+`dark` or `light` class or `data-theme` on `<body>` or `<html>`, then the page's
+`color-scheme`, then the background color. With `color-scheme: light dark` on
+`:root`, the page and system colors such as `Canvas` follow the reader's system.
+For colors of your own, define both themes:
 
 ```css
 :root {
@@ -130,10 +120,10 @@ Reveal.js starter does for slides).
 
 ## Style loading, error, and disabled states
 
-Studio's built-in host rules have zero CSS specificity, so any selector you
-write overrides them. Each host sets `data-state` (`connecting`, `loading`,
+Studio's built-in element rules have zero CSS specificity, so any selector you
+write overrides them. Each element sets `data-state` (`connecting`, `loading`,
 `updating`, `ready`, `missing`, or `error`) and `aria-busy="true"` while waiting.
-Reserve space for charts to prevent layout shifts and dim hosts during reruns:
+Reserve space for charts to prevent layout shifts and dim elements during reruns:
 
 ```css
 marimo-output[value="revenue_chart"] {
@@ -158,7 +148,7 @@ the reasons.
 Error and console blocks expose `[data-marimo-cell-error]`,
 `[data-marimo-output-error]`, and `[data-marimo-cell-console]`. Controls that
 cannot accept updates carry `aria-disabled="true"` and
-`[data-marimo-controls-unavailable]`. Render hosts expose `::part()` hooks for
+`[data-marimo-controls-unavailable]`. Render elements expose `::part()` hooks for
 `toolbar`, `open`, `download`, `problems`, and `content`:
 
 ```css
@@ -167,7 +157,7 @@ marimo-output[render]::part(toolbar) {
 }
 ```
 
-See [Hosts, states, and events](../reference/projections.md) for all host
+See [Elements, states, and events](../reference/projections.md) for all element
 attributes and states.
 
 ## Use the HTML starter helpers
@@ -189,7 +179,6 @@ jsDelivr for utility classes and icons without a bundler:
 </button>
 ```
 
-Studio's view content security policy allows `https:` scripts, connections, and
-inline styles under `open`, `serve`, and exports. If your own web server adds a
-stricter header in front of an export, allow jsDelivr in `script-src`, the
-Iconify API in `connect-src`, and `'unsafe-inline'` in `style-src`.
+If your web server sends a content security policy with an export, allow jsDelivr
+in `script-src`, the Iconify API in `connect-src`, and `'unsafe-inline'` in
+`style-src`.

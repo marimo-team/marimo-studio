@@ -1,5 +1,5 @@
 // Export every example view into `public/examples/<family>/<view>/` with
-// `marimo-studio view export`, so the site embeds them as static pages.
+// `marimo-studio export`, so the site embeds them as static pages.
 //
 // Exports run with the marimo release that `marimoVersion` names, in an
 // environment that also installs the notebook's PEP 723
@@ -114,11 +114,9 @@ const exportFamily = async (family: ExportFamily, seed: string): Promise<void> =
       "run",
       "--frozen",
       "marimo-studio",
-      "view",
       "export",
-      view.key,
-      "--target",
       notebook,
+      view.key,
       "--output",
       output,
       "--force",
@@ -128,7 +126,7 @@ const exportFamily = async (family: ExportFamily, seed: string): Promise<void> =
       "900",
       "--json",
     ]);
-    // SAFETY: `view export --json` prints one ExportResult, schema 1.
+    // SAFETY: `export --json` prints one ExportResult, schema 1.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const result = JSON.parse(stdout) as ExportResult;
     if (

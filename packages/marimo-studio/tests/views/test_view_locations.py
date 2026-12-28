@@ -86,7 +86,7 @@ def _remove_configuration(notebook: Path) -> None:
 
 
 def _status(notebook: Path) -> dict[str, object]:
-    result = CliRunner().invoke(cli, ["status", "--target", str(notebook), "--json"])
+    result = CliRunner().invoke(cli, ["view", "list", str(notebook), "--json"])
     assert result.exit_code == 0, result.output
     return json.loads(result.stdout)
 

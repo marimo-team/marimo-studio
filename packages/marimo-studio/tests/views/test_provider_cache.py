@@ -188,9 +188,8 @@ def test_deno_views_reuse_downloaded_dependencies_with_registry_unavailable(
             browser_assets,
             "view",
             "create",
-            name,
-            "--target",
             str(notebook),
+            name,
             "--starter",
             f"marimo-studio/{provider}:default",
             "--json",
@@ -199,7 +198,13 @@ def test_deno_views_reuse_downloaded_dependencies_with_registry_unavailable(
         assert created.returncode == 0, created.stderr
 
     def build(name: str) -> subprocess.CompletedProcess[str]:
-        arguments = ("view", "build", name, "--target", str(notebook), "--json")
+        arguments = (
+            "view",
+            "build",
+            str(notebook),
+            name,
+            "--json",
+        )
         return _run_cli(browser_assets, *arguments, environment=environment)
 
     create("dashboard")

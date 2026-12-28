@@ -152,16 +152,7 @@ test("an exported page opened from disk says it needs a web server", async ({ pa
 
 test("a view whose host picks its value at runtime is not exported", async ({ exported }) => {
   const result = await studio(
-    [
-      "view",
-      "export",
-      "dynamic",
-      "--target",
-      exported.notebook,
-      "--output",
-      `${exported.state}/dynamic`,
-      "--json",
-    ],
+    ["export", exported.notebook, "dynamic", "--output", `${exported.state}/dynamic`, "--json"],
     exported.state,
   );
 

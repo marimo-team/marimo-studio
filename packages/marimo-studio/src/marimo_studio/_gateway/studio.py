@@ -157,7 +157,7 @@ class Studio:
                     send,
                     protocol.UnauthorizedProblem(
                         detail="Run marimo-studio open in your terminal and open the "
-                        "Studio link it prints."
+                        "link it prints."
                     ),
                 )
             else:

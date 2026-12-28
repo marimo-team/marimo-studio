@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
  * Playwright worker.
  *
  * The worker exports each view of `VIEWS` from a private copy of the
- * fixtures with `marimo-studio view export`, then serves the exports below
+ * fixtures with `marimo-studio export`, then serves the exports below
  * `/exports/` on a loopback port the operating system picks. The server knows nothing of Studio: it answers files by path.
  *
  * @module
@@ -35,6 +35,8 @@ export const VIEWS = [
   "states-paper",
 ] as const;
 const PREFIX = "/exports/";
+// The fixture's cells that raise, for which an export exits with status 1.
+const FAILING = ["Cell 'broken' raised ", "Cell 'refused' raised "];
 
 const TYPES = new Map([
   [".html", "text/html; charset=utf-8"],
@@ -55,6 +57,20 @@ export interface Result {
   readonly stdout: string;
   readonly stderr: string;
 }
+
+/** Whether an export wrote its folder and named the cells that raise, and no others. */
+const complete = ({ code, stdout }: Result) => {
+  if (code !== 1 || stdout === "") {
+    return false;
+  }
+  // SAFETY: `export --json` prints one result, which lists its failures.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const { failures } = JSON.parse(stdout) as { failures: ReadonlyArray<{ message: string }> };
+  return (
+    failures.length === FAILING.length &&
+    FAILING.every((failing, index) => failures[index]?.message.startsWith(failing))
+  );
+};
 
 /** Run `marimo-studio` from the repository's environment. */
 export const studio = (args: ReadonlyArray<string>, state: string) =>
@@ -134,11 +150,9 @@ export const test = base.extend<{ exported: Exported }, { exports: Exported }>({
         for (const view of VIEWS) {
           const result = await studio(
             [
-              "view",
               "export",
-              view,
-              "--target",
               notebook,
+              view,
               "--output",
               output(view),
               "--marimo",
@@ -149,7 +163,7 @@ export const test = base.extend<{ exported: Exported }, { exports: Exported }>({
             ],
             state,
           );
-          if (result.code !== 0) {
+          if (!complete(result)) {
             throw new Error(`Exporting ${view} exited with ${result.code}: ${result.stderr}`);
           }
         }

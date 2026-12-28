@@ -69,7 +69,7 @@ every ten seconds from then on.
 
 ## Lifecycle
 
-`open` prints a Studio link whose launch key the `/open` page redeems for a
+`open` shows the browser a Studio link whose launch key the `/open` page redeems for a
 cookie on the Studio origin. The shell then follows the workspace stream.
 The shell shows the view in `?view=`, else the view it holds open, `opened`
 in `Shell.ts`. That is the default view when the workspace stream first lists
@@ -124,7 +124,7 @@ showing Preview in its pane, so no page message takes away the drafts in Code.
 Launch attempts share a 15-second deadline. The new page has another 15
 seconds to announce itself. If either deadline expires, the shell keeps
 the previous preview visible and offers a retry. See the
-[live editing model](../testing.md#live-editing) for the orderings the
+[live editing model](../../tests/model-check/README.md#live-editing) for the orderings the
 tests explore.
 
 A build whose diagnostics include `view-project-missing` shows its view as

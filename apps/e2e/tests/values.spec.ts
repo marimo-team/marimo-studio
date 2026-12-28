@@ -206,6 +206,44 @@ test("a selector the view does not declare is not allowed", async ({ studio }) =
   await page.close();
 });
 
+test("an element with hidden stays hidden whatever display the page gives it", async ({
+  studio,
+}) => {
+  const page = await studio.open("values");
+  await expect(page.locator(pageReady)).toBeAttached();
+
+  const displays = await page.evaluate(() => {
+    const style = document.createElement("style");
+    style.textContent = "main .laid-out { display: flex }";
+    document.head.append(style);
+    const display = (name: string, attributes: Record<string, string>) => {
+      const element = document.createElement(name);
+      element.className = "laid-out";
+      for (const [key, value] of Object.entries(attributes)) {
+        element.setAttribute(key, value);
+      }
+      document.querySelector("main")?.append(element);
+      return getComputedStyle(element).display;
+    };
+    return {
+      cell: display("marimo-cell", { name: "report", hidden: "" }),
+      output: display("marimo-output", { value: "figure", hidden: "" }),
+      value: display("span", { "mo-value": "total", hidden: "" }),
+      found: display("span", { "mo-value": "total", hidden: "until-found" }),
+      shown: display("span", { "mo-value": "total" }),
+    };
+  });
+
+  expect(displays).toEqual({
+    cell: "none",
+    output: "none",
+    value: "none",
+    found: "flex",
+    shown: "flex",
+  });
+  await page.close();
+});
+
 test("a second host for the same output shows the duplicate error", async ({ studio }) => {
   const page = await studio.open("values");
   await expect(page.locator("#chart")).toHaveAttribute("data-state", "ready");
@@ -220,7 +258,7 @@ test("a second host for the same output shows the duplicate error", async ({ stu
   await expect(page.locator("#second")).toHaveAttribute("data-state", "error");
   await expect(page.locator("#second")).toHaveAttribute(
     "data-marimo-diagnostic-code",
-    "duplicate-output-host",
+    "duplicate-output-element",
   );
   await expect(page.locator("#chart")).toHaveAttribute("data-state", "ready");
   await page.close();

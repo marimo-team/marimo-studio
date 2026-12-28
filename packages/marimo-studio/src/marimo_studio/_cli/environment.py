@@ -872,8 +872,36 @@ def _invoking_source(installed: InvokingDistribution | None) -> list[str]:
     return []
 
 
+def other_studio(target: EnvironmentTarget) -> str | None:
+    """The Studio version the target asks for, such as `marimo-studio==0.4.2`,
+    or None when the running Studio satisfies it."""
+    project = _project_metadata(environment_root(target))
+    documents = [_read_target_notebook_metadata(target.notebook) or {}]
+    if project is not None and _declares_project_environment(project):
+        documents.append(project)
+    running = _package_version()
+    for document in documents:
+        for requirement in studio_dependency_constraint(document).requirements:
+            if not requirement.specifier.contains(running, prereleases=True):
+                return f"{requirement.name}{requirement.specifier}"
+    return None
+
+
 def _target_providers(target: EnvironmentTarget) -> dict[str, tuple[Path, ...]]:
-    """Map each provider the target needs to the view manifests selecting it."""
+    """Map each provider the target needs to the view manifests selecting it.
+
+    Another Studio version reads its own settings, which this one may refuse,
+    and finds the providers itself.
+    """
+    if other_studio(target) is not None:
+        try:
+            return _configured_providers(target)
+        except ConfigurationError:
+            return {}
+    return _configured_providers(target)
+
+
+def _configured_providers(target: EnvironmentTarget) -> dict[str, tuple[Path, ...]]:
     providers: dict[str, tuple[Path, ...]] = {
         provider: ()
         for provider in (

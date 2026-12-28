@@ -18,7 +18,6 @@ from marimo_studio._notebook.cell_refs import cell_refs
 from marimo_studio._notebook.host_runner import HostNotebookRunner, Opened
 from marimo_studio._notebook.records import (
     CellRun,
-    RuntimeVariable,
     ValueAnswer,
     ValueFailure,
     ValueRequest,
@@ -152,7 +151,6 @@ async def test_a_run_the_notebook_needs_comes_before_its_results(
         outcome="succeeded",
         errors=(),
         output="text/html",
-        variables=(RuntimeVariable("metrics", None, None),),
     )
 
 

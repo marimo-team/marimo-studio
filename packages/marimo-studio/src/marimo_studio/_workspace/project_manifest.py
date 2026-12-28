@@ -19,9 +19,10 @@ from marimo_studio._workspace.locations import (
     VIEW_MANIFEST,
     CatalogLocations,
     sources_table,
+    studio_command,
 )
 from marimo_studio._workspace.toml import read_toml
-from marimo_studio.errors import ConfigurationError, ViewProjectMissingError
+from marimo_studio.errors import ConfigurationError, UnknownConfigurationError
 from marimo_studio.view_providers import (
     JsonValue,
     SourceDocument,
@@ -206,12 +207,14 @@ def decode_view_manifest(data: dict[str, object], source: Path) -> ViewManifest:
         - {"schema", "provider", "title", "options", "sources", *_SOURCE_FIELDS}
     )
     if unknown:
-        raise ConfigurationError(
+        raise UnknownConfigurationError(
             f"Unsupported view manifest field {unknown[0]!r} in {source}"
         )
     schema = data.get("schema")
     if type(schema) is not int or schema != VIEW_MANIFEST_SCHEMA:
-        raise ConfigurationError(f"schema must be {VIEW_MANIFEST_SCHEMA} in {source}")
+        raise UnknownConfigurationError(
+            f"schema must be {VIEW_MANIFEST_SCHEMA} in {source}"
+        )
     provider = decode_view_provider(data, source)
     raw_options = data.get("options", {})
     if not isinstance(raw_options, dict):
@@ -328,6 +331,25 @@ class CatalogProject(ViewProject):
         return self.locations.artifact_base(self.root)
 
 
+class ViewProjectMissingError(ConfigurationError):
+    """A view the catalog names has no project folder on disk."""
+
+    code = "view-project-missing"
+    status_code = 404
+
+    def __init__(self, name: str, root: Path, workspace: Path) -> None:
+        super().__init__(f"View {name!r} has no project folder. {root} was removed.")
+        self.name = name
+        self.root = root
+        create = studio_command("view", "create", workspace, name)
+        self.public_hint = (
+            f"Run `{create}` to start the view again, or choose another default view."
+        )
+
+    def diagnostic_details(self) -> dict[str, object]:
+        return {"view": self.name, "path": str(self.root)}
+
+
 def load_view_project(root: Path, *, locations: CatalogLocations) -> CatalogProject:
     """Load one required ``view.toml`` from a named view directory."""
     manifest = root / VIEW_MANIFEST
@@ -341,7 +363,7 @@ def load_view_project(root: Path, *, locations: CatalogLocations) -> CatalogProj
         ) from error
     if not present:
         if not root.exists():
-            raise ViewProjectMissingError(root.name, root)
+            raise ViewProjectMissingError(root.name, root, locations.path)
         raise ConfigurationError(f"View project manifest is missing: {manifest}")
     decoded = decode_view_manifest(read_toml(manifest), manifest)
     _require_known_sources(decoded, locations, manifest)

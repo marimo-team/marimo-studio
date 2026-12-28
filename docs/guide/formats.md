@@ -24,12 +24,7 @@ For a different build tool, [add a view provider](view-providers.md).
 ## HTML
 
 ```sh
-# report    New view name
-# --target  Add the view to this notebook
-
-uvx marimo-studio view create \
-  report \
-  --target analysis.py
+uvx marimo-studio view create analysis.py report
 ```
 
 Edit `index.html` to arrange the outputs of your named cells. The starter
@@ -49,66 +44,41 @@ under the view's own route.
 
 ## React, Reveal.js, Svelte, and Notebook Kit {#web-apps}
 
-These starters use [Deno](https://docs.deno.com/) to bundle JavaScript.
-Choose the tab for your format. The `deno` extra supplies the build tool.
-`view create` runs in the notebook's environment with the starter's extra,
-so the commands below work from a plain `uvx` install. A running
-`marimo-studio open` builds views only with the extras it started with. When
-one is missing, **New view** names the starter's requirement and the exact
-command that restarts Studio with it, such as
-`uvx --from 'marimo-studio[deno]==0.4.3' marimo-studio open analysis.py`.
+These starters use [Deno](https://docs.deno.com/) to bundle JavaScript. The
+`deno` extra supplies it. When Studio runs without the extra, **New view** gives
+the command that restarts it with one.
 
 ::: code-group
 
 ```sh [React]
-# uvx         Include Deno for the build
-# operations  New view name
-# --target    Add the view to this notebook
-# --starter   React app starter
+# uvx        Include Deno for the build
+# --starter  React app starter
 
-uvx --from "marimo-studio[deno]" \
-  marimo-studio view create \
-  operations \
-  --target analysis.py \
+uvx --from "marimo-studio[deno]" marimo-studio view create analysis.py operations \
   --starter marimo-studio/react:default
 ```
 
 ```sh [Reveal.js]
 # uvx        Include Deno for the build
-# briefing   New view name
-# --target   Add the view to this notebook
 # --starter  Reveal.js slide deck
 
-uvx --from "marimo-studio[deno]" \
-  marimo-studio view create \
-  briefing \
-  --target analysis.py \
+uvx --from "marimo-studio[deno]" marimo-studio view create analysis.py briefing \
   --starter marimo-studio/react:reveal
 ```
 
 ```sh [Svelte]
 # uvx        Include Deno for the build
-# explorer   New view name
-# --target   Add the view to this notebook
 # --starter  Svelte app starter
 
-uvx --from "marimo-studio[deno]" \
-  marimo-studio view create \
-  explorer \
-  --target analysis.py \
+uvx --from "marimo-studio[deno]" marimo-studio view create analysis.py explorer \
   --starter marimo-studio/svelte:default
 ```
 
 ```sh [Notebook Kit]
 # uvx        Include Deno for the build
-# monitor    New view name
-# --target   Add the view to this notebook
 # --starter  Notebook Kit page
 
-uvx --from "marimo-studio[deno]" \
-  marimo-studio view create \
-  monitor \
-  --target analysis.py \
+uvx --from "marimo-studio[deno]" marimo-studio view create analysis.py monitor \
   --starter marimo-studio/notebook-kit:default
 ```
 
@@ -121,7 +91,7 @@ uvx --from "marimo-studio[deno]" \
 - **Svelte** builds with [Vite](https://vite.dev/), provides a
   `notebookValue` store, and runs `svelte-check` before bundling.
 - **Notebook Kit** creates [Observable Notebook Kit](https://observablehq.com/notebook-kit/kit)
-  cells in `src/index.html`. Place hosts in `type="text/html"` cells and read
+  cells in `src/index.html`. Place elements in `type="text/html"` cells and read
   values into Observable's reactive graph with `notebookValue(name)`.
 
 To add an npm package, run Deno inside the view project.
@@ -145,13 +115,9 @@ Install [Quarto](https://quarto.org/) 1.9.38 or newer (for example with
 `pixi global install quarto`), then create a view:
 
 ```sh
-# article    New view name
-# --target   Add the view to this notebook
 # --starter  Quarto document starter
 
-uvx marimo-studio view create \
-  article \
-  --target analysis.py \
+uvx marimo-studio view create analysis.py article \
   --starter marimo-studio/quarto:default
 ```
 
@@ -177,14 +143,9 @@ a PDF report.
 
 ```sh
 # uvx        Include the Typst compiler
-# report     New view name
-# --target   Add the view to this notebook
 # --starter  Typst report starter
 
-uvx --from "marimo-studio[typst]" \
-  marimo-studio view create \
-  report \
-  --target analysis.py \
+uvx --from "marimo-studio[typst]" marimo-studio view create analysis.py report \
   --starter marimo-studio/typst:default
 ```
 
@@ -213,15 +174,11 @@ newer on `PATH` (for example with [pixi](https://pixi.prefix.dev/)):
 
 ```sh
 # pixi       Install the LaTeX compiler
-# paper      New view name
-# --target   Add the view to this notebook
 # --starter  LaTeX document starter
 
 pixi global install tectonic
 
-uvx marimo-studio view create \
-  paper \
-  --target analysis.py \
+uvx marimo-studio view create analysis.py paper \
   --starter marimo-studio/latex:default
 ```
 
@@ -247,27 +204,23 @@ See the **Journal paper** view of
 
 ## When PDFs render
 
-| Mode                               | What Typst and LaTeX views show             |
-| ---------------------------------- | ------------------------------------------- |
-| `marimo-studio open` and `serve`   | A PDF that updates when its inputs change   |
-| `marimo-studio view export`        | One precompiled PDF for each recorded state |
-| A notebook with `host = "browser"` | A `render-results-unavailable` error        |
+| Mode                                  | What Typst and LaTeX views show           |
+| ------------------------------------- | ----------------------------------------- |
+| `marimo-studio open` and `serve`      | A PDF that updates when its inputs change |
+| `marimo-studio export`                | One PDF for each recorded state           |
+| A notebook with `runtime = "browser"` | A `render-results-unavailable` error      |
 
-To generate a PDF inside the browser on every result host including Pyodide,
-draw it in page code from `mo-value` data with a JavaScript PDF library, as the
-**Field report** view of [Building occupancy](../examples/occupancy.md) does
-with [pdfcn](https://github.com/shadcn-labs/pdfcn).
+To make a PDF in the reader's browser, draw it from `mo-value` data with a
+JavaScript library, as the **Field report** view of
+[Building occupancy](../examples/occupancy.md) does with
+[pdfcn](https://github.com/shadcn-labs/pdfcn).
 
 ## List installed starters
 
 ```sh
-# --target  Check tools available to this notebook
-
-uvx marimo-studio starters \
-  --target analysis.py
+uvx marimo-studio view starters analysis.py
 ```
 
-This command prints every installed starter ID, provider, availability status,
-and required setup. Pass `--json` to include the files each starter creates. See
-[Built-in view providers](../reference/built-in-providers.md) for every
-starter's files and options.
+This command prints each starter and what it needs. See
+[Built-in view providers](../reference/built-in-providers.md) for its files and
+options.

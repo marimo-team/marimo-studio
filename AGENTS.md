@@ -32,10 +32,10 @@ serving.
 - Any workspace configuration can name a host by API URL and bearer token under
   `hosts.NAME`, and a source reads a notebook there with `attach`. Past
   `_upstream/discovery.py`, nothing asks where a host was found.
-- `marimo-studio view export` records a view from a private notebook run, or
+- `marimo-studio export` records a view from a private notebook run, or
   from a running notebook with `--attach`, under the view's grant into static
   files, or emits a Pyodide browser-host bundle when the notebook sets
-  `host = "browser"`.
+  `runtime = "browser"`.
 
 Studio reaches marimo through
 [marimo-export](https://github.com/marimo-team/marimo-export)'s host client
@@ -162,12 +162,12 @@ Run `marimo-studio open` against a marimo with `--marimo`, adding the packages
 the notebook imports:
 
 ```console
-uv run marimo-studio open examples/quadratic_program.py --marimo \
+uv run marimo-studio open examples/quadratic_program.py --headless --marimo \
   "uv run --no-project --with marimo --with clarabel --with cvxpy-base --with matplotlib --with numpy marimo"
 ```
 
-It prints a Studio link and one link per view on ports the operating system
-picks. Never pass a fixed port, because agents, worktrees, and the end-to-end
+`--headless` prints the Studio link instead of opening the browser, and `--json`
+prints a link for each view as well. The operating system picks every port. Never pass a fixed port, because agents, worktrees, and the end-to-end
 suite share this machine. Stop it with Ctrl+C. Test through the API, command,
 file, stream, browser state, or package boundary that consumers use, and wait
 on observable readiness instead of elapsed time.

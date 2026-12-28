@@ -9,12 +9,13 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterable, AsyncIterator, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import NewType, Protocol, TypeVar
 
 import msgspec
 
+from marimo_studio._host.failures import FailedCell, failed_cells
 from marimo_studio._host.keys import RequestKey
 from marimo_studio._host.notebooks import HostAddress, NotebookRef
 from marimo_studio._protocol import protocol
@@ -44,15 +45,25 @@ class SelectionError(Exception):
 
 @dataclass(frozen=True)
 class Launch:
-    """How Studio reaches marimo. `command` starts it, `arguments` are added to
-    its `marimo edit`, and `environment` is the process's complete environment,
-    by default this process's own, whose discovery records name the running
-    hosts. `hosts` holds those the workspace names by address."""
+    """How Studio reaches marimo. `command` starts it, `options` are added to
+    its `marimo edit`, `arguments` go to the notebook, and `environment` is the
+    process's complete environment, by default this process's own, whose
+    discovery records name the running hosts. `hosts` holds those the workspace
+    names by address."""
 
     command: Sequence[str]
+    options: Sequence[str] = ()
     arguments: Sequence[str] = ()
     environment: Mapping[str, str] | None = None
     hosts: Mapping[str, HostAddress] = field(default_factory=dict)
+
+    @property
+    def sandboxed(self) -> bool:
+        return "--sandbox" in self.options
+
+    def in_sandbox(self) -> Launch:
+        """The same launch with the notebook in a sandbox."""
+        return replace(self, options=("--sandbox", *self.options))
 
 
 @dataclass(frozen=True)
@@ -71,8 +82,7 @@ class Target:
 
     `path` is the notebook's file on this machine, or None without one, as for
     an unsaved notebook or a host the workspace names, which may run on another
-    machine. `relayed` marks a notebook of a Studio
-    gateway, which another host runs. `host_id` is the ID of the host's
+    machine. `host_id` is the ID of the host's
     discovery record, or the name the workspace gives it.
     """
 
@@ -80,7 +90,6 @@ class Target:
     ref: NotebookRef
     name: str
     path: Path | None
-    relayed: bool = False
 
 
 @dataclass(frozen=True)
@@ -275,6 +284,18 @@ class Snapshot:
             if not isinstance(message.runtime.state, protocol.RuntimeEnded)
         }
         return any(execution.runtime_id in live for execution in self._ran())
+
+    @property
+    def failed(self) -> tuple[FailedCell, ...]:
+        """The cells that failed, in the notebook's order."""
+        return failed_cells(
+            (message.cell for message in self.messages("cell", protocol.CellMessage)),
+            {
+                message.execution.cell_id: message.execution
+                for message in self.messages("execution", protocol.ExecutionMessage)
+                if message.execution.cell_id is not None
+            },
+        )
 
     @property
     def busy(self) -> bool:

@@ -1,82 +1,89 @@
-"""Serve the Studio API for a notebook until interrupted."""
+"""Open Studio for a notebook, and create the demo."""
 
 from __future__ import annotations
 
 import shutil
-from functools import partial
 from pathlib import Path
-from typing import Literal
 
 import anyio
 import click
 
 from marimo_studio._attach import HostStoppedError
-from marimo_studio._cli.diagnostics import diagnostics, json_option
+from marimo_studio._cli.browser import show
+from marimo_studio._cli.diagnostics import json_option
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.options import (
     MarimoCommand,
     attach_option,
+    headless_option,
+    ignored,
     marimo_option,
+    names,
+    sandbox_option,
 )
-from marimo_studio._cli.output import echo_json, render_served
+from marimo_studio._cli.output import echo_json, render_url, warn
+from marimo_studio._cli.sandbox import with_sandbox
 from marimo_studio._cli.signals import until_signal
+from marimo_studio._cli.targets import resolve_workspace
 from marimo_studio._composition import Assembly, Lacking, compose_host
 from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._serving import serving
 from marimo_studio._upstream.port import Launch
-from marimo_studio._workspace.locations import STUDIO_NAME
 
 HOST_POLL = 0.25
 """Seconds between two checks that the marimo host's process runs."""
 
 
 @click.command("open", cls=MarimoCommand)
-@click.argument("notebook", type=click.Path(exists=True, path_type=Path))
+@names()
+@headless_option
+@sandbox_option
+@click.option(
+    "--watch",
+    is_flag=True,
+    help="Watch the file for changes saved in another editor.",
+)
 @attach_option
 @marimo_option
 @json_option
 def open_(
-    notebook: Path,
+    notebook: Path | None,
+    headless: bool,
+    sandbox: bool | None,
+    watch: bool,
     attach: dict[str | None, NotebookRef],
     command: tuple[str, ...],
-    marimo_arguments: tuple[str, ...],
     json_output: bool,
+    args: tuple[str, ...],
 ) -> None:
-    """Open Studio and the views of NOTEBOOK.
+    """Open a notebook in Studio.
 
-    Studio attaches to a running marimo host serving NOTEBOOK or starts
-    `marimo edit` and runs every cell once. On a running host the views show
-    the results the notebook has as you run it in marimo. When several running
-    hosts serve NOTEBOOK, --attach selects one. Open the printed Studio link to
-    work on the views. Press Ctrl+C to stop Studio.
+    Studio uses the marimo that already serves the notebook, or starts one.
 
-    NOTEBOOK can also be a studio.toml, or its folder, whose views read the
-    notebooks it names.
+    \b
+    Example:
+        marimo-studio open notebook.py
     """
-    target = notebook.resolve()
-    folder = target.is_dir() and not (target / STUDIO_NAME).is_file()
-    if folder and attach:
-        raise click.UsageError("--attach needs a notebook file.")
+    path = resolve_workspace(notebook)
+    launch = Launch(command, ("--watch",) if watch else (), args)
     anyio.run(
-        partial(
-            _serve,
-            target,
-            Launch(command, marimo_arguments),
-            "json" if json_output else "text",
-            attach=attach,
-        )
+        _serve,
+        path,
+        with_sandbox(launch, sandbox, path, attach),
+        json_output,
+        headless,
+        attach,
     )
 
 
 @click.command(cls=ColoredCommand)
 @click.option(
-    "--multi-notebook",
-    is_flag=True,
-    help="Create studio-coin-lab, whose views read two notebooks.",
+    "--multi-notebook", is_flag=True, help="Try views that read two notebooks."
 )
+@headless_option
 @json_option
-def demo(multi_notebook: bool, json_output: bool) -> None:
-    """Create an editable dashboard in studio-demo and start Studio with uvx."""
+def demo(multi_notebook: bool, headless: bool, json_output: bool) -> None:
+    """Create an example dashboard in studio-demo and open it."""
     if shutil.which("uvx") is None:
         raise click.ClickException(
             "Install uv to run the demo: https://docs.astral.sh/uv/"
@@ -85,32 +92,31 @@ def demo(multi_notebook: bool, json_output: bool) -> None:
     if multi_notebook:
         template = package / "_static" / "coin-lab"
         folder = target = Path.cwd() / "studio-coin-lab"
-        created = "studio-coin-lab with two notebooks and their views"
     else:
         template = package / "_cli" / "demo"
         folder = Path.cwd() / "studio-demo"
         target = folder / "analysis.py"
-        created = "studio-demo/analysis.py and its dashboard"
     try:
         shutil.copytree(template, folder)
         for notebook in folder.glob("*.py.in"):
             notebook.rename(notebook.with_suffix(""))
     except FileExistsError:
         raise click.ClickException(
-            f"{folder.name} already exists. Run the demo in another directory "
-            "or reopen your project with "
+            f"{folder.name} already exists. Open it with "
             f'uvx --with "marimo>=0.26.0" marimo-studio open '
-            f"{target.relative_to(Path.cwd()).as_posix()}"
+            f"{target.relative_to(Path.cwd()).as_posix()}, or run the demo in "
+            "another folder"
         ) from None
     except OSError as error:
         raise click.ClickException(f"Could not create {folder}: {error}") from error
     if not json_output:
-        click.echo(f"Created {created}. Starting Studio…")
+        click.echo(f"Created {folder.name}/. Starting marimo...")
     anyio.run(
         _serve,
-        target,
+        resolve_workspace(target),
         Launch(("uvx", "--from", "marimo>=0.26.0", "marimo")),
-        "json" if json_output else "demo",
+        json_output,
+        headless,
     )
 
 
@@ -125,58 +131,38 @@ _LACKING: dict[Lacking, tuple[str, str]] = {
 """What `open` warns of a running notebook, by what its pages lack."""
 
 
-def _warn_lacking(lacking: Lacking, *, source: str | None) -> None:
-    """Warn of a notebook that waits for the author to run it in marimo."""
-    code, message = _LACKING[lacking]
-    message += " Run it in marimo."
-    _warn(code, message, source=source)
-
-
-def _warn(code: str, message: str, *, source: str | None) -> None:
-    if source is not None:
-        message = f"{source}: {message}"
-    if not diagnostics().emit(
-        code=code,
-        message=message,
-        severity="warning",
-        details=None if source is None else {"source": source},
-    ):
-        click.echo(message, err=True)
-
-
 async def _serve(
     target: Path,
     launch: Launch,
-    output: Literal["text", "demo", "json"],
-    *,
+    json_output: bool,
+    headless: bool,
     attach: dict[str | None, NotebookRef] | None = None,
 ) -> None:
     async with (
         until_signal() as interrupt,
-        compose_host(target, launch, serve=serving, attach=attach) as assembly,
+        compose_host(
+            target, launch, serve=serving, attach=attach, report=warn
+        ) as assembly,
     ):
-        record = assembly.record
-        if record is not None:
-            await anyio.to_thread.run_sync(record.write)
-        if output == "demo":
-            click.echo(f"Open Studio at {assembly.studio}")
-            folder = target if target.is_dir() else target.parent
-            click.echo(f"Press Ctrl+C to stop. Your edits stay in {folder.name}/.")
-        elif output == "json":
-            echo_json(_opened(assembly))
+        if assembly.record is not None:
+            await anyio.to_thread.run_sync(assembly.record.write)
+        # A link opens Studio once, so the browser gets one of its own.
+        link = assembly.launch()
+        if json_output:
+            echo_json(_opened(assembly, link))
         else:
-            render_served(
-                assembly.studio,
-                [(link.view, link.url) for link in assembly.views],
-                editors=assembly.editors,
-                attach=assembly.attached,
-                api=assembly.url,
-                record=None if record is None else record.path,
-            )
+            render_url(f"Open {_title(target)} in Studio", link)
+            if not headless:
+                show(assembly.launch())
+        for source in assembly.attached:
+            # An editor's link is that of a marimo Studio started.
+            if source not in assembly.editors and (unused := ignored(source, launch)):
+                warn(*unused)
         for source, lacking in assembly.lacking.items():
-            _warn_lacking(lacking, source=source)
+            code, message = _LACKING[lacking]
+            warn(code, f"{message} Run it in marimo.", source)
         for source, limits in assembly.limits.items():
-            _warn("notebook-limited", limits, source=source)
+            warn("notebook-limited", limits, source)
         interrupted = False
         while assembly.alive() and not interrupted:
             with anyio.move_on_after(HOST_POLL) as waiting:
@@ -186,7 +172,12 @@ async def _serve(
         raise HostStoppedError(target, started=None in assembly.editors)
 
 
-def _opened(assembly: Assembly) -> dict[str, object]:
+def _title(target: Path) -> str:
+    """The notebook's file, or the folder a studio.toml describes."""
+    return target.parent.name if target.suffix == ".toml" else target.name
+
+
+def _opened(assembly: Assembly, link: str) -> dict[str, object]:
     """What `open --json` prints. The notebooks a workspace names beside its
     own appear when it has some."""
     default = assembly.attached.get(None)
@@ -199,7 +190,7 @@ def _opened(assembly: Assembly) -> dict[str, object]:
         "api": assembly.url,
         "record": None if assembly.record is None else str(assembly.record.path),
         "origins": {"studio": assembly.studio_origin},
-        "studio": assembly.studio,
+        "studio": link,
         "notebook": assembly.editors.get(None),
         "attach": None if default is None else str(default),
         **({"sources": named} if named else {}),

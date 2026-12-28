@@ -138,7 +138,7 @@ def runtime_value_hint(code: str) -> str:
     if code == "value-path-unavailable":
         return (
             "Fix the mo-value selector in the view source or the value shape "
-            "in Marimo, then rerun the check."
+            "in marimo, then rerun the check."
         )
     if code == "missing-variable":
         return (
@@ -147,12 +147,12 @@ def runtime_value_hint(code: str) -> str:
         )
     if code == "not-json-serializable":
         return (
-            "Convert the projected value to JSON data in Marimo or project its "
+            "Convert the projected value to JSON data in marimo or project its "
             "cell output."
         )
     if code == "value-too-large":
         return (
-            "Filter or aggregate the value in Marimo, project tables as "
+            "Filter or aggregate the value in marimo, project tables as "
             "dataframes, or render the defining cell."
         )
     return (
@@ -165,7 +165,7 @@ def runtime_output_hint(code: str) -> str:
     if code == "value-path-unavailable":
         return (
             "Fix the marimo-output selector in the view source or the value "
-            "shape in Marimo, then rerun the check."
+            "shape in marimo, then rerun the check."
         )
     if code == "missing-variable":
         return (

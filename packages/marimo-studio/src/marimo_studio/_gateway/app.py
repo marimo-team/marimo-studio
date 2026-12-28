@@ -27,7 +27,7 @@ reaches the view.
 
 A view serves the publication its development loop holds now, and each
 request reads the view's grant from that publication. When the notebook's
-host is `browser`, each view's entry document names its configuration, and
+runtime is `browser`, each view's entry document names its configuration, and
 the page runs the notebook in a worker from the notebook's source as saved
 when the page loads.
 """
@@ -370,8 +370,8 @@ class LoopbackView:
                 await send_problem(
                     send,
                     protocol.UnauthorizedProblem(
-                        detail="Run marimo-studio open in your terminal and open the "
-                        "view's link it prints."
+                        detail="Open the view from Studio, or run marimo-studio open "
+                        "in your terminal for a new link."
                     ),
                 )
             else:

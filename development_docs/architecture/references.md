@@ -8,7 +8,7 @@ cell name, a declared value, or a selector.
 sits beside, or the only source a page declares. Adding `[sources.lab]` to
 `view.toml` leaves every existing name as it is, and only results of `lab`
 carry a prefix. Naming a default that has a name, as in `theory:total` on a
-page over `theory`, means the same result as `total`: one host claim, one read,
+page over `theory`, means the same result as `total`: one element claim, one read,
 and one entry in a recording.
 
 **Split.** The part before the first `:` is a source when it matches
@@ -28,7 +28,7 @@ the page uses the same codes.
 **Carry.** Page elements, the page API, template reads, Quarto shortcodes,
 render inputs, `absent`, regions, events, and diagnostics hold the reference as
 its author wrote it. A provider reports the references it finds and receives
-render inputs under them. The scope of a host that picks its target at runtime
+render inputs under them. The scope of an element that picks its target at runtime
 is a reference too: `data-marimo-allow="*"`, or `"lab:*"` for an added
 notebook.
 

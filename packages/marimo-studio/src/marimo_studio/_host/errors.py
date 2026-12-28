@@ -55,11 +55,17 @@ class HostError(Exception):
     """A host call failed."""
 
 
+def _described(problem: Problem) -> str:
+    """The problem's status and title, with its detail."""
+    text = f"{problem.status} {problem.title}"
+    return f"{text}: {problem.detail}" if isinstance(problem.detail, str) else text
+
+
 class Rejected(HostError):
     """The host answered with a problem whose status is below 500."""
 
     def __init__(self, problem: Problem) -> None:
-        super().__init__(f"{problem.status} {problem.title}")
+        super().__init__(_described(problem))
         self.problem = problem
 
 
@@ -152,7 +158,7 @@ def problem_error(status: int, content_type: str | None, body: bytes) -> HostErr
             f"The host answered {status} with a {problem.status} problem", problem
         )
     if status >= 500:
-        return Unreachable(f"The host failed with {status} {problem.title}", problem)
+        return Unreachable(f"The host failed with {_described(problem)}", problem)
     return Rejected(problem)
 
 

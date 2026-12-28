@@ -198,7 +198,7 @@ async def test_an_invalid_states_file_fails_the_build_where_it_is_wrong(
     state = events[-1].data["build"]["state"]
     assert state["outcome"] == {"kind": "failed"}
     (diagnostic,) = state["diagnostics"]
-    assert diagnostic["code"] == "prepared-states-invalid"
+    assert diagnostic["code"] == "recorded-states-invalid"
     assert message in diagnostic["message"]
     assert diagnostic["source"] == {"path": "states.yaml", "line": line, "column": 1}
     assert development.views()[0].revision == before
@@ -347,7 +347,9 @@ async def test_the_build_record_follows_a_notebook_change_that_strands_a_target(
         await development.refresh()
         restored = warnings(await until(stream, build_completed("dashboard")))
 
-    assert set(stranded) == {"Cell target 'result' does not resolve in the notebook."}
+    assert set(stranded) == {
+        "The notebook has no cell named 'result': give a cell that name."
+    }
     assert restored == []
 
 

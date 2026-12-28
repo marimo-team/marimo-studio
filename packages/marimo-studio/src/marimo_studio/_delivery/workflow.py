@@ -2,7 +2,7 @@
 of its own below it.
 
 Each notebook a view reads is recorded, or runs in the page when the
-workspace's host is `browser` and the notebook has a file. A view keeps what it
+workspace's runtime is `browser` and the notebook has a file. A view keeps what it
 holds of its default notebook at its root, and of a named one below
 `sources/NAME/`, as a served view answers for them.
 """
@@ -141,6 +141,8 @@ async def export_views(
         for view, lease in leases.items()
         for warning in _unrendered(studio, lease, view if export.view is None else None)
     ]
+    # Views that read one notebook run it alike, so each of its cells fails once.
+    failures: dict[ExportWarning, None] = {}
     staging = recording_directory(target.path)
     captures = Path(
         await anyio.to_thread.run_sync(
@@ -182,6 +184,9 @@ async def export_views(
                     )
                 progress(step("record_finished", message=source))
                 reads[source] = recorded.reads
+                failures |= dict.fromkeys(
+                    replace(failure, source=source) for failure in recorded.failures
+                )
                 named = view if export.view is None else None
                 warnings += [
                     replace(warning, view=named, source=source)
@@ -243,6 +248,7 @@ async def export_views(
         output=target.path,
         files=count,
         size=size,
+        failures=tuple(failures),
         warnings=tuple(warnings),
     )
 
@@ -260,7 +266,7 @@ def _unrendered(
                     "render-results-unavailable",
                     f"The page shows no file for {render}, because {notebook} runs in "
                     "the page and Studio renders from the notebooks it runs. Remove "
-                    'host = "browser" to export the rendered files.',
+                    'runtime = "browser" to export the rendered files.',
                     view=view,
                     source=source,
                 )

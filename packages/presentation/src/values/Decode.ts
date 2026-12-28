@@ -1,8 +1,8 @@
 /**
  * Decode what a value read answered: a `json-v1` value, an `arrow-ipc-v1`
- * table, or media for an output host, within the page's byte budgets.
+ * table, or media for an output element, within the page's byte budgets.
  *
- * A `mo-value` host reads in `DATA_ACCEPT`: Arrow, then JSON. The host
+ * A `mo-value` element reads in `DATA_ACCEPT`: Arrow, then JSON. The element
  * answers a table, such as a pandas or Polars DataFrame or a PyArrow table,
  * as Arrow IPC, and any other value as JSON. Flechette decodes the table and
  * loads with the first one.
@@ -155,7 +155,7 @@ const decodeArrow = async (
   }
 };
 
-/** Decode a value host's read. `fingerprint` names the value read. */
+/** Decode a value element's read. `fingerprint` names the value read. */
 export async function decodeValue(content: Content, fingerprint: string): Promise<Result<Decoded>> {
   const mimetype = content.kind === "media" ? content.media.mimetype : content.mimetype;
   try {
@@ -173,10 +173,10 @@ export async function decodeValue(content: Content, fingerprint: string): Promis
   } catch (cause) {
     return undecodable(`The value could not be decoded: ${String(cause)}`);
   }
-  return undecodable(`The host answered with ${mimetype}, which a value host does not read.`);
+  return undecodable(`marimo answered with ${mimetype}, which mo-value does not read.`);
 }
 
-/** The media an output host renders, within the output budget. */
+/** The media an output element renders, within the output budget. */
 export function toMedia(content: Content): Result<Media> {
   const size =
     content.kind === "media" ? encoder.encode(content.media.data).length : content.bytes.length;
@@ -212,7 +212,7 @@ export function toMedia(content: Content): Result<Media> {
 export const copy = (decoded: Decoded): MarimoValue =>
   decoded.codec === "json-v1" ? structuredClone(decoded.value) : decoded.value;
 
-/** The text a `mo-value` host shows for `value`. */
+/** The text a `mo-value` element shows for `value`. */
 export function text(decoded: Decoded): string {
   if (decoded.codec === "arrow-ipc-v1") {
     return `${decoded.value.numRows} rows × ${decoded.value.numCols} columns`;

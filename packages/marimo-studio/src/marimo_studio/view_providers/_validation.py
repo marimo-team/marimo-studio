@@ -150,17 +150,17 @@ PAGE_MEDIA_TYPES = ("image/svg+xml", "image/png", "image/jpeg", "image/gif")
 
 
 def parse_accept(kind: ProjectionKind, text: str | None) -> tuple[str, ...]:
-    """Parse the ``accept`` attribute of a projection host of ``kind``.
+    """Parse the ``accept`` attribute of a projection element of ``kind``.
 
-    An output host lists images a page shows, in preference order, separated by
-    commas or whitespace. ``None``, for a host without the attribute, returns an
+    An output element lists images a page shows, in preference order, separated by
+    commas or whitespace. ``None``, for an element without the attribute, returns an
     empty tuple. Raises ``ValueError`` describing the first problem, including
-    an ``accept`` on a cell or value host.
+    an ``accept`` on a cell or value element.
     """
     if text is None:
         return ()
     if kind != "output":
-        raise ValueError("only <marimo-output> hosts accept media types")
+        raise ValueError("only <marimo-output> elements accept media types")
     items = [item.lower() for item in re.split(r"[\s,]+", text) if item]
     if not items:
         raise ValueError(
@@ -236,15 +236,15 @@ def accept_diagnostics(
 ) -> tuple[ProjectDiagnostic, ...]:
     """Report output and cell reads whose media types the view cannot resolve.
 
-    Page hosts of the same result agree on media types. Each render checks its
+    Page elements of the same result agree on media types. Each render checks its
     reads separately. Every reference binds to one of ``sources``.
     """
     conflicts = [
         ProjectDiagnostic(
             "projection-accept-invalid",
             "error",
-            "An output host that selects its target at runtime cannot declare accept.",
-            "List the host's targets, or remove accept to show marimo's output.",
+            "A <marimo-output> whose target changes at runtime cannot declare accept.",
+            "List its targets, or remove accept to show marimo's output.",
             site.source,
         )
         for site in sites
@@ -262,7 +262,7 @@ def accept_diagnostics(
         accept: tuple[str, ...],
         source: SourceLocation,
     ) -> None:
-        # One conflict per host or read keeps the diagnostics within the
+        # One conflict per element or read keeps the diagnostics within the
         # site and read counts.
         for target in targets:
             expected, location = first.setdefault(
@@ -276,7 +276,7 @@ def accept_diagnostics(
                         f"{target} is read as {_media(accept)} at "
                         f"{source.path}:{source.line} and as {_media(expected)} "
                         f"at {location.path}:{location.line}.",
-                        f"A page reads each {kind} one way. Give both hosts the "
+                        f"A page reads each {kind} one way. Give both the "
                         "same accept list, or remove one of them."
                         if scope is None
                         else f"The render of {scope} reads each {kind} one way. "

@@ -40,7 +40,7 @@ const KiB = 1024;
 /**
  * The page runtime measured 466.0 KiB and 156.0 KiB gzip on first load, most
  * of it Effect's schema, HTTP API client, and stream modules and the host
- * protocol's schemas. The snapshot and browser hosts, render hosts with pdf.js, and the Arrow
+ * protocol's schemas. The snapshot and browser hosts, render elements with pdf.js, and the Arrow
  * decoder load on demand. The shell measured 706 KiB and
  * 214 KiB gzip with its stylesheet and brand marks, most of it Effect and
  * React DOM. Its source editor measured 415 KiB and 133 KiB gzip, almost all

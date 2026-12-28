@@ -44,7 +44,7 @@ def _configuration_identity(studio: StudioWorkspace) -> tuple[object, ...]:
         ),
         str(studio.view_root),
         studio.default_view,
-        studio.default_host,
+        studio.runtime,
         tuple(studio.hosts.items()),
         tuple(
             (

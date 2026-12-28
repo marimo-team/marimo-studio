@@ -13,17 +13,9 @@ from marimo_studio._filesystem.settle import while_unchanged
 from marimo_studio._notebook.cell_refs import cell_refs
 from marimo_studio._notebook.records import (
     CellConfigSpec,
-    CellSelector,
     CellSpec,
-    InspectionContext,
-    InspectionResult,
     ListedCell,
     NotebookSpec,
-    select_cells,
-)
-from marimo_studio._notebook.source_generation import (
-    NotebookSourceGeneration,
-    capture_notebook_source_generation,
 )
 from marimo_studio._notebook.source_reader import (
     StaticNotebook,
@@ -152,75 +144,6 @@ def _spec(path: Path, static: StaticNotebook) -> NotebookSpec:
         cells=cells,
         app_config=static.app_config,
     )
-
-
-def inspect_notebook_result(
-    path: str | Path,
-    *,
-    include_code: bool = False,
-    selectors: tuple[CellSelector, ...] = (),
-    may_display_output: bool = False,
-    context: InspectionContext = "selected",
-    limit: int | None = None,
-) -> InspectionResult:
-    """Return selected static notebook cells as one capability result."""
-    return _selected(
-        *_notebook_snapshot(path),
-        include_code=include_code,
-        selectors=selectors,
-        may_display_output=may_display_output,
-        context=context,
-        limit=limit,
-    )
-
-
-def inspect_notebook_generation(
-    path: str | Path,
-    *,
-    include_code: bool = False,
-    selectors: tuple[CellSelector, ...] = (),
-    may_display_output: bool = False,
-    context: InspectionContext = "selected",
-    limit: int | None = None,
-) -> tuple[InspectionResult, NotebookSourceGeneration]:
-    """Return selected static notebook cells and the generation of the saved
-    file they were read from, so a caller can refuse a file that changed
-    while it used them."""
-    notebook, static = _notebook_snapshot(path)
-    result = _selected(
-        notebook,
-        static,
-        include_code=include_code,
-        selectors=selectors,
-        may_display_output=may_display_output,
-        context=context,
-        limit=limit,
-    )
-    return result, capture_notebook_source_generation(
-        notebook.path, static.source_revision
-    )
-
-
-def _selected(
-    notebook: NotebookSpec,
-    static: StaticNotebook,
-    *,
-    include_code: bool,
-    selectors: tuple[CellSelector, ...],
-    may_display_output: bool,
-    context: InspectionContext,
-    limit: int | None,
-) -> InspectionResult:
-    cells = select_cells(
-        notebook,
-        selectors=selectors,
-        may_display_output=may_display_output,
-        context=context,
-        limit=limit,
-    )
-    if include_code:
-        cells = _attach_selected_code(static, cells)
-    return InspectionResult(notebook=notebook, cells=cells)
 
 
 def _attach_selected_code(

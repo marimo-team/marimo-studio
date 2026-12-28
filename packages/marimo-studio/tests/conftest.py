@@ -29,7 +29,8 @@ _PROVIDER_CACHE = pytest.StashKey[tuple[tempfile.TemporaryDirectory[str], str | 
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Give the whole run one provider cache in ``MARIMO_STUDIO_CACHE_DIR``.
+    """Keep browsers closed, and give the whole run one provider cache in
+    ``MARIMO_STUDIO_CACHE_DIR``.
 
     pytest-xdist workers, provider worker processes, and CLI children inherit
     the environment, so every test reuses the dependencies the first inspection
@@ -48,6 +49,8 @@ def pytest_configure(config: pytest.Config) -> None:
         os.environ.get("MARIMO_STUDIO_CACHE_DIR"),
     )
     os.environ["MARIMO_STUDIO_CACHE_DIR"] = directory.name
+    # `open` and `serve` show the browser, also from a child process.
+    os.environ["BROWSER"] = "true"
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:

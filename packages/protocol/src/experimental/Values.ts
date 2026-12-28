@@ -70,7 +70,7 @@ export const ValueContent = Schema.Union([ValueMedia, ValueHandle]).annotate({
 
 export const ValueName = Schema.String.check(Schema.isMinCodePoints(1)).annotate({
   description:
-    "A value the client's view declares: the name of a `[values.NAME]`\nentry in its `view.toml`, or a selector such as `summary.total`\nthat one of its page's hosts shows.\n",
+    "A value the client's view declares: the name of a `[values.NAME]`\nentry in its `view.toml`, or a selector such as `summary.total`\nthat one of its page's elements shows.\n",
   examples: ["order-counts", "summary.total"],
   identifier: "ValueName",
 });

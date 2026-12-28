@@ -46,7 +46,10 @@ from marimo_studio._delivery.pages.assets import (
     browser_assets_path,
     validate_browser_sources,
 )
-from marimo_studio._delivery.pages.browser import BrowserWheel
+from marimo_studio._delivery.pages.browser import (
+    BrowserWheel,
+    check_browser_requirements,
+)
 from marimo_studio._delivery.pages.html import Navigation
 from marimo_studio._delivery.progress import StaticExportProgress
 from marimo_studio._delivery.published import (
@@ -72,14 +75,14 @@ from marimo_studio._gateway.mounted import Mounted
 from marimo_studio._gateway.origin import Public
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._gateway.protocol.relay import PING_INTERVAL
-from marimo_studio._gateway.record import HostRecordFile
+from marimo_studio._gateway.record import HostRecordFile, records_directory
 from marimo_studio._gateway.serving import Notebooks, ServingGateway
 from marimo_studio._gateway.startup import Failed, OpenRun
 from marimo_studio._gateway.studio import Studio
 from marimo_studio._gateway.workspace import Sources
 from marimo_studio._host import operations
 from marimo_studio._host.capability import Receive, Scope, Send
-from marimo_studio._host.errors import Conflict, Unauthorized
+from marimo_studio._host.errors import Conflict, HostError, Unauthorized
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._host.operations import API_BASE
@@ -103,7 +106,6 @@ from marimo_studio._renders.recorded import (
 )
 from marimo_studio._renders.service import Renders
 from marimo_studio._upstream.discovery import (
-    GATEWAY_NAME,
     Locator,
     select,
 )
@@ -111,7 +113,6 @@ from marimo_studio._upstream.port import (
     Launch,
     PrivateCopy,
     SelectionError,
-    Target,
     UpstreamHost,
 )
 from marimo_studio._upstream.process_per_reader import RuntimePool
@@ -125,7 +126,8 @@ from marimo_studio._workspace.config import (
     load_studio,
     lone_notebook,
 )
-from marimo_studio._workspace.locations import STUDIO_NAME
+from marimo_studio._workspace.locations import STUDIO_NAME, studio_command
+from marimo_studio._workspace.metadata import lacks_listed_package
 from marimo_studio._workspace.models import StudioDefinition, StudioWorkspace
 from marimo_studio._workspace.project_manifest import CatalogProject
 from marimo_studio._workspace.view_owners import (
@@ -173,12 +175,17 @@ it has none, and `runtime` when no cell ran in a live runtime, so pages show
 saved cell outputs while values, renders, and controls cannot work."""
 
 
+Report: TypeAlias = Callable[[str, str, str | None], None]
+"""Hears a warning about a notebook that runs: its code, its message, and the
+source it is about."""
+
+
 @dataclass(frozen=True)
 class Assembly:
     """Studio for one workspace, served on loopback origins.
 
-    `studio_origin` serves the Studio shell, `studio` is the link that opens
-    it, and `views` holds a link for each view on the view's own origin as
+    `studio_origin` serves the Studio shell, `launch` makes a link that opens
+    it once, and `views` holds a link for each view on the view's own origin as
     Studio started. `gateway` serves the host API of the default notebook's
     host at `origin`, and `record` publishes it. Both are None in a workspace
     without a default notebook, since that API relays one host.
@@ -195,8 +202,8 @@ class Assembly:
     gateway: Gateway
     record: HostRecordFile | None
     attached: Mapping[str | None, NotebookRef]
-    studio_origin: str | None = None
-    studio: str | None = None
+    studio_origin: str
+    launch: Callable[[], str]
     views: tuple[ViewLink, ...] = ()
     opened: Mapping[str | None, OpenRun] = field(default_factory=dict)
     lacking: Mapping[str | None, Lacking] = field(default_factory=dict)
@@ -221,11 +228,10 @@ async def compose_host(
     *,
     serve: Serve,
     attach: Mapping[str | None, NotebookRef] | None = None,
-    report: Callable[[str], None] | None = None,
+    report: Report | None = None,
 ) -> AsyncGenerator[Assembly]:
     """Compose Studio for the workspace `target` names, served through `serve`
-    on loopback ports the operating system picks. A folder without a
-    `studio.toml` gets a host of its own and no views.
+    on loopback ports the operating system picks.
 
     Each notebook the views read is the one `attach` or the configuration names
     for its source, the one a running host serves from its file, or its file on
@@ -234,15 +240,15 @@ async def compose_host(
     of its own. The gateway also serves each view from its current publication
     on an origin of the view's own, which opens when the view appears and closes
     when it goes, and the Studio shell and the workspace API on the Studio
-    origin. Pages run the notebooks of a workspace whose host is `browser` in a
+    origin. Pages run the notebooks of a workspace whose runtime is `browser` in a
     worker, and Studio renders the others' results. A view without a publication
     is built first, and a view whose build inputs change is built again while
     Studio serves.
 
     On a host Studio started, a notebook's cells run once while Studio serves,
     unless pages run it in the browser. On a host it found, the views show the
-    results the notebook has. `report` receives the message when a run fails,
-    and defaults to standard error. The context returns once every origin
+    results the notebook has. `report` hears of a run that fails and of cells
+    that do, and defaults to standard error. The context returns once every origin
     serves, and the caller writes `record`.
 
     Leaving the context closes the Studio origin, then each view's origin, then
@@ -253,16 +259,12 @@ async def compose_host(
     checkout's browser assets are older than its sources.
     """
     named = dict(attach or {})
-    if target.is_dir() and (target / STUDIO_NAME).is_file():
+    if (target / STUDIO_NAME).is_file():
         target = target / STUDIO_NAME
-    definition = None
-    if target.is_file():
-        await anyio.to_thread.run_sync(validate_browser_sources)
-        definition = await anyio.to_thread.run_sync(discover_studio_definition, target)
-    path = target if definition is None else definition.path
-    folder = definition is None and not path.is_file()
+    await anyio.to_thread.run_sync(validate_browser_sources)
+    definition = await anyio.to_thread.run_sync(discover_studio_definition, target)
     if definition is None:
-        definition = lone_notebook(path)
+        definition = lone_notebook(target)
     require_sources(named, definition.sources)
     async with AsyncExitStack() as stack:
         listener = token = None
@@ -274,28 +276,13 @@ async def compose_host(
             )
             port = listener.getsockname()[1]
             record = HostRecordFile(
-                hosts_directory(launch.environment),
-                name=GATEWAY_NAME,
+                records_directory(hosts_directory(launch.environment)),
+                name="Marimo Studio",
                 url=f"http://127.0.0.1:{port}{API_BASE}",
                 token=token,
             )
             stack.callback(record.remove)
         notebooks = _Attached(named, launch, report=report or _to_stderr)
-        if folder:
-            default = await stack.enter_async_context(
-                attach_to(path, launch, lens=True)
-            )
-            gateway = _gateway(default, token or "", listener, None)
-            assert listener is not None
-            await _served(stack, serve, gateway, listener)
-            yield Assembly(
-                gateway,
-                record,
-                {},
-                editors={} if default.editor is None else {None: default.editor},
-                alive=default.alive,
-            )
-            return
         served = await _serve_workspace(
             stack,
             definition,
@@ -316,7 +303,7 @@ async def compose_host(
                 if attachment.reference is not None
             },
             served.shell.origin.url,
-            served.shell.launch_link(),
+            served.shell.launch_link,
             served.views,
             notebooks.ran,
             await notebooks.lacking(),
@@ -398,7 +385,7 @@ async def compose_attached(
         await anyio.to_thread.run_sync(validate_browser_sources)
         notebook_id = await upstream.resolve(notebook)
         if notebook_id is None:
-            raise ConfigurationError(f"The marimo host does not serve {notebook}")
+            raise ConfigurationError(f"marimo does not serve {notebook}")
         definition = await anyio.to_thread.run_sync(
             discover_studio_definition, notebook
         )
@@ -443,7 +430,7 @@ class _Attached:
         attach: Mapping[str | None, NotebookRef],
         launch: Launch,
         *,
-        report: Callable[[str], None],
+        report: Report,
         here: tuple[Path, Attachment] | None = None,
     ) -> None:
         self._attach = dict(attach)
@@ -482,17 +469,46 @@ class _Attached:
             )
             if attachment is None:
                 raise ConfigurationError(
-                    f"No running marimo host serves {reference}. Open it in marimo."
+                    f"No running marimo serves {reference}. Open it in marimo."
                 )
             assert attachment.notebook is not None
             if attachment.started and not studio.runs_in_browser(name):
                 opened = OpenRun(attachment.host, attachment.notebook)
                 tasks = await stack.enter_async_context(anyio.create_task_group())
                 stack.callback(tasks.cancel_scope.cancel)
-                tasks.start_soon(_open, opened, self._report)
+                tasks.start_soon(self._run, name, opened, attachment, source.notebook)
                 self.ran[name] = opened
             self.opened[name] = attachment
             yield attachment
+
+    async def _run(
+        self,
+        name: str | None,
+        opened: OpenRun,
+        attachment: Attachment,
+        notebook: Path | None,
+    ) -> None:
+        """Run the notebook of source `name`, and say in one line that cells of
+        it failed."""
+        await _open(opened, self._report, name)
+        if isinstance(opened.outcome, Failed):
+            return
+        try:
+            assert attachment.notebook is not None
+            failed = (await attachment.host.notebook(attachment.notebook)).failed
+        except HostError:
+            return
+        if not failed:
+            return
+        message = f"Some cells failed to execute. {failed[0]}"
+        if not self._launch.sandboxed and await anyio.to_thread.run_sync(
+            lacks_listed_package, notebook, failed[0].error
+        ):
+            message += (
+                ". The notebook's script header lists packages. Open it again with "
+                "--sandbox to install them"
+            )
+        self._report("cell-execution-error", f"{message.rstrip('.')}.", name)
 
     def locator(self, studio: StudioDefinition) -> Locator:
         """The hosts of this machine and those `studio` names."""
@@ -596,7 +612,7 @@ def _unnamed_notebook(source: str | None) -> ConfigurationError:
     named = "" if source is None else f"{source}="
     return ConfigurationError(
         f"{source or 'The workspace'} names no notebook file. Pass --attach "
-        f"{named}NOTEBOOK_ID with one `marimo pair list` prints."
+        f"{named}NOTEBOOK_ID, with an ID that `marimo pair list` prints."
     )
 
 
@@ -882,7 +898,7 @@ async def _served(
 
 def _in_browser(definition: StudioDefinition) -> InBrowser | None:
     """The notebooks each page runs in workers of its own, and the marimo wheel
-    they run with, when the workspace's host is `browser`."""
+    they run with, when the workspace's runtime is `browser`."""
     notebooks = {
         name: source.notebook
         for name, source in definition.sources.items()
@@ -933,6 +949,7 @@ def create_notebook_runner(
     workspace: Path,
     *,
     attach: Mapping[str | None, NotebookRef] | None = None,
+    as_it_runs: Callable[[str | None], None] = lambda _source: None,
 ) -> LiveNotebookRunner:
     """The runner that reads a notebook's results on a marimo host.
 
@@ -944,7 +961,8 @@ def create_notebook_runner(
     private copy of the folder beside a running host, whose files are its own,
     and otherwise in place, where the notebook's relative paths and project
     are. No client discovers a host started here, so checks of one notebook
-    never meet.
+    never meet. `as_it_runs` hears of each source read from a running host,
+    where `launch` starts nothing.
     """
 
     @asynccontextmanager
@@ -967,6 +985,7 @@ def create_notebook_runner(
             if running is not None:
                 assert running.notebook is not None
                 if await _lacking(running) is None:
+                    as_it_runs(source)
                     yield Opened(running.host, running.notebook, running.reader)
                     return
                 if reference is not None:
@@ -992,6 +1011,7 @@ def create_notebook_runner(
                 started.notebook,
                 started.reader,
                 run=partial(_run, OpenRun(started.host, started.notebook)),
+                unsandboxed=not launch.sandboxed,
             )
 
     return HostNotebookRunner(connect)
@@ -1046,18 +1066,18 @@ def _gateway(
     )
 
 
-async def _open(opened: OpenRun, report: Callable[[str], None]) -> None:
+async def _open(opened: OpenRun, report: Report, source: str | None) -> None:
     outcome = await opened.run()
     if isinstance(outcome, Failed):
-        report(_not_run(outcome))
+        report("notebook-not-run", _not_run(outcome), source)
 
 
 def _not_run(failed: Failed) -> str:
     return f"Studio could not run the notebook's cells: {failed.message}"
 
 
-def _to_stderr(message: str) -> None:
-    sys.stderr.write(message + "\n")
+def _to_stderr(_code: str, message: str, source: str | None) -> None:
+    sys.stderr.write(f"{message}\n" if source is None else f"{source}: {message}\n")
 
 
 @dataclass(frozen=True)
@@ -1074,6 +1094,12 @@ class ReaderAssembly:
     views: tuple[ViewLink, ...]
 
 
+def public_origin(url: str) -> str:
+    """The origin readers open the views at. Raises `ValueError` unless `url`
+    is an `http` or `https` origin."""
+    return Public.of(url, None).url
+
+
 @asynccontextmanager
 async def compose_readers(
     target: Path,
@@ -1088,7 +1114,7 @@ async def compose_readers(
     idle: float,
     copy_limit: int,
     attach: Mapping[str | None, NotebookRef] | None = None,
-    report: Callable[[str], None] | None = None,
+    report: Report | None = None,
 ) -> AsyncGenerator[ReaderAssembly]:
     """Serve the views of the workspace `target` names to readers, each on
     marimo hosts of their own, at `host` and `port`.
@@ -1123,21 +1149,17 @@ async def compose_readers(
     wildcard = host in {"0.0.0.0", "::", ""}
     if origin is None and wildcard:
         raise ConfigurationError(
-            "Studio listens on every interface. Pass --origin with the "
+            "Studio listens on every interface. Pass --proxy with the "
             "address readers open, such as https://notebooks.example.com."
         )
-    if origin is not None:
-        try:
-            Public.of(origin, None)
-        except ValueError as error:
-            raise ConfigurationError(str(error)) from None
     await anyio.to_thread.run_sync(validate_browser_sources)
     studio = await anyio.to_thread.run_sync(load_studio, target)
-    if studio.default_host == "browser":
+    if studio.runtime == "browser":
         raise ConfigurationError(
-            f'{studio.config_path.name} sets host = "browser", so its views run in '
-            "each reader's browser. Export them with `marimo-studio view export` "
-            "and serve the folder from a static file server."
+            f'{studio.config_path.name} sets runtime = "browser", so its views run in '
+            "each reader's browser. Export them with "
+            f"`{studio_command('export', target, '-o', 'dist')}` and serve the "
+            "folder from a static file server."
         )
     references = _references(studio, studio.views, attach or {})
     launch = replace(launch, hosts=studio.hosts)
@@ -1200,7 +1222,7 @@ async def compose_readers(
         readers = await stack.enter_async_context(
             RuntimePool(
                 lambda _: _notebooks(
-                    lambda name: start(copied[name]),
+                    lambda name: start(copied[name], source=name),
                     views,
                     idle=idle,
                     # Every page reads these, so a reader's first page starts them.
@@ -1241,7 +1263,8 @@ async def _reader_attachment(
     *,
     launch: Launch,
     private: PrivateCopy,
-    report: Callable[[str], None],
+    report: Report,
+    source: str | None,
 ) -> AsyncGenerator[Attachment]:
     """Start the reader's host and run its notebook."""
     async with (
@@ -1250,7 +1273,7 @@ async def _reader_attachment(
     ):
         assert attachment.notebook is not None
         opened = OpenRun(attachment.host, attachment.notebook)
-        tasks.start_soon(_open, opened, report)
+        tasks.start_soon(_open, opened, report, source)
         yield attachment
         tasks.cancel_scope.cancel()
 
@@ -1276,10 +1299,30 @@ def require_saved(notebook: Path) -> None:
         raise NotebookUnsavedError(notebook, hosts)
 
 
-async def running_notebooks() -> tuple[Target, ...]:
-    """The notebooks `--attach` can name."""
-    listed = await Locator().listing()
-    return tuple(target for target in listed.targets if not target.relayed)
+async def starts_notebook(
+    target: Path,
+    launch: Launch,
+    attach: Mapping[str | None, NotebookRef],
+    *,
+    private: bool = False,
+) -> bool:
+    """Whether a command starts marimo for the default notebook of the
+    workspace `target` names. A `private` run starts one beside a marimo that
+    has the notebook open, and none for a notebook that runs in the page."""
+    definition = await anyio.to_thread.run_sync(discover_studio_definition, target)
+    if definition is None:
+        definition = lone_notebook(target)
+    source = definition.sources.get(None)
+    reference = attach.get(None) or (None if source is None else source.reference)
+    if not isinstance(reference, Path):
+        return False
+    if private:
+        return not definition.runs_in_browser(None)
+    try:
+        async with Locator.of(launch).locate(reference) as found:
+            return found is None
+    except SelectionError:
+        return False
 
 
 async def notebook_results(
@@ -1327,7 +1370,7 @@ def _references(
     for name in attach:
         if studio.runs_in_browser(name):
             raise ExportError(
-                f'{studio.config_path.name} sets host = "browser", so pages run the '
+                f'{studio.config_path.name} sets runtime = "browser", so pages run the '
                 f"saved file of {_named(name)} and show no running one's results",
                 hint="Export without --attach.",
             )
@@ -1516,7 +1559,7 @@ async def export_views(
     Studio runs the file of each notebook the views read on a private copy
     that `launch` starts, and records it in each state of the view's plan. A
     notebook `attach` names is recorded in the state it has, and Studio runs
-    nothing there. A notebook whose host is `browser` runs in the page, and
+    nothing there. A notebook whose runtime is `browser` runs in the page, and
     nothing runs at export. `owner` is what the caller saw of the view.
 
     Raises `ExportError` for a destination `destination` refuses, a run or a
@@ -1542,6 +1585,7 @@ async def export_views(
     )
     fresh = partial(_from_file, studio, attach=attach or {})
     plans = await _recording_plans(studio, views, references, fresh)
+    await anyio.to_thread.run_sync(_check_browser_notebooks, studio, views)
     async with AsyncExitStack() as stack:
         running = await _attach_running(stack, studio, references, launch)
         leases = await _production_views(stack, studio, views, report)
@@ -1570,6 +1614,18 @@ async def export_views(
         )
 
 
+def _check_browser_notebooks(studio: StudioWorkspace, views: Collection[str]) -> None:
+    """Refuse a notebook that a page could not start in the reader's browser."""
+    wheel: BrowserWheel | None = None
+    for name in dict.fromkeys(
+        name for view in views for name in studio.view(view).sources
+    ):
+        notebook = studio.sources[name].notebook
+        if notebook is not None and studio.runs_in_browser(name):
+            wheel = wheel or BrowserWheel.read(browser_assets_path())
+            check_browser_requirements(notebook, wheel)
+
+
 async def _record_shared(
     studio: StudioWorkspace,
     leases: Mapping[str, ArtifactLease],
@@ -1578,7 +1634,7 @@ async def _record_shared(
     captures: Path,
     open_source: Recorder,
     fresh: Fresh,
-    report: Callable[[str], None],
+    report: Report,
 ) -> SharedRecordings:
     """Record the sources `plans` holds for each view that reads them, and
     render what reads those alone."""
@@ -1607,8 +1663,8 @@ async def _record_shared(
                         plan=plan,
                     )
                 reads.setdefault(view, {})[name] = recorded.reads
-                for warning in recorded.warnings:
-                    report(f"{view}, {_named(name)}: {warning.message}")
+                for item in (*recorded.failures, *recorded.warnings):
+                    report(item.code, f"{view}, {_named(name)}: {item.message}", None)
             if view in reads:
                 records = await render_states(
                     view, views, lease, reads[view], root, plans=plans[view].values()

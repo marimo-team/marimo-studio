@@ -152,7 +152,7 @@ def test_vanilla_view_builds_and_validates(tmp_path: Path) -> None:
         "capabilities": ["run", "controls", "values"],
     }
     completed = subprocess.run(
-        ["marimo-studio", "validate", "dashboard", "--target", str(notebook), "--json"],
+        ["marimo-studio", "check", str(notebook), "dashboard", "--json"],
         capture_output=True,
         text=True,
         check=False,

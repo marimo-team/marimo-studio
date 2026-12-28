@@ -13,8 +13,8 @@ between minor releases.
 Studio connects to marimo through its
 [host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host)
 at `/api/marimo/v1`. You can install Studio and marimo in separate
-environments. Use `--marimo` with `open`, `serve`, `validate`,
-`notebook inspect`, or `view export` to choose the environment for the kernel.
+environments. Use `--marimo` with `open`, `serve`, `check`, or `export` to choose
+the environment for the kernel.
 
 For example, use [uv](https://docs.astral.sh/uv/) to run marimo with Polars
 if your notebook imports it.
@@ -33,7 +33,7 @@ If your project already provides `marimo` on `PATH`, you can omit `--marimo`.
 The examples request `marimo>=0.26.0`, the first release that serves the host
 protocol.
 
-If `--marimo` publishes no usable discovery record, Studio exits with
+If `--marimo` publishes no usable host record, Studio exits with
 `no-host-record`. If the host publishes a record but rejects or fails to answer
 the catalog request, Studio exits with `host-startup-error` carrying the host's
 error code and HTTP status when available.

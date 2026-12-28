@@ -1,7 +1,7 @@
 """Validate selected views against source that stays unchanged during the run.
 
 Validation captures the selected views' source revisions, inspects their
-notebook sites, runs static checks, and at the runtime level checks the
+notebook sites, runs static checks, and with a runner checks the
 projections against one notebook run on a marimo host. Source identity is
 checked again after each stage, so a concurrent edit becomes an explicit
 stale-source result instead of mixing evidence from two revisions. CLI and
@@ -27,7 +27,7 @@ from marimo_studio._views.revisions import (
 from marimo_studio._views.validation.records import (
     CheckReport,
     CheckResult,
-    ValidationReport,
+    StaticReport,
 )
 from marimo_studio._views.validation.runtime import run_runtime_checks
 from marimo_studio._views.validation.static import check_studio
@@ -43,7 +43,7 @@ class ValidationPreparation:
     views: tuple[str, ...]
     view_name: str | None
     source_revisions: dict[str, str]
-    static: CheckReport
+    static: StaticReport
     sites: Mapping[str, tuple[ArtifactSite, ...]] | None
 
 
@@ -63,9 +63,7 @@ def _page_unavailable(studio: StudioWorkspace, message: str) -> CheckResult:
         code="validation-page-unavailable",
         details={
             "source": {"path": str(studio.path)},
-            "hint": (
-                "Fix the view build diagnostics, publish it, then rerun validation."
-            ),
+            "hint": ("Fix the view build diagnostics, publish it, then check again."),
         },
     )
 
@@ -97,9 +95,9 @@ def source_revision_check(
 ) -> CheckResult:
     """Return the canonical source-coherence failure for every adapter."""
     hint = (
-        "Restore the missing source, save it, then rerun validation."
+        "Restore the missing source, save it, then check again."
         if code == "validation-source-unavailable"
-        else "Wait for the current edits to save, then rerun validation."
+        else "Wait for the current edits to save, then check again."
     )
     return CheckResult(
         "validation-source-revision",
@@ -266,17 +264,17 @@ async def validate_studio(
     expected_generations: Mapping[str, str] | None = None,
     run_notebook: LiveNotebookRunner | None = None,
     runtime_timeout: float = RUNTIME_TIMEOUT,
-) -> ValidationReport:
-    """Run revision-coherent static validation. Given `run_notebook`,
-    validate at the runtime level: once the static stage passes, check the
-    projections against a notebook run within `runtime_timeout` seconds."""
+) -> CheckReport:
+    """Check the views against one revision of their sources. Given
+    `run_notebook`, and once those checks pass, check what the views read
+    against a notebook run within `runtime_timeout` seconds."""
     preparation = await prepare_validation(
         studio,
         view_name=view_name,
         expected_generations=expected_generations,
     )
     if run_notebook is None:
-        return ValidationReport.from_checks(preparation.static)
+        return CheckReport.from_checks(preparation.static)
     runtime = (
         await _runtime_checks(
             studio,
@@ -287,6 +285,4 @@ async def validate_studio(
         if preparation.static.ok
         else ()
     )
-    return ValidationReport.from_checks(
-        preparation.static, level="runtime", runtime=runtime
-    )
+    return CheckReport.from_checks(preparation.static, runtime=runtime)

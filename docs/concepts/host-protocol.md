@@ -1,6 +1,6 @@
 ---
 title: The host protocol and Studio
-description: How Studio acts as a client of a marimo host and a host for each view, relaying event streams one for one and adding experimental operations.
+description: How Studio connects to marimo as a client, and serves the same protocol to each view under its grant.
 ---
 
 # The host protocol and Studio
@@ -102,22 +102,6 @@ sends a fresh snapshot when the cursor has expired.
 
 </llm-exclude>
 
-## One-for-one stream relay
-
-Studio's gateway forwards each upstream frame as is, rewrites it one event for
-one, or drops it:
-
-- The gateway rewrites `host` and `notebook` records in place so their
-  `operations` lists reflect only what the view's grant allows.
-- The gateway never inserts synthetic events and never reorders frames. Because
-  event order matches the upstream stream, marimo's cursors stay valid and
-  Studio keeps no event log of its own.
-- Any scratch execution the gateway starts to emulate an experimental operation
-  carries a private per-process request key prefix. The relay drops those events
-  so views never observe Studio's internal work.
-- State that a stream does not carry (such as open widget models) is recovered
-  after `reset` through a read operation (`studio.widget.read`).
-
 ## Operations and one request
 
 Clients ask the host to act by calling named
@@ -160,17 +144,6 @@ The `studio.value.read` grant also authorizes the media handle route.
 | `studio.widget.read` | Read current control values and open widget models after `reset`        |
 | `studio.lens.read`   | Read the notebook's Lens dock during local authoring                    |
 
-When Studio connects to a marimo host, it reads the upstream `operations` list
-and serves each operation one of three ways:
-
-1. **Forward** when the upstream marimo host offers the operation directly.
-2. **Emulate** when the upstream host lacks it and Studio can satisfy it through
-   [marimo-export](https://marimo-team.github.io/marimo-export/)'s host client
-   (for example, reading declared values through `runtime.execute`, or driving
-   controls when Studio holds editor credentials).
-3. **Omit** otherwise, leaving the operation out of `operations` so pages
-   adapt, for example by rendering controls as disabled.
-
-When marimo ships one of these operations, Studio forwards it and view pages
-keep working unchanged. See [Studio API](../reference/studio-api.md) for the
-exact endpoints.
+Studio passes an operation on when marimo offers it, does it itself when it can,
+and otherwise leaves it out of `operations`, so a page can adapt. See
+[Studio API](../reference/studio-api.md) for the endpoints.

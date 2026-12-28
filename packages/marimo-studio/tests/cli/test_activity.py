@@ -62,9 +62,9 @@ def test_heartbeat_repeats_the_latest_progress_and_stops_on_exit(
         def write(self, value: str) -> int:
             written = super().write(value)
             arrived = (
-                '"heartbeat"' in value and '"record_started"' in value
+                '"heartbeat"' in value and '"state_recorded"' in value
                 if jsonl
-                else value.startswith("Still running")
+                else value.startswith("Recording settings")
             )
             if arrived:
                 observed.set()
@@ -75,25 +75,25 @@ def test_heartbeat_repeats_the_latest_progress_and_stops_on_exit(
         format=output_format, command="view build", diagnostic_stream=output
     )
     latest = StaticExportProgress.from_step(
-        "record_started",
+        "state_recorded",
         view="report",
         host="snapshot",
-        message="Running the notebook's cells",
+        completed=2,
+        total=29,
     )
     with activity(stream, phase="prepare", view="report", interval=0.01) as progress:
         progress(latest)
         assert observed.wait(2), "heartbeat did not arrive during active preparation"
     if not jsonl:
-        heartbeat_line = next(
-            line for line in output.getvalue().splitlines() if line.startswith("Still")
-        )
-        assert heartbeat_line.split(" | ", 1)[1] == latest.format_message()
+        assert set(output.getvalue().splitlines()) == {
+            "Recording settings, 2 of 29 (0 s)"
+        }
         return
     events = [json.loads(line) for line in output.getvalue().splitlines()]
     heartbeat = next(
         item for item in reversed(events) if item.get("code") == "heartbeat"
     )
-    assert heartbeat["details"]["phase"] == "record_started"
+    assert heartbeat["details"]["phase"] == "state_recorded"
     assert heartbeat["details"]["elapsed_seconds"] >= 0
 
 

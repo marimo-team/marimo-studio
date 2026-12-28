@@ -165,7 +165,7 @@ def render_page(
 ) -> PurePosixPath:
     """Write a page that shows the render of ``source``, and return ``index.html``.
 
-    The page holds one ``<marimo-output render="...">`` host that fills the
+    The page holds one ``<marimo-output render="...">`` element that fills the
     view, so a provider that renders one document, such as a PDF, publishes it
     without browser code of its own. ``title`` defaults to the view's name.
     """

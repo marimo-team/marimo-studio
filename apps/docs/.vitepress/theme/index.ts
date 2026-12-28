@@ -9,7 +9,7 @@ import StudioFigure from "./components/StudioFigure.vue";
 import StudioGrantFigure from "./components/StudioGrantFigure.vue";
 import StudioPipeline from "./components/StudioPipeline.vue";
 import StudioPlacement from "./components/StudioPlacement.vue";
-import StudioPreparedStates from "./components/StudioPreparedStates.vue";
+import StudioRecordedStates from "./components/StudioRecordedStates.vue";
 import StudioResultMap from "./components/StudioResultMap.vue";
 import StudioStreamFigure from "./components/StudioStreamFigure.vue";
 import StudioValueReadFigure from "./components/StudioValueReadFigure.vue";
@@ -32,7 +32,7 @@ export default {
     app.component("StudioGrantFigure", StudioGrantFigure);
     app.component("StudioPipeline", StudioPipeline);
     app.component("StudioPlacement", StudioPlacement);
-    app.component("StudioPreparedStates", StudioPreparedStates);
+    app.component("StudioRecordedStates", StudioRecordedStates);
     app.component("StudioResultMap", StudioResultMap);
     app.component("StudioStreamFigure", StudioStreamFigure);
     app.component("StudioValueReadFigure", StudioValueReadFigure);

@@ -1,9 +1,11 @@
-"""Resolve CLI targets to the workspace or notebook a command works on."""
+"""Resolve what a command names to the workspace or notebook it works on."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+
+import click
 
 from marimo_studio._views.creation_plan import new_view_tools
 from marimo_studio._workspace.config import (
@@ -25,34 +27,28 @@ class NotebookTarget:
 
 def resolve_workspace(target: str | Path | None) -> Path:
     """The file that names the workspace of a command: a notebook, or the
-    configuration found at a folder, a configuration file, or here."""
+    configuration found at a folder, a configuration file, or here.
+
+    Raises `click.BadParameter` for a path that names neither, which exits with
+    status 2 as Click's own path arguments do.
+    """
     path = Path(target or ".").expanduser()
     if target is None or path.is_dir() or path.suffix == ".toml":
         found = load_studio_definition(path).path
         if not found.is_file():
             raise ConfigurationError(f"Configured notebook does not exist: {found}")
         return found
-    resolved = path.resolve()
-    if not resolved.exists():
-        raise ConfigurationError(f"Target does not exist: {resolved}")
-    return resolved
+    if not path.exists():
+        raise _bad_notebook(f"{path} does not exist.")
+    if path.suffix != ".py":
+        raise _bad_notebook(
+            f"{path} is not a Python notebook. Convert it with `marimo convert`."
+        )
+    return path.resolve()
 
 
-def resolve_notebook(target: str | Path | None) -> Path:
-    """The one notebook of a command about its cells: the target itself, or
-    the default notebook of the workspace it names."""
-    path = resolve_workspace(target)
-    if path.suffix != ".toml":
-        return path
-    definition = load_studio_definition(path)
-    if definition.notebook is not None:
-        return definition.notebook
-    files = ", ".join(str(notebook) for notebook in definition.notebooks)
-    raise ConfigurationError(
-        f"{path} has no default notebook. Pass --target one of its notebooks: {files}."
-        if files
-        else f"{path} names no notebook file."
-    )
+def _bad_notebook(message: str) -> click.BadParameter:
+    return click.BadParameter(message, param_hint="NOTEBOOK")
 
 
 def resolve_tools_notebook(target: str | Path) -> Path | None:

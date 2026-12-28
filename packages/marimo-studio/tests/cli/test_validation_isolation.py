@@ -40,7 +40,7 @@ def test_static_validation_rejects_notebook_changes_during_build(
 
     monkeypatch.setattr(provider, "build", change_notebook)
 
-    report = asyncio.run(workspace.validate(view="dashboard"))
+    report = asyncio.run(workspace.check(view="dashboard"))
 
     assert not report.ok
     assert any(issue.code == "validation-source-changed" for issue in report.issues)
@@ -78,7 +78,7 @@ def test_static_validation_rejects_changed_provider_mounts(
     monkeypatch.setattr(provider, "inspect", inspect_sites)
     monkeypatch.setattr(provider, "build", change_mounts)
 
-    report = asyncio.run(workspace.validate(view="dashboard"))
+    report = asyncio.run(workspace.check(view="dashboard"))
 
     assert not report.ok
     assert any(issue.code == "validation-source-changed" for issue in report.issues)
@@ -90,12 +90,12 @@ def _validation_entry_reports(
     restore: Callable[[], None] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     notebook = workspace.notebook
-    python_report = asyncio.run(workspace.validate(view="dashboard")).to_dict()
+    python_report = asyncio.run(workspace.check(view="dashboard")).to_dict()
     if restore is not None:
         restore()
     cli_result = CliRunner().invoke(
         cli,
-        ["validate", "dashboard", "--target", str(notebook), "--json"],
+        ["check", str(notebook), "dashboard", "--json"],
     )
     assert cli_result.exit_code == 1, cli_result.output
     cli_report = json.loads(cli_result.stdout)
@@ -196,7 +196,7 @@ def test_static_validation_reports_a_failed_rebuild_beside_a_retained_publicatio
                 ),
             ),
         )
-        return await view.validate()
+        return await view.check()
 
     report = asyncio.run(exercise())
 

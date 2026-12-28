@@ -1,7 +1,7 @@
 ---
 title: How Studio works
 pageClass: studio-start-page
-description: Follow a slider change through a live marimo notebook and see how Studio updates a dashboard while keeping the Python code under your control.
+description: Follow a slider change through a notebook and see how a view gets its new result.
 ---
 
 # How Studio works
@@ -9,11 +9,9 @@ description: Follow a slider change through a live marimo notebook and see how S
 When you move a slider on a dashboard, how does a Python notebook
 know to recalculate the result?
 
-The **marimo host** is the program that manages your notebook.
-Its [host protocol](https://github.com/marimo-team/marimo/blob/main/protocols/host/guide.md)
-is a set of rules for exchanging requests and updates. Studio sends
-the new slider setting to the host, and the host tells Studio which
-results changed.
+marimo runs your notebook, and Studio is connected to it. Studio sends the new
+slider setting to marimo, and marimo tells Studio which results changed. They
+talk over marimo's [host protocol](concepts/host-protocol.md).
 
 ## Where is the slider defined?
 
@@ -85,5 +83,5 @@ target in one view and the others see the new result.
 
 [Serve the dashboard](guide/serve.md) to give each reader a private
 kernel. If all the targets are known in advance, you can
-[export a static page](guide/export.md) with a saved result for each
-setting. That’s how the slider on the Get started page works.
+[export a static page](guide/export.md) with a recorded result for each
+setting, like the one on the Get started page.

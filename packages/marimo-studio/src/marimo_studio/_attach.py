@@ -59,7 +59,7 @@ from marimo_studio._upstream.port import (
     SelectionError,
     UpstreamHost,
 )
-from marimo_studio._workspace.locations import ARTIFACT_DIRECTORY
+from marimo_studio._workspace.locations import ARTIFACT_DIRECTORY, studio_command
 from marimo_studio._workspace.view_owners import VIEW_OWNER_DIRECTORY
 from marimo_studio.errors import (
     ConfigurationError,
@@ -75,9 +75,9 @@ class Attachment(Upstream):
     """A host with what Studio composes in front of it.
 
     `notebook` is the host's ID of the notebook, or None for a folder.
-    `started` tells a host Studio started from one it found, whose cells Studio
-    runs only when the user asks. `alive` reports whether the host's process
-    runs, as far as this machine can tell. `reference` names the notebook for
+    Studio runs the notebook's cells once, only on a host it started, which
+    `started` tells. `alive` reports whether the host's process runs, as far as
+    this machine can tell. `reference` names the notebook for
     `--attach`, or is None for a folder and a host without a discovery record.
     `reader` reads the notebook's values, or is None on a host that offers no
     way to.
@@ -186,7 +186,7 @@ async def attach(
         notebook = None
         if reference.is_file():
             if len(ids) != 1:
-                raise ConfigurationError(f"The marimo host does not serve {reference}")
+                raise ConfigurationError(f"marimo does not serve {reference}")
             notebook = ids[0]
         record = await _record(host, hosts_directory(launch.environment))
         yield await stack.enter_async_context(
@@ -351,7 +351,7 @@ class HostStartupError(MarimoStudioError):
         host_code: str | None = None,
         host_status: int | None = None,
     ) -> None:
-        super().__init__(f"The marimo host did not become ready. {cause}")
+        super().__init__(f"marimo did not become ready. {cause}")
         self.command = command
         self.cause = cause
         self.host_code = host_code
@@ -378,13 +378,14 @@ class HostStoppedError(MarimoStudioError):
     code = "host-stopped"
 
     def __init__(self, target: Path, *, started: bool) -> None:
-        super().__init__(f"The marimo host serving {target.name} stopped.")
+        super().__init__(f"The marimo that serves {target.name} stopped.")
         self.target = target
         self.started = started
+        again = studio_command("open", target)
         self.public_hint = (
-            "Run marimo-studio open again to start a new host."
+            f"Run `{again}` to start it again."
             if started
-            else "Start the notebook's marimo host again, then run marimo-studio open."
+            else f"Open the notebook in marimo again, then run `{again}`."
         )
 
     def diagnostic_details(self) -> dict[str, object]:

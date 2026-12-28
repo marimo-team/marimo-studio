@@ -35,10 +35,10 @@ records and fields:
 | [Cell target](glossary.md#cell-target)           | `StarterCellTarget`            |
 | [Source document](glossary.md#source-document)   | `SourceDocument`               |
 | [Build input](glossary.md#build-input)           | `BuildInput`                   |
-| [Host](glossary.md#host)                         | Reported as a `ProjectionSite` |
+| [Element](glossary.md#element)                   | Reported as a `ProjectionSite` |
 | [Projection site](glossary.md#projection-site)   | `ProjectionSite`               |
 | [Target](glossary.md#target)                     | `ProjectionSite.targets`       |
-| [Build snapshot](glossary.md#build-snapshot)     | `BuildRequest.project`         |
+| [Build copy](glossary.md#build-copy)             | `BuildRequest.project`         |
 | [Page](glossary.md#page)                         | `BuildResult.document`         |
 | [Render](glossary.md#render)                     | `Render`                       |
 | [Render template](glossary.md#render-template)   | `BuildRequest.template_root`   |
@@ -47,7 +47,7 @@ records and fields:
 | [Render cell](glossary.md#render-cell)           | `RenderCell`                   |
 | [Rendered files](glossary.md#rendered-files)     | `RenderResult`                 |
 | [Render region](glossary.md#render-region)       | `RenderRegion`                 |
-| [Render host](glossary.md#render-host)           | Written by `render_page()`     |
+| [Render element](glossary.md#render-element)     | Written by `render_page()`     |
 | [Accept list](glossary.md#accept-list)           | `RenderOutput.accept`          |
 | [Diagnostic](glossary.md#diagnostic)             | `ProjectDiagnostic`            |
 
@@ -177,7 +177,6 @@ from marimo_studio.view_providers import StarterPlan
 
 ENTRY = PurePosixPath("index.html")
 
-
 def create(starter, context):
     selected = context.output_cells
     cells = "\n".join(
@@ -297,17 +296,15 @@ from marimo_studio.view_providers import (
     create_starter,
 )
 
-
 def markers(context: StarterContext) -> StarterMarkers:
-    hosts = "\n".join(
+    elements = "\n".join(
         f'<marimo-cell name="{html.escape(item.target)}"></marimo-cell>'
         for item in context.output_cells
     )
     return StarterMarkers(
-        values={"STARTER_CELLS": hosts},
+        values={"STARTER_CELLS": elements},
         cell_targets=context.output_cells,
     )
-
 
 STARTERS = (
     PackagedStarter(
@@ -321,7 +318,6 @@ STARTERS = (
         markers=markers,
     ),
 )
-
 
 class ReportProvider:
     def starters(self):
@@ -348,12 +344,12 @@ produce a JSON string literal that is safe inside a `<script>` element, and
 | ------------- | ------------------------------------------------------------- |
 | `documents`   | The Source documents, in tab order                            |
 | `inputs`      | The build inputs: exact files and bounded directories         |
-| `sites`       | One projection site per host                                  |
+| `sites`       | One projection site per element                               |
 | `diagnostics` | Problems found in the project                                 |
 | `renders`     | The renders the view declares, each with the results it reads |
 
 Studio watches the Source documents and the build inputs. The build inputs
-also decide the project revision and the contents of the build snapshot.
+also decide the project revision and the contents of the build copy.
 Studio adds `view.toml` and `states.yaml` to the build inputs and lists
 `AGENTS.md` and `DESIGN.md` in Code when they exist. Leave a Source document
 out of the build inputs when editing it should skip a rebuild.
@@ -418,7 +414,6 @@ info = ProviderInfo(
     options=frozenset({"entrypoint"}),
 )
 
-
 def inspect(self, request):
     entry = request.project.path_option(
         "entrypoint", default="index.html", suffix=".html"
@@ -430,7 +425,7 @@ shows as a diagnostic.
 
 ### Report projection sites
 
-`html_sites()` finds the projection site of every host in an HTML document:
+`html_sites()` finds the projection site of every element in an HTML document:
 
 ```python
 from pathlib import PurePosixPath
@@ -443,7 +438,6 @@ from marimo_studio.view_providers import (
 )
 
 ENTRY = PurePosixPath("index.html")
-
 
 def inspect(self, request):
     source = (request.project.root / ENTRY).read_bytes()
@@ -474,21 +468,21 @@ ProjectionSite(
 ```
 
 Before Studio calls `build()`, it derives a stable site ID and inserts it at
-`offset` in the build snapshot. The provider builds the snapshot files as they
+`offset` in the build copy. The provider builds the copied files as they
 are, so the built page contains:
 
 ```html
 <marimo-cell name="summary" data-marimo-studio-site="site-…"></marimo-cell>
 ```
 
-Keep each host and its `data-marimo-studio-site` attribute in the built output.
-A build that drops a host publishes with a `projection-site-missing` warning,
+Keep each element and its `data-marimo-studio-site` attribute in the built output.
+A build that drops an element publishes with a `projection-site-missing` warning,
 and the element stays empty. Studio reserves
 `data-marimo-studio-site`, and `html_sites()` reports `projection-site-reserved`
 when authored source contains it.
 
-A provider for another source format finds each host start tag with its own
-parser and passes it to `host_site()`, which applies the same host rules as
+A provider for another source format finds each element start tag with its own
+parser and passes it to `host_site()`, which applies the same element rules as
 `html_sites()`. A template language whose parser accepts markup that HTML
 rejects, such as a self-closing `<marimo-cell name="summary" />`, reports
 sites this way:
@@ -513,21 +507,21 @@ an ordinary element returns `None`.
 A provider whose analyzer resolves targets itself, such as a conditional
 expression with two literal targets, builds the records directly:
 
-| Field     | Contract                                                                                                                                 |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `kind`    | `cell` for `marimo-cell`, `output` for `marimo-output`, and `value` for an element with `mo-value`                                       |
-| `targets` | The targets the host may show, as the author wrote them, or the text of `data-marimo-allow` for a host whose page script sets its target |
-| `source`  | One-based line and column of the host in a Source document                                                                               |
-| `offset`  | UTF-8 byte offset inside the host start tag, usually just before `>`, in the file as stored                                              |
-| `accept`  | The image types an output host lists in its `accept` attribute, read with `parse_accept()`                                               |
+| Field     | Contract                                                                                                                                        |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`    | `cell` for `marimo-cell`, `output` for `marimo-output`, and `value` for an element with `mo-value`                                              |
+| `targets` | The targets the element may show, as the author wrote them, or the text of `data-marimo-allow` for an element whose page script sets its target |
+| `source`  | One-based line and column of the element in a Source document                                                                                   |
+| `offset`  | UTF-8 byte offset inside the element start tag, usually just before `>`, in the file as stored                                                  |
+| `accept`  | The image types an output element lists in its `accept` attribute, read with `parse_accept()`                                                   |
 
 The file that contains a site must be a build input, and each offset must be
 unique within its file. The byte at `offset` must be whitespace, `/`, or `>`
-inside the host's start tag.
+inside the element's start tag.
 
 ## Build browser files
 
-`BuildRequest` holds the build snapshot as `request.project`, its inspection,
+`BuildRequest` holds the build copy as `request.project`, its inspection,
 the build input paths, the project revision, the build profile, four working
 directories, a cancellation owner, a command budget, and a supervised runner.
 
@@ -559,12 +553,12 @@ def build(self, request):
 
 `BuildResult.document` names the page, an `.html` file beneath
 `request.staging_root`. The `development` profile builds Studio Preview, and
-the `production` profile builds `serve` and `view export`. Each profile keeps
+the `production` profile builds `serve` and `export`. Each profile keeps
 its own build state and publication.
 
 An HTML entry document needs one `head`, one `body`, and one `#app-shell`.
 Studio validates paths, symlinks, file limits, reserved routes, projection
-sites, render hosts, and the complete output before publication.
+sites, render elements, and the complete output before publication.
 
 Page code imports Studio's page runtime by the bare specifier
 `RUNTIME_MODULE`, `"marimo-studio"`, which an import map in the served entry
@@ -580,7 +574,7 @@ arguments = ["bundle", f"--external={RUNTIME_MODULE}", "src/main.ts"]
 Studio serves the built page as its own document at the view's address,
 `/<view>/`. Under `open` each view has an origin of its own, and under `serve`
 every view shares the address readers open. The Studio shell shows the page in
-a frame, and `view export` writes it as the folder's `index.html`. The same
+a frame, and `export` writes it as the folder's `index.html`. The same
 build runs in each:
 
 | Property         | Behavior                                                                                                                                         | Consequence for the page                                                                |
@@ -612,7 +606,7 @@ your provider compiles `main.typ` to PDF, display the PDF with this element.
 
 In a live view, Studio regenerates the file when an input changes. A recorded
 export saves the file for each distinct state. See the
-[render host contract](../guide/view-pages.md#show-a-rendered-file) or
+[render element contract](../guide/view-pages.md#show-a-rendered-file) or
 [build a provider for an SVG card](../guide/view-providers.md#publish-a-rendered-file).
 
 1. In `inspect()`, declare a `Render` with its source file and inputs.
@@ -656,7 +650,7 @@ so an HTML file loads its relative assets.
 Return all versions of a document in one call. For example, a Typst provider
 can return `report.pdf`, a thumbnail called `thumbnail.png`, and a slide
 image called `slides/cover.png`. The default viewer shows the main file.
-To display a thumbnail, read its URL from the host’s
+To display a thumbnail, read its URL from the element’s
 [render record](page-api.md#render-records). When the template cannot
 render with the supplied results, raise `ProviderError` or return error
 diagnostics, and the page keeps showing the last rendered files with the
@@ -671,7 +665,7 @@ notebook it names, and supplies its result under the same text in `values`,
 `outputs`, and `cells`. A target may start with a source name and a colon, as
 in `lab:summary.total`, when the view reads several notebooks.
 
-Each render reads its targets on its own, so a page host and a render, or two
+Each render reads its targets on its own, so a page element and a render, or two
 renders, can read one figure in different media types and sizes. Studio
 captures what a render reads from a notebook between two of its runs, so one
 render never mixes results from different runs of a notebook.
@@ -817,7 +811,7 @@ def availability(self):
 ```
 
 Studio shows `reason` and `action` in the **New view** dialog and in
-`marimo-studio doctor`. Studio records the `availability()` version with each
+`marimo-studio view starters`. Studio records the `availability()` version with each
 build, so a tool upgrade rebuilds the views that use the provider.
 
 `find_tool()` returns the path of the executable a command name runs. It
@@ -1034,9 +1028,9 @@ whatever output settings the notebook uses. An output site without `accept`
 shows marimo's native output. An output site lists image types a page shows:
 `image/svg+xml`, `image/png`, `image/jpeg`, or `image/gif`. A `"*"` output site
 declares no `accept` and shows each target in the form its literal sites
-declare. Every page host of one output target uses the same accept list, and
+declare. Every page element of one output target uses the same accept list, and
 every read of one output or cell target in one render does too. A different
-list reports `output-accept-conflict`. A render and a page host may read one
+list reports `output-accept-conflict`. A render and a page element may read one
 target in different forms.
 
 Each artifact revision records the provider distribution's version and the
@@ -1291,13 +1285,12 @@ assets into `request.staging_root` and render sources into
 def page(path):
     return path.parts[0] == "public" or path.suffix in {".html", ".css", ".js"}
 
-
 copy_inputs(request, request.staging_root, include=page)
 copy_inputs(request, request.template_root, include=lambda path: not page(path))
 ```
 
 `render_page()` writes `index.html` beneath `request.staging_root` with one
-render host for `source` that fills the view, and returns
+render element for `source` that fills the view, and returns
 `PurePosixPath("index.html")`. `title` sets the page title and defaults to the
 view's name. A provider whose view shows one rendered document returns this
 page from `build()`:
@@ -1312,14 +1305,14 @@ def build(self, request):
 `ValueError` for absolute paths, `..` segments, backslashes, and names that are
 not portable across operating systems.
 
-`html_sites()` parses `source` as HTML, passes each host start tag to
+`html_sites()` parses `source` as HTML, passes each element start tag to
 `host_site()`, and returns the sites and diagnostics in source order. `source`
 holds the file bytes as stored, so each `offset` points into the same bytes
 Studio marks. HTML rules come first: a duplicate attribute or a self-closing
 custom element such as `<marimo-cell name="summary" />` reports
 `source-document-invalid`, and the result keeps the sites found before it.
 
-`host_site()` turns one host start tag into the projection site it declares.
+`host_site()` turns one element start tag into the projection site it declares.
 It compares tag and attribute names exactly as lowercase names, which HTML
 parsers produce, so a parser for a case-insensitive language lowercases them
 first. `attributes` maps each attribute to its value, or to
@@ -1329,28 +1322,28 @@ the start tag where Studio inserts the site attribute. Pass `nested=True` when
 the tag opens inside a `marimo-cell`, `marimo-output`, or `mo-value` element.
 
 It returns `None` for an element that declares no site, which includes a
-valid `<marimo-output render="...">` host. A host that breaks a rule returns a
+valid `<marimo-output render="...">` element. An element that breaks a rule returns a
 `ProjectDiagnostic` located at `source`:
 
-| Code                          | Host                                                                                                        |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `projection-site-reserved`    | Any element that sets `data-marimo-studio-site`                                                             |
-| `projection-kind-conflict`    | One element that declares two kinds, such as `<marimo-cell mo-value="...">`                                 |
-| `projection-host-nested`      | A host inside another host                                                                                  |
-| `projection-render-invalid`   | A render host that also sets `value`, `accept`, or `data-marimo-allow`, or names a path outside the project |
-| `projection-target-missing`   | A host whose `name`, `value`, or `mo-value` is absent or blank                                              |
-| `projection-target-invalid`   | A cell name or selector that does not parse                                                                 |
-| `projection-wildcard-invalid` | A `data-marimo-allow` other than `"*"`, or a source and `*` such as `"lab:*"`                               |
-| `projection-accept-invalid`   | An `accept` that `parse_accept()` rejects                                                                   |
+| Code                          | Element                                                                                                        |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `projection-site-reserved`    | Any element that sets `data-marimo-studio-site`                                                                |
+| `projection-kind-conflict`    | One element that declares two kinds, such as `<marimo-cell mo-value="...">`                                    |
+| `projection-element-nested`   | An element inside another element                                                                              |
+| `projection-render-invalid`   | A render element that also sets `value`, `accept`, or `data-marimo-allow`, or names a path outside the project |
+| `projection-target-missing`   | An element whose `name`, `value`, or `mo-value` is absent or blank                                             |
+| `projection-target-invalid`   | A cell name or selector that does not parse                                                                    |
+| `projection-wildcard-invalid` | A `data-marimo-allow` other than `"*"`, or a source and `*` such as `"lab:*"`                                  |
+| `projection-accept-invalid`   | An `accept` that `parse_accept()` rejects                                                                      |
 
-`parse_accept()` reads a host's `accept` attribute text, such as
+`parse_accept()` reads an element's `accept` attribute text, such as
 `"image/svg+xml, image/png"`, into lowercase media types in preference order.
-`None`, for a host without the attribute, returns an empty tuple. Spaces or
+`None`, for an element without the attribute, returns an empty tuple. Spaces or
 commas separate the types, and each must be `image/svg+xml`, `image/png`,
 `image/jpeg`, or `image/gif`. It raises `ValueError` for an `accept` on a cell
-or value host, an empty list, a malformed or repeated type, or another media
+or value element, an empty list, a malformed or repeated type, or another media
 type. Report the message as a `projection-accept-invalid` diagnostic at the
-host, and keep reporting the file's other hosts.
+element, and keep reporting the file's other elements.
 
 `probe_tool()` finds `command[0]` on `PATH` unless it is a path, runs it with a
 30 second deadline, and compares the first dotted version in its output with
@@ -1406,7 +1399,6 @@ publishes it, and runs every render the view declares:
 from marimo_studio.view_providers.testing import check_provider
 
 from acme_views import provider
-
 
 def test_report_provider() -> None:
     (view,) = check_provider(provider)

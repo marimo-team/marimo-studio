@@ -7,24 +7,23 @@ observe, then gives the cause and the next step.
 ## Launch and environment
 
 **`no-host-record`: the marimo command did not publish a host record.**
-`open`, `view export`, `validate --level runtime`, and
-`notebook inspect --runtime` start `marimo edit` with the `--marimo` command
-when no running marimo has the results they need. That marimo must serve the
+`open`, `export`, `serve`, and `check --runtime` start marimo with the
+`--marimo` command when no running marimo has the notebook open. That marimo must serve the
 host protocol at `/api/marimo/v1`. Pass
 `--marimo` a command that runs such a marimo in the notebook's environment,
 such as `--marimo "uv run marimo"`. `details.cause` holds marimo's own
 output.
 
-**Runtime validation reports `cell-runtime-incomplete` with `The running notebook holds no cell with this cell's saved source`.**
+**`check --runtime` reports `cell-runtime-incomplete` with `The running notebook holds no cell with this cell's saved source`.**
 The user has the notebook open in marimo with unsaved edits. Ask them to
-save, then validate again.
+save, then check again.
 
-**`starters` reports React, Svelte, Reveal.js, or Notebook Kit as unavailable.**
+**`view starters` reports React, Svelte, Reveal.js, or Notebook Kit as unavailable.**
 The environment that runs Studio lacks the `deno` extra. Run the command with
 `marimo-studio[deno]`, for example
-`uvx --from "marimo-studio[deno]" marimo-studio starters --target notebook.py`.
+`uvx --from "marimo-studio[deno]" marimo-studio view starters notebook.py`.
 
-**`starters` reports Typst, Quarto, or LaTeX as unavailable.**
+**`view starters` reports Typst, Quarto, or LaTeX as unavailable.**
 Typst needs the `typst` extra in the environment that runs Studio. Run the
 command with `marimo-studio[typst]`. Quarto needs Quarto 1.9.38 or newer on
 `PATH`. Install it from https://quarto.org/docs/get-started/ or with
@@ -36,7 +35,7 @@ example with `pixi shell`, then run the command again. LaTeX needs Tectonic
 install it with `pixi global install tectonic`. When the reason says the
 notebook's pixi environment is unavailable, the rest of the reason is pixi's
 error. Check the result with
-`marimo-studio starters --target notebook.py --json`.
+`marimo-studio view starters notebook.py`.
 
 **A Studio command reports that the notebook uses a pixi workspace.**
 Studio runs inside the workspace environment and never re-enters it. Run the
@@ -88,15 +87,15 @@ variable with `marimo_output()` or `\marimographics` for a vector PDF.
 
 ## Views
 
-**`LastViewError: Studio keeps at least one view`.**
+**`last-view` when you remove a view.**
 To change a name, rename the view. To replace a view, create and build the
 replacement, then remove the old view, as in
 [authoring](authoring.md#rename-or-replace-a-view). Removing the default view
 promotes the first remaining view to default.
 
-**`PublicationHeldError` or `publication-held` from `hold_publication()` or a view rename.**
+**`publication-held` from a build, a hold, or a rename.**
 Another publication hold is active on that view. Release it with its token as
-in [authoring](authoring.md), or wait for the expiry named in the message.
+in [authoring](authoring.md#edit-beside-other-people), or wait for the expiry named in the message.
 
 **The starter leaves out a cell.**
 Starters place every displayable cell that has a name. Name the cell's
@@ -104,15 +103,8 @@ function in the notebook file, then create the view again or add
 `<marimo-cell name="...">` for it.
 
 **A build fails with `path:line:column: message. Inspect the view to list 2 more diagnostics.`**
-The exception carries the first diagnostic. Read every diagnostic of the
-development build before editing:
-
-```python
-inspection = await view.inspect()
-for item in inspection.latest_build.diagnostics:
-    where = item.source and f"{item.source.path}:{item.source.line}:{item.source.column}"
-    print(item.code, where or "view.toml", item.message, item.hint)
-```
+The message carries the first problem. `marimo-studio view inspect notebook.py
+dashboard` lists every one with its file and line.
 
 **`module-path-outside-project` when views import a shared component.**
 A view builds from files inside its own project. Copy the component into each
@@ -126,19 +118,19 @@ seconds and `error` after 30, or `ready` while another notebook of the page
 answers. The page keeps its last results, shows a notice, and keeps
 reconnecting. `marimoStudio.diagnostics()` lists one
 diagnostic with scope `runtime` whose code names the cause:
-`host-unavailable` (the marimo host stopped), `connection-failed` (Studio
+`host-unavailable` (marimo stopped), `connection-failed` (Studio
 stopped), or `host-unauthorized` (the host refused Studio's token, which
-reconnecting cannot fix). When the marimo host that `marimo-studio open`
+reconnecting cannot fix). When the marimo that `marimo-studio open`
 serves stops, `open` exits with status 3 and a `host-stopped` diagnostic.
-Start `open` again and open the view from a link it prints.
+Start `open` again and open the view from its link.
 
 **A page is `ready` with no results.**
-`marimoStudio.diagnostics()` lists `no-runtime`: the host holds the notebook
-without a runtime, and Studio starts nothing on a host it attached to. Start
+`marimoStudio.diagnostics()` lists `no-runtime`: marimo holds the notebook
+without a runtime, and Studio starts nothing in a marimo it attached to. Start
 the notebook in marimo, or run its cells from a page with the
 `run` capability.
 
-**A host on the page is empty, or a page script has no effect.**
+**An element on the page is empty, or a page script has no effect.**
 `marimoStudio.diagnostics()` lists each cell or value the page cannot show, with
 its reason, and each error a page script raised, with its line. Studio's Preview
 lists the same problems. `view inspect` warns when the saved notebook lacks a
@@ -150,7 +142,7 @@ HTTP, for example with `python -m http.server --directory dist/dashboard`.
 
 ## Data in views
 
-**A value host fails with `value-too-large`.**
+**A value element fails with `value-too-large`.**
 A projected JSON value must encode within 1,000,000 bytes and a projected
 dataframe within 64 MiB of Arrow IPC. Project tables as dataframes, filter or
 aggregate them in the notebook, or split the data into per-item values and
@@ -161,20 +153,20 @@ Route the change through a native marimo control, as in
 [projections](projections.md#select-targets).
 
 **`projection-target-not-allowed` after changing `mo-value` at runtime.**
-The host lacks `data-marimo-allow="*"`, so its mount accepts its authored
-selector alone. Add the wildcard to every host whose selector changes in the
+The element lacks `data-marimo-allow="*"`, so its mount accepts its authored
+selector alone. Add the wildcard to every element whose selector changes in the
 browser.
 
-**`view export` fails with `export-error` for a host with `data-marimo-allow="*"`.**
-An export records only the values the page declares, and a wildcard host can
-read any value. Give each value the host shows its own literal host or a
+**`export` fails with `export-error` for an element with `data-marimo-allow="*"`.**
+An export records only the values the page declares, and a wildcard element can
+read any value. Give each value the element shows its own literal element or a
 `[values.NAME]` entry in `view.toml`, then remove the wildcard.
 
 **A build fails with `view-values-invalid`, `value-undeclared`, or `value-not-acceptable`.**
 `view-values-invalid` means a `[values.NAME]` entry or `rules` path in
 `view.toml` is malformed or points to a missing `.py` file or function.
-`value-undeclared` means a host or render names a value that is neither a
-selector nor declared under `[values.NAME]`. `value-not-acceptable` means a
-host's read media types share no entry with the declared value's `accept`
-list: align `accept` in `view.toml` with the host, or remove `accept` from
+`value-undeclared` means an element or render names a value that is neither a
+selector nor declared under `[values.NAME]`. `value-not-acceptable` means an
+element's read media types share no entry with the declared value's `accept`
+list: align `accept` in `view.toml` with the element, or remove `accept` from
 the declaration.

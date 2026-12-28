@@ -54,5 +54,5 @@ a typesetting tool such as [Typst](https://typst.app/), or
 
 For a class handout, share the PDF. For an exercise, you can
 [export a web page](guide/export.md) with the results students can
-explore, as in the lab above. If each student needs to run new calculations,
+explore, as in the lab. If each student needs to run new calculations,
 [serve the view](guide/serve.md) with a separate Python session for each student.

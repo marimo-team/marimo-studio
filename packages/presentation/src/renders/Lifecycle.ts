@@ -1,11 +1,11 @@
 /**
- * The lifecycle of one `<marimo-output render>` host, as pure data.
+ * The lifecycle of one `<marimo-output render>` element, as pure data.
  *
- * The host follows its render's `Render` record. `transition` folds each
+ * The element follows its render's `Render` record. `transition` folds each
  * snapshot of the view's render records, and the outcome of each
  * presentation, into the host's state and returns the effects the host
  * performs: presenting a bundle, dropping one, showing regions, and firing
- * events. `phase`, `problems`, and `status` read what the host shows from the
+ * events. `phase`, `problems`, and `status` read what the element shows from the
  * state. None of them touches the DOM.
  *
  * The host keeps the last files on screen while new ones render. It presents
@@ -34,15 +34,15 @@ export interface Shown {
 export type Status = Data.TaggedEnum<{
   /** The view's render records have not arrived. */
   Connecting: {};
-  /** The host follows its render's `record`. */
+  /** The element follows its render's `record`. */
   Following: { readonly record: Render.Render };
-  /** The host cannot show its render, for `diagnostics`, until the next records. */
+  /** The element cannot show its render, for `diagnostics`, until the next records. */
   Unavailable: { readonly diagnostics: ReadonlyArray<Diagnostic> };
 }>;
 export const Status = Data.taggedEnum<Status>();
 
 export interface State {
-  /** The render the host shows, such as `main.typ`. */
+  /** The render the element shows, such as `main.typ`. */
   readonly source: string;
   readonly status: Status;
   /** The files on screen. */
@@ -52,7 +52,7 @@ export interface State {
 }
 
 export type Message = Data.TaggedEnum<{
-  /** The host cannot show its render, for `diagnostics`. */
+  /** The element cannot show its render, for `diagnostics`. */
   Failed: { readonly diagnostics: ReadonlyArray<Diagnostic> };
   /** The view's render records changed. */
   Records: { readonly snapshot: Snapshot };
@@ -155,13 +155,13 @@ export function problems(state: State): ReadonlyArray<Diagnostic> {
   return state.shown?.bundle.warnings ?? [];
 }
 
-/** Why the host shows an error, while its phase is `error`. */
+/** Why the element shows an error, while its phase is `error`. */
 export const failure = (state: State): Diagnostic | null =>
   phase(state) === "error"
     ? (problems(state)[0] ?? problem("render-failed", "The render failed."))
     : null;
 
-/** The host's status line. */
+/** The element's status line. */
 export function status(state: State): string {
   const { status, shown } = state;
   if (status._tag !== "Following" || phase(state) === "error") {
@@ -269,7 +269,7 @@ export function transition(state: State, message: Message): Step {
 /** The diagnostic of a source that names no project file. */
 export const invalid = (source: string): Diagnostic =>
   problem(
-    "render-host-invalid",
+    "render-element-invalid",
     `<marimo-output render="${source}"> names no project file.`,
     'Name the file the view renders, such as render="main.typ".',
   );
@@ -279,5 +279,5 @@ export const resultsUnavailable = (source: string): Diagnostic =>
   problem(
     "render-results-unavailable",
     `This page runs the notebook in the browser, so Studio has no notebook results to render ${source} with.`,
-    'Set host = "server" in [tool.marimo-studio] to render it from notebook results.',
+    'Set runtime = "server" in [tool.marimo-studio] to render it from notebook results.',
   );

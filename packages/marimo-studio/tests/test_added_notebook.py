@@ -99,7 +99,7 @@ def run_in_the_page(notebook: Path) -> None:
     text = notebook.read_text(encoding="utf-8")
     table = "# [tool.marimo-studio]\n"
     notebook.write_text(
-        text.replace(table, f'{table}# host = "browser"\n', 1), encoding="utf-8"
+        text.replace(table, f'{table}# runtime = "browser"\n', 1), encoding="utf-8"
     )
 
 
@@ -149,7 +149,10 @@ async def test_a_page_runs_one_notebook_and_plays_the_recording_of_another(
     async def record_source(*arguments: Any, **_options: object) -> Recorded:
         shutil.copytree(REPORT, arguments[4])
         return Recorded(
-            open_recording(arguments[4]), (), RecordedReads("default", {"default": {}})
+            open_recording(arguments[4]),
+            (),
+            (),
+            RecordedReads("default", {"default": {}}),
         )
 
     monkeypatch.setattr(workflow, "record_source", record_source)
@@ -286,9 +289,7 @@ class TestLive:
         for name, value in environment(tmp_path / "state").items():
             monkeypatch.setenv(name, value)
 
-        report = await open_workspace(notebook).validate(
-            level="runtime", marimo=list(MARIMO)
-        )
+        report = await open_workspace(notebook).check(runtime=True, marimo=list(MARIMO))
 
         assert report.ok
         checks = cast("Any", report.to_dict())["evidence"]["runtime"]["checks"]

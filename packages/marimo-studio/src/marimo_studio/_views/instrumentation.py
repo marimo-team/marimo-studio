@@ -1,9 +1,9 @@
 """Add Studio site attributes to a build snapshot and account for them after.
 
-Providers report where each projection host starts. Studio inserts the runtime
+Providers report where each projection element starts. Studio inserts the runtime
 site attribute into its private snapshot copy before ``build()``, maps build
 diagnostics back to authored columns, and checks that the built files still
-carry every site and that each render host names a declared render.
+carry every site and that each render element names a declared render.
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ def instrument_sites(
     """Insert each site's attribute at its provider-reported offset.
 
     Returns the artifact sites in site order and the insertions made. Raises
-    ``DiagnosticsError`` located at the first host whose offset is invalid.
+    ``DiagnosticsError`` located at the first element whose offset is invalid.
     """
     identified = artifact_sites(sites)
     grouped: dict[PurePosixPath, list[tuple[ProjectionSite, ArtifactSite]]] = {}
@@ -92,7 +92,7 @@ def instrument_sites(
                 raise _site_error(
                     site,
                     f"Projection site offset {offset} in {relative} is outside "
-                    "its host start tag.",
+                    "its element's start tag.",
                     "Report the UTF-8 byte offset before the start tag's closing "
                     "> or /> in the file as stored, without newline translation.",
                 )
@@ -101,15 +101,15 @@ def instrument_sites(
             # only the line is comparable. The byte check above only requires
             # a tag continuation at the offset. Attribute values can contain
             # `>`, as JSX arrow functions do, so the bytes cannot prove the
-            # offset is inside the start tag. An offset in text leaves the host
+            # offset is inside the start tag. An offset in text leaves the element
             # without its attribute, which publication reports as
             # `projection-site-missing`.
             if line < site.source.line:
                 raise _site_error(
                     site,
-                    f"Projection site offset {offset} precedes its host at "
+                    f"Projection site offset {offset} precedes its element at "
                     f"{relative}:{site.source.line}:{site.source.column}.",
-                    "Report a UTF-8 byte offset inside the host start tag.",
+                    "Report a UTF-8 byte offset inside the element's start tag.",
                 )
             text = f' {SITE_ATTRIBUTE}="{identity.id}"'.encode()
             parts.extend((content[cursor:offset], text))
@@ -168,7 +168,7 @@ def missing_site_diagnostics(
 ) -> tuple[ProjectDiagnostic, ...]:
     """Warn about page sites whose site ID appears in none of the published files.
 
-    Render reads have no host in the page, so they are never missing.
+    Render reads have no element in the page, so they are never missing.
     """
     sites = page_sites(sites)
     expected = {site.id.encode() for site in sites}
@@ -186,9 +186,9 @@ def missing_site_diagnostics(
         ProjectDiagnostic(
             "projection-site-missing",
             "warning",
-            f"The built view has no host for the {site.kind} site at "
+            f"The built view has no element for the {site.kind} site at "
             f"{site.source.path}:{site.source.line}:{site.source.column}.",
-            f"Keep the host and the {SITE_ATTRIBUTE} attribute Studio adds to it "
+            f"Keep the element and the {SITE_ATTRIBUTE} attribute Studio adds to it "
             "in the built output.",
             site.source,
         )
@@ -202,7 +202,7 @@ def unknown_render_diagnostics(
     document: PurePosixPath,
     renders: Collection[PurePosixPath],
 ) -> tuple[ProjectDiagnostic, ...]:
-    """Report render hosts in the built page that name no declared render."""
+    """Report render elements in the built page that name no declared render."""
     parser = HTMLDocumentParser(resources=False)
     try:
         parser.feed(

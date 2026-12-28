@@ -6,15 +6,21 @@ from __future__ import annotations
 import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import anyio
 import pytest
 from marimo_export.host import HostRecord
 
-from marimo_studio import _attach
+from marimo_studio import _attach, _composition
 from marimo_studio._attach import attach
-from marimo_studio._composition import compose_host, create_notebook_runner
+from marimo_studio._composition import (
+    compose_host,
+    create_notebook_runner,
+    starts_notebook,
+)
 from marimo_studio._gateway.startup import Ran
 from marimo_studio._host.keys import RequestKey
 from marimo_studio._host.notebooks import NotebookRef
@@ -72,7 +78,8 @@ class Host(FakeHost):
 
 class Machine:
     """The marimo hosts of one machine. `running` holds each discovered host
-    by record ID, and `started` each host Studio started and its copy."""
+    by record ID, and `started` each host Studio started and its copy, where
+    the notebook's cell ends in `outcome`."""
 
     def __init__(self, notebook: Path) -> None:
         self.notebook = notebook
@@ -82,6 +89,7 @@ class Machine:
         self.running: dict[str, Host] = {}
         self.started: list[tuple[Host, PrivateCopy | None]] = []
         self.launches: list[Launch] = []
+        self.outcome: protocol.ExecutionOutcome | None = None
 
     def runs(self, name: str) -> Host:
         """Start a host outside Studio, whose record has the ID `name`."""
@@ -109,6 +117,7 @@ class Machine:
         **_options: object,
     ) -> AsyncGenerator[tuple[UpstreamHost, tuple[protocol.NotebookId, ...]]]:
         host = Host(self.notebook)
+        host.script_cell(host.notebook_id, "answer", outcome=self.outcome)
         async with host:
             self.started.append((host, private))
             self.launches.append(launch)
@@ -127,6 +136,7 @@ def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Machine:
             super().__init__(*arguments, connect=machine.connect, **options)
 
     monkeypatch.setattr(_attach, "Locator", Connecting)
+    monkeypatch.setattr(_composition, "Locator", Connecting)
     return machine
 
 
@@ -303,16 +313,117 @@ async def test_opening_runs_the_cells_on_a_host_studio_started(
     assert host.runs == 1
 
 
+HEADER = '# /// script\n# dependencies = ["cvxpy"]\n# ///\n'
+FAILED = "Some cells failed to execute. Cell 'answer' raised "
+
+
+@pytest.mark.parametrize(
+    ("header", "options", "name", "message", "told"),
+    [
+        (
+            HEADER,
+            (),
+            "ModuleNotFoundError",
+            "No module named 'cvxpy'",
+            f"{FAILED}ModuleNotFoundError: No module named 'cvxpy'. The notebook's "
+            "script header lists packages. Open it again with --sandbox to install "
+            "them.",
+        ),
+        (
+            HEADER,
+            ("--sandbox",),
+            "ModuleNotFoundError",
+            "No module named 'cvxpy'",
+            f"{FAILED}ModuleNotFoundError: No module named 'cvxpy'.",
+        ),
+        (
+            "",
+            (),
+            "ModuleNotFoundError",
+            "No module named 'cvxpy'",
+            f"{FAILED}ModuleNotFoundError: No module named 'cvxpy'.",
+        ),
+        (HEADER, (), "ValueError", "bad", f"{FAILED}ValueError: bad."),
+    ],
+    ids=["listed-package", "in-a-sandbox", "no-header", "other-error"],
+)
+async def test_opening_says_in_one_line_that_cells_failed(
+    machine: Machine,
+    header: str,
+    options: tuple[str, ...],
+    name: str,
+    message: str,
+    told: str,
+) -> None:
+    machine.notebook.write_text(header + SMALL, encoding="utf-8")
+    machine.outcome = protocol.ExecutionFailedOutcome(
+        error=protocol.Error(
+            kind="exception",
+            message=message,
+            name=name,
+            range=None,
+            related=(),
+            severity="error",
+            source=None,
+            traceback=None,
+        )
+    )
+    heard: list[tuple[str, str, str | None]] = []
+
+    async with compose_host(
+        machine.notebook,
+        replace(machine.launch, options=options),
+        serve=serving,
+        report=lambda code, message, source: heard.append((code, message, source)),
+    ):
+        with anyio.fail_after(10):
+            while not heard:
+                await anyio.sleep(0.01)
+
+    assert heard == [("cell-execution-error", told, None)]
+
+
+async def test_a_command_starts_marimo_for_a_notebook_none_has_open(
+    machine: Machine,
+) -> None:
+    async def starts(**options: Any) -> bool:
+        return await starts_notebook(
+            machine.notebook, machine.launch, options.pop("attach", {}), **options
+        )
+
+    assert await starts()
+    host = machine.runs("a")
+    assert not await starts()
+    assert await starts(private=True)
+    named = {None: NotebookRef(host.notebook_id)}
+    assert not await starts(attach=named, private=True)
+    # Two marimos have it open, which `attach` refuses.
+    machine.runs("b")
+    assert not await starts()
+
+
+async def test_an_export_starts_no_marimo_for_a_notebook_its_pages_run(
+    machine: Machine,
+) -> None:
+    config = '# /// script\n# [tool.marimo-studio]\n# runtime = "browser"\n# ///\n'
+    machine.notebook.write_text(config + SMALL, encoding="utf-8")
+
+    assert not await starts_notebook(machine.notebook, machine.launch, {}, private=True)
+    assert await starts_notebook(machine.notebook, machine.launch, {})
+
+
 async def test_a_runtime_check_reads_the_results_a_running_notebook_has(
     machine: Machine,
 ) -> None:
     host = machine.runs("a")
     await host.ran()
+    read: list[str | None] = []
 
-    run = await create_notebook_runner(machine.launch, machine.notebook)(
-        machine.notebook
-    )
+    run = await create_notebook_runner(
+        machine.launch, machine.notebook, as_it_runs=read.append
+    )(machine.notebook)
 
+    assert (read, run.unsandboxed) == ([None], False)
     assert [cell.outcome for cell in run.cells.values()] == ["succeeded"]
     assert host.runs == 0
     assert machine.started == []
@@ -340,8 +451,12 @@ async def test_a_runtime_check_runs_a_private_copy_beside_a_notebook_without_a_l
 async def test_a_runtime_check_runs_a_notebook_no_host_serves(
     machine: Machine,
 ) -> None:
-    await create_notebook_runner(machine.launch, machine.notebook)(machine.notebook)
+    read: list[str | None] = []
+    run = await create_notebook_runner(
+        machine.launch, machine.notebook, as_it_runs=read.append
+    )(machine.notebook)
 
+    assert (read, run.unsandboxed) == ([], True)
     ((host, private),) = machine.started
     # In place, where the notebook's relative paths and its project are.
     assert (host.runs, private) == (1, None)

@@ -2,7 +2,7 @@ import type { RenderRecord, RenderRegion } from "../api.ts";
 
 import * as Lens from "../Lens.ts";
 
-/** The named slot of a render host's shadow root that shows region layers. */
+/** The named slot of a render element's shadow root that shows region layers. */
 export const REGION_SLOT = "marimo-regions";
 // Read sources sit in a slot the shadow root never renders.
 const SOURCE_SLOT = "marimo-region-sources";
@@ -183,9 +183,9 @@ export const markupSurfaces = (
 /**
  * Publish the regions of a render's bundle as selection targets.
  *
- * Each surface gets a layer in the host's light DOM so Lens can find its
+ * Each surface gets a layer in the element's light DOM so Lens can find its
  * targets. The regions slot shows the layer over the presentation. Each
- * region is a box that carries its reads as notebook sources. The host itself
+ * region is a box that carries its reads as notebook sources. The element itself
  * carries every read of the render, so selecting it traces the whole file.
  * Regions ignore the pointer, so readers keep scrolling, selecting text, and
  * using video controls.
@@ -276,7 +276,7 @@ export class RenderRegions {
     this.place();
   }
 
-  /** Return whether a DOM change only concerns this host's layers and sources. */
+  /** Return whether a DOM change only concerns this element's layers and sources. */
   owns(record: MutationRecord): boolean {
     const nodes = [...record.addedNodes, ...record.removedNodes];
     if (record.type === "childList" && record.target === this.host) {
@@ -373,7 +373,7 @@ export class RenderRegions {
   }
 
   /**
-   * Trace the whole file to every read of the render. The host names its
+   * Trace the whole file to every read of the render. The element names its
    * sources by ID as its complete input set, so the sources of the regions
    * inside it never add up past `MAX_SOURCES`.
    */

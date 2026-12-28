@@ -19,18 +19,15 @@ from unittest.mock import AsyncMock, MagicMock
 from urllib.parse import parse_qs, urlsplit
 
 import anyio
-import click
 import httpx
 import msgspec
 import pytest
 from anyio.abc import Process
-from click import unstyle
 from click.testing import CliRunner
 from marimo_export.host import HostError
 
 from marimo_studio._attach import attach_running
 from marimo_studio._cli.main import cli, main
-from marimo_studio._cli.output import render_served
 from marimo_studio._gateway.startup import OpenRun, Ran
 from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._protocol import protocol, workspace
@@ -60,17 +57,6 @@ from ..live_support import (
 posix = pytest.mark.skipif(os.name != "posix", reason="hosts are verified on POSIX")
 STUDIO = (str(Path(sysconfig.get_path("scripts")) / "marimo-studio"),)
 DEADLINE = 120.0
-
-
-def test_cli_help_leads_with_opening_a_notebook() -> None:
-    runner = CliRunner()
-    root = runner.invoke(cli, ["--help"])
-    opening = runner.invoke(cli, ["open", "--help"])
-
-    assert root.exit_code == opening.exit_code == 0
-    examples = root.output.split("Examples:\n", 1)[1].splitlines()
-    assert examples[0].strip() == "marimo-studio open analysis.py"
-    assert "Open Studio and the views of NOTEBOOK." in opening.output
 
 
 @pytest.mark.parametrize(
@@ -166,7 +152,11 @@ async def test_multi_notebook_demo_runs_both_hosts_until_interrupted(
                 result = await anyio.run_process(
                     [
                         *STUDIO,
-                        *("notebook", "results", "--target", str(folder), "--json"),
+                        *(
+                            "results",
+                            str(folder),
+                            "--json",
+                        ),
                     ],
                     env=env,
                 )
@@ -192,6 +182,17 @@ async def test_multi_notebook_demo_runs_both_hosts_until_interrupted(
     assert records_in(state) == []
     assert (folder / "studio.toml").is_file()
     assert (folder / "views/compare/index.html").is_file()
+
+
+def test_the_notebook_gets_its_arguments_after_everything_marimo_reads() -> None:
+    launch = Launch(("uv", "run", "marimo"), ("--sandbox",), ("--region", "north"))
+
+    argv = connection._Launcher(launch).command(Path("a.py"), port=1, secret="s").argv
+
+    edit = argv.index("edit")
+    assert argv[:edit] == ("uv", "run", "marimo")
+    assert {"a.py", "--sandbox", "--headless"} <= set(argv[edit : argv.index("--")])
+    assert argv[argv.index("--") :] == ("--", "--region", "north")
 
 
 def notebook_in(root: Path) -> Path:
@@ -430,7 +431,6 @@ async def test_open_serves_a_notebook_and_releases_everything_on_interrupt(
 ) -> None:
     notebook = notebook_in(tmp_path)
     state = tmp_path / "state"
-    records = state / "marimo" / "hosts-v1"
     arguments = [*STUDIO, "open", str(notebook), "--marimo", shlex.join(MARIMO)]
 
     with anyio.fail_after(DEADLINE):
@@ -439,8 +439,10 @@ async def test_open_serves_a_notebook_and_releases_everything_on_interrupt(
         ) as process:
             try:
                 served = await result_of(process)
-                trusted = dict(await anyio.to_thread.run_sync(read_records, records))
-                studio = trusted[Path(served["record"])]
+                record = Path(served["record"])
+                ((_, studio),) = read_records(record.parent)
+                # `marimo pair` lists the notebook once, as marimo's.
+                ((_, marimo),) = read_records(state / "marimo" / "hosts-v1")
                 async with MarimoHost.from_record(studio) as host:
                     catalog = await host.catalog()
                     served_id = await host.resolve(notebook)
@@ -448,7 +450,9 @@ async def test_open_serves_a_notebook_and_releases_everything_on_interrupt(
                 process.send_signal(signal.SIGINT)
                 code = await process.wait()
 
+    assert record.parent == state / "marimo-studio" / "hosts-v1"
     assert (studio.name, studio.url) == ("Marimo Studio", served["api"])
+    assert marimo.url != studio.url
     assert catalog.frames[0].event == "host"
     assert served_id is not None
     assert served["controls"] is True
@@ -557,8 +561,7 @@ async def test_open_reports_read_only_controls_when_attaching(
     state = tmp_path / "state"
     env = environment(state)
     arguments = [*STUDIO, "open", str(notebook), "--marimo", shlex.join(MARIMO)]
-    if as_json:
-        arguments.append("--json")
+    arguments.append("--json" if as_json else "--headless")
 
     with anyio.fail_after(DEADLINE):
         async with (
@@ -592,15 +595,6 @@ async def test_open_reports_read_only_controls_when_attaching(
             finally:
                 process.send_signal(signal.SIGINT)
                 await process.wait()
-
-
-def test_a_folder_has_no_notebook_to_attach_to(tmp_path: Path) -> None:
-    result = CliRunner().invoke(
-        cli, ["open", str(tmp_path), "--attach", "host/notebook"]
-    )
-
-    assert result.exit_code == 2
-    assert "needs a notebook file" in result.output
 
 
 @pytest.mark.parametrize("value", ["", "host/", "/notebook"])
@@ -683,24 +677,6 @@ async def test_open_runs_nothing_in_a_notebook_marimo_already_serves(
     assert processes_of(state) == []
 
 
-def test_open_prints_the_editor_and_attach_text_of_each_notebook(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    with click.Context(cli):
-        render_served(
-            "http://127.0.0.1:4101/open",
-            [],
-            editors={None: "http://a/", "lab": "http://b/"},
-            attach={None: NotebookRef("nb-1"), "lab": NotebookRef("nb", "hub")},
-            api="http://127.0.0.1:4100/api/marimo/v1",
-            record=Path("record.json"),
-        )
-
-    printed = unstyle(capsys.readouterr().out)
-    assert "  notebook http://a/\n  notebook lab http://b/\n" in printed
-    assert "  attach nb-1\n  attach lab=hub/nb\n" in printed
-
-
 @posix
 @pytest.mark.anyio
 @pytest.mark.marimo_host
@@ -719,7 +695,8 @@ async def test_the_ids_open_prints_name_the_notebook_of_the_marimo_it_starts(
                 launch = Launch((), environment=env)
                 async with attach_running(attach, launch, file=notebook) as attachment:
                     assert attachment is not None
-                    assert attachment.reference == attach
+                    assert attachment.reference is not None
+                    assert attachment.reference.notebook_id == attach.notebook_id
                     served = await attachment.host.resolve(notebook)
             finally:
                 process.send_signal(signal.SIGINT)

@@ -16,6 +16,10 @@ def green(text: str) -> str:
     return click.style(text, fg="green", bold=True)
 
 
+def bold(text: str) -> str:
+    return click.style(text, bold=True)
+
+
 def bright_green(text: str) -> str:
     return click.style(text, fg="bright_green", bold=True)
 

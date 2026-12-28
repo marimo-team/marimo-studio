@@ -1,7 +1,7 @@
 """The notebook's Lens dock through the gateway in front of marimo
 hosts, one whose kernel has marimo-lens and one whose kernel lacks it.
 
-`marimo-studio open` composition serves a folder with one notebook. Its
+The gateway serves a folder with one notebook. Its
 runtime starts and its cells run once, so marimo mounts the notebook's
 automatic Lens where the kernel has marimo-lens. A client reads the dock on
 the host surface while another follows the notebook stream there.
@@ -30,7 +30,7 @@ from marimo_studio._workspace.project_manifest import encode_view_manifest
 
 from ..live_support import MARIMO
 from .asgi_support import published, redeem
-from .test_live import served, stream_frames
+from .test_live import relayed, served, stream_frames
 
 pytestmark = [
     pytest.mark.anyio,
@@ -76,8 +76,8 @@ async def started(root: Path, command: tuple[str, ...]) -> AsyncGenerator[Kit]:
     directory.mkdir()
     notebook = directory / "summary.py"
     notebook.write_text(NOTEBOOK, encoding="utf-8")
-    async with served(directory, root / "state", command) as assembly:
-        record = published(assembly).record
+    async with relayed(directory, root / "state", command) as published_record:
+        record = published_record.record
         # The client drives the notebook through the gateway as any client
         # does, so its runs reach the streams the gateway relays.
         async with MarimoHost.from_record(record) as client:

@@ -33,6 +33,7 @@ from marimo_studio._host.grant import Grant
 from marimo_studio._protocol import workspace
 from marimo_studio._upstream.port import Frame, FrameReader
 from marimo_studio._workspace.config import load_studio
+from marimo_studio._workspace.locations import studio_command
 from marimo_studio._workspace_api.authoring import Authoring
 from marimo_studio._workspace_api.development import Development
 
@@ -367,7 +368,8 @@ async def test_a_view_whose_folder_was_removed_says_so(studio: Studio) -> None:
         assert "has no project folder" in problem["detail"]
     [diagnostic] = json.loads(frames[-1].data)["build"]["state"]["diagnostics"]
     assert diagnostic["code"] == "view-project-missing"
-    assert "marimo-studio view create dashboard" in diagnostic["hint"]
+    command = studio_command("view", "create", studio.development.path, "dashboard")
+    assert f"`{command}`" in diagnostic["hint"]
 
 
 # Writes

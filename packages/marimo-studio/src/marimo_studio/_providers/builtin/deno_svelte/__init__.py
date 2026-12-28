@@ -2,7 +2,7 @@
 
 The Svelte provider creates a complete TypeScript and Vite starter, shows
 component and configuration files in Source, identifies cell, output, and value
-hosts in Svelte templates, and builds browser files with the installed Deno
+elements in Svelte templates, and builds browser files with the installed Deno
 toolchain for Studio to validate and publish.
 
 Inspection records which documents may be edited and which inputs affect a

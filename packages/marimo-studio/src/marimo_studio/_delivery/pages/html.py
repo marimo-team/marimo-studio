@@ -38,10 +38,10 @@ object by source name, with the empty name for the notebook the view sits
 beside. Each entry may hold:
 
 - `values`: the variable each value `view.toml` declares reads, by value name,
-  such as `{"order-counts":"orders"}`. A page host that shows a declared value
+  such as `{"order-counts":"orders"}`. A page element that shows a declared value
   follows that variable's record.
 - `snapshot`: the directory of the notebook's recording, relative to the
-  document, which the `snapshot` host answers from.
+  document, which an exported page reads.
 - `browser`: the URL of the configuration the `browser` host runs the notebook
   from, in a worker of the page.
 

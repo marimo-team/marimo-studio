@@ -42,8 +42,8 @@ def activity(
                 with lock:
                     elapsed = time.monotonic() - started
                     details = {**status, "elapsed_seconds": elapsed}
-                    current = latest[0].format_message() if latest else status["phase"]
-                    message = f"Still running after {elapsed:.1f}s | {current}"
+                    doing = latest[0].describe() if latest else f"Running {phase}"
+                    message = f"{doing} ({elapsed:.0f} s)"
                     if not stream.emit(
                         code="heartbeat",
                         severity="info",

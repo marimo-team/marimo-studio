@@ -117,7 +117,7 @@ def validate_reference(kind: str, text: object) -> str:
 
 
 def validate_wildcard(text: str) -> None:
-    """Check the scope of a host whose target page code changes."""
+    """Check the scope of an element whose target page code changes."""
     if Reference.parse(text).target != WILDCARD:
         raise ValueError(
             'data-marimo-allow must be "*", with the source first in a view over '

@@ -24,9 +24,9 @@ reorder, group, or replace targets as the component design develops.
   [page API reference](https://marimo-team.github.io/marimo-studio/reference/page-api)
   before using another part.
 - `src/lib/notebook-value.ts` follows a notebook value as a Svelte store of its
-  `status`, `value`, `freshness`, and `error`. Keep a `mo-value` host in the
+  `status`, `value`, `freshness`, and `error`. Keep a `mo-value` element in the
   markup for each value, so Studio can inspect and authorize its selector. The
-  host and the store share one read.
+  element and the store share one read.
 
 ```svelte
 <script lang="ts">
@@ -107,8 +107,8 @@ packaged assets.
 
 ## Link custom results to notebook inputs
 
-Keep hosts explicit in authored source. Custom regions need every kernel input,
-a readable label, and a rendering-source reference such as
+Keep elements explicit in authored source. Custom regions need every kernel
+input, a readable label, and a rendering-source reference such as
 `{"path":"src/App.svelte"}`. Keep these attributes on authored elements outside
 native output subtrees. Follow the installed Studio skill's
 `references/projections.md` for the shared contract:

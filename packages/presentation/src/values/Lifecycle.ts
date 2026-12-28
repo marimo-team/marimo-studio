@@ -1,11 +1,11 @@
 /**
- * The lifecycle of a host that shows one read of a variable, as pure data:
- * a `mo-value` host and a `<marimo-output value>` host.
+ * The lifecycle of an element that shows one read of a variable, as pure data:
+ * a `mo-value` element and a `<marimo-output value>` element.
  *
- * The host follows its target. When the target's record first appears, and
+ * The element follows its target. When the target's record first appears, and
  * whenever its id or revision changes, `transition` asks for a read of it.
- * While a read is on its way the host is `loading`, or `updating` when it
- * shows an earlier value, which it keeps. An error clears what the host shows.
+ * While a read is on its way the element is `loading`, or `updating` when it
+ * shows an earlier value, which it keeps. An error clears what the element shows.
  *
  * `P` is what a read delivers: a decoded value, or media to render.
  *
@@ -27,7 +27,7 @@ export interface Reading {
   readonly key: Key;
 }
 
-/** What the host shows: the read it came from and how to tell it apart. */
+/** What the element shows: the read it came from and how to tell it apart. */
 export interface Shown {
   readonly key: Key;
   /** Equal for equal values. */
@@ -43,7 +43,7 @@ export interface State {
   readonly readied: boolean;
   /** The read on its way, which is for the bound key. */
   readonly reading: Reading | null;
-  /** Why the host shows an error: its target, or the read of `key`. */
+  /** Why the element shows an error: its target, or the read of `key`. */
   readonly failed: { readonly key: Key | null; readonly failure: Problem } | null;
 }
 
@@ -62,9 +62,9 @@ export type Message<P> = Data.TaggedEnum<{
   Observed: { readonly target: Target };
   /** The read answered. */
   Answered: { readonly read: Reading; readonly answer: Answer<P> };
-  /** The host's selector changed, so it starts over with its new target. */
+  /** The element's selector changed, so it starts over with its new target. */
   Retargeted: {};
-  /** The host left the document, which emptied it. */
+  /** The element left the document, which emptied it. */
   Released: {};
 }>;
 interface MessageDefinition extends Data.TaggedEnum.WithGenerics<1> {
@@ -77,12 +77,12 @@ export type Effect<P> = Data.TaggedEnum<{
   Read: { readonly read: Reading };
   /** Stop the read on its way. */
   Cancel: {};
-  /** Show `payload` in place of what the host shows. */
+  /** Show `payload` in place of what the element shows. */
   Show: { readonly payload: P; readonly shown: Shown };
-  /** Empty the host. */
+  /** Empty the element. */
   Clear: {};
   /**
-   * The host reached `ready`: for the first time when `first`, from another
+   * The element reached `ready`: for the first time when `first`, from another
    * phase when `entering`, with a value it did not show before when `changed`.
    */
   Ready: {
@@ -91,7 +91,7 @@ export type Effect<P> = Data.TaggedEnum<{
     readonly entering: boolean;
     readonly changed: boolean;
   };
-  /** The host entered its current error. */
+  /** The element entered its current error. */
   Failed: { readonly failure: Problem };
 }>;
 interface EffectDefinition extends Data.TaggedEnum.WithGenerics<1> {
@@ -134,14 +134,14 @@ export function phase(state: State): Phase {
   }
 }
 
-/** False while the host misses its value because the notebook has not run. */
+/** False while the element misses its value because the notebook has not run. */
 export const ran = ({ target }: State): boolean => target.kind !== "missing" || target.ran;
 
 /**
- * Whether the value the host shows is outdated: as a result that read it is
+ * Whether the value the element shows is outdated: as a result that read it is
  * by the protocol's rule. A value whose record is gone or bound again was
  * replaced, one with a later update was updated, and any other is as fresh
- * as the execution that bound it. Null while the host shows no value.
+ * as the execution that bound it. Null while the element shows no value.
  */
 export const freshness = ({ shown, target }: State): Freshness | null => {
   if (shown === null || target.kind === "connecting") {
@@ -156,8 +156,8 @@ export const freshness = ({ shown, target }: State): Freshness | null => {
 };
 
 /**
- * The cell that bound the value the host shows and the host's `selector`, as
- * Lens names them, or null while the host shows no value of a known cell.
+ * The cell that bound the value the element shows and the element's `selector`, as
+ * Lens names them, or null while the element shows no value of a known cell.
  */
 export const source = (state: State, selector: string): Source | null => {
   const cellId = state.shown?.cellId ?? null;
@@ -175,7 +175,7 @@ const settle = <P>(state: State, next: State, effects: Array<Effect<P>>): Step<P
   return { state: next, effects };
 };
 
-/** `state` showing nothing, with the effect that empties the host when it showed something. */
+/** `state` showing nothing, with the effect that empties the element when it showed something. */
 const cleared = <P>(state: State, effects: Array<Effect<P>>): State => {
   if (state.shown !== null) {
     effects.push(Effect.Clear());
@@ -227,7 +227,7 @@ const observed = <P>(state: State, target: Target): Step<P> => {
 
 const answered = <P>(state: State, read: Reading, answer: Answer<P>): Step<P> => {
   const { reading, target } = state;
-  // An answer to a read the host replaced or stopped since is stale.
+  // An answer to a read the element replaced or stopped since is stale.
   if (reading !== read || target.kind !== "bound") {
     return { state, effects: [] };
   }

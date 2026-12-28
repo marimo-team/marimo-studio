@@ -47,16 +47,12 @@ between the first word of the argument line and its explanation, then a
 blank line before the command.
 
 ```sh
-# report    Name for the new view
-# --target  Add the view to this notebook
-
-uvx marimo-studio view create \
-  report \
-  --target analysis.py
+uvx marimo-studio view create analysis.py report
 ```
 
 [The docs renderer](../apps/docs/.vitepress/shell-notes.ts) displays the
-comments beside the matching lines and excludes them from copied commands.
+comments beside the lines that start with the word each one names, and excludes
+them from copied commands.
 Keeping comments above the command in Markdown lets the shell interpret
 each trailing backslash as a line continuation.
 
@@ -79,7 +75,7 @@ the example views, runs the examples of "Display outputs and variables" and
 "Read and transform values" with `scripts/guide-examples.ts`, builds the site,
 and runs `verify-build.ts`. The guide examples run on the notebook the first
 page shows in full, one view per HTML example, under
-`marimo-studio validate --level runtime`, so keep that notebook complete and
+`marimo-studio check --runtime`, so keep that notebook complete and
 every example on those pages valid against it. The site also emits local search data, `llms.txt`, and
 `llms-full.txt`. The Python package names the published `llms.txt` as its
 `Documentation Index` project URL.

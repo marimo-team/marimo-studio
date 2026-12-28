@@ -1,116 +1,105 @@
+"""What the root help and `view list` say."""
+
 from __future__ import annotations
 
 import json
-import os
-import shlex
-import subprocess
 from importlib.metadata import version
 from pathlib import Path
 
+import click
 import pytest
 from click import unstyle
 from click.testing import CliRunner
 
 from marimo_studio._cli.main import cli
 from marimo_studio._views.create import prepare_view
+from marimo_studio._views.default_view import set_default_view
+from marimo_studio._workspace.config import load_studio_definition
 
 
-def test_status_reports_the_exact_requirement_for_first_view_creation(
-    notebook_path: Path,
+def test_view_list_marks_the_view_readers_see_first(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.chdir(notebook_path.parent)
     runner = CliRunner()
-    human = runner.invoke(cli, ["status", "--target", str(notebook_path)])
-    machine = runner.invoke(
-        cli,
-        ["status", "--target", str(notebook_path), "--json"],
+
+    empty = runner.invoke(cli, ["view", "list", "analysis.py"])
+    prepare_view(notebook_path, "dashboard")
+    prepare_view(notebook_path, "report")
+    set_default_view(load_studio_definition(notebook_path), "report")
+    listed = runner.invoke(cli, ["view", "list", "analysis.py"])
+
+    assert unstyle(empty.output) == (
+        "analysis.py has no views. Add one with "
+        "`marimo-studio view create analysis.py dashboard`.\n"
     )
-    requirement = f"marimo-studio=={version('marimo-studio')}"
-    arguments = [
-        "uvx",
-        "--from",
-        requirement,
-        "marimo-studio",
-        "view",
-        "create",
-        "dashboard",
-        "--target",
-        str(notebook_path),
+    assert unstyle(listed.output).splitlines() == [
+        "dashboard  marimo-studio/vanilla",
+        "report     marimo-studio/vanilla  default",
     ]
-    expected = (
-        subprocess.list2cmdline(arguments) if os.name == "nt" else shlex.join(arguments)
-    )
-
-    assert human.exit_code == 0, human.output
-    assert expected in unstyle(human.stderr)
-    assert machine.exit_code == 0, machine.output
-    assert json.loads(machine.stdout)["launch_requirements"] == [requirement]
 
 
-def test_status_human_output_includes_configuration_and_hosts(
-    notebook_path: Path,
-) -> None:
-    prepare_view(notebook_path)
-
-    result = CliRunner().invoke(cli, ["status", "--target", str(notebook_path)])
-
-    output = unstyle(result.output)
-    assert result.exit_code == 0, result.output
-    assert f"config notebook {notebook_path}" in output
-    assert f"views {notebook_path.parent / 'studio' / 'analysis'}" in output
-    state = notebook_path.parent / "__marimo__" / "studio" / "analysis"
-    assert f"build state {state}" in output
-    assert "host server" in output
-
-
-def test_root_help_fits_an_80_column_terminal() -> None:
-    result = CliRunner().invoke(
-        cli,
-        ["--help"],
-        prog_name="marimo-studio",
-        terminal_width=80,
-    )
-
-    output = unstyle(result.output)
-    assert result.exit_code == 0, result.output
-    assert all(len(line) <= 80 for line in output.splitlines()), output
-    assert "doctor    Check frontend integrations and starting points.\n" in output
-
-
-def test_view_help_lists_authoring_commands() -> None:
-    result = CliRunner().invoke(cli, ["view", "--help"])
+def test_view_list_json_names_what_the_first_view_needs(notebook_path: Path) -> None:
+    result = CliRunner().invoke(cli, ["view", "list", str(notebook_path), "--json"])
 
     assert result.exit_code == 0, result.output
-    _, commands = unstyle(result.output).split("Commands:\n")
-    listed = {line.split()[0] for line in commands.splitlines() if line.strip()}
-    assert listed == {
-        "build",
-        "create",
-        "default",
-        "export",
-        "inspect",
-        "remove",
-        "rename",
-    }
+    assert json.loads(result.stdout)["launch_requirements"] == [
+        f"marimo-studio=={version('marimo-studio')}"
+    ]
+
+
+def _shown(
+    group: click.Group, prefix: tuple[str, ...] = ()
+) -> list[tuple[tuple[str, ...], click.Command]]:
+    found: list[tuple[tuple[str, ...], click.Command]] = []
+    for name, command in group.commands.items():
+        path = (*prefix, name)
+        found.append((path, command))
+        if isinstance(command, click.Group):
+            found.extend(_shown(command, path))
+    return found
+
+
+COMMANDS = _shown(cli)
 
 
 @pytest.mark.parametrize(
-    "arguments",
-    (
-        ["status", "--help"],
-        ["view", "create", "--help"],
-        ["view", "inspect", "--help"],
-        ["view", "read", "--help"],
-        ["view", "write", "--help"],
-        ["view", "build", "--help"],
-        ["validate", "--help"],
-    ),
+    ("path", "command"), COMMANDS, ids=[" ".join(path) for path, _ in COMMANDS]
 )
-def test_provider_command_help_explains_saved_environment_bootstrap(
-    arguments: list[str],
+def test_help_fits_a_terminal_and_describes_each_option(
+    path: tuple[str, ...], command: click.Command
 ) -> None:
-    result = CliRunner().invoke(cli, arguments, prog_name="marimo-studio")
+    result = CliRunner().invoke(
+        cli, [*path, "--help"], prog_name="marimo-studio", terminal_width=80
+    )
 
     assert result.exit_code == 0, result.output
-    output = unstyle(result.output)
-    assert "target's saved views and Python metadata" in output
-    assert "filesystem, environment, and network authority" in output
+    lines = unstyle(result.output).splitlines()
+    assert all(len(line) <= 80 for line in lines), result.output
+    assert command.help
+    for parameter in command.params:
+        if isinstance(parameter, click.Option) and not parameter.hidden:
+            assert parameter.help, parameter.name
+
+
+def test_help_lists_what_an_author_runs() -> None:
+    def listed(*path: str) -> set[str]:
+        output = unstyle(CliRunner().invoke(cli, [*path, "--help"]).output)
+        _, commands = output.split("Commands:\n")
+        return {line.split()[0] for line in commands.splitlines() if line.strip()}
+
+    assert listed() == {"check", "demo", "export", "open", "results", "serve", "view"}
+    assert listed("view") == {
+        "build",
+        "create",
+        "default",
+        "hold",
+        "inspect",
+        "list",
+        "read",
+        "release",
+        "remove",
+        "rename",
+        "starters",
+        "write",
+    }

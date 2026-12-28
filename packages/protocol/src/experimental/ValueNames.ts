@@ -1,5 +1,5 @@
 /**
- * The names a page reads values by: selectors, and the names page hosts
+ * The names a page reads values by: selectors, and the names page elements
  * give the values they show.
  *
  * A selector such as `report.rows[0]["total"]` names a variable and an
@@ -15,9 +15,9 @@
  * `_`), `[index]` (a non-negative safe integer without leading zeros), or
  * `["key"]` (a JSON string), in at most 4,096 UTF-8 bytes.
  *
- * A page host reads its target, a declared value or a selector, under
- * `hostName(target, accept)`: a `mo-value` host reads `summary` in
- * `DATA_ACCEPT`, an `<marimo-output>` host `summary@display` in
+ * A page element reads its target, a declared value or a selector, under
+ * `hostName(target, accept)`: a `mo-value` element reads `summary` in
+ * `DATA_ACCEPT`, an `<marimo-output>` element `summary@display` in
  * `DISPLAY_ACCEPT`, and one with an `accept` list such as
  * `chart@image/svg+xml,image/png`. `hostTarget` inverts it. The gateway's
  * `host_name` and `host_target` in `marimo_studio._host.values` follow the
@@ -30,16 +30,16 @@ export const MAX_STEPS = 64;
 /** The most media types one accept list holds. */
 export const MAX_ACCEPTED = 32;
 
-/** What a `mo-value` host reads a value in, in order: Arrow for a table, JSON otherwise. */
+/** What a `mo-value` element reads a value in, in order: Arrow for a table, JSON otherwise. */
 export const DATA_ACCEPT: ReadonlyArray<string> = [
   "application/vnd.apache.arrow.stream",
   "application/json",
 ];
 
-/** What an `<marimo-output>` host without `accept` reads: the runtime's own rendering. */
+/** What an `<marimo-output>` element without `accept` reads: the runtime's own rendering. */
 export const DISPLAY_ACCEPT: ReadonlyArray<string> = ["*/*"];
 
-/** The image types an `<marimo-output>` host's `accept` attribute may list. */
+/** The image types an `<marimo-output>` element's `accept` attribute may list. */
 export const IMAGE_TYPES: ReadonlyArray<string> = [
   "image/svg+xml",
   "image/png",
@@ -212,7 +212,7 @@ export function parseAccept(
 const same = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
   a.length === b.length && a.every((item, index) => item === b[index]);
 
-/** The name a page host that reads `target` in `accept` reads it under. */
+/** The name a page element that reads `target` in `accept` reads it under. */
 export function hostName(target: string, accept: ReadonlyArray<string>): string {
   if (same(accept, DATA_ACCEPT)) {
     return target;
@@ -220,15 +220,15 @@ export function hostName(target: string, accept: ReadonlyArray<string>): string 
   return `${target}@${same(accept, DISPLAY_ACCEPT) ? DISPLAY : accept.join(",")}`;
 }
 
-/** What a host reads: its target and the media types it reads it in. */
+/** What an element reads: its target and the media types it reads it in. */
 export interface HostTarget {
   readonly target: string;
   readonly accept: ReadonlyArray<string>;
 }
 
 /**
- * The target and accept list of a name `hostName` gave. A name without a
- * host suffix is a data host's, read in `DATA_ACCEPT`.
+ * The target and accept list of a name `hostName` gave. A name without an
+ * element suffix is a data element's, read in `DATA_ACCEPT`.
  */
 export function hostTarget(name: string): HostTarget {
   const data: HostTarget = { target: name, accept: DATA_ACCEPT };

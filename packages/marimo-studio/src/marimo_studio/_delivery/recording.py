@@ -6,7 +6,7 @@ the widget state the recording keeps. The recording keeps:
 
 - each value the view declares, `reads_of`, as a named read under the
   value's name, read with the view's rules as the session's rules: the
-  values of `view.toml`, and the selectors the page's hosts show, each in
+  values of `view.toml`, and the selectors the page's elements show, each in
   the media types its hosts read it in
 - the outputs of the cells the view's grant shows, and the structure of
   every cell, with its source when the grant holds `code`
@@ -55,6 +55,7 @@ from marimo_export.recording import Extension, Recording, RecordingError
 from marimo_studio._artifacts.records import ViewArtifact, view_values
 from marimo_studio._delivery.view_host import Rule, ViewHost, view_drivers
 from marimo_studio._host.capability import Shown
+from marimo_studio._host.failures import FailedCell, failed_cells
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.values import Values
 from marimo_studio._protocol import protocol
@@ -107,10 +108,12 @@ class ExportWarning:
 
 @dataclass(frozen=True)
 class Recorded:
-    """A published recording, what the export noticed while recording, and
-    what the page's renders read from the notebook in each state."""
+    """A published recording, the cells that failed in the state a page opens
+    with, what else the export noticed while recording, and what the page's
+    renders read from the notebook in each state."""
 
     recording: Recording
+    failures: tuple[ExportWarning, ...]
     warnings: tuple[ExportWarning, ...]
     reads: RecordedReads
 
@@ -140,7 +143,7 @@ seconds it took."""
 
 def reads_of(sites: tuple[ArtifactSite, ...], declared: Values) -> Values:
     """The values a view's page reads: those `declared` holds, from its
-    `view.toml`, and the selectors its hosts show, with its rules.
+    `view.toml`, and the selectors its elements show, with its rules.
 
     Raises `ExportError` for a host that selects its target at runtime.
     """
@@ -150,11 +153,11 @@ def reads_of(sites: tuple[ArtifactSite, ...], declared: Values) -> Values:
         if isinstance(site.targets, str):
             location = site.source
             raise ExportError(
-                f"{location.path}:{location.line}:{location.column}: a host with "
+                f"{location.path}:{location.line}:{location.column}: an element with "
                 'data-marimo-allow="*" can read any value, and an export records '
                 "only the values the page declares",
                 hint=(
-                    "Name each value the host shows in its own literal host, "
+                    "Name each value it shows in an element of its own, "
                     'then remove data-marimo-allow="*".'
                 ),
                 details={"source": location.to_dict()},
@@ -203,14 +206,21 @@ async def record_source(
         "all" if cells is None else await _shown(source, host, view, sorted(cells))
     )
     started = time.monotonic()
-    failures: dict[str, frozenset[str]] = {}
+    failures: dict[str, tuple[FailedCell, ...]] = {}
     read_warnings: dict[ExportWarning, None] = {}
     kept: dict[str, Mapping[PurePosixPath, Path]] = {}
     done = 0
 
     async def extend(context: ExtensionContext) -> dict[str, Extension]:
         nonlocal started, done
-        failures[_key(context.inputs)] = _failed(context)
+        failed = failed_cells(
+            (msgspec.convert(row, protocol.Cell) for row in _rows(context, "cell")),
+            _latest(context),
+        )
+        if failed:
+            # The page gets no error message. The author does.
+            failed = (await source.host.notebook(source.notebook)).failed
+        failures[_key(context.inputs)] = failed
         for value, spec in specs.items():
             unavailable = context.state.read_problems.get(value)
             if unavailable is not None:
@@ -296,6 +306,10 @@ async def record_source(
     )
     return Recorded(
         recording,
+        tuple(
+            ExportWarning("cell-execution-error", str(cell))
+            for cell in failures.get(_key(recording.state().inputs), ())
+        ),
         (*read_warnings, *_warnings(recording, failures)),
         RecordedReads(
             default,
@@ -384,10 +398,10 @@ def _executions(context: ExtensionContext) -> dict[str, str]:
     return {cell: str(execution.id) for cell, execution in _latest(context).items()}
 
 
-def _latest(context: ExtensionContext) -> dict[str, protocol.Execution]:
+def _latest(context: ExtensionContext) -> dict[protocol.CellId, protocol.Execution]:
     """The latest execution of each cell in the captured state: the one not yet
     completed when there is one, otherwise the newest."""
-    latest: dict[str, protocol.Execution] = {}
+    latest: dict[protocol.CellId, protocol.Execution] = {}
     for row in _rows(context, "execution"):
         execution = msgspec.convert(row, protocol.Execution)
         if execution.cell_id is None:
@@ -406,23 +420,6 @@ def _later(execution: protocol.Execution, than: protocol.Execution) -> bool:
 
 
 _NEVER = datetime.min.replace(tzinfo=timezone.utc)
-
-
-def _failed(context: ExtensionContext) -> frozenset[str]:
-    """The names, or ids, of the cells whose latest execution failed."""
-    names = {str(row["id"]): row.get("name") for row in _rows(context, "cell")}
-    latest = set(_executions(context).values())
-    failed: set[str] = set()
-    for row in _rows(context, "execution"):
-        execution = msgspec.convert(row, protocol.Execution)
-        if (
-            str(execution.id) in latest
-            and execution.cell_id is not None
-            and isinstance(execution.state, protocol.ExecutionCompleted)
-            and isinstance(execution.state.outcome, protocol.ExecutionFailedOutcome)
-        ):
-            failed.add(str(names.get(execution.cell_id) or execution.cell_id))
-    return frozenset(failed)
 
 
 def _check_current(source: Source, context: ExtensionContext, read: set[str]) -> None:
@@ -483,24 +480,25 @@ def _unbound(
 
 
 def _warnings(
-    recording: Recording, failures: Mapping[str, frozenset[str]]
+    recording: Recording, failures: Mapping[str, tuple[FailedCell, ...]]
 ) -> Iterable[ExportWarning]:
     default = recording.state()
-    baseline = failures.get(_key(default.inputs), frozenset())
+    opening = {cell.label for cell in failures.get(_key(default.inputs), ())}
     for entry in recording.states:
-        for cell in sorted(failures.get(_key(entry.inputs), frozenset()) - baseline):
-            yield ExportWarning(
-                "prepared-state-failed",
-                f"Cell {cell} fails in the state {_label(entry.inputs)}, and the "
-                "export shows its error there",
-            )
+        for cell in failures.get(_key(entry.inputs), ()):
+            if cell.label not in opening:
+                yield ExportWarning(
+                    "recorded-state-failed",
+                    f"{cell.label} fails in the state {_label(entry.inputs)}, and "
+                    "the export shows its error there",
+                )
     for name, control in default.snapshot().controls.items():
         recorded = [_plain(entry.inputs[name]) for entry in recording.states]
         skipped = _skipped(control.domain, recorded)
         if skipped:
             count, examples = skipped
             yield ExportWarning(
-                "prepared-states-skip-control-values",
+                "recorded-states-skip-control-values",
                 f"{name} can take {count} value{'s' if count != 1 else ''} no "
                 f"state records, such as {', '.join(examples)}. The page keeps "
                 "its previous results when a reader picks one",

@@ -138,14 +138,14 @@ def test_notebook_configuration_selects_where_pages_run_the_notebook(
     notebook_path: Path,
 ) -> None:
     prepare_view(notebook_path)
-    assert load_studio(notebook_path).default_host == "server"
+    assert load_studio(notebook_path).runtime == "server"
 
     def configure(config: MutableMapping[str, object]) -> None:
-        config["host"] = "browser"
+        config["runtime"] = "browser"
 
     update_notebook_config(notebook_path, configure)
 
-    assert load_studio(notebook_path).default_host == "browser"
+    assert load_studio(notebook_path).runtime == "browser"
 
 
 def test_notebook_configuration_rejects_unknown_fields(
@@ -180,13 +180,13 @@ notebok = "{notebook_path.name}"
 
 
 @pytest.mark.parametrize("value", ["session", "snapshot", 3])
-def test_configuration_rejects_a_host_pages_cannot_use(
+def test_configuration_rejects_a_runtime_pages_cannot_use(
     notebook_path: Path, value: object
 ) -> None:
     prepare_view(notebook_path)
 
     def configure(config: MutableMapping[str, object]) -> None:
-        config["host"] = value
+        config["runtime"] = value
 
     update_notebook_config(notebook_path, configure)
 

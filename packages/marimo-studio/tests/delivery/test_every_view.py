@@ -98,7 +98,7 @@ async def stage_recording(
 ) -> Recorded:
     shutil.copytree(REPORT, destination)
     return Recorded(
-        open_recording(destination), (), RecordedReads("default", {"default": {}})
+        open_recording(destination), (), (), RecordedReads("default", {"default": {}})
     )
 
 
@@ -229,13 +229,19 @@ if __name__ == "__main__":""",
     )
     output = tmp_path / "published"
 
-    await _composition.export_views(
+    result = await _composition.export_views(
         course_path / "studio.toml",
         output,
         Launch(MARIMO, environment=environment(tmp_path / "state")),
         force=False,
     )
 
+    # Both pages read the notebook, and the author hears once.
+    (failure,) = result.failures
+    assert (failure.source, failure.view) == ("theory", None)
+    assert failure.message == (
+        "Cell 'private_failure' raised ValueError: PRIVATE_ERROR_MESSAGE"
+    )
     for page, read in (
         ("compare", "expected_heads"),
         ("lesson", "probability_of_five"),

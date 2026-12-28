@@ -1,6 +1,6 @@
 ---
 title: Record states for an export
-description: Declare control combinations in a view's states.yaml recording plan so an exported view stays interactive without running Python.
+description: List the control settings an exported view keeps working with, without Python.
 ---
 
 # Record states for an export
@@ -16,7 +16,7 @@ at **3.5**.
 
 <llm-exclude>
 
-<StudioPreparedStates />
+<StudioRecordedStates />
 
 </llm-exclude>
 
@@ -55,15 +55,13 @@ slider settings under `minimum_magnitude`.
 | `mo.ui.radio`, `mo.ui.text`      | A string                           |
 | `mo.ui.checkbox`, `mo.ui.switch` | `true` or `false`                  |
 
-During export, Studio checks each setting against the controls in the kernel. An
-unknown control or invalid value fails with `export-error`, naming the cause in
-`details.code`.
+The export stops when a control does not exist or does not take the value.
 
 ## Combine `matrix` and `states`
 
-Use `matrix` to record every combination of the listed settings. `states` records
-explicit named combinations, leaving omitted controls at the notebook's default
-value. `default_state` sets the state shown on initial load:
+`matrix` records every combination of the listed settings. `states` records the
+combinations you name, and leaves other controls at the notebook's own setting.
+`default_state` is the one the page opens with:
 
 ```yaml
 default_state: overview
@@ -76,16 +74,13 @@ states:
     review_status: [reviewed]
 ```
 
-One plan can include both `matrix` and `states` (`default: {}` captures the
-notebook's defaults). Duplicate combinations share one recorded state under
-both names. A plan can declare up to 10,000 states including matrix
-combinations. See [Configuration](../reference/configuration.md#states-yaml)
-for all fields.
+One file can use both. `default: {}` records the notebook as it is. See
+[Configuration](../reference/configuration.md#states-yaml) for every field.
 
 ## Grant the `controls` capability
 
-Recording drives controls through the view's capabilities, so `view.toml` must
-include `"controls"` (Quarto, Typst, and LaTeX starters omit it by default):
+To record settings, `view.toml` must include `"controls"`. The Quarto, Typst, and
+LaTeX starters leave it out:
 
 ```toml
 schema = 2
@@ -93,62 +88,34 @@ provider = "marimo-studio/quarto"
 capabilities = ["run", "controls", "values"]
 ```
 
-Without `"controls"`, export fails with `export-error` and `details.code`
-`unsupported-operation`.
-
 ## What readers experience
 
 - When you select a recorded setting, the view updates all its outputs
   and values together.
 - Controls omitted from `states.yaml` stay disabled.
-- Moving a control to an unrecorded value (such as an unlisted slider step)
-  keeps the previous state visible, sets `data-marimo-studio-unrecorded` on
-  `<html>`, and tells the reader: **This combination of settings was not
-  recorded. The results show the last recorded one.** Export warns about
-  slider gaps with `prepared-states-skip-control-values`. You can
+- Moving a control to a setting you did not record keeps the last results and
+  tells the reader: **This combination of settings was not recorded. The results
+  show the last recorded one.** You can
   [place and style the notice](../reference/projections.md#notice).
 
-Filter or sort data already loaded on the page in JavaScript instead of adding
-recorded states for client-side interactions.
+To filter or sort data the page already has, use JavaScript. It needs no recorded
+settings.
 
-## Size and timing budgets
+## Time and size {#size-and-timing-budgets}
 
-Studio deduplicates identical recorded media bytes across states by SHA-256.
-`--record-timeout` (30 seconds by default) limits how long each state may take
-to rerun and record. Run this example beside
-[`athletes.py`](../examples/athletes.md) to allow two minutes per state.
+Each combination may take 30 seconds. Run this example beside
+[`athletes.py`](../examples/athletes.md) to allow two minutes.
 
 ```sh
 # uvx               Install the notebook’s dependencies
-# overview          View in the athletes example
-# --target          Notebook to run
-# --output          Write the site here
-# --record-timeout  Seconds to wait for each state
+# -o                Write the site here
+# --record-timeout  Seconds to wait for each combination
 
-uvx --with-requirements athletes.py \
-  marimo-studio view export \
-  overview \
-  --target athletes.py \
-  --output dist/overview \
+uvx --with-requirements athletes.py marimo-studio export athletes.py overview \
+  -o dist/overview \
   --record-timeout 120
 ```
 
-A Typst or LaTeX view renders one PDF for each recorded state once recording
-finishes, and at most 10,000 for one page. A document that
-[uses another notebook](several-notebooks.md#share-the-views) needs one for each
-combination of their states. An export over the limit names the plans to shorten.
-The rendered files of a page may take `limits.total_bytes`, 512 MiB by default.
-
-By default, the recorder caps a single state document or recorded file at
-64 MiB, the manifest at 16 MiB, and the full recording at 512 MiB. Raise a
-budget under `limits` in `states.yaml`:
-
-```yaml
-limits:
-  member_bytes: 134217728
-```
-
-[`marimo-studio serve`](serve.md) gives each reader a live notebook, which needs
-no plan. A notebook with `delivery = "recorded"` is recorded in the states of its
-plan before Studio listens, and readers switch between those
-([Use another notebook](several-notebooks.md#share-the-views)).
+A Typst or LaTeX view gets one PDF for each combination.
+[Limits](../reference/limits.md#recorded-states) lists how many combinations and
+bytes an export may hold.

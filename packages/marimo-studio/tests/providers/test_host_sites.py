@@ -62,7 +62,7 @@ def test_elements_without_a_site_return_none(
             False,
             "projection-kind-conflict",
         ),
-        ("marimo-cell", {"name": "summary"}, True, "projection-host-nested"),
+        ("marimo-cell", {"name": "summary"}, True, "projection-element-nested"),
         (
             "marimo-output",
             {"render": "../main.typ"},

@@ -34,13 +34,11 @@ the view's listener before it answers a link on that origin. At shutdown
 host surface, each ending its requests before its server stops.
 
 The host surface keeps a port of its own, apart from every view origin. Its
-URL is the discovery record's for the life of the process, while view
-origins open and close with their views, and a directory target serves the
-host surface with no views at all.
+URL is the record's for the life of the process, while view origins open and
+close with their views.
 
 A workspace gets the Studio origin and an origin per view, and the host surface
-when it has a default notebook, whose host the surface relays. A folder without
-a `studio.toml` gets the host surface alone. `serve` and export use other applications over the same pieces:
+when it has a default notebook, whose host the surface relays. `serve` and export use other applications over the same pieces:
 `ServingGateway` in `serving.py`, which serves every view on one public
 origin, and `Surface.decide` for the frames an export records, described in
 [Reader serving](serving.md) and [Export](export.md).
@@ -107,7 +105,7 @@ the server or its proxy applies to the editor's origin.
 
 A surface, in `protocol/surface.py`, is one entry point into the Studio API with its
 own grant. The host surface at `/api/marimo/v1` requires the bearer token
-that the gateway's discovery record publishes, and `auth.py` compares it in
+that the gateway's record holds, and `auth.py` compares it in
 constant time. A view surface at `/<view>/api/marimo/v1/` on the view's
 origin serves the opened notebook alone and authenticates by that origin's
 session cookie.
@@ -155,8 +153,8 @@ when forwarded and permitted, and composed capability operations follow on
 `host` and `notebook` records (never on `project` records).
 
 A grant also names what of the notebook's content its client receives.
-`cells` holds the names of the cells the page's `<marimo-cell>` hosts show and
-those `cells` in `view.toml` lists, or None when a host picks its cell at
+`cells` holds the names of the cells the page's `<marimo-cell>` elements show and
+those `cells` in `view.toml` lists, or None when an element picks its cell at
 runtime, and `code` says whether cell source reaches the page. `view_cells` in
 `_artifacts/records.py` derives `cells` from the artifact, per source. The
 entry document names both for the
@@ -171,9 +169,9 @@ their transforms and its rules, and one per target and accept list of its
 page's hosts, built from its artifact by `view_values` in
 `_artifacts/records.py`.
 
-`host_name` in `_host/values.py` names a host's value, and
+`host_name` in `_host/values.py` names an element's value, and
 `protocols/studio/values/conformance/cases/host-names.json` pins the rule for
-the page runtime, which requests the name that matches each host:
+the page runtime, which requests the name that matches each element:
 
 | Host                                   | Reads                       | Name                            |
 | -------------------------------------- | --------------------------- | ------------------------------- |
@@ -181,18 +179,18 @@ the page runtime, which requests the name that matches each host:
 | `<marimo-output value="summary">`      | `*/*`                       | `summary@display`               |
 | `<marimo-output value="chart" accept>` | its `accept` list, in order | `chart@image/svg+xml,image/png` |
 
-`@` appears in no `[values.NAME]` name and never ends a selector, so a host's
-name never collides with a declared one, and a data host and a display host of
-one selector are two values in the grant and two reads in a recording. A host
+`@` appears in no `[values.NAME]` name and never ends a selector, so an element's
+name never collides with a declared one, and a data element and a display element of
+one selector are two values in the grant and two reads in a recording. An element
 that shows a declared value, such as `order-counts@display`, reads that value
-in `shared_types` of the host's types: all of them, or for a declaration that
-lists `accept`, the host's types it also lists, in the host's order. Entries
+in `shared_types` of the element's types: all of them, or for a declaration that
+lists `accept`, those it also lists, in the element's order. Entries
 match by equality, so `*/*` matches only `*/*`. A build that finds none fails
 with `value-not-acceptable`, whose fix names both remedies, so a read that
 works live replays after export. The
 values route resolves the requested name through the grant: a name the grant
 does not hold answers `403 forbidden`, so a page cannot read a variable it
-did not declare. A host with `data-marimo-allow="*"` lets its view read any
+did not declare. An element with `data-marimo-allow="*"` lets its view read any
 selector, and so does the host surface.
 
 ## Relay
@@ -221,28 +219,10 @@ handle.
 ## Disclosure
 
 `protocol/disclosure.py` is the one rule for what a client whose grant is not
-whole receives, on streams and in answers. It is the boundary for a page that
-bypasses Studio's page runtime. The runtime
+whole receives, on streams and in answers, and its docstring states the rule. It
+is the boundary for a page that bypasses Studio's page runtime. The runtime
 [cuts what it shows](page-runtime.md#what-a-page-shows) to the same grant on
-every host.
-
-`disclosure.disclose` names the event kinds such a client receives and drops
-every other kind, so an event marimo adds stays out of pages until the rule
-names it. It gives a client whose grant is not whole the notebook's
-shape and only the content its grant names. A `cell` carries `code: null`
-without `code`, which the host protocol defines as withheld source, so etags,
-fingerprints, and versions stay the host's and pages compare them as
-before. `output`, `console`, and `input` items reach the client for
-executions of cells `Grant.shows`, and a console traceback
-(`application/vnd.marimo+traceback`) only with `code`. An execution of
-another cell keeps its outcome's kind and error name with an empty message
-and no traceback, range, or related cells. A shown cell's error keeps its
-message, and its traceback only with `code`. Scratch runs, their
-executions, and their items are dropped. A `variable` carries no `preview`
-or `type`, an `analysis` no diagnostics without `code`, a `project` no
-`root`, a `notebook` no `path`, a `document` no `app_config`, which names files
-beside the notebook, and a failed run or runtime no message. Rewrites keep
-every other member's bytes and the frame's `id`.
+every transport. An event kind marimo adds stays out of pages until the rule names it.
 
 Items name only their execution, so each notebook stream of a redacted
 client keeps a `Results`: each cell's name and each execution's cell, as the
@@ -255,16 +235,11 @@ seen is dropped. The gateway and [an export](export.md#the-views-grant) read a
 view's streams through the same `Surface.rule`. Value reads answer from the grant's values, so `reset`
 recovery needs nothing more.
 
-`disclosure.disclose_answer` applies the rule to the host's answer to a
-forwarded request. `ANSWERS` names the record that answers each operation a
-narrowed grant can forward. The answer is decoded as that record, or as a
-problem of the protocol, and encoded again, so a member this protocol version
-does not define stays behind. The cell of a `412 precondition-failed` carries
-its source only with `code`, and its document no `app_config`. An answered run carries no scratch code and an
-answered input no prompt, since a client can name a run or an input its stream
-left out. Any other body becomes a problem without its content. The gateway
-asks the host for these answers without a content encoding, because it reads
-them.
+`disclosure.disclose_answer` applies the rule to marimo's answer to a forwarded
+request. `ANSWERS` names the record that answers each operation a narrowed grant
+can forward. The answer is decoded as that record and encoded again, so a member
+this protocol version does not define stays behind. The gateway asks for these
+answers without a content encoding, because it reads them.
 
 ### Widgets the page shows {#what-a-page-shows}
 
@@ -272,7 +247,7 @@ A page reaches a control by its `object-id` and a widget model by its model
 id, and `Results.widgets` says which ones it shows:
 
 - those in the outputs and console of shown cells
-- those in the values its hosts display, while the execution that was read
+- those in the values its elements display, while the execution that was read
   still binds the variable, since marimo gives the controls of a cell that
   runs again the same ids
 - the models of the Lens dock, for a client that may read it, whose output can
@@ -332,13 +307,16 @@ needs no reload. Each origin's
 a response starts, and stops intake before its listener stops. The workspace API keeps its own
 mapper in `workspace.py`.
 
-## Discovery record
+## Record
 
-`record.py` publishes the gateway as a host: a file in
-`<state directory>/hosts-v1/` with the host surface's API URL and a fresh
-token, written atomically with mode 0600 in a 0700 directory once every
-listener serves, and removed on exit and at interpreter exit. marimo's
-conformance suite and `@marimo-team/client` find the gateway through it.
+`record.py` writes the host surface's API URL and a fresh token to a file below
+`marimo-studio/hosts-v1/` in the state directory, atomically with mode 0600 in a
+0700 directory once every listener serves, and removes it on exit and at
+interpreter exit. It has the shape of marimo's host record, so marimo's
+conformance suite and `@marimo-team/client` read it from the path that
+`open --json` prints. It stays out of marimo's own folder because the gateway
+relays a notebook another host runs, and `marimo pair` refuses a notebook that
+two hosts list.
 
 ## Opening a notebook
 

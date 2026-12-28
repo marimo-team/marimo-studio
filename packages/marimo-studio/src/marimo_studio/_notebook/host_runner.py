@@ -21,6 +21,7 @@ import msgspec
 
 from marimo_studio._capabilities.values.port import ValueReader, ValueUnavailable
 from marimo_studio._host.errors import HostError, NotFound, Rejected, Unsupported
+from marimo_studio._host.failures import raised
 from marimo_studio._notebook.cell_refs import cell_refs
 from marimo_studio._notebook.ports import RUNTIME_TIMEOUT
 from marimo_studio._notebook.records import (
@@ -28,7 +29,6 @@ from marimo_studio._notebook.records import (
     CellRun,
     ListedCell,
     NotebookRun,
-    RuntimeVariable,
     ValueAnswer,
     ValueFailure,
     ValueRequest,
@@ -42,12 +42,14 @@ from marimo_studio.errors import ProtocolError, RuntimeTimeoutError
 class Opened:
     """A notebook on a marimo host. `reader` reads its values, or is None
     when the host offers no way to. `run` runs its cells first, and is None
-    for a notebook whose results are read as they are."""
+    for a notebook whose results are read as they are. `unsandboxed` says that
+    Studio started the host without `--sandbox`."""
 
     host: UpstreamHost
     notebook_id: protocol.NotebookId
     reader: ValueReader | None
     run: Callable[[], Awaitable[None]] | None = None
+    unsandboxed: bool = False
 
 
 Connect = Callable[[Path | None, str | None], AbstractAsyncContextManager[Opened]]
@@ -78,7 +80,7 @@ class HostNotebookRunner:
                 with anyio.move_on_after(timeout):
                     return await _read_run(opened, tuple(dict.fromkeys(values)))
         except (HostError, msgspec.MsgspecError) as error:
-            raise ProtocolError(f"The marimo host failed: {error}") from error
+            raise ProtocolError(f"marimo failed: {error}") from error
         raise RuntimeTimeoutError(
             f"The notebook run and its value reads exceeded {timeout:g} seconds"
         )
@@ -103,7 +105,7 @@ async def _read_run(opened: Opened, requests: tuple[ValueRequest, ...]) -> Noteb
             variables.get(request.read.variable),
             request,
         )
-    return NotebookRun(_cells(snapshot), values, _listed(snapshot))
+    return NotebookRun(_cells(snapshot), values, _listed(snapshot), opened.unsandboxed)
 
 
 async def _settled(host: UpstreamHost, notebook_id: protocol.NotebookId) -> Snapshot:
@@ -129,7 +131,7 @@ def _ordered(snapshot: Snapshot) -> tuple[protocol.Cell, ...]:
     }
     documents = snapshot.messages("document", protocol.DocumentMessage)
     if not documents:
-        raise ProtocolError("The marimo host sent a notebook without its document")
+        raise ProtocolError("marimo sent a notebook without its document")
     return tuple(cells[cell_id] for cell_id in documents[-1].document.order)
 
 
@@ -151,16 +153,10 @@ def _cells(snapshot: Snapshot) -> dict[CellRef, CellRun]:
         message.output.execution_id: message.output.media
         for message in snapshot.messages("output", protocol.OutputMessage)
     }
-    bound: dict[protocol.ExecutionId, list[RuntimeVariable]] = {}
-    for message in snapshot.messages("variable", protocol.VariableMessage):
-        variable = message.variable
-        bound.setdefault(variable.execution_id, []).append(
-            RuntimeVariable(variable.name, variable.type, variable.preview)
-        )
     sourced = [cell for cell in _ordered(snapshot) if cell.code is not None]
     refs = cell_refs(cell.code or "" for cell in sourced)
     return {
-        ref: _cell_run(executions.get(cell.id), outputs, bound)
+        ref: _cell_run(executions.get(cell.id), outputs)
         for ref, cell in zip(refs, sourced, strict=True)
     }
 
@@ -168,10 +164,9 @@ def _cells(snapshot: Snapshot) -> dict[CellRef, CellRun]:
 def _cell_run(
     execution: protocol.Execution | None,
     outputs: dict[protocol.ExecutionId, protocol.Media | None],
-    bound: dict[protocol.ExecutionId, list[RuntimeVariable]],
 ) -> CellRun:
     if execution is None:
-        return CellRun(None, None, (), None, ())
+        return CellRun(None, None, (), None)
     state = execution.state
     outcome: str | None = None
     errors: tuple[str, ...] = ()
@@ -179,7 +174,7 @@ def _cell_run(
         ended = state.outcome
         outcome = str(ended.__struct_config__.tag)
         if isinstance(ended, protocol.ExecutionFailedOutcome):
-            errors = (_described(ended.error),)
+            errors = (raised(ended.error),)
         elif isinstance(ended, protocol.ExecutionSkippedOutcome):
             errors = (ended.message,)
     media = outputs.get(execution.id)
@@ -188,14 +183,7 @@ def _cell_run(
         outcome=outcome,
         errors=errors,
         output=media.mimetype if media is not None and media.data else None,
-        variables=tuple(bound.get(execution.id, ())),
     )
-
-
-def _described(error: protocol.Error) -> str:
-    if error.name and not error.message.startswith(error.name):
-        return f"{error.name}: {error.message}"
-    return error.message
 
 
 async def _read(

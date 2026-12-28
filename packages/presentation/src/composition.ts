@@ -219,7 +219,7 @@ const sourceRoot = (name: string | null): URL =>
   name === null ? viewRoot() : new URL(`sources/${name}/`, viewRoot());
 
 // Most pages run on the server host. Only an exported view loads the
-// snapshot host, and only a page whose notebook runs in it the browser host.
+// recording's transport, and only a page whose notebook runs in it the browser host.
 const transport = ({ name, browser, cells }: SourceEntry, recorded: Recording | null) => {
   if (recorded !== null) {
     return loaded(loadSnapshot, (Snapshot) => Snapshot.layer(recorded()));
@@ -326,7 +326,7 @@ let stream: ManagedRuntime.ManagedRuntime<
 > | null = null;
 
 /**
- * The page's view stream, which the revision follower and the render hosts
+ * The page's view stream, which the revision follower and the render elements
  * share. It is made for the first of them, since only a served view has one,
  * and its connection opens then.
  */
@@ -341,7 +341,7 @@ const viewStream = () =>
 let records: RenderRecords.Records | null = null;
 
 /**
- * The records of the view's renders, which open for the first render host:
+ * The records of the view's renders, which open for the first render element:
  * those made with the page's recordings, and those of its view stream while a
  * notebook runs behind the gateway. Null when every notebook runs in the page.
  */

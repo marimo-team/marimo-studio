@@ -36,7 +36,7 @@ uvx marimo-studio demo
 It downloads Studio and [marimo](https://marimo.io/), the Python notebook
 editor, on the first run.
 
-Follow **Open Studio at** in your terminal. **Notebook** is where you
+Studio opens in your browser. **Notebook** is where you
 edit Python. **Preview** shows the view as you work. The editor in
 **Notebook** first says **Reconnected** because Studio already ran the
 notebook for Preview and the editor joins that kernel. You can close the
@@ -79,12 +79,7 @@ to stop Studio. To reopen the project, run this command in the folder
 that contains `studio-demo/`.
 
 ```sh
-# uvx                      Run Studio with marimo
-# studio-demo/analysis.py  Notebook saved by the demo
-
-uvx --with "marimo>=0.26.0" \
-  marimo-studio open \
-  studio-demo/analysis.py
+uvx --with "marimo>=0.26.0" marimo-studio open studio-demo/analysis.py
 ```
 
 :::
@@ -97,5 +92,3 @@ give a cell with an output a name. Save the notebook, then choose
 
 Preview shows the outputs of your named cells. Open **Code**
 to arrange them on the page.
-
-Later, you can [use another notebook](several-notebooks.md) on the same page.

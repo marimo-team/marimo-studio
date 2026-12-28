@@ -9,6 +9,7 @@ from click import unstyle
 from click.testing import CliRunner
 
 import marimo_studio._cli.environment as environment_module
+from marimo_studio._cli.commands import view_catalog
 from marimo_studio._cli.environment import SANDBOX_ENV
 from marimo_studio._cli.main import cli
 from marimo_studio._providers.host.identity import (
@@ -17,7 +18,7 @@ from marimo_studio._providers.host.identity import (
 from marimo_studio._providers.host.registry import ProviderRegistry
 from marimo_studio._views.create import prepare_view
 from marimo_studio._workspace.config import load_studio
-from marimo_studio.errors import ViewExistsError
+from marimo_studio.errors import StarterNotFoundError, ViewExistsError
 
 from ..provider_test_support import ProviderStub, candidate, install_registry
 
@@ -29,44 +30,19 @@ def test_view_create_bootstraps_lists_and_checks_named_views(
 
     created = runner.invoke(
         cli,
-        [
-            "view",
-            "create",
-            "dashboard",
-            "--target",
-            str(notebook_path),
-            "--json",
-        ],
+        ["view", "create", str(notebook_path), "dashboard", "--json"],
     )
     added = runner.invoke(
         cli,
-        [
-            "view",
-            "create",
-            "executive",
-            "--target",
-            str(notebook_path),
-            "--json",
-        ],
+        ["view", "create", str(notebook_path), "executive", "--json"],
     )
     overview = runner.invoke(
         cli,
-        [
-            "status",
-            "--target",
-            str(notebook_path),
-            "--json",
-        ],
+        ["view", "list", str(notebook_path), "--json"],
     )
     checked = runner.invoke(
         cli,
-        [
-            "validate",
-            "executive",
-            "--target",
-            str(notebook_path),
-            "--json",
-        ],
+        ["check", str(notebook_path), "executive", "--json"],
     )
 
     assert created.exit_code == 0, created.output
@@ -101,15 +77,7 @@ def test_view_create_dry_run_matches_the_live_document_catalog_without_writing(
 
     preview = runner.invoke(
         cli,
-        [
-            "view",
-            "create",
-            "dashboard",
-            "--target",
-            str(notebook_path),
-            "--dry-run",
-            "--json",
-        ],
+        ["view", "create", str(notebook_path), "dashboard", "--dry-run", "--json"],
     )
 
     assert preview.exit_code == 0, preview.output
@@ -124,14 +92,7 @@ def test_view_create_dry_run_matches_the_live_document_catalog_without_writing(
 
     created = runner.invoke(
         cli,
-        [
-            "view",
-            "create",
-            "dashboard",
-            "--target",
-            str(notebook_path),
-            "--json",
-        ],
+        ["view", "create", str(notebook_path), "dashboard", "--json"],
     )
 
     assert created.exit_code == 0, created.output
@@ -149,55 +110,34 @@ def test_view_create_rejects_an_existing_name_during_dry_run(
 
     result = CliRunner().invoke(
         cli,
-        [
-            "view",
-            "create",
-            "dashboard",
-            "--target",
-            str(notebook_path),
-            "--dry-run",
-        ],
+        ["view", "create", str(notebook_path), "dashboard", "--dry-run"],
     )
 
     assert result.exit_code != 0
     assert isinstance(result.exception, ViewExistsError)
 
 
-def test_human_output_uses_color_and_json_remains_machine_readable(
+def test_a_dry_run_shows_what_creating_a_view_would_change(
     notebook_path: Path,
 ) -> None:
     runner = CliRunner()
     human = runner.invoke(
         cli,
-        [
-            "view",
-            "create",
-            "dashboard",
-            "--target",
-            str(notebook_path),
-            "--dry-run",
-        ],
+        ["view", "create", str(notebook_path), "dashboard", "--dry-run"],
         color=True,
     )
     machine = runner.invoke(
         cli,
-        [
-            "view",
-            "create",
-            "dashboard",
-            "--target",
-            str(notebook_path),
-            "--dry-run",
-            "--json",
-        ],
+        ["view", "create", str(notebook_path), "dashboard", "--dry-run", "--json"],
         color=True,
     )
 
     assert human.exit_code == 0, human.output
-    assert "\x1b[" in human.output
-    human_output = unstyle(human.output)
-    assert "Would create view dashboard" in human_output
-    assert human_output.count(f"update {notebook_path}") == 1
+    lines = unstyle(human.output).splitlines()
+    assert lines[0].startswith("Would create dashboard in ")
+    # The notebook's own header gains the tables Studio writes.
+    assert lines[1:]
+    assert all(line.startswith(f"  {notebook_path}: ") for line in lines[1:])
     assert json.loads(machine.stdout)["view"] == "dashboard"
 
 
@@ -232,9 +172,8 @@ def test_view_create_reports_exact_requirements_for_every_provider_distribution(
             [
                 "view",
                 "create",
-                name,
-                "--target",
                 str(notebook_path),
+                name,
                 "--starter",
                 starter,
                 "--json",
@@ -300,7 +239,7 @@ def test_create_preserves_project_execution(notebook_path: Path, inline: bool) -
         )
     result = CliRunner().invoke(
         cli,
-        ["view", "create", "dashboard", "--target", str(notebook_path)],
+        ["view", "create", str(notebook_path), "dashboard"],
         env={SANDBOX_ENV: "1"},
     )
     assert result.exit_code == 0, result.output
@@ -324,7 +263,7 @@ def test_create_in_a_project_succeeds_without_uv_installed(
     monkeypatch.setattr(environment_module.shutil, "which", lambda _name: None)
     result = CliRunner().invoke(
         cli,
-        ["view", "create", "dashboard", "--target", str(notebook_path)],
+        ["view", "create", str(notebook_path), "dashboard"],
         env={SANDBOX_ENV: "1"},
     )
     assert result.exit_code == 0, result.output
@@ -335,7 +274,7 @@ def test_view_create_applies_title_settings_and_default(notebook_path: Path) -> 
     runner = CliRunner()
     assert (
         runner.invoke(
-            cli, ["view", "create", "dashboard", "--target", str(notebook_path)]
+            cli, ["view", "create", str(notebook_path), "dashboard"]
         ).exit_code
         == 0
     )
@@ -345,9 +284,8 @@ def test_view_create_applies_title_settings_and_default(notebook_path: Path) -> 
         [
             "view",
             "create",
-            "report",
-            "--target",
             str(notebook_path),
+            "report",
             "--starter",
             "marimo-studio/typst:default",
             "--title",
@@ -366,18 +304,45 @@ def test_view_create_applies_title_settings_and_default(notebook_path: Path) -> 
     assert 'paper: "us-letter",' in main
 
 
+@pytest.mark.parametrize(
+    ("typed", "meant"),
+    [
+        ("react", "marimo-studio/react:default"),
+        ("reactt", "marimo-studio/react:default"),
+        ("react:revael", "marimo-studio/react:reveal"),
+        ("marimo-studio/reactt:default", "marimo-studio/react:default"),
+        ("marimo-studio/react:defalt", "marimo-studio/react:default"),
+    ],
+)
+def test_a_mistyped_starter_names_the_closest_one(
+    notebook_path: Path, monkeypatch: pytest.MonkeyPatch, typed: str, meant: str
+) -> None:
+    monkeypatch.delenv(SANDBOX_ENV, raising=False)
+    # The starters of React are listed without the packages its builds need.
+    monkeypatch.setattr(view_catalog, "provider_bootstrap_required", lambda _: False)
+
+    result = CliRunner().invoke(
+        cli, ["view", "create", str(notebook_path), "report", "--starter", typed]
+    )
+
+    assert isinstance(result.exception, StarterNotFoundError)
+    assert str(result.exception) == (
+        f"Unknown view starter {typed!r}. Did you mean {meant!r}?"
+    )
+
+
+def test_a_starter_like_no_other_lists_the_installed_ones(notebook_path: Path) -> None:
+    result = CliRunner().invoke(
+        cli, ["view", "create", str(notebook_path), "report", "--starter", "zzz"]
+    )
+
+    assert "Installed starters: " in str(result.exception)
+
+
 def test_view_create_rejects_a_setting_without_a_value(notebook_path: Path) -> None:
     result = CliRunner().invoke(
         cli,
-        [
-            "view",
-            "create",
-            "report",
-            "--target",
-            str(notebook_path),
-            "--setting",
-            "paper",
-        ],
+        ["view", "create", str(notebook_path), "report", "--setting", "paper"],
     )
 
     assert result.exit_code == 2
@@ -392,9 +357,8 @@ def test_view_create_accepts_only_true_or_false_for_a_switch(
         [
             "view",
             "create",
-            "report",
-            "--target",
             str(notebook_path),
+            "report",
             "--starter",
             "marimo-studio/quarto:default",
             "--setting",
@@ -404,3 +368,57 @@ def test_view_create_accepts_only_true_or_false_for_a_switch(
 
     assert result.exit_code == 2
     assert "toc is a switch" in unstyle(result.output)
+
+
+def test_view_create_dry_run_reports_each_script_header_change(
+    notebook_path: Path,
+) -> None:
+    source = notebook_path.read_text(encoding="utf-8")
+    notebook_path.write_text(
+        '# /// script\n# requires-python = ">=3.10"\n# dependencies = ["marimo"]\n'
+        "# ///\n" + source,
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(
+        cli,
+        ["view", "create", str(notebook_path), "dash", "--dry-run", "--json"],
+    )
+
+    assert result.exit_code == 0, result.output
+    changes = {
+        change["key"]: (change["before"], change["after"])
+        for change in json.loads(result.stdout)["header_changes"]
+    }
+    assert changes["tool.marimo-studio.default"] == (None, "dash")
+    before, after = changes["dependencies"]
+    assert before == ["marimo"]
+    assert any(item.startswith("marimo-studio") for item in after)
+    assert notebook_path.read_text(encoding="utf-8").startswith(
+        "# /// script\n# requires"
+    )
+
+
+def test_a_notebook_that_sets_only_its_runtime_gets_its_first_view(
+    notebook_path: Path,
+) -> None:
+    source = notebook_path.read_text(encoding="utf-8")
+    notebook_path.write_text(
+        '# /// script\n# dependencies = ["marimo"]\n#\n'
+        '# [tool.marimo-studio]\n# runtime = "browser"\n# ///\n' + source,
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+
+    before = runner.invoke(cli, ["view", "list", str(notebook_path), "--json"])
+    created = runner.invoke(
+        cli, ["view", "create", str(notebook_path), "dash", "--json"]
+    )
+    after = runner.invoke(cli, ["view", "list", str(notebook_path), "--json"])
+
+    assert (before.exit_code, created.exit_code, after.exit_code) == (0, 0, 0), (
+        before.output + created.output + after.output
+    )
+    studio = load_studio(notebook_path)
+    assert (studio.default_view, studio.runtime) == ("dash", "browser")
+    assert json.loads(after.stdout)["default_view"] == "dash"

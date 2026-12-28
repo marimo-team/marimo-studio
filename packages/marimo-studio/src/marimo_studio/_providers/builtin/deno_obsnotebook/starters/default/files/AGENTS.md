@@ -8,7 +8,7 @@ format. Studio builds it with the project's locked Deno and Vite dependencies.
 `src/page.tmpl` supplies the page shell and `src/style.css` supplies styling.
 Keep the template's `<main id="app-shell">` around the notebook output.
 
-Put Studio hosts in `type="text/html"` cells or the page template:
+Put Studio elements in `type="text/html"` cells or the page template:
 
 ```html
 <script id="3" type="text/html">
@@ -17,8 +17,8 @@ Put Studio hosts in `type="text/html"` cells or the page template:
 </script>
 ```
 
-To use live notebook data in Observable expressions, keep a `mo-value` host for
-the value in an HTML cell and follow it by name with the supplied generator:
+To use live notebook data in Observable expressions, keep a `mo-value` element
+for the value in an HTML cell and follow it by name with the supplied generator:
 
 ```html
 <script id="4" type="text/html">
@@ -36,17 +36,17 @@ const total = notebookValue("total");
 The generator yields the current value and each new one, including Arrow tables,
 and stops following when Observable invalidates it. An error stops the generator
 and appears in dependent cells. Reload the view after correcting the error. The
-host lets Studio inspect and authorize the selector. Keep it independent of
+element lets Studio inspect and authorize the selector. Keep it independent of
 cells that consume its value.
 
 Use literal targets or conditional expressions with literal branches for
-Prepared exports. Unbounded interpolated selectors require
-`data-marimo-allow="*"` and the server or browser host. Observable can recreate
-these hosts as its inputs change. Put projections in HTML cells rather than
+recorded exports. Unbounded interpolated selectors require
+`data-marimo-allow="*"` and a notebook that runs. Observable can recreate these
+elements as its inputs change. Put projections in HTML cells rather than
 constructing them in JavaScript strings or Markdown. Studio authorizes each
-authored host and owns its native output subtree.
+authored element and owns its native output subtree.
 
-Configure native control combinations in `states.yaml` for Prepared exports. An
+Configure native control combinations in `states.yaml` for recorded exports. An
 omitted state file captures the initial notebook state.
 
 Keep shared computation, data loading, controls, and domain decisions in the
@@ -70,11 +70,11 @@ public assets in `public/`. Build failure retains the last published preview.
 
 ## Link custom results to notebook inputs
 
-Keep named HTML value hosts independent of the Observable cells consuming them.
-Link custom results to every host they consume, and give each region a readable
-label and rendering-source reference to `src/index.html` or its owning module.
-Follow the installed Studio skill's `references/projections.md` for the shared
-contract:
+Keep named HTML value elements independent of the Observable cells consuming
+them. Link custom results to every element they consume, and give each region a
+readable label and rendering-source reference to `src/index.html` or its owning
+module. Follow the installed Studio skill's `references/projections.md` for the
+shared contract:
 
 ```python
 import agent_plugins

@@ -138,7 +138,7 @@ class VanillaProvider:
             )
         except (ConfigurationError, FileNotFoundError) as error:
             return _entry_failure(entry_path, error)
-        # A host diagnostic leaves the linked CSS and JavaScript in Source.
+        # An element diagnostic leaves the linked CSS and JavaScript in Source.
         sites, site_diagnostics = html_sites(entry_path, source)
         try:
             graph = VanillaSourceGraph.analyze(project, entry)

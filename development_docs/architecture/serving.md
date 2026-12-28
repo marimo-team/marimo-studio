@@ -5,27 +5,23 @@ address. Each reader gets marimo hosts of their own, so their controls and
 results stay theirs, and no reader can edit or save a notebook.
 
 ```sh
-notebook=analysis.py          # Each reader gets a private copy
-password_file=../readers.txt  # Shared password outside the project
-
-marimo-studio serve "$notebook" \
-  --token-password-file "$password_file"
+marimo-studio serve analysis.py --port 8080
 ```
 
-`--host` and `--port` choose the listening address, `0` lets the operating
-system pick the port, and `--json` prints it. `--origin` names the address
+`--host` and `--port` choose the listening address. Without `--port` the
+operating system picks one. `--proxy` names the address
 readers open behind a reverse proxy, and `--base-url` the path prefix the
-proxy keeps. `--max-readers` (default 4) and `--idle-timeout` (default 600
+proxy keeps. `--max-readers` (default 4) and `--session-ttl` (default 120
 seconds) bound the reader processes.
 
 ## Composition
 
 `compose_readers` in `_composition.py` refuses a wildcard address without
-`--origin` and a notebook whose host is `browser`, builds each view for
+`--proxy` and a notebook whose runtime is `browser`, builds each view for
 production unless its publication is current, then assembles
 `RuntimePool` and `ServingGateway`. Reader hosts get a private
-`XDG_STATE_HOME`, so their discovery records stay out of the user's. Serving
-publishes no discovery record of its own.
+`XDG_STATE_HOME`, so their host records stay out of the user's. Serving
+writes no record of its own.
 
 ## Delivery
 
@@ -70,20 +66,20 @@ reader's copy, so files added after startup count against the budget.
 `start` gives a reader a host when they open a view, and `claim` holds it
 for one API request. When every place is taken, a new reader evicts the host
 idle longest, or `Full` answers `503` with `Retry-After: 60`. A host with no
-page of its reader open for `--idle-timeout` seconds is reclaimed.
+page of its reader open for `--session-ttl` seconds is reclaimed.
 
 ## Gateway
 
 `ServingGateway` in `_gateway/serving.py` serves the view pages and each
 reader's view surface through `ViewOrigin` with an operation set that
-excludes `edit` and `execute`. Readers sign in once at `/_studio/login` with the password
-from `--token-password-file`. An address that sends `LOGIN_ATTEMPTS` (10)
+excludes `edit` and `execute`. Readers sign in once at `/_studio/login` with the password that
+`serve` made or was given. An address that sends `LOGIN_ATTEMPTS` (10)
 wrong passwords within `LOGIN_WINDOW` (60 s) gets `429 too-many-attempts`
 with `Retry-After` until the oldest of them is that old. The reader cookie is
 signed, `HttpOnly`, `SameSite=Lax`, scoped to the base path, and `Secure`
 behind an `https` origin. `--no-token` issues a session on the first navigation. `GET /health`
 answers before host and origin checks so a proxy can probe it. The gateway
-reads no forwarded headers: `--origin` and `--base-url` are the only proxy
+reads no forwarded headers: `--proxy` and `--base-url` are the only proxy
 configuration.
 
 ## Tests

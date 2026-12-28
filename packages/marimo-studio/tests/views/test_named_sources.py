@@ -426,14 +426,19 @@ def test_a_name_only_an_added_notebook_has_is_offered_with_its_prefix(
     add_source(notebook, '[tool.marimo-studio.sources.rates]\nnotebook = "rates.py"')
     manifest = load_studio(notebook).view("report").manifest
     manifest.write_text(manifest.read_text() + "[sources.rates]\ncapabilities = []\n")
-    _reading(notebook, "usd.total", "rates:value", "nowhere")
+    _reading(
+        notebook, "usd.total", "rates:value", "nowhere", "valeu.total", "rates:uds"
+    )
 
-    hints = [failure["hint"] for failure in _failures(notebook)]
+    report = check_studio(load_studio(notebook), view_name="report")
+    messages = [check.message for check in report.checks if check.status == "fail"]
 
-    assert hints == [
-        "Write rates:usd.total to read it from the notebook that has it.",
-        "Name the notebook cell or define the variable, then update the view.",
-        "Write value to read it from the notebook that has it.",
+    assert messages == [
+        "The notebook has no variable 'usd': write 'rates:usd.total'.",
+        "The notebook has no variable 'nowhere': define it in a cell.",
+        "The notebook has no variable 'valeu': write 'value.total'.",
+        "The notebook 'rates' has no variable 'value': write 'value'.",
+        "The notebook 'rates' has no variable 'uds': write 'rates:usd'.",
     ]
 
 

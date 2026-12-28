@@ -2,10 +2,10 @@
  * Exports of the fixture views whose notebook runs in the browser, served
  * by a static file server per Playwright worker.
  *
- * The worker copies the fixtures, sets `host = "browser"` in the notebook's
+ * The worker copies the fixtures, sets `runtime = "browser"` in the notebook's
  * `[tool.marimo-studio]` table with the packages its cells import as PEP 723
  * dependencies, exports the views `VIEWS` names with
- * `marimo-studio view export`, and serves the exports below
+ * `marimo-studio export`, and serves the exports below
  * `/exports/` on a loopback port the operating system picks. No marimo
  * process runs: each page loads Pyodide and runs the notebook itself.
  *
@@ -73,14 +73,14 @@ export const test = base.extend<{ inBrowser: InBrowser }, { browserExports: InBr
             '# dependencies = ["anywidget", "matplotlib", "pandas", "plotly", "pyarrow"]',
             "#",
             HEADER,
-            '# host = "browser"',
+            '# runtime = "browser"',
           ].join("\n"),
         ),
       );
       const output = (view: string) => join(site, ...PREFIX.split("/").filter(Boolean), view);
       for (const view of VIEWS) {
         const result = await studio(
-          ["view", "export", view, "--target", notebook, "--output", output(view), "--json"],
+          ["export", notebook, view, "--output", output(view), "--json"],
           state,
         );
         if (result.code !== 0) {

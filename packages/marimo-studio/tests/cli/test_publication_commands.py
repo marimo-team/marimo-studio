@@ -31,9 +31,8 @@ def test_cli_coordinates_filesystem_edits_with_saved_workspace_api(
         [
             "view",
             "hold",
-            "dashboard",
-            "--target",
             str(notebook_path),
+            "dashboard",
             "--owner",
             "filesystem-editor",
             "--json",
@@ -77,15 +76,7 @@ def test_cli_release_rejects_another_editors_token(notebook_path: Path) -> None:
     runner = CliRunner()
     rejected = runner.invoke(
         cli,
-        [
-            "view",
-            "release",
-            "dashboard",
-            "--target",
-            str(notebook_path),
-            "--token",
-            "unrelated",
-        ],
+        ["view", "release", str(notebook_path), "dashboard", "--token", "unrelated"],
     )
     assert isinstance(rejected.exception, ConfigurationError)
     released = runner.invoke(
@@ -93,9 +84,8 @@ def test_cli_release_rejects_another_editors_token(notebook_path: Path) -> None:
         [
             "view",
             "release",
-            "dashboard",
-            "--target",
             str(notebook_path),
+            "dashboard",
             "--token",
             hold.token,
             "--json",
@@ -131,9 +121,8 @@ def test_publication_coordination_survives_incomplete_view_manifests(
         [
             "view",
             "release",
-            "dashboard",
-            "--target",
             str(notebook_path),
+            "dashboard",
             "--token",
             retry.token,
             "--json",
@@ -172,8 +161,8 @@ def test_a_maximum_length_view_name_builds_and_holds_publication(
     assert released.exit_code == 0, released.output
 
 
-def _invoke(notebook: Path, *args: str):
-    return CliRunner().invoke(cli, ["view", *args, "--target", str(notebook)])
+def _invoke(notebook: Path, command: str, *args: str):
+    return CliRunner().invoke(cli, ["view", command, str(notebook), *args])
 
 
 def test_cli_hold_reports_a_missing_view(notebook_path: Path) -> None:

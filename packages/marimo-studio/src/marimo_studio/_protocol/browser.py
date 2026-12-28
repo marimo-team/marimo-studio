@@ -129,7 +129,7 @@ class BrowserGrant(Struct, frozen=True):
     any_value: Annotated[
         bool,
         Meta(
-            description="Whether the page may also read any selector it names, for hosts\nwhose selectors are chosen at run time.\n"
+            description="Whether the page may also read any selector it names, for elements\nwhose selectors are chosen at run time.\n"
         ),
     ]
     operations: Annotated[
@@ -147,7 +147,7 @@ class BrowserGrant(Struct, frozen=True):
     values: Annotated[
         dict[str, BrowserValue],
         Meta(
-            description="The values the page may read, by name: those `view.toml` declares\nand those the page's hosts show.\n"
+            description="The values the page may read, by name: those `view.toml` declares\nand those the page's elements show.\n"
         ),
     ]
 

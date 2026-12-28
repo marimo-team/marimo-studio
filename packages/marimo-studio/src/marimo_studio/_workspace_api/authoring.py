@@ -39,6 +39,7 @@ from marimo_studio._views.sources import (
 from marimo_studio._workspace.config import load_studio, load_studio_definition
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio._workspace.mutation_lock import RequireSaved
+from marimo_studio._workspace.project_manifest import ViewProjectMissingError
 from marimo_studio._workspace.view_owners import PresentViewOwner
 from marimo_studio._workspace_api.development import Development
 from marimo_studio._workspace_api.errors import (
@@ -63,7 +64,6 @@ from marimo_studio.errors import (
     SourceNotFoundError,
     ViewGenerationConflictError,
     ViewNotFoundError,
-    ViewProjectMissingError,
     WorkspaceGenerationConflictError,
 )
 
@@ -147,7 +147,7 @@ class Authoring:
         relative = source_path(path)
         root = self._development.root(name)
         if root is not None and not await anyio.to_thread.run_sync(root.exists):
-            raise ViewProjectMissingError(name, root)
+            raise ViewProjectMissingError(name, root, self._path)
         document = await run_provider_operation(
             partial(read_document, self._path, name, relative)
         )

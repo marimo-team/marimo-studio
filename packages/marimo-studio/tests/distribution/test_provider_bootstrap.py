@@ -134,21 +134,20 @@ def test_view_creation_reports_the_saved_launch_requirements(notebook: Path) -> 
     _assert_optional_providers_absent()
     external = requirements(notebook)[canonicalize_name(EXTERNAL)]
     expected = {f"marimo-studio[deno]=={version('marimo-studio')}", str(external)}
-    target = ("--target", str(notebook))
 
     created = _studio(
         "view",
         "create",
+        str(notebook),
         "appendix",
         "--starter",
         "marimo-studio/vanilla:default",
-        *target,
     )
     assert created["view"] == "appendix"
     assert created["provider"] == "marimo-studio/vanilla"
     assert set(created["launch_requirements"]) == expected
 
-    status = _studio("status", *target)
+    status = _studio("view", "list", str(notebook))
     assert set(status["launch_requirements"]) == expected
     assert {view["name"]: view["provider"] for view in status["views"]} == {
         "appendix": "marimo-studio/vanilla",
@@ -158,19 +157,19 @@ def test_view_creation_reports_the_saved_launch_requirements(notebook: Path) -> 
 
 
 def test_saved_view_sources_are_inspected_read_and_written(notebook: Path) -> None:
-    target = ("--target", str(notebook))
-    inspection = _studio("view", "inspect", "dashboard", *target)
+    inspection = _studio("view", "inspect", str(notebook), "dashboard")
     assert inspection["provider"] == "marimo-studio/react"
     assert inspection["diagnostics"] == []
     assert "src/App.tsx" in {item["path"] for item in inspection["documents"]}
 
-    document = _studio("view", "read", "web", "src/app.css", *target)
+    document = _studio("view", "read", str(notebook), "web", "src/app.css")
     assert document["access"] == "edit"
     assert document["content"]
     updated = document["content"] + "\n"
     written = _studio(
         "view",
         "write",
+        str(notebook),
         "web",
         "src/app.css",
         "--expected-revision",
@@ -181,20 +180,17 @@ def test_saved_view_sources_are_inspected_read_and_written(notebook: Path) -> No
         document["view_generation"],
         "--from",
         "-",
-        *target,
         stdin=updated,
     )
-    assert written["content"] == updated
     assert written["revision"] != document["revision"]
-    reread = _studio("view", "read", "web", "src/app.css", *target)
+    reread = _studio("view", "read", str(notebook), "web", "src/app.css")
     assert (reread["content"], reread["revision"]) == (updated, written["revision"])
 
 
-def test_saved_views_validate_and_build_for_production(notebook: Path) -> None:
-    target = ("--target", str(notebook))
-    assert _studio("validate", *target)["ok"] is True
+def test_saved_views_pass_the_check_and_build_for_production(notebook: Path) -> None:
+    assert _studio("check", str(notebook))["ok"] is True
     for view in ("dashboard", "web"):
-        build = _studio("view", "build", view, *target, "--profile", "production")
+        build = _studio("view", "build", str(notebook), view, "--profile", "production")
         assert (build["view"], build["profile"]) == (view, "production")
         assert isinstance(build["revision"], str)
     _assert_optional_providers_absent()

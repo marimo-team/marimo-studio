@@ -12,8 +12,7 @@ while you work.
 
 ### Notebook {#notebook}
 
-The Python file where you write cells. In the host protocol, a notebook includes the [document](#document) and the results the host retains across [kernel](#kernel) restarts.
-Use [`notebook inspect`](cli.md#notebook-inspect) to list the cells in the saved file.
+The Python file where you write cells. In the host protocol, a notebook includes the [document](#document) and the results marimo keeps when the [kernel](#kernel) restarts.
 
 ### Document {#document}
 
@@ -29,7 +28,7 @@ The Python environment that runs your cells and holds the variables they define.
 
 ### Runtime {#runtime}
 
-The host protocol’s record of the [kernel](#kernel) attached to a notebook and its status. A notebook can have at most one active runtime. The host can retain cell outputs after the kernel stops.
+The host protocol's record of the [kernel](#kernel) of a notebook and its status. A notebook has at most one.
 
 ### Run {#run}
 
@@ -44,22 +43,20 @@ A cell execution owns the [output](#output), console entries, input prompts, and
 ### Control {#control}
 
 An interactive marimo UI element that a cell creates with `mo.ui`, such as `mo.ui.slider` or `mo.ui.dropdown`.
-In a live view, changing a control triggers a run and requires the `controls` [capability](../concepts/grants-and-capabilities.md). In a recorded export, a control selects a saved state.
+In a live view, changing one reruns cells and requires the `controls` [capability](#capability). In a recorded export, it selects a [recorded state](#recorded-state).
 
 ### marimo host {#marimo-host}
 
-A `marimo edit` server that owns a notebook's shared state and serves marimo's [host protocol](#host-protocol) at `/api/marimo/v1`.
-[`marimo-studio open`](cli.md#open) attaches to a running host or starts one, and [`marimo-studio serve`](cli.md#serve) starts one per reader.
+A program that serves notebooks over marimo's [host protocol](#host-protocol), such as `marimo edit`.
+[`marimo-studio open`](cli.md#open) uses the one that has your notebook open or starts one, and [`marimo-studio serve`](cli.md#serve) starts one for each reader.
 
 ### Client {#client}
 
-A program that connects to a host over the [host protocol](#host-protocol) to read notebook state, follow an [event stream](#event-stream), and request [operations](#operation).
-Studio acts as a client of the marimo host and as a host for each view page.
+A program that connects to a host over the [host protocol](#host-protocol) to read a notebook, follow an [event stream](#event-stream), and request [operations](#operation).
 
 ### Host protocol {#host-protocol}
 
-marimo's HTTP and [server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) contract at `/api/marimo/v1` between a host and its clients.
-Studio limits each view to the operations its grant allows. See [The host protocol and Studio](../concepts/host-protocol.md) and [Studio API](studio-api.md#the-host-protocol).
+marimo's HTTP and [server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) contract between a host and its clients. See [The host protocol and Studio](../concepts/host-protocol.md).
 
 ### Operation {#operation}
 
@@ -78,8 +75,7 @@ When a cell changes, the host sends a replacement record with the same ID, and c
 
 ### Event stream {#event-stream}
 
-A server-sent events (SSE) stream carrying [records](#record) for a host catalog (`GET /events`) or one notebook (`GET /notebooks/{notebook_id}/events`).
-Studio's gateway forwards, rewrites one for one, or drops each frame without inserting or reordering events.
+A server-sent events (SSE) stream of [records](#record), for every notebook of a host or for one notebook.
 
 ### Snapshot {#snapshot}
 
@@ -96,22 +92,21 @@ To resume after a disconnect, a client sends its last cursor in `Last-Event-ID`,
 
 ### Host record {#host-record}
 
-The discovery file a marimo host or Studio writes under `~/.local/state/marimo/hosts-v1/` with its URL and bearer token so local clients can connect, as [Studio API](studio-api.md#the-host-protocol) describes.
+The private file in which a marimo host, or Studio, keeps its URL and bearer token so local clients can connect, as [Studio API](studio-api.md#the-host-protocol) describes.
 
 ### Gateway {#gateway}
 
-The part of Studio that checks requests between a view and the marimo host. It limits the operations a view can discover and call, and filters events while preserving their order and cursors.
+The part of Studio that checks requests between a page and marimo. It limits what a page can discover, call, and read to its view's [grant](#grant).
 
 ### Experimental operation {#experimental-operation}
 
-An operation in the Values, Widgets, or Lens experimental feature (`studio.value.read`, `studio.widget.send`, `studio.widget.read`, or `studio.lens.read`), defined in [Studio API](studio-api.md#experimental-operations).
-Studio forwards each operation when the marimo host offers it, emulates it when possible, and leaves it out otherwise.
+An operation Studio adds to the host protocol for values, widgets, or Lens, defined in [Studio API](studio-api.md#experimental-operations).
 
 ## Results
 
 ### Result {#result}
 
-A cell’s output, the rendered form of a variable, or data you read from a variable. Choose a [page element](projections.md) according to what you want to show.
+A cell’s output, the rendered form of a variable, or data you read from a variable. An [element](#element) shows one on a page.
 
 ### Output {#output}
 
@@ -123,15 +118,19 @@ Data you read from a Python variable, such as a number, a dictionary field, or a
 
 ### Declared value {#declared-value}
 
-A `[values.NAME]` entry in [`view.toml`](configuration.md#view-toml) that gives your view a name for a Python variable with an optional [RFC 6901 JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901), transform, and accepted media types.
+A `[values.NAME]` entry in [`view.toml`](configuration.md#values-name) that gives a Python variable, or what a transform makes of it, a name your view can read.
+
+### Reference {#reference}
+
+The text that names a result, such as `total`: a cell's name, a [selector](#selector), or the name of a [declared value](#declared-value). For another notebook, its name and a colon come first, as in `lab:total`.
 
 ### Selector {#selector}
 
-A reference to a Python variable or part of it, such as `summary.total`. Combine `.name`, `[index]`, or `["key"]` steps as defined in [Hosts, states, and events](projections.md#selectors).
+A Python variable or a part of it, written as `summary` or `summary.total`. Combine `.name`, `[index]`, and `["key"]` steps as [Selectors](projections.md#selectors) defines.
 
 ### Target {#target}
 
-The reference a host or render uses to look up its input, such as a cell name, a [declared value](#declared-value) name, or a [selector](#selector), resolved by [Hosts, states, and events](projections.md#value-names).
+What a [reference](#reference) names: the cell or value that an [element](#element) or a [render](#render) shows.
 
 ## Views and grants
 
@@ -149,16 +148,15 @@ The directory that holds a notebook's view projects, `studio/<notebook-stem>/` b
 
 ### `view.toml` {#view-toml}
 
-The schema 2 manifest in each view project that names its [view provider](#view-provider), [capabilities](#capability), provider options, [declared values](#declared-value), and value rules, specified in [Configuration](configuration.md#view-toml).
+The file in each view project that names its [view provider](#view-provider), [capabilities](#capability), provider options, and [declared values](#declared-value), specified in [Configuration](configuration.md#view-toml).
 
 ### Capability {#capability}
 
-A word in `view.toml` (`values`, `controls`, `run`, `edit`, or `execute`) that grants a view's page a set of host protocol operations, mapped in [Grants and capabilities](../concepts/grants-and-capabilities.md).
+A word in `view.toml` (`values`, `controls`, `run`, `edit`, `execute`, or `code`) that says what a view's page may do or receive. See [Grants and capabilities](../concepts/grants-and-capabilities.md#available-capabilities).
 
 ### Grant {#grant}
 
-The host protocol operations a view's capabilities allow and the values its `view.toml` and page hosts declare.
-The gateway checks every request against the view's grant as specified in [Studio API](studio-api.md#the-host-protocol).
+A view's [capabilities](#capability) and the cells and values it declares. Studio checks every request of the page against it.
 
 ### Format {#format}
 
@@ -166,7 +164,7 @@ The kind of source a view project holds, such as plain HTML, React, Svelte, Reve
 
 ### Starter {#starter}
 
-The initial files and default capabilities a view provider writes when creating a view, such as `marimo-studio/react:reveal`, listed by [`marimo-studio starters`](cli.md#starters).
+The initial files and default capabilities a view provider writes when creating a view, such as `marimo-studio/react:reveal`, listed by [`marimo-studio view starters`](cli.md#view-starters).
 
 ### View provider {#view-provider}
 
@@ -176,19 +174,19 @@ A Python package registered under the `marimo_studio.view_provider` entry point 
 
 A view provider's distribution name and entry-point registration name joined by a slash, such as `marimo-studio/react`, listed in [Built-in view providers](built-in-providers.md).
 
-## Pages and hosts
+## Pages
 
 ### Page {#page}
 
 The HTML document and assets Studio serves at `/<view>/` or writes to an export folder. See [Display outputs and variables](../guide/view-pages.md).
 
-### Host {#host}
+### Element {#element}
 
-An HTML element that displays a cell’s output, a Python variable, or a rendered file. Use `<marimo-cell>`, `<marimo-output>`, any element with `mo-value`, or a render host, specified in [Hosts, states, and events](projections.md).
+An HTML element that shows a cell’s output, a Python variable, or a rendered file: `<marimo-cell>`, `<marimo-output>`, or any element with `mo-value`. See [Elements, states, and events](projections.md).
 
 ### App shell {#app-shell}
 
-The single element with `id="app-shell"` in a built page that holds its hosts, verified during every [view build](provider-api.md#build-browser-files).
+The one element with `id="app-shell"` in a page. Every [element](#element) that shows a result sits inside it.
 
 ### Render {#render}
 
@@ -198,56 +196,49 @@ A file a view provider generates using cell outputs or Python variables, such as
 
 A rectangle on a rendered file, such as a figure on a PDF page or a video frame range, linked to the variables or cells it shows and its source line in [View provider API](provider-api.md#locate-parts-of-rendered-files).
 
-### Result host {#result-host}
-
-The source of a page’s data. A live view uses `server` (a marimo host behind Studio) or `browser` ([Pyodide](https://pyodide.org/) in the reader's browser), and a recorded export uses `snapshot`. See [Configuration](configuration.md#tool-marimo-studio).
-
 ## Authoring and Lens
 
 ### Studio shell {#studio-shell}
 
-The authoring web app served by [`marimo-studio open`](cli.md#open) with Preview, Code, the Notebook pane, and Results, covered in [Work in the Studio shell](../guide/work-in-studio.md).
+The web app that [`marimo-studio open`](cli.md#open) opens, with Preview, Code, the Notebook pane, and Results. See [Work in Studio](../guide/work-in-studio.md).
 
 ### Preview {#preview}
 
-The pane of the [Studio shell](../guide/work-in-studio.md) that displays a view's published page and updates when new revisions publish.
+The pane that shows a view's page and follows its builds.
 
 ### Code {#source}
 
-The pane of the [Studio shell](../guide/work-in-studio.md) that lists and edits a view project's source documents alongside build diagnostics.
+The pane that lists and edits a view's files.
 
 ### Notebook pane {#notebook-pane}
 
-The pane of the [Studio shell](../guide/work-in-studio.md) that embeds the marimo editor of a marimo host Studio started, sharing the kernel with server-backed views.
+The pane that holds the editor of a marimo Studio started. It shares the kernel with your views.
 
 ### Dock {#dock}
 
-Studio running inside `marimo edit` through marimo's server entry points so you can open views and [work in Studio](../guide/work-in-studio.md) beside marimo's editor without a separate command.
+Studio beside marimo's editor, inside `marimo edit`. See [Studio inside `marimo edit`](../guide/work-in-studio.md#studio-inside-marimo-edit).
 
 ### Lens {#lens}
 
-A [selection tool](https://github.com/marimo-team/marimo-lens) for sharing part of a view and its source with a coding agent. When you select a result, Lens includes the cells and control settings that produced it.
-Under `marimo-studio open`, Studio mounts the notebook's Lens dock on view pages that grant `controls`.
+A [selection tool](https://github.com/marimo-team/marimo-lens) for showing a coding agent a part of a view and what produced it. See [Select results with Lens](../guide/lens.md).
 
 ## Building and shipping
 
 ### Build {#build}
 
-One run of a view provider that turns a view project's build inputs into a page, triggered on file save during `open` or explicitly by [`view build`](cli.md#view-build).
+One run of a view provider that turns a view's files into a page. `open` builds when you save, and [`view build`](cli.md#view-build) builds once.
 
 ### Build input {#build-input}
 
-A file of a view project that a build reads, declared by the view's provider in [View provider API](provider-api.md#inspect-the-project).
-Saving a build input starts a new build.
+A file of a view that its builds read. Saving one starts a build. The [view provider](provider-api.md#inspect-the-project) lists them.
 
 ### Source document {#source-document}
 
-A UTF-8 text file of a view project that the Code pane lists as editable or read-only, read and written through [`view read`](cli.md#view-read) and [`view write`](cli.md#view-write).
+A UTF-8 text file of a view that Code lists as editable or read-only.
 
 ### Revision {#revision}
 
-The content identity of a published page or source document, such as `sha256:fdb6...`, reported by [`view inspect`](cli.md#view-inspect).
-A standalone view page reloads when its view publishes a new revision.
+The content identity of a built page or of a file, such as `sha256:fdb6...`.
 
 ### Publication hold {#publication-hold}
 
@@ -255,16 +246,19 @@ A timed lock taken with [`view hold`](cli.md#view-hold) that keeps a view's publ
 
 ### Export {#export}
 
-A folder of static files that [`view export`](cli.md#view-export) writes for publication. It includes either recorded states or the notebook source and a Python runtime for the browser.
+A folder of static files that [`export`](cli.md#export) writes. It holds a [recording](#recording), or the notebook to run in the reader's browser.
+
+### Recording {#recording}
+
+The results saved in an export: the outputs, values, and rendered files of each [recorded state](#recorded-state).
 
 ### Recorded state {#recorded-state}
 
-The cell outputs, variable values, and rendered files saved for one combination of control settings. Specify the combinations in [`states.yaml`](configuration.md#states-yaml).
+The results of one combination of control settings. [`states.yaml`](configuration.md#states-yaml) lists the combinations.
 
 ### Reader {#reader}
 
-A person who uses a view delivered by [`marimo-studio serve`](cli.md#serve) or [`marimo-studio view export`](cli.md#view-export).
-Under `serve`, each reader gets an isolated marimo host process.
+A person who uses a view you [serve](cli.md#serve) or [export](cli.md#export).
 
 ## View provider API
 
@@ -285,15 +279,15 @@ A provider declares the option names it reads in `ProviderInfo.options`, and Stu
 
 ### Cell target {#cell-target}
 
-The name of the cell a starter displays in a `<marimo-cell>` host, passed through [`StarterCellTarget`](provider-api.md#starter-records).
+The name of the cell a starter shows with `<marimo-cell>`, passed as [`StarterCellTarget`](provider-api.md#starter-records).
 
 ### Projection site {#projection-site}
 
-The source location, kind, byte offset, and targets of one host in a view project, reported as a [`ProjectionSite`](provider-api.md#report-projection-sites).
+The source location, kind, byte offset, and targets of one element in a view, reported as a [`ProjectionSite`](provider-api.md#report-projection-sites).
 
-### Build snapshot {#build-snapshot}
+### Build copy {#build-copy}
 
-A private copy of a view project's build inputs passed to [`build()`](provider-api.md#build-browser-files) with a `data-marimo-studio-site` attribute inserted on each host.
+A private copy of a view's build inputs that [`build()`](provider-api.md#build-browser-files) works on. Each element carries a `data-marimo-studio-site` attribute.
 
 ### Render template {#render-template}
 
@@ -315,13 +309,13 @@ A named cell whose output Studio supplies to `render()` as media, declared as a 
 
 The files returned by one `render()` call in [`RenderResult`](provider-api.md#requests-and-results), including a main file and an optional preview file.
 
-### Render host {#render-host}
+### Render element {#render-element}
 
-A `<marimo-output render="...">` element on a page that displays a render's files, specified in [Hosts, states, and events](projections.md#attributes).
+A `<marimo-output render="...">` element, which shows the files of a [render](#render). See [Rendered files](projections.md#rendered-files).
 
 ### Accept list {#accept-list}
 
-The ordered list of media types that a host, declared value, or render accepts, used in [`view.toml`](configuration.md#view-toml) and [`RenderOutput.accept`](provider-api.md#inspection-records).
+The ordered list of media types that an element, declared value, or render accepts, used in [`view.toml`](configuration.md#values-name) and [`RenderOutput.accept`](provider-api.md#inspection-records).
 
 ### Diagnostic {#diagnostic}
 

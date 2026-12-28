@@ -1,8 +1,8 @@
 /**
- * Value reads that the hosts and page code of one connection share.
+ * Value reads that the elements and page code of one connection share.
  *
  * Holders of the same read receive one answer from one request. The answer
- * stays while any holder keeps its scope open, so a host that connects later
+ * stays while any holder keeps its scope open, so an element that connects later
  * shows it without reading again. When the last holder lets go of a read
  * still on its way, the read is interrupted.
  *
@@ -49,7 +49,7 @@ export class Service extends Context.Service<Service, Interface>()(
 const isProblem = Schema.is(Problems.UnknownProblem);
 const isNotebookError = Schema.is(Notebook.NotebookError);
 
-/** The problem a failed read reports, for a host of `kind`. */
+/** The problem a failed read reports, for an element of `kind`. */
 export function failureOf(
   cause: Cause.Cause<Notebook.CommandError>,
   kind: "value" | "output",
@@ -133,7 +133,7 @@ const valueAnswer = (value: Notebook.Value, read: Read): Effect.Effect<Answer<De
         : decoded,
   );
 
-/** Turn a read into the media an output host renders. */
+/** Turn a read into the media an output element renders. */
 const outputAnswer = (value: Notebook.Value): Effect.Effect<Answer<Media>> =>
   Effect.sync((): Answer<Media> => {
     const media = toMedia(value.content);

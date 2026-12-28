@@ -297,7 +297,7 @@ def test_a_rename_that_cannot_move_back_is_repaired_by_selecting_the_default(
         load_studio(notebook_path)
     repaired = CliRunner().invoke(
         cli,
-        ["view", "default", "overview", "--target", str(notebook_path)],
+        ["view", "default", str(notebook_path), "overview"],
     )
     assert repaired.exit_code == 0, repaired.output
     studio = load_studio(notebook_path)

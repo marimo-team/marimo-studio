@@ -2,7 +2,7 @@
 // values" as a reader copies them: the notebook in the first page's
 // "Python behind the dashboard", one view per HTML example on that notebook,
 // with the `view.toml` values and Python files the pages show, checked with
-// `marimo-studio validate --level runtime`. A name that resolves to nothing
+// `marimo-studio check --runtime`. A name that resolves to nothing
 // on the notebook fails the build. The cache skips the run while the pages,
 // the Studio package, and the marimo release stay the same.
 import { spawn } from "node:child_process";
@@ -33,14 +33,15 @@ const blocks = (markdown: string): Array<Block> =>
 
 /** The `[values.NAME]` tables of `toml`, by name, and the lines before the first table. */
 const tables = (toml: string) => {
-  const [head = "", ...rest] = toml.split(/^(?=\[)/m);
+  const parts = toml.split(/^(?=\[)/m);
   const values = new Map<string, string>();
-  for (const table of rest) {
+  for (const table of parts) {
     const name = /^\[values\.([\w-]+)\]/.exec(table)?.[1];
     if (name !== undefined) {
       values.set(name, table.trimEnd());
     }
   }
+  const [head = ""] = parts;
   return { head: head.startsWith("[") ? "" : head.trimEnd(), values };
 };
 
@@ -104,7 +105,7 @@ if (head === undefined) {
   throw new Error(`${pages[1]} shows no complete view.toml.`);
 }
 const values = new Map(manifests.flatMap((manifest) => [...manifest.values]));
-// A render host needs a render project of its own, which these pages do not build.
+// A rendered file needs a render project of its own, which these pages do not build.
 const examples = all.filter(
   (block) => block.language === "html" && !block.text.includes("render="),
 );
@@ -150,13 +151,11 @@ for (const [index, example] of examples.entries()) {
   }
 }
 await studioCommand([
-  "validate",
-  "--target",
+  "check",
   notebook,
-  "--level",
-  "runtime",
+  "--runtime",
   "--marimo",
   `uv run --no-project --with marimo==${version} --with-requirements ${JSON.stringify(notebook)} marimo`,
 ]);
 await writeFile(stamp, key);
-console.log(`guide examples: ${views.length} views validated against ${pages.join(" and ")}`);
+console.log(`guide examples: ${views.length} views checked against ${pages.join(" and ")}`);

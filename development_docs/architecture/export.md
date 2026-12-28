@@ -1,11 +1,11 @@
 # Export and recorded states
 
-`marimo-studio view export VIEW -o DIR` writes one view as a folder of static
+`marimo-studio export NOTEBOOK VIEW -o DIR` writes one view as a folder of static
 files, and without `VIEW` every view of the workspace, each in a folder of its
 name. With the default `server` host the folder of a view is a
 [marimo-export recording](https://github.com/marimo-team/marimo-export/tree/main/protocols/recording)
 with the view's page beside it, and the page loads `packages/hosts/src/Snapshot.ts`
-to answer its Studio API from the recorded states. With `host = "browser"` in
+to answer its Studio API from the recorded states. With `runtime = "browser"` in
 the workspace configuration the folder runs the notebook in the reader's
 browser instead, as [Browser host](browser-host.md) describes.
 
@@ -14,9 +14,7 @@ view=dashboard         # View created by marimo-studio demo
 target=analysis.py     # Notebook that supplies the results
 output=dist/dashboard  # Folder to publish
 
-marimo-studio view export "$view" \
-  --target "$target" \
-  --output "$output"
+marimo-studio export "$target" "$view" -o "$output"
 
 python -m http.server \
   --directory "$output" \
@@ -88,7 +86,7 @@ under `serve` all hold what that grant shows.
 A view keeps what it holds of its default notebook at its root and of a named
 one below `sources/NAME/`, where a served view answers for them. Each has a
 recording of its own, or runs in a worker of its own when the workspace's
-`host` is `browser` and the notebook has a file. A named notebook without a file
+`runtime` is `browser` and the notebook has a file. A named notebook without a file
 is recorded beside them.
 
 ## Export host
@@ -105,9 +103,8 @@ on a private copy of the notebook's folder. The launcher links the copy's
       cache          a link to <notebook's folder>/__marimo__/cache
 ```
 
-Set `runtime.cache_cells` in the notebook's marimo configuration or pass
-`-- --config runtime.cache_cells=true` to `marimo-studio view export`. With
-the cache enabled, marimo keys a cell's cache entry by its
+Set `cache_cells = true` under `[tool.marimo.runtime]` in the notebook's script
+header. With the cache enabled, marimo keys a cell's cache entry by its
 code and inputs, a control by its value, and writes the entries of a host on
 the copy into the notebook's cache. A state the author or an earlier export
 computed restores from the cache. An author session with the cache on
@@ -122,8 +119,7 @@ matplotlib: `_reset_matplotlib_context` in
 `marimo/_runtime/runner/hooks_post_execution.py` calls
 `marimo._output.mpl.close_figures()`, and a restore never imports that module.
 The `states` fixture view of `apps/e2e` trips it on a warm cache. Once marimo
-fixes the hook, `_recording_source` passes `--config runtime.cache_cells=true` ahead
-of the arguments after `--`.
+fixes the hook, `_recording_source` passes `--config runtime.cache_cells=true`.
 
 The link is a directory symlink because a `cache.store` given with `--config`
 does not make two hosts share entries: with
@@ -136,7 +132,7 @@ author's notebook, whose folder selects their tool environment.
 With `--attach`, Studio records the state a running notebook has. marimo-export
 refuses what it cannot capture as it is: a run in progress, a shown cell whose results are outdated, and a referenced file
 the host does not serve. marimo serves notebook files to its editor's token,
-which a discovery record does not hold. The recording then also holds no widget
+which a host record does not hold. The recording then also holds no widget
 state. Studio refuses a notebook without results, a shown or rendered cell that
 has not run, a view whose plan sets controls, and a view with renders once the
 runtime has ended. Each `ExportError` carries the hint in `Source.fresh`, which
@@ -156,7 +152,7 @@ alike. `record_source` records cell source when the view's grant holds `code`
 and the outputs of the cells `Grant.cells` names. The
 refusal comes before the plan resolves anything, so a plan that names rules
 fails at that key's line whatever the rules list holds. Every build loads
-the plan and fails with `prepared-states-invalid` when it cannot.
+the plan and fails with `recorded-states-invalid` when it cannot.
 
 For each state, marimo-export's recorder sets the controls through
 `ViewWidgets`, waits until the notebook settled, and records the notebook
@@ -195,7 +191,7 @@ states that hold different bytes at one path.
 
 `packages/hosts/src/Snapshot.ts` opens the recording with marimo-export's
 browser reader, which checks each state and media file's size and SHA-256 as
-it reads it. The recorded catalog lists no operations, so the snapshot host
+it reads it. The recorded catalog lists no operations, so `Snapshot`
 lists those it plays back: `studio.value.read` when the default state
 holds reads, `studio.widget.read` when it holds widget state, and
 `studio.widget.send` when an input is a control. It answers a value read
@@ -237,9 +233,9 @@ record of the state it shows, and reads again.
 | A second export restores states from the cache  | `packages/marimo-studio/tests/cli/test_export.py`                    |
 | An export leaves the author's session file      | `packages/marimo-studio/tests/cli/test_export.py`                    |
 | Recorded values match with the cell cache off   | `packages/marimo-studio/tests/cli/test_export.py`                    |
-| The snapshot host follows marimo-export's cases | `packages/hosts/tests/Snapshot.test.ts`                              |
+| `Snapshot` follows marimo-export's cases        | `packages/hosts/tests/Snapshot.test.ts`                              |
 | Reads answer from the state they arrived in     | `packages/hosts/tests/Snapshot.test.ts`                              |
 | A declared unbound value answers not-found      | `packages/hosts/tests/Snapshot.test.ts`                              |
 | Declared values and controls share names        | `packages/marimo-studio/tests/cli/test_export.py`                    |
-| The snapshot host meets the `Notebook` contract | `packages/notebook/tests/Snapshot.test.ts`                           |
+| `Snapshot` meets the `Notebook` contract        | `packages/notebook/tests/Snapshot.test.ts`                           |
 | Exported pages and state swaps in Chromium      | `apps/e2e/tests/export.spec.ts`, `apps/e2e/tests/states.spec.ts`     |

@@ -216,11 +216,11 @@ const present = async (
 };
 
 /**
- * The toolbar, problems list, and content of one render host's shadow root.
+ * The toolbar, problems list, and content of one render element's shadow root.
  *
- * Markup a page places inside the host replaces the stock presentation, and
+ * Markup a page places inside the element replaces the stock presentation, and
  * the page presents the files from the host's render record itself. The
- * stock content stays outside the slot, so a capture of the host draws it.
+ * stock content stays outside the slot, so a capture of the element draws it.
  * Region layers from the host's light DOM render above both through the
  * regions slot.
  */
@@ -308,7 +308,7 @@ export class RenderView {
     this.content.replaceChildren(shown.element);
   }
 
-  /** Return whether the host holds markup that presents the files, which may be text. */
+  /** Return whether the element holds markup that presents the files, which may be text. */
   private pagePresents(): boolean {
     return this.slot
       .assignedNodes()
@@ -359,7 +359,7 @@ export class RenderView {
     return this.content;
   }
 
-  /** The element region layers are placed against, at the top of the host. */
+  /** The element region layers are placed against, at the top of the element. */
   regionAnchor(): HTMLElement {
     return this.regions;
   }
@@ -371,7 +371,7 @@ export class RenderView {
 
   /**
    * Remove the presentation and its controls and forget the record. The
-   * shadow root keeps a bare slot, so a host that shows a value next shows
+   * shadow root keeps a bare slot, so an element that shows a value next shows
    * its own content alone.
    */
   destroy(): void {

@@ -69,8 +69,8 @@ def processes_of(state: Path) -> list[int]:
 
 
 def records_in(state: Path) -> list[Path]:
-    directory = state / "marimo" / "hosts-v1"
-    return sorted(directory.glob("*.json")) if directory.exists() else []
+    """The records marimo and Studio publish below `state`."""
+    return sorted(state.glob("marimo*/hosts-v1/*.json"))
 
 
 # Cells a notebook adds to the values kit's cells: a figure, a

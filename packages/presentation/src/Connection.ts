@@ -76,7 +76,8 @@ export interface Lease {
 /** The warning of a live notebook whose host lets no client read its controls. */
 const unread: Diagnostic = {
   code: "controls-unread",
-  message: "Controls show the values their cells rendered with: this host offers no control reads.",
+  message:
+    "Controls show the values their cells rendered with: this marimo offers no control reads.",
   hint: CONTROLS_HINT,
   severity: "warning",
   scope: "runtime",

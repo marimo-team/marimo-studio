@@ -1,4 +1,4 @@
-"""Turn projection host start tags into projection sites."""
+"""Turn projection element start tags into projection sites."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ _USAGE_HINT = (
     '<marimo-output render="..."> for a file the view provider renders, '
     'or mo-value="..." when browser code needs JSON-compatible data.'
 )
-# The attribute that holds each kind's target, the host it belongs to, and the
+# The attribute that holds each kind's target, the element it belongs to, and the
 # name of the target in messages.
 _TARGETS: dict[ProjectionKind, tuple[str, str, str]] = {
     "cell": ("name", "<marimo-cell>", "name"),
@@ -50,15 +50,15 @@ def host_site(
     *,
     nested: bool = False,
 ) -> ProjectionSite | ProjectDiagnostic | None:
-    """Return the projection site one host start tag declares.
+    """Return the projection site one element start tag declares.
 
     ``attributes`` maps each attribute name to its value, or to ``None`` for an
     attribute written without one. ``source`` locates the start tag, and
     ``offset`` is the UTF-8 byte offset where Studio inserts the site attribute.
     ``nested`` marks a start tag inside a ``marimo-cell``, ``marimo-output``,
     or ``mo-value`` element. Returns ``None`` for an element that declares no
-    site, including a valid ``<marimo-output render>`` host, and a diagnostic
-    located at ``source`` for a host Studio cannot project.
+    site, including a valid ``<marimo-output render>`` element, and a diagnostic
+    located at ``source`` for an element Studio cannot project.
     """
 
     if SITE_ATTRIBUTE in attributes:
@@ -80,10 +80,10 @@ def built_host_site(
     *,
     nested: bool,
 ) -> ProjectionSite | ProjectDiagnostic | None:
-    """Apply ``host_site()``'s rules to a host that may carry its site attribute.
+    """Apply ``host_site()``'s rules to an element that may carry its site attribute.
 
     Built pages keep the site attribute Studio inserted, so publication checks
-    their hosts with every rule except the reserved attribute.
+    their elements with every rule except the reserved attribute.
     """
 
     def problem(code: str, message: str, hint: str = _USAGE_HINT) -> ProjectDiagnostic:
@@ -105,10 +105,10 @@ def built_host_site(
         )
     if nested:
         return problem(
-            "projection-host-nested",
-            "A host cannot contain another host.",
-            "Close the host before this one with its end tag, such as "
-            "</marimo-cell>, or place the hosts beside each other.",
+            "projection-element-nested",
+            "An element cannot contain another element.",
+            "Close the element before this one with its end tag, such as "
+            "</marimo-cell>, or place them beside each other.",
         )
     kind = kinds[0]
     if kind == "output" and "render" in attributes:
@@ -153,7 +153,8 @@ def built_host_site(
             return problem(
                 "projection-wildcard-invalid",
                 f"{error}.",
-                "Set it on a host whose selector page JavaScript changes at runtime.",
+                "Set it on an element whose selector page JavaScript changes at "
+                "runtime.",
             )
     try:
         accept = parse_accept(kind, _text(attributes, "accept"))
@@ -179,9 +180,9 @@ def html_sites(
     """Find the ``marimo-cell``, ``marimo-output``, and ``mo-value`` hosts.
 
     ``source`` holds the file bytes as stored, so each site's ``offset`` points
-    into the same bytes Studio instruments. Each host goes through
+    into the same bytes Studio instruments. Each element goes through
     ``host_site()``. Markup that is not valid HTML reports one diagnostic, and
-    the hosts before it keep their results.
+    the elements before it keep their results.
     """
     try:
         text = source.decode("utf-8")
