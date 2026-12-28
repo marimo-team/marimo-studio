@@ -26,18 +26,21 @@ observations.
 
 `src/pdf/` holds the pdfcn Takumi components copied from the registry, as pdfcn
 intends: the project owns them. Keep its `LICENSE` beside them. Local changes
-are deliberate: the graph rounds its axis to whole steps and labels fractional
-steps with two decimals, the page number keeps the spaces around its counters,
+are deliberate: the graph rounds its axis to whole steps and uses the body
+font for its axis labels, the page number keeps the spaces around its counters,
 `DataTable` keys its rows directly so striped tables stripe them, and `Section`
-honors `noWrap`. `src/report/theme.ts` is the pdfcn theme for the Architect's
-Field Report in `DESIGN.md`.
+honors `noWrap`. `src/report/theme.ts` is the pdfcn theme for the occupancy
+field report in `DESIGN.md`.
 
 Takumi's WebAssembly module loads from jsDelivr with a pinned version and a
 Subresource Integrity digest in `src/report/render.tsx`. Update both together
 with the `takumi-pdf` version in `deno.json`. `public/fonts` holds Inter
 Regular, Medium, SemiBold, and Bold, subset to Latin text and the symbols the
-report uses, with the SIL Open Font License in `OFL.txt`. The report embeds
-them, and the workbench uses them for its own text. `public/pdf.worker.min.mjs`
+report uses, with the SIL Open Font License in `OFL.txt`. The
+[Newsreader](https://github.com/productiontype/Newsreader) Regular subset uses
+the 28-point optical size for headings and key figures. Its license is in
+`Newsreader-OFL.txt`. The report embeds the fonts and the workbench loads the
+same files. `public/pdf.worker.min.mjs`
 is the PDF.js worker that matches the pinned `pdfjs-dist`.
 
 ## Use the supplied Studio integration

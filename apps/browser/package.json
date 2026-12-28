@@ -8,6 +8,7 @@
     "test": "vp test"
   },
   "dependencies": {
+    "@marimo-studio/brand": "workspace:*",
     "@marimo-studio/presentation": "workspace:*",
     "@marimo-studio/studio": "workspace:*"
   },

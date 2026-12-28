@@ -1,0 +1,9 @@
+schema = 2
+provider = "marimo-studio/vanilla"
+capabilities = ["run", "controls", "values"]
+
+[values.revenue]
+variable = "revenue"
+
+[values.summary]
+variable = "summary"

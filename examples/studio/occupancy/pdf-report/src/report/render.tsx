@@ -8,21 +8,23 @@ import type { OccupancyAnalysis } from "./types.ts";
 const TAKUMI_WASM = "https://cdn.jsdelivr.net/npm/takumi-pdf@0.11.0/pkg/takumi_pdf_wasm_bg.wasm";
 const TAKUMI_WASM_INTEGRITY = "sha384-okz9r1n/F+k/358kBqCQfT7J96Z+drP3zt54tICcXUCT/Ki6ccESa5aOCqVDCvVx";
 
-const FONT_WEIGHTS = ["Regular", "Medium", "SemiBold", "Bold"] as const;
-
-/** Inter files shipped in `public/fonts`, resolved against the published page. */
-export const fontUrl = (weight: (typeof FONT_WEIGHTS)[number]) =>
-  new URL(`./fonts/Inter-${weight}.ttf`, document.baseURI).href;
+const fonts = [
+  ["Newsreader", "Regular"],
+  ["Inter", "Regular"],
+  ["Inter", "Medium"],
+  ["Inter", "SemiBold"],
+  ["Inter", "Bold"],
+];
 
 let ready: Promise<{ name: string; data: ArrayBuffer }[]> | undefined;
 
 const prepare = () => {
   ready ??= (async () => {
     await initPdf({ module_or_path: fetch(TAKUMI_WASM, { integrity: TAKUMI_WASM_INTEGRITY }) });
-    return Promise.all(FONT_WEIGHTS.map(async (weight) => {
-      const response = await fetch(fontUrl(weight));
-      if (!response.ok) throw new Error(`Inter ${weight} is unavailable (${response.status})`);
-      return { name: "Inter", data: await response.arrayBuffer() };
+    return Promise.all(fonts.map(async ([name, weight]) => {
+      const response = await fetch(new URL(`./fonts/${name}-${weight}.ttf`, document.baseURI).href);
+      if (!response.ok) throw new Error(`${name} ${weight} is unavailable (${response.status})`);
+      return { name, data: await response.arrayBuffer() };
     }));
   })().catch((error: unknown) => {
     // Let the next render retry a failed download.

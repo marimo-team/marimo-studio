@@ -1,15 +1,15 @@
 :root {
   color-scheme: light;
   font-family: "Inter", sans-serif;
-  --ink: #102126;
-  --slate: #3d5761;
-  --fog: #586d75;
+  --ink: #1d2e29;
+  --slate: #42554e;
+  --fog: #505e59;
   --paper: #ffffff;
-  --mist: #f1f7f9;
-  --rule: #d9e2e5;
-  --canvas: #f8f9f8;
-  --well: #edf1f1;
-  --orange: #fa4e1d;
+  --display: "Newsreader", Georgia, serif;
+  --rule: #d6ddd8;
+  --canvas: #fbfcfa;
+  --well: #edefeb;
+  --accent: #206d60;
 }
 
 * {
@@ -84,10 +84,10 @@ a {
 }
 
 .workbench-title h1 {
-  margin: 0.08rem 0 0;
-  font-family: "Inter", sans-serif;
-  font-size: clamp(1.18rem, 1.7vw, 1.45rem);
-  font-weight: 500;
+  margin: 0.25rem 0 0;
+  font-family: var(--display);
+  font-size: clamp(1.32rem, 2vw, 1.75rem);
+  font-weight: 400;
   letter-spacing: -0.02em;
 }
 
@@ -105,17 +105,6 @@ a {
   padding: 0.45rem clamp(1rem, 2.4vw, 2.25rem);
   border-bottom: 1px solid var(--rule);
   background: var(--canvas);
-}
-
-.scope-readout span:not([hidden]) {
-  display: block;
-  margin: 0;
-  color: var(--fog);
-  font-family: "Inter", sans-serif;
-  font-weight: 500;
-  font-size: 0.7rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .scope-strip marimo-cell {
@@ -149,7 +138,7 @@ a {
   align-items: center;
   padding: 0.46rem 0.85rem;
   border: 1px solid var(--ink);
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--ink);
   color: var(--paper);
   font-size: 0.75rem;
@@ -158,7 +147,7 @@ a {
 }
 
 .download-report:hover {
-  background: #1c343b;
+  background: #285247;
 }
 
 
@@ -170,7 +159,7 @@ a {
 }
 
 .download-report:focus-visible {
-  outline: 2px solid var(--orange);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -199,7 +188,7 @@ a {
 
 .pdf-canvas-page {
   width: min(100%, 48rem);
-  border: 1px solid var(--rule);
+  box-shadow: 0 1px 3px #1d2e2914, 0 6px 18px #1d2e2908;
   background: var(--paper);
   scroll-snap-align: start;
 }
@@ -211,7 +200,7 @@ a {
 }
 
 .pdf-canvas-viewer:focus-visible {
-  outline: 3px solid var(--orange);
+  outline: 3px solid var(--accent);
   outline-offset: -3px;
 }
 
@@ -277,7 +266,7 @@ a {
   display: block;
   width: 34%;
   height: 0.35rem;
-  background: var(--orange);
+  background: var(--accent);
   content: "";
 }
 
@@ -310,7 +299,7 @@ a {
   bottom: 1rem;
   max-width: 28rem;
   padding: 0.85rem 1rem;
-  border-left: 0.25rem solid var(--orange);
+  border: 1px solid var(--rule);
   background: var(--paper);
   color: var(--ink);
   font-size: 0.85rem;
@@ -376,8 +365,9 @@ a {
   }
   .report-summary h2 {
     margin: 0;
-    font-size: 1.25rem;
-    font-weight: 600;
+    font-family: var(--display);
+    font-size: 1.55rem;
+    font-weight: 400;
     letter-spacing: -0.02em;
   }
   .report-summary p, .report-summary caption {
@@ -390,22 +380,17 @@ a {
     gap: 0.75rem;
     margin: 1rem 0 0;
   }
-  .room-metrics div {
-    padding: 0.65rem 0.75rem;
-    border-left: 3px solid var(--ink);
-    background: var(--mist);
-  }
-  .room-metrics div:first-child {
-    border-color: var(--orange);
-  }
   .room-metrics dt {
     color: var(--slate);
     font-size: 0.875rem;
   }
   .room-metrics dd {
     margin: 0;
-    font-weight: 600;
-    font-size: 1.6rem;
+    margin-top: 0.3rem;
+    font-family: var(--display);
+    font-size: 2rem;
+    color: var(--accent);
+    line-height: 1.1;
   }
   .report-summary table {
     width: 100%;

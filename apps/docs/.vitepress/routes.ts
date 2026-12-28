@@ -24,6 +24,7 @@ export const routes = {
     workInStudio: "/guide/work-in-studio",
     viewPages: "/guide/view-pages",
     values: "/guide/values",
+    severalNotebooks: "/guide/several-notebooks",
     formats: "/guide/formats",
     styling: "/guide/styling",
     codingAgents: "/guide/coding-agents",
@@ -31,7 +32,6 @@ export const routes = {
     viewProviders: "/guide/view-providers",
     export: "/guide/export",
     recordedStates: "/guide/recorded-states",
-    severalNotebooks: "/guide/several-notebooks",
     serve: "/guide/serve",
     troubleshooting: "/guide/troubleshooting",
   },
@@ -77,13 +77,13 @@ export const conceptItems = [
 export const authoringItems = [
   { text: "Guide overview", link: routes.guide.index },
   { text: "Work in the Studio shell", link: routes.guide.workInStudio },
-  { text: "Place results on a page", link: routes.guide.viewPages },
-  { text: "Read and transform values", link: routes.guide.values },
   { text: "Choose a format", link: routes.guide.formats },
+  { text: "Display outputs and variables", link: routes.guide.viewPages },
+  { text: "Read and transform values", link: routes.guide.values },
   { text: "Style a view", link: routes.guide.styling },
+  { text: "Use another notebook", link: routes.guide.severalNotebooks },
   { text: "Work with coding agents", link: routes.guide.codingAgents },
   { text: "Select results with Lens", link: routes.guide.lens },
-  { text: "Read several notebooks", link: routes.guide.severalNotebooks },
   { text: "Add a view provider", link: routes.guide.viewProviders },
 ];
 
@@ -136,10 +136,7 @@ export const siteRoutes = [
   ...referenceItems.map(({ link }) => link),
 ];
 
-export const headIcons = {
-  light: "/brand/marimo-studio-mark-light.svg",
-  dark: "/brand/marimo-studio-mark-dark.svg",
-} as const;
+export const headIcon = "/favicon.svg";
 
 export const normalizeBasePath = (value: string | undefined): string => {
   const baseName = value?.trim().replaceAll(/^\/+|\/+$/g, "");

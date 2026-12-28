@@ -1,5 +1,6 @@
 import type { HeadConfig, Plugin, UserConfig } from "vitepress";
 
+import { colors } from "@marimo-studio/brand/Colors";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitepress";
 import llmstxt from "vitepress-plugin-llms";
@@ -10,7 +11,7 @@ import {
   conceptItems,
   deliveryItems,
   exampleItems,
-  headIcons,
+  headIcon,
   normalizeBasePath,
   projectItems,
   referenceItems,
@@ -18,13 +19,14 @@ import {
   startItems,
   withBasePath,
 } from "./routes.ts";
+import { shellNotes } from "./shell-notes.ts";
 import { sidebarCollapsedClass, sidebarStorageKey } from "./sidebar-state.ts";
 
 const repository = "https://github.com/marimo-team/marimo-studio";
 const siteUrl = new URL("https://marimo-team.github.io/marimo-studio/");
 const socialImage = new URL("og.png", siteUrl).href;
 const socialDescription =
-  "Design pages, slide decks, and papers around a marimo notebook's results, then serve them live or export them as static files.";
+  "Build pages, slides, and reports from your marimo notebook’s outputs and variables. Share them live or export static files.";
 const basePath = normalizeBasePath(process.env.BASE_PATH);
 const publicDir = fileURLToPath(new URL("../public", import.meta.url));
 const publicPath = (path: string): string => withBasePath(basePath, path);
@@ -59,28 +61,17 @@ export default defineConfig({
       // check-dark-mode script does for the appearance.
       `try{localStorage.getItem("${sidebarStorageKey}")==="collapsed"&&document.documentElement.classList.add("${sidebarCollapsedClass}")}catch{}`,
     ],
+    ["link", { href: publicPath(headIcon), rel: "icon", type: "image/svg+xml" }],
     [
-      "link",
-      {
-        href: publicPath(headIcons.light),
-        media: "(prefers-color-scheme: light)",
-        rel: "icon",
-        type: "image/svg+xml",
-      },
-    ],
-    [
-      "link",
-      {
-        href: publicPath(headIcons.dark),
-        media: "(prefers-color-scheme: dark)",
-        rel: "icon",
-        type: "image/svg+xml",
-      },
+      "style",
+      {},
+      `:root{--studio-green:${colors.light.green}}.dark{--studio-green:${colors.dark.green}}`,
     ],
   ],
   lang: "en-US",
   lastUpdated: true,
   markdown: {
+    codeTransformers: [shellNotes],
     config: (md) => {
       md.use(glossaryLinks);
     },
@@ -114,7 +105,8 @@ export default defineConfig({
         "meta",
         {
           property: "og:image:alt",
-          content: "A view beside its source in the Studio shell",
+          content:
+            "A slider and a bar chart of monthly revenue in a marimo notebook, beside a web page that shows the same slider and chart",
         },
       ],
       ["meta", { name: "twitter:title", content: title }],

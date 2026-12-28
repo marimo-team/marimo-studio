@@ -1,8 +1,9 @@
+import { siteFiles } from "@marimo-studio/brand/Site";
 import { readFile, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { headIcons, normalizeBasePath, siteRoutes, withBasePath } from "../.vitepress/routes.ts";
+import { headIcon, normalizeBasePath, siteRoutes, withBasePath } from "../.vitepress/routes.ts";
 import { documentationExampleFamilies } from "../examples.ts";
 
 const packageRoot = dirname(fileURLToPath(new URL("../package.json", import.meta.url)));
@@ -71,10 +72,8 @@ if (await isFile(indexPath)) {
     `Built asset reference escapes the configured base path ${basePath || "/"}.`,
   );
 
-  for (const iconPath of Object.values(headIcons)) {
-    const href = withBasePath(basePath, iconPath);
-    check(index.includes(`href="${href}"`), `Missing head icon reference: ${href}`);
-  }
+  const iconHref = withBasePath(basePath, headIcon);
+  check(index.includes(`href="${iconHref}"`), `Missing head icon reference: ${iconHref}`);
 
   const socialImage = "https://marimo-team.github.io/marimo-studio/og.png";
   const openGraphImageTag = index.match(/<meta\b[^>]*\bproperty="og:image"[^>]*>/)?.[0];
@@ -82,7 +81,25 @@ if (await isFile(indexPath)) {
     openGraphImageTag?.includes(`content="${socialImage}"`) ?? false,
     `Missing Open Graph image: ${socialImage}`,
   );
-  check(await isFile(join(distDir, "og.png")), "Missing published Open Graph image: /og.png");
+}
+
+for (const [name, content] of await siteFiles()) {
+  const path = join(distDir, name);
+  check(
+    (await isFile(path)) && Buffer.from(content).equals(await readFile(path)),
+    `Missing or outdated brand file: /${name}`,
+  );
+}
+
+// GitHub and PyPI show these pictures from the published site.
+const repository = resolve(packageRoot, "../..");
+for (const readme of ["README.md", "packages/marimo-studio/README.md"]) {
+  const markdown = await readFile(join(repository, readme), "utf8");
+  for (const [url, name] of markdown.matchAll(
+    /https:\/\/marimo-team\.github\.io\/marimo-studio\/([\w./@-]+\.(?:png|svg|webp))/g,
+  )) {
+    check(await isFile(join(distDir, name)), `${readme} shows a file the site lacks: ${url}`);
+  }
 }
 
 const renderedSite = builtDocuments.join("\n");

@@ -579,8 +579,9 @@ const renderTextFallback = (
   series: GraphSeries[],
   layout: ChartLayout,
   showValues: boolean,
-  textColor: string
+  theme: PdfcnTheme
 ) => {
+  const textColor = theme.colors.mutedForeground;
   if (variant === "pie" || variant === "donut") {
     const data = series[0]?.data ?? [];
     const total = data.reduce((sum, point) => sum + point.value, 0) || 1;
@@ -648,7 +649,8 @@ const renderTextFallback = (
     chartY + chartH - ((value - yMin) / range) * chartH;
   const labelStyle = {
     color: textColor,
-    fontSize: 7,
+    fontFamily: theme.typography.body.fontFamily,
+    fontSize: 8.5,
     lineHeight: 1,
     position: "absolute" as const,
   };
@@ -747,10 +749,10 @@ const renderTextFallback = (
             key={`fallback-x-${label}`}
             style={{
               ...labelStyle,
-              left: pointX(index) - 12,
+              left: pointX(index) - 19,
               textAlign: "center",
-              top: chartY + chartH + 3,
-              width: 24,
+              top: chartY + chartH + 7,
+              width: 38,
             }}
           >
             {truncate(label, 8)}
@@ -798,7 +800,7 @@ const renderGraphContent = (
   height: number,
   legend: string,
   showLegend: boolean,
-  isPieOrDonut: boolean,
+  _isPieOrDonut: boolean,
   series: GraphSeries[],
   palette: string[],
   styles: ReturnType<typeof createGraphStyles>
@@ -973,7 +975,7 @@ export const PdfGraph = ({
           series,
           layout,
           showValues,
-          theme.colors.mutedForeground
+          theme
         ),
         width,
         height,

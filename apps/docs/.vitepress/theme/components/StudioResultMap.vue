@@ -60,19 +60,19 @@ const kinds: Record<Kind, { label: string; host: string; receives: string }> = {
     label: "Cell",
     host: '<marimo-cell name="region_control">',
     receives:
-      "Everything the cell shows, as marimo renders it, here the live dropdown. Both panes show one control, so picking a region in either reruns the cells that read it.",
+      "Use the cell name to include the dropdown. Choose South to update both charts and the order total.",
   },
   output: {
     label: "Output",
     host: '<marimo-output value="quarterly_chart">',
     receives:
-      'The rich representation of one variable. The cell `quarterly_section` shows a stack with a heading and a caption, and the page takes only the figure in `quarterly_chart`. `<marimo-cell name="quarterly_section">` would place the whole stack.',
+      'Use `quarterly_chart` for the chart alone. Use `<marimo-cell name="quarterly_section">` to include the heading and caption.',
   },
   value: {
     label: "Value",
     host: 'mo-value="summary.orders"',
     receives:
-      "Data as JSON. Text, a number, or a boolean appears in the element as text, and page code can read any value, such as a record or a table, from the element's `marimoValue` property.",
+      "Use `summary.orders` to show the count as text. In JavaScript, read the number with `element.marimoValue`.",
   },
 };
 const order: ReadonlyArray<Kind> = ["cell", "output", "value"];
@@ -94,7 +94,7 @@ const segments = (text: string): Array<{ text: string; code: boolean }> =>
     :style="wide"
     :aria-labelledby="`${id}-caption`"
   >
-    <div class="studio-choice" role="group" aria-label="Kind of notebook result">
+    <div class="studio-choice" role="group" aria-label="What to display">
       <button
         v-for="item in order"
         :key="item"
@@ -242,10 +242,7 @@ const segments = (text: string): Array<{ text: string; code: boolean }> =>
     </div>
 
     <figcaption :id="`${id}-caption`">
-      <slot>
-        A notebook and a view that places three of its results. Choose a kind of result, or point at
-        a cell or a host, to see what connects them.
-      </slot>
+      <slot> Choose Cell, Output, or Value to highlight the matching Python and HTML. </slot>
     </figcaption>
   </figure>
 </template>
@@ -301,6 +298,7 @@ const segments = (text: string): Array<{ text: string; code: boolean }> =>
 }
 
 .studio-result-map__control select {
+  min-height: 34px;
   padding: 2px 24px 2px 8px;
   border: 1px solid var(--studio-card-border);
   border-radius: 6px;

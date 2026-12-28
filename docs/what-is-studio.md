@@ -1,6 +1,6 @@
 ---
 title: What is Studio?
-description: marimo Studio builds pages, slide decks, and papers around a marimo notebook's results and keeps them current as the notebook reruns.
+description: Design interactive pages, slides, and reports around the results of a marimo notebook. Keep the calculations in Python and give each audience its own view.
 sidebar: false
 aside: false
 pageClass: studio-overview-page
@@ -11,134 +11,48 @@ next:
 
 # What is Studio?
 
-marimo Studio builds the pages readers see around a [marimo](https://marimo.io/)
-notebook. Your Python stays in the notebook. Each presentation is a
-**[view](reference/glossary.md#view)**, a project folder beside the notebook
-that places notebook results by name and updates them as cells rerun.
+Studio lets you build custom **views** of a [marimo](https://marimo.io/)
+Python notebook. A view presents the notebook’s cell outputs and variables
+in a layout you design.
 
-These four views share one convex optimization notebook,
-`quadratic_program.py`: a [Reveal.js](https://revealjs.com/) lecture, an HTML
-explainer, a Svelte and D3 lab, and a [Typst](https://typst.app/) report.
-Switch tabs and move the controls:
+Imagine teaching a class with this notebook. Turn the dial in **Lab**
+to move the red point. Switch to **Lecture** or **Report** to see the
+same calculation in slides or a printable handout.
 
-<StudioExample family="quadratic-programs" />
+<StudioExample family="quadratic-programs" initial="lab" />
 
-On this site each view is a static export, so its controls switch between
-recorded states with no Python running.
+## What changes between views? {#place-results-by-name}
 
-## Place results by name
+On a web page, students can drag a slider to choose an angle. On paper,
+they need to see which angle produced the plot.
 
-Three abridged cells in `quadratic_program.py` hold a slider, a solver, and a
-figure:
-
-```python
-@app.cell
-def pull_direction(mo):
-    pull_direction = mo.ui.slider(0, 330, step=30, label="Direction of $q$")
-    pull_direction
-    return (pull_direction,)
-
-
-@app.cell
-def solution(q, solve):
-    solution = solve(q)
-    return (solution,)
-
-
-@app.cell
-def level_curves(bowl, draw_problem, region, solution):
-    problem_figure = draw_problem(region, bowl, solution)
-    problem_figure
-    return (problem_figure,)
-```
-
-A view places a [cell](reference/glossary.md#cell) with its controls, one
-[output](reference/glossary.md#output), or a
-[value](reference/glossary.md#value) as data. Each format names them in its own
-syntax:
-
-::: code-group
-
-```html [HTML]
-<marimo-cell name="pull_direction"></marimo-cell>
-<marimo-output value="problem_figure"></marimo-output>
-<p>The optimal value is <strong mo-value="solution.value"></strong>.</p>
-```
-
-```markdown [Quarto]
-{{< marimo cell="pull_direction" >}}
-
-{{< marimo output="problem_figure" >}}
-
-The optimal value is {{< marimo value="solution.value" >}}.
-```
-
-```typst [Typst]
-#import "marimo.typ": marimo_output, marimo_value
-
-#marimo_output("problem_figure", width: 100%)
-
-The optimal value is #marimo_value("solution.value", default: 0)
-with $q$ pointing at #marimo_value("pull_direction.value", default: 0) degrees.
-```
-
-```latex [LaTeX]
-\usepackage{marimo}
-
-\marimographics[width=\linewidth]{problem_figure}
-
-The optimal value is \marimonum{solution.value}
-with $q$ pointing at \marimovalue{pull_direction.value} degrees.
-```
-
-:::
-
-The HTML view becomes a live page, and the Typst view compiles to a PDF:
+Move the slider on the HTML page and watch the angle appear in the PDF.
+Select a Python variable to highlight where each view uses it.
 
 <StudioPlacement :markup="false" />
 
-The page renders the slider and figure with marimo's own output renderer, so
-tables, charts, and widgets behave as they do in marimo. Typst and LaTeX read
-the slider's value as data and embed the figure as a vector graphic.
+The page displays the slider defined in the `pull_direction` cell.
+The report prints its value, `pull_direction.value`, in a sentence.
+Both use the plot stored in `problem_figure`.
 
-## Work beside the notebook {#project-layout-and-the-studio-shell}
+## Where do you make changes? {#project-layout-and-the-studio-shell}
 
-Views live in [view projects](reference/glossary.md#view-project) under
-`studio/` beside the notebook:
+Edit the calculation in the notebook. In a live session, marimo reruns
+the cells that depend on it and Studio updates each view.
 
-```text
-quadratic_program.py
-studio/quadratic_program/
-  explainer/   index.html, view.toml, states.yaml
-  lab/         a Svelte and Vite project
-  lecture/     a React and Reveal.js project
-  report/      main.typ, marimo.typ, view.toml
-```
+To change the layout, edit the view’s own files beside the notebook.
+You or a coding agent can add another view without copying Python code
+or adding layout instructions to your cells.
 
-Commit `studio/` with the notebook. Build artifacts go under
-`__marimo__/studio/quadratic_program/`.
+![Studio shows the Python cell that defines the angle slider on the left, with the plot and the HTML that places the slider on the right.](/screenshots/studio-quadratic.png)
 
-`marimo-studio open` shows each view beside the notebook and rebuilds it when
-you save its source. With `marimo-studio` installed beside marimo,
-`marimo edit` shows the same shell in a dock beside the editor.
+Each view has its own folder under `studio/`. You can use a web framework,
+a typesetting tool such as [Typst](https://typst.app/), or
+[connect your own tools](guide/view-providers.md) to build another format.
 
-![The Studio shell on athletes.py, with the Overview view's Preview above the Source pane open on index.html](/screenshots/studio-athletes.png)
+## How do you share the result? {#ship-a-view}
 
-## Ship a view
-
-| Command                     | What readers get                                                         |
-| --------------------------- | ------------------------------------------------------------------------ |
-| `marimo-studio view export` | Static files: recorded states without Python, or the notebook in Pyodide |
-| `marimo-studio serve`       | Live views behind a sign-in, with a private marimo host per reader       |
-
-[Live, served, and exported](concepts/delivery-modes.md) helps you choose.
-
-## How Studio talks to marimo
-
-Studio reaches marimo over marimo's
-[host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host)
-and imports nothing from marimo. It handles reconnects and stream recovery for
-every view, and limits each view to the
-[capabilities](reference/glossary.md#capability) its `view.toml` grants. Read
-[How Studio works](how-studio-works.md) to follow one view end to end, or
-[The host protocol and Studio](concepts/host-protocol.md) for the wire model.
+For a class handout, share the PDF. For an exercise, you can
+[export a web page](guide/export.md) with the results students can
+explore, as in the lab above. If each student needs to run new calculations,
+[serve the view](guide/serve.md) with a separate Python session for each student.

@@ -5,14 +5,15 @@ description: The host elements of a view page, value names and selectors, value 
 
 # Hosts, states, and events
 
-Studio's page runtime defines four [host](glossary.md#host) elements that bind
-a view page to notebook cells, outputs, values, and rendered files:
+Choose a [host element](glossary.md#host) for what you want to display.
+Use the cell’s function name for its full output. To render a variable or
+read its data, use a selector such as `summary` or `summary.total`.
 
 | Host                              | Renders                                                      | Events            |
 | --------------------------------- | ------------------------------------------------------------ | ----------------- |
 | `<marimo-cell name="...">`        | A cell's output, console output, and error                   | `marimo-cell-*`   |
 | `<marimo-output value="...">`     | One value rendered by marimo's renderer or as an image       | `marimo-output-*` |
-| `<marimo-output render="...">`    | Files a view provider compiles from notebook results         | `marimo-output-*` |
+| `<marimo-output render="...">`    | Files a provider generates using cell outputs or variables   | `marimo-output-*` |
 | any element with `mo-value="..."` | A value written as text and exposed on `element.marimoValue` | `marimo-value-*`  |
 
 ```html
@@ -24,7 +25,7 @@ a view page to notebook cells, outputs, values, and rendered files:
 </main>
 ```
 
-Usage examples live in [Place results on a page](../guide/view-pages.md).
+See [Display outputs and variables](../guide/view-pages.md) for examples.
 
 ## Attributes {#attributes}
 
@@ -41,7 +42,7 @@ Usage examples live in [Place results on a page](../guide/view-pages.md).
 `render` cannot appear with `value`, `accept`, or `data-marimo-allow`. A host
 cannot be nested inside another host.
 
-## Results of several notebooks {#several-notebooks}
+## Results of another notebook {#several-notebooks}
 
 A page that reads several notebooks puts a notebook's name and a colon in
 front of each cell name and value name:
@@ -64,19 +65,20 @@ the view does not declare reports `unknown-source`.
 
 ## Value names {#value-names}
 
-A value host or output host names either a
+For `mo-value` and `<marimo-output value>`, use a
 [declared value](glossary.md#declared-value) from `view.toml` (such as
 `order-counts`) or a [selector](#selectors). When a `mo-value` host and a
 `<marimo-output>` host show the same name, each requests it in its own media
 types (`name` for `mo-value`, `name@display` or `name@<types>` for
 `<marimo-output>`). A declared value name matches
 `[A-Za-z_][A-Za-z0-9_-]{0,127}` and takes precedence over a selector of the
-same text. [Configuration](configuration.md#view-toml) defines `[values.NAME]`,
-and [Read and transform values](../guide/values.md) shows usage.
+same text. See [Configuration](configuration.md#view-toml) for the
+`[values.NAME]` schema and [Read and transform values](../guide/values.md) for
+usage examples.
 
 ### Selectors {#selectors}
 
-A selector names a notebook variable and a path into its value:
+A selector starts with a Python variable and can include a path into its value.
 
 ```text
 summary
@@ -93,9 +95,10 @@ steps, at most 4,096 UTF-8 bytes in total:
 | `[index]` | Sequence item by non-negative integer without leading zeros   |
 | `["key"]` | Mapping key written as a JSON string in double quotes         |
 
-A view reads only the values declared in `view.toml` or named by its hosts'
-selectors: declaring `summary.orders` grants neither `summary` nor
-`summary.region`.
+By default, your view can read the values declared in `view.toml` and the
+exact selectors in its HTML. Declaring `summary.orders` grants access to
+the order count alone. To read `summary.region`, declare it separately.
+For a variable picker, see [dynamic selectors](../guide/values.md#dynamic-selectors-with-data-marimo-allow).
 
 ### Parts of a declared value
 
@@ -213,7 +216,7 @@ author-defined `data-marimo-lens-*` attributes.
 
 `globalThis.marimoStudio.ready()` resolves when `<html data-marimo-studio-state>`
 is `ready`. `globalThis.marimoStudio.diagnostics()` returns up to 200 current
-problems shaped as `{ code, message, hint, severity, scope, target }`.
+[diagnostics](page-api.md).
 
 On an exported page with recorded states, `<html>` also sets
 `data-marimo-studio-swapping` while switching states and
@@ -239,16 +242,18 @@ All host events bubble and cross shadow roots (`bubbles: true`,
 | `marimo-value-updated`  | `[mo-value]`, every value including the first | `{ selector, value }`                              |
 | `marimo-value-error`    | `[mo-value]`                                  | `{ selector, code, message, hint }`                |
 
-`document` dispatches `marimo-studio:runtime-ready` whenever the notebook
-connection becomes live, and `marimo-studio:idle` whenever `<html
-data-marimo-studio-state>` becomes `ready`.
-[Page API](page-api.md#render-records) defines `RenderRecord` and
+`document` dispatches `marimo-studio:runtime-ready` whenever a notebook
+connection becomes live. For [another notebook](#several-notebooks),
+`event.detail.source` holds its name.
+The `marimo-studio:idle` event fires when the whole page becomes `ready`.
+See [Page API](page-api.md#render-records) for `RenderRecord` and
 `RenderErrorDetail`.
 
 ## Codes {#codes}
 
 Hosts write these codes to `data-marimo-diagnostic-code` and error event
-details. The [Page API](page-api.md) rejects `StudioError` with the same codes.
+details. Methods in the [Page API](page-api.md) reject with `StudioError`
+carrying the same codes.
 
 | Code                                                                                      | Condition                                                                                                                         |
 | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |

@@ -1,0 +1,120 @@
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-weight: 100 900;
+  src: url("https://cdn.jsdelivr.net/npm/@fontsource-variable/bricolage-grotesque@5/files/bricolage-grotesque-latin-wght-normal.woff2")
+    format("woff2");
+}
+
+:root {
+  color-scheme: light;
+  --ink: #1d1a12;
+  --paper: #ffd141;
+  --reached: #1d1a12;
+  --missed: #e2ab10;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    500 1rem/1.25 "Bricolage Grotesque",
+    system-ui,
+    sans-serif;
+}
+
+main {
+  display: grid;
+  max-width: 36rem;
+  column-gap: 1rem;
+  grid-template:
+    "title title" auto
+    "latest result" auto
+    "target target" auto
+    "chart chart" auto / auto minmax(0, 1fr);
+  padding: 1.25rem 1.5rem 1.5rem;
+}
+
+h1 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  grid-area: title;
+}
+
+.latest {
+  font-size: 4.125rem;
+  font-weight: 700;
+  grid-area: latest;
+  letter-spacing: -0.045em;
+  line-height: 1;
+}
+
+.result {
+  font-size: 1.1875rem;
+  align-self: end;
+  grid-area: result;
+  padding-bottom: 0.3rem;
+  text-align: right;
+}
+
+marimo-output {
+  --marimo-cell-accent: var(--ink);
+  --marimo-cell-font: inherit;
+  --marimo-cell-foreground: var(--ink);
+  --marimo-cell-muted-foreground: var(--ink);
+  grid-area: target;
+  margin-block: 0.375rem 0.5rem;
+}
+
+:host(marimo-slider) .mo-label {
+  --color-blue-500: var(--ink);
+  --color-blue-300: var(--missed);
+  --color-slate-200: var(--missed);
+  width: 100%;
+}
+
+:host(marimo-slider) [id][data-orientation="horizontal"]:has([role="slider"]) {
+  flex: 1;
+}
+
+:host(marimo-slider) [data-orientation="horizontal"]:has([role="slider"]) + div {
+  font-size: 1rem;
+}
+
+.chart {
+  --plot: 5.25rem;
+  display: grid;
+  gap: 0.5rem;
+  grid-area: chart;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  isolation: isolate;
+  min-height: calc(var(--plot) + 1.625rem);
+  position: relative;
+  text-align: center;
+}
+
+.chart::after {
+  border-top: 2px dashed var(--ink);
+  content: "";
+  inset: calc(var(--plot) * (1 - var(--target, 0))) 0 auto;
+  position: absolute;
+  z-index: -1;
+}
+
+.chart span::before {
+  background: var(--missed);
+  border-radius: 2px;
+  content: "";
+  display: block;
+  height: calc(var(--plot) * var(--height));
+  margin: calc(var(--plot) * (1 - var(--height))) 0 0.375rem;
+}
+
+.chart .reached::before {
+  background: var(--reached);
+}
