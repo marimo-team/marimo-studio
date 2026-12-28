@@ -320,9 +320,9 @@ export const NotebookSource = Schema.Struct({
   }),
   path: Schema.NullOr(Schema.String),
   running: Schema.NullOr(RunningNotebook),
-  editor: Schema.Literals(["open", "closed", "unavailable"]).annotateKey({
+  editor: Schema.Literals(["here", "open", "closed", "unavailable"]).annotateKey({
     description:
-      "Where marimo's editor is for the notebook: `open` in a tab, `closed` when `source.open` opens it, or `unavailable` when its host does not offer that.",
+      "Where marimo's editor is for the notebook: `here`, around the shell itself, `open` in a tab, `closed` when `source.open` opens it, or `unavailable` when its host does not offer that.",
   }),
   status: Schema.Literals(["connected", "offline", "ambiguous", "unavailable"]),
   results: Schema.Literals(["none", "running", "live", "saved"]).annotateKey({

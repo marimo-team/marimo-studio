@@ -47,10 +47,11 @@ author picked for as long as Studio serves.
 
 Studio runs a notebook once on a host it started. The author runs any other in
 marimo. `source.list` tells the shell what each notebook has in `results`, and
-in `editor` whether marimo's editor has it `open`, is `closed`, or is
-`unavailable` from its host. An editor tab is an attachment on the notebook
-stream with the identity of its session. Studio's own streams attach with the
-kind `studio`, so another Studio on the host is not taken for an editor.
+in `editor` whether marimo's editor is `here`, around the dock that shows the
+shell, has it `open` in a tab, is `closed`, or is `unavailable` from its host.
+An editor tab is an attachment on the notebook stream with the identity of its
+session. Studio's own streams attach with the kind `studio`, so another Studio
+on the host is not taken for an editor.
 
 `source.open` asks the notebook's host for `notebook.open`. marimo opens a browser
 on the machine it runs on, which is the author's for a host of this machine. A
@@ -59,11 +60,12 @@ page, and the shell opens it. marimo's answer holds its access token and the nam
 it has for itself. `editor_page` in `_upstream/configured.py` drops the token and
 puts the workspace's address of the host in place of a loopback one.
 
-`src/ui/Absence.tsx` says what a notebook lacks, in **Results** while it is open
-and otherwise over Preview. It offers **Open in marimo** for a `closed` editor.
-A second tab on an open notebook would only watch the first, so the line points
-to that tab. Preview reads the notebooks every two seconds until each has live
-results, and every ten seconds from then on.
+`src/ui/Absence.tsx` says what a notebook lacks, in **Results** while it is
+open and otherwise over Preview. It offers **Open in marimo** for a `closed`
+editor. A second tab on an open notebook would only watch the first, so the
+line points to that tab, and says nothing more where the editor is `here`.
+Preview reads the notebooks every two seconds until each has live results, and
+every ten seconds from then on.
 
 ## Lifecycle
 
@@ -107,16 +109,52 @@ tests explore.
 inside marimo's server, built as `dock.js` by `apps/browser/src/dock.ts`. It
 exchanges the page's dock key for where Studio stands, resolves the shell's
 link against the exchange's URL, which keeps a link on the editor's origin
-below any prefix, and shows a handle in
+below any prefix, and shows a rail in
 a shadow root on the page's right edge. Its panel frames the shell's launch
 link, and one rule in marimo's document, `PANEL_RULE`, narrows marimo's page
-beside the open panel. `localStorage` keeps the panel's width and whether it
-is open under `marimo-studio:dock`. The dock and the shell exchange the
-messages of `src/DockMessages.ts`: the shell says it is ready, the dock sends
-marimo's color scheme, and **Add view** sets the shell's `creating` atom,
-which opens the New view dialog. The shell confirms that the dialog opened,
-and until it does the dock asks again each time the shell says it is ready,
-so a shell that reloads still opens it.
+beside the rail and the panel. marimo positions its editor and floating
+controls relative to the document body, so the rule gives that body a right
+margin.
+
+The dock is the counterpart of marimo's sidebar, which nothing outside marimo
+can add a panel to. It copies `sidebar.tsx`, `app-chrome.tsx`, and
+`app-chrome.css` in `src/components/editor/chrome/wrapper` of
+marimo's frontend, and takes colors, font, and sizes from marimo's theme
+variables:
+
+- The rail stays beside the open panel. Its icon opens and closes the panel,
+  keeps the focus, and shows a tooltip after 200 ms. It is faded while the
+  dock waits for the next long poll, and red like the **Errors** icon if
+  startup fails. The panel then shows the server's explanation.
+- The rail's icon, the panel's header, and the shell's docked toolbar share one
+  row with marimo's own buttons at the top right. Their buttons are 30 pixels
+  high and centered 25 pixels down, so nothing moves when the shell replaces
+  the header.
+- The divider shows on hover and focus. The arrow keys move it, and Enter or a
+  drag to less than half the least width closes the panel. Escape leaves the
+  panel open.
+- The dock sends marimo's page a `resize` event once its width changed, so plots
+  fit. It leaves with marimo's sidebar in print and full screen.
+
+A view needs more room than marimo's panels, so the panel first opens at 40%
+of the window, clamped to 360–520 pixels. `localStorage` keeps the panel's
+width and open state under `marimo-studio:dock`. Closing the panel keeps a
+loaded shell mounted.
+
+`src/DockMessages.ts` defines the exchange between the dock and the shell. The
+shell sends `SHELL_READY`. The dock answers with `THEME` and sends it again
+when marimo's color scheme changes. The shell then gives its toolbar the
+height, title, and dark background of marimo's panels, and shows **Close
+Studio** there. That button sends `CLOSE` to the dock, which checks the frame's
+window and origin before returning focus to the rail. When the shell's document
+unloads it sends `SHELL_LEAVING`. The dock supplies its own header until the
+shell loads, and again when the frame shows another document, such as a
+browser's network error page.
+
+When neither a view nor a Notebook pane is available, `Studio` explains
+what a view is and offers **Add view** in the panel. When a pane is
+available, **Add view** sits in the toolbar. Both open the shell's
+**New view** dialog.
 
 ## Layout
 

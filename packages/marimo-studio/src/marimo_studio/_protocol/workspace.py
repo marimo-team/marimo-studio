@@ -803,9 +803,9 @@ class DocumentMessage(Struct, frozen=True):
 
 class NotebookSource(Struct, frozen=True):
     editor: Annotated[
-        Literal["open", "closed", "unavailable"],
+        Literal["here", "open", "closed", "unavailable"],
         Meta(
-            description="Where marimo's editor is for the notebook: `open` in a tab, `closed` when `source.open` opens it, or `unavailable` when its host does not offer that."
+            description="Where marimo's editor is for the notebook: `here`, around the shell itself, `open` in a tab, `closed` when `source.open` opens it, or `unavailable` when its host does not offer that."
         ),
     ]
     items: tuple[SourceItem, ...]

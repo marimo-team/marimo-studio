@@ -1,5 +1,3 @@
-import type { MockInstance } from "vite-plus/test";
-
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import * as Dock from "../src/Dock.ts";
@@ -9,7 +7,7 @@ const SHELL = "http://localhost:4100/open#key=shell-1";
 const SHELL_ORIGIN = "http://localhost:4100";
 
 let stop: (() => void) | undefined;
-let answers: Array<Dock.Answer> = [];
+let answers: Array<Dock.Answer | Promise<Dock.Answer>> = [];
 let requests: Array<{ url: string; key: string | null }> = [];
 
 beforeEach(() => {
@@ -24,7 +22,7 @@ beforeEach(() => {
         key: new Headers(init.headers).get(Dock.KEY_HEADER),
       });
       const answer = answers.shift() ?? { state: "starting" };
-      return new Response(JSON.stringify(answer), {
+      return new Response(JSON.stringify(await answer), {
         headers: { "content-type": "application/json" },
       });
     }),
@@ -39,12 +37,12 @@ afterEach(() => {
 });
 
 /** Start the dock as marimo's editor page loads it, with the page's key. */
-const start = (...script: Array<Dock.Answer>) => {
+const start = (...script: Array<Dock.Answer | Promise<Dock.Answer>>) => {
   answers = script;
   const element = document.createElement("script");
   element.dataset.marimoStudioDock = "_studio/dock";
   element.dataset.key = "page-key";
-  stop = Dock.startDock({ marks: { dark: "dark.svg", light: "light.svg" } }, element);
+  stop = Dock.startDock(element);
 };
 
 const dock = () => document.querySelector("marimo-studio-dock")?.shadowRoot ?? null;
@@ -68,6 +66,8 @@ const button = (root: ShadowRoot, name: string) => {
   return found;
 };
 
+const tooltip = (root: ShadowRoot) => root.querySelector('[role="tooltip"]')?.textContent;
+
 const frame = (root: ShadowRoot) => root.querySelector("iframe");
 
 describe("dock", () => {
@@ -81,8 +81,8 @@ describe("dock", () => {
   test("opens a shell link relative to the dock's endpoint", async () => {
     start({ state: "ready", shell: "s/shell-token/" });
     const root = await shown();
-    await vi.waitFor(() => expect(button(root, "Open Studio").dataset.state).toBe("ready"));
-    button(root, "Open Studio").click();
+    await vi.waitFor(() => expect(button(root, "Studio").dataset.state).toBe("ready"));
+    button(root, "Studio").click();
 
     expect(frame(root)?.getAttribute("src")).toBe(
       new URL("_studio/s/shell-token/", document.baseURI).href,
@@ -98,126 +98,145 @@ describe("dock", () => {
     expect(document.documentElement.dataset.marimoStudioDock).toBeUndefined();
   });
 
-  test("keeps asking while Studio starts", async () => {
-    start({ state: "starting" }, { state: "ready", shell: SHELL });
+  test("the rail reports startup while the dock waits for the shell link", async () => {
+    const ready = Promise.withResolvers<Dock.Answer>();
+    start({ state: "starting" }, ready.promise);
     const root = await shown();
-    await vi.waitFor(() => expect(requests).toHaveLength(2));
-
     expect(requests[1]?.url).toBe("/_studio/dock?wait=20");
-    await vi.waitFor(() => expect(button(root, "Open Studio").dataset.state).toBe("ready"));
+    const toggle = button(root, "Studio");
+    expect(tooltip(root)).toBe("Studio is starting…");
+    toggle.click();
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("Starting Studio");
+
+    ready.resolve({ state: "ready", shell: SHELL });
+    await vi.waitFor(() => expect(frame(root)?.getAttribute("src")).toBe(SHELL));
   });
 
-  test("the Studio mark opens the shell beside marimo's page and Escape closes it", async () => {
+  test("the rail's icon opens and closes the panel and keeps the focus", async () => {
     start({ state: "ready", shell: SHELL });
     const root = await shown();
-    await vi.waitFor(() => expect(button(root, "Open Studio").dataset.state).toBe("ready"));
-    button(root, "Open Studio").click();
+    const toggle = button(root, "Studio");
+    const panel = root.getElementById(toggle.getAttribute("aria-controls") ?? "");
+    expect(tooltip(root)).toBe("Build views in Studio");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(panel?.hidden).toBe(true);
+    const relaidOut = vi.fn<() => void>();
+    globalThis.addEventListener("resize", relaidOut, { once: true });
+    toggle.click();
 
+    expect(panel?.hidden).toBe(false);
     expect(frame(root)?.getAttribute("src")).toBe(SHELL);
-    expect(button(root, "Close Studio").getAttribute("aria-expanded")).toBe("true");
-    expect(document.documentElement.dataset.marimoStudioDock).toBe("");
-    expect(document.documentElement.style.getPropertyValue("--marimo-studio-dock-width")).toBe(
-      "520px",
-    );
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(root.activeElement).toBe(toggle);
+    // The tooltip makes way for the panel's header.
+    expect(toggle.dataset.pressed).toBe("");
+    toggle.dispatchEvent(new Event("pointerleave"));
+    expect(toggle.dataset.pressed).toBeUndefined();
+    // Plots in marimo's page fit the width the panel left them.
+    await vi.waitFor(() => expect(relaidOut).toHaveBeenCalled());
 
-    button(root, "Close Studio").dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }),
-    );
-    expect(document.documentElement.dataset.marimoStudioDock).toBeUndefined();
-    expect(button(root, "Open Studio").getAttribute("aria-expanded")).toBe("false");
+    toggle.click();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(panel?.hidden).toBe(true);
   });
 
-  test("a Studio that could not open says why in the panel", async () => {
+  test("the divider closes the panel with Enter or once it is dragged shut", async () => {
+    vi.stubGlobal("innerWidth", 1360);
+    start({ state: "ready", shell: SHELL });
+    const root = await shown();
+    const toggle = button(root, "Studio");
+    const divider = root.querySelector<HTMLElement>('[role="separator"]');
+    if (divider === null) {
+      throw new Error("The panel has no divider");
+    }
+    const press = (key: string) =>
+      divider.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    toggle.click();
+    // marimo's panels stay open on Escape, which its editor uses for command mode.
+    press("Escape");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    press("Enter");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    toggle.click();
+    let captured = false;
+    divider.setPointerCapture = () => void (captured = true);
+    divider.releasePointerCapture = () => void (captured = false);
+    divider.hasPointerCapture = () => captured;
+    const drag = (type: string, clientX: number) =>
+      divider.dispatchEvent(new MouseEvent(type, { clientX }));
+    drag("pointerdown", 840);
+    drag("pointermove", 1100);
+    expect(divider.getAttribute("aria-valuenow")).toBe("360");
+    drag("pointermove", 1300);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(captured).toBe(false);
+    toggle.click();
+    expect(divider.getAttribute("aria-valuenow")).toBe("520");
+  });
+
+  test("the rail reports a failure and the panel explains it", async () => {
     start({ state: "failed", message: "view.toml names no provider" });
     const root = await shown();
-    button(root, "Open Studio").click();
-
+    const toggle = button(root, "Studio");
+    expect(tooltip(root)).toBe("Studio could not open");
+    toggle.click();
     expect(root.querySelector('[role="status"]')?.textContent).toContain(
       "view.toml names no provider",
     );
     expect(frame(root)).toBeNull();
-  });
-});
-
-describe("add view", () => {
-  const shellSays = (
-    root: ShadowRoot,
-    data: typeof DockMessages.ShellReady.Type | typeof DockMessages.NewViewOpened.Type,
-    origin = SHELL_ORIGIN,
-  ) => {
-    const window = frame(root)?.contentWindow;
-    globalThis.dispatchEvent(new MessageEvent("message", { data, origin, source: window }));
-  };
-
-  const addRequests = (post: MockInstance<Window["postMessage"]>) =>
-    post.mock.calls.filter(([data]) => data.type === DockMessages.ADD_VIEW).length;
-
-  test("asks the shell for its New view dialog once the shell is ready", async () => {
-    start({ state: "ready", shell: SHELL });
-    const root = await shown();
-    await vi.waitFor(() => expect(button(root, "Open Studio").dataset.state).toBe("ready"));
-    button(root, "Add view").click();
-    const window = frame(root)?.contentWindow;
-    if (!window) {
-      throw new Error("The panel has no shell");
-    }
-    const post = vi.spyOn(window, "postMessage");
-
-    expect(post).not.toHaveBeenCalled();
-    shellSays(root, { type: DockMessages.SHELL_READY });
-    expect(post).toHaveBeenCalledWith({ type: DockMessages.ADD_VIEW }, SHELL_ORIGIN);
-    shellSays(root, { type: DockMessages.NEW_VIEW_OPENED });
-
-    shellSays(root, { type: DockMessages.SHELL_READY });
-    button(root, "Add view").click();
-    expect(addRequests(post)).toBe(2);
+    button(root, "Close Studio").click();
+    expect(root.activeElement).toBe(toggle);
   });
 
-  test("asks a reloaded shell again until a shell opens its New view dialog", async () => {
+  test("the shell takes over the header and the dock keeps its frame for the next open", async () => {
     start({ state: "ready", shell: SHELL });
     const root = await shown();
-    await vi.waitFor(() => expect(button(root, "Open Studio").dataset.state).toBe("ready"));
-    button(root, "Open Studio").click();
-    const window = frame(root)?.contentWindow;
-    if (!window) {
-      throw new Error("The panel has no shell");
-    }
-    shellSays(root, { type: DockMessages.SHELL_READY });
-    const post = vi.spyOn(window, "postMessage");
+    const toggle = button(root, "Studio");
+    toggle.click();
+    const shell = frame(root);
+    const send = (
+      type: string,
+      origin: string,
+      source: MessageEventSource | null = shell?.contentWindow ?? null,
+    ) =>
+      globalThis.dispatchEvent(
+        new MessageEvent("message", { data: { type, document: 1 }, origin, source }),
+      );
 
-    // The shell's frame reloads, and the new document has not said it is
-    // ready when the person adds a view, so that request reaches no one.
-    button(root, "Add view").click();
-    const lost = addRequests(post);
-    shellSays(root, { type: DockMessages.SHELL_READY });
-    expect(addRequests(post)).toBe(lost + 1);
+    send(DockMessages.SHELL_READY, SHELL_ORIGIN);
+    expect(root.querySelector("header")?.hidden).toBe(true);
+    send(DockMessages.CLOSE, "http://localhost:4999");
+    send(DockMessages.CLOSE, SHELL_ORIGIN, globalThis.window);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
 
-    shellSays(root, { type: DockMessages.NEW_VIEW_OPENED });
-    shellSays(root, { type: DockMessages.SHELL_READY });
-    expect(addRequests(post)).toBe(lost + 1);
+    send(DockMessages.CLOSE, SHELL_ORIGIN);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(root.activeElement).toBe(toggle);
+    toggle.click();
+    expect(frame(root)).toBe(shell);
   });
 
-  test("ignores a message from another origin or window", async () => {
+  test("the dock closes the panel itself once the shell's document left the frame", async () => {
     start({ state: "ready", shell: SHELL });
     const root = await shown();
-    await vi.waitFor(() => expect(button(root, "Open Studio").dataset.state).toBe("ready"));
-    button(root, "Add view").click();
-    const window = frame(root)?.contentWindow;
-    if (!window) {
-      throw new Error("The panel has no shell");
-    }
-    const post = vi.spyOn(window, "postMessage");
+    const toggle = button(root, "Studio");
+    toggle.click();
+    // A message that arrives after its document unloaded has another source.
+    const send = (type: string, document: number, source: MessageEventSource | null = null) =>
+      globalThis.dispatchEvent(
+        new MessageEvent("message", { data: { type, document }, origin: SHELL_ORIGIN, source }),
+      );
 
-    shellSays(root, { type: DockMessages.SHELL_READY }, "http://localhost:4999");
-    globalThis.dispatchEvent(
-      new MessageEvent("message", {
-        data: { type: DockMessages.SHELL_READY },
-        origin: SHELL_ORIGIN,
-        source: globalThis.window,
-      }),
-    );
+    send(DockMessages.SHELL_READY, 1, frame(root)?.contentWindow);
+    expect(root.querySelector("header")?.hidden).toBe(true);
+    send(DockMessages.SHELL_LEAVING, 1);
+    expect(root.querySelector("header")?.hidden).toBe(false);
 
-    expect(post).not.toHaveBeenCalled();
+    send(DockMessages.SHELL_READY, 2, frame(root)?.contentWindow);
+    send(DockMessages.SHELL_READY, 3, frame(root)?.contentWindow);
+    send(DockMessages.SHELL_LEAVING, 2);
+    expect(root.querySelector("header")?.hidden).toBe(true);
   });
 });
 
@@ -230,8 +249,7 @@ describe("theme", () => {
     document.body.style.setProperty("color-scheme", "dark");
     start({ state: "ready", shell: SHELL });
     const root = await shown();
-    await vi.waitFor(() => expect(button(root, "Open Studio").dataset.state).toBe("ready"));
-    button(root, "Open Studio").click();
+    button(root, "Studio").click();
     const window = frame(root)?.contentWindow;
     if (!window) {
       throw new Error("The panel has no shell");
@@ -239,13 +257,12 @@ describe("theme", () => {
     const post = vi.spyOn(window, "postMessage");
     globalThis.dispatchEvent(
       new MessageEvent("message", {
-        data: { type: DockMessages.SHELL_READY },
+        data: { type: DockMessages.SHELL_READY, document: 1 },
         origin: SHELL_ORIGIN,
         source: window,
       }),
     );
 
-    expect(root.querySelector("img")?.getAttribute("src")).toBe("dark.svg");
     expect(post).toHaveBeenCalledWith({ type: DockMessages.THEME, theme: "dark" }, SHELL_ORIGIN);
 
     document.body.style.setProperty("color-scheme", "light");
@@ -255,16 +272,23 @@ describe("theme", () => {
         SHELL_ORIGIN,
       ),
     );
-    expect(root.querySelector("img")?.getAttribute("src")).toBe("light.svg");
   });
 });
 
 describe("settings", () => {
+  test("the first open leaves room for the notebook in a narrow window", async () => {
+    vi.stubGlobal("innerWidth", 900);
+    start({ state: "ready", shell: SHELL });
+    const root = await shown();
+    button(root, "Studio").click();
+    expect(root.querySelector('[role="separator"]')?.getAttribute("aria-valuenow")).toBe("360");
+  });
+
   test("the panel reopens at the width the person chose", async () => {
+    vi.stubGlobal("innerWidth", 1360);
     start({ state: "ready", shell: SHELL });
     let root = await shown();
-    await vi.waitFor(() => expect(button(root, "Open Studio").dataset.state).toBe("ready"));
-    button(root, "Open Studio").click();
+    button(root, "Studio").click();
     const resize = root.querySelector<HTMLElement>('[role="separator"]');
     resize?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
     expect(resize?.getAttribute("aria-valuenow")).toBe("544");
@@ -273,9 +297,7 @@ describe("settings", () => {
     start({ state: "ready", shell: SHELL });
     root = await shown();
     await vi.waitFor(() => expect(frame(root)?.getAttribute("src")).toBe(SHELL));
-    expect(document.documentElement.style.getPropertyValue("--marimo-studio-dock-width")).toBe(
-      "544px",
-    );
+    expect(root.querySelector('[role="separator"]')?.getAttribute("aria-valuenow")).toBe("544");
   });
 
   test("leaves marimo's page this much room at least", () => {
@@ -292,8 +314,7 @@ describe("settings", () => {
     });
     start({ state: "ready", shell: SHELL });
     const root = await shown();
-    await vi.waitFor(() => expect(button(root, "Open Studio").dataset.state).toBe("ready"));
-    button(root, "Open Studio").click();
+    button(root, "Studio").click();
 
     expect(frame(root)?.getAttribute("src")).toBe(SHELL);
   });
