@@ -15,7 +15,7 @@
 .studio-view-menu .studio-menu-popover {
   max-height: calc(100dvh - var(--studio-toolbar-height) - 0.8rem);
   min-width: 0;
-  width: min(21rem, calc(100vw - 1rem));
+  width: min(25rem, calc(100vw - 1rem));
   overflow: hidden;
 }
 
@@ -130,10 +130,11 @@
   color: var(--studio-muted);
   cursor: pointer;
   display: inline-flex;
+  font-size: 0.75rem;
+  gap: 0.25rem;
   height: 1.85rem;
   justify-content: center;
-  padding: 0;
-  width: 1.85rem;
+  padding: 0 0.4rem;
 }
 
 .studio-view-action-icon {
@@ -178,6 +179,13 @@
   font-family: ui-monospace, monospace;
   font-size: 0.8125rem;
   padding: 0.35rem 0.45rem;
+}
+
+.studio-view-name-problem {
+  color: var(--studio-error);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  margin: 0;
 }
 
 .studio-notice-action {
@@ -258,7 +266,7 @@
 
   .studio-view-action {
     height: 2.75rem;
-    width: clamp(2.1rem, 11vw, 2.75rem);
+    min-width: clamp(2.1rem, 11vw, 2.75rem);
   }
 }
 

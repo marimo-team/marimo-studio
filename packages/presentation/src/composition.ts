@@ -28,7 +28,7 @@ import { Claims } from "./outputs/Claims.ts";
 import { Readiness } from "./Readiness.ts";
 import * as RenderRecords from "./renders/Records.ts";
 import * as Revisions from "./Revisions.ts";
-import { ownSource, resolver } from "./Sources.ts";
+import { resolver } from "./Sources.ts";
 import * as ViewStream from "./ViewStream.ts";
 
 /** The page's root: `/<view>/` of a served view, or an exported page's folder. */
@@ -148,6 +148,11 @@ const SWAPPING_ATTRIBUTE = "data-marimo-studio-swapping";
  */
 const UNRECORDED_ATTRIBUTE = "data-marimo-studio-unrecorded";
 
+const showUnrecorded = (unrecorded: boolean) => {
+  document.documentElement.toggleAttribute(UNRECORDED_ATTRIBUTE, unrecorded);
+  readiness.unrecorded(unrecorded);
+};
+
 let activeSwap: ViewTransition | undefined;
 
 /**
@@ -199,7 +204,7 @@ const recordingFor = (source: string | null, recording: URL): Recording => {
           } else {
             missingStates.delete(source);
           }
-          document.documentElement.toggleAttribute(UNRECORDED_ATTRIBUTE, missingStates.size > 0);
+          showUnrecorded(missingStates.size > 0);
         });
         return page;
       }));
@@ -378,12 +383,36 @@ export function announceView(window: Window): void {
   const message: Entry.ViewShown = { type: Entry.VIEW_SHOWN, view, revision };
   root.setAttribute("data-marimo-studio-preview", "");
   Revisions.previewScroll(window);
+  reportDiagnostics(window, revision);
   // The gateway places the runtime before the page's own module scripts.
   window.document.addEventListener(
     "DOMContentLoaded",
     () => window.parent.postMessage(message, "*"),
     { once: true },
   );
+}
+
+/**
+ * Post the page's diagnostics to the Studio shell once the shell says the
+ * page's frame is on screen, and again each time they change. The page
+ * answers only the origin of the shell's own message.
+ */
+function reportDiagnostics(window: Window, revision: string): void {
+  let stop: (() => void) | null = null;
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent || !Revisions.isFrameShown(event.data) || stop !== null) {
+      return;
+    }
+    const shell = event.origin;
+    stop = readiness.follow((diagnostics) => {
+      const message: Entry.PageDiagnostics = {
+        type: Entry.PAGE_DIAGNOSTICS,
+        revision,
+        diagnostics,
+      };
+      window.parent.postMessage(message, shell);
+    });
+  });
 }
 
 /**
@@ -394,28 +423,15 @@ export function announceView(window: Window): void {
  * policy lets only the Studio shell and the view's own origin frame it, and
  * the shell loads each new revision into its preview frames itself. A page
  * whose notebooks are all recorded or run in the page keeps the revision it
- * loaded. The page scrolls back once its own notebook's results show, or the
- * first of several.
+ * loaded.
  */
 export function followRevisions(window: Window): void {
   const loaded = window.document.documentElement.dataset.marimoStudioRevision;
   if (loaded === undefined || window.top !== window || !served) {
     return;
   }
+  const reload = Revisions.keepScroll(window);
   viewStream().runFork(
-    Effect.scoped(
-      Effect.andThen(
-        Revisions.follow({ loaded, reload: () => Revisions.reloadKeepingScroll(window) }),
-        Effect.never,
-      ),
-    ),
+    Effect.scoped(Effect.andThen(Revisions.follow({ loaded, reload }), Effect.never)),
   );
-  const scroll = Revisions.takeScroll(window);
-  if (scroll !== null) {
-    const own = ownSource(sources);
-    const settled = own === undefined ? [...sources.keys()] : [own.name];
-    void Promise.race(settled.map((source) => readiness.entered(source))).then(() =>
-      window.scrollTo(...scroll),
-    );
-  }
 }

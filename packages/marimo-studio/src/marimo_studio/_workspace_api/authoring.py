@@ -63,6 +63,7 @@ from marimo_studio.errors import (
     SourceNotFoundError,
     ViewGenerationConflictError,
     ViewNotFoundError,
+    ViewProjectMissingError,
     WorkspaceGenerationConflictError,
 )
 
@@ -144,6 +145,9 @@ class Authoring:
 
     async def read_document(self, name: str, path: str) -> workspace.DocumentContent:
         relative = source_path(path)
+        root = self._development.root(name)
+        if root is not None and not await anyio.to_thread.run_sync(root.exists):
+            raise ViewProjectMissingError(name, root)
         document = await run_provider_operation(
             partial(read_document, self._path, name, relative)
         )

@@ -493,6 +493,11 @@
   min-height: 1.75rem;
 }
 
+.studio-setting > .studio-view-name-problem {
+  grid-column: 2;
+  margin-top: -0.6rem;
+}
+
 .studio-setting-label {
   align-items: center;
   display: flex;
@@ -737,6 +742,11 @@
 }
 
 @container (max-width: 18rem) {
+  .studio-setting > .studio-view-name-problem {
+    grid-column: 1;
+    margin-top: 0;
+  }
+
   .studio-setting:not([data-kind="boolean"]) {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.4rem;

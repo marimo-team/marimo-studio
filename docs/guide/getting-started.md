@@ -37,7 +37,10 @@ It downloads Studio and [marimo](https://marimo.io/), the Python notebook
 editor, on the first run.
 
 Follow **Open Studio at** in your terminal. **Notebook** is where you
-edit Python. **Preview** shows the view as you work.
+edit Python. **Preview** shows the view as you work. The editor in
+**Notebook** first says **Reconnected** because Studio already ran the
+notebook for Preview and the editor joins that kernel. You can close the
+message and keep working.
 
 ## Edit the notebook {#change-the-calculation}
 

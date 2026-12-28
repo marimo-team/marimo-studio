@@ -65,6 +65,9 @@ export default defineConfig({
       "browser",
     ),
     cssCodeSplit: true,
+    // The first browsers with `light-dark()`. For older ones the build replaces it
+    // with variables it sets beside `color-scheme`, which a page declares itself.
+    cssTarget: ["chrome123", "edge123", "firefox120", "safari17.5"],
     rolldownOptions: {
       // Page code imports the runtime entry's exports as `marimo-studio`.
       preserveEntrySignatures: "exports-only",

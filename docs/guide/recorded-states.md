@@ -102,9 +102,11 @@ Without `"controls"`, export fails with `export-error` and `details.code`
   and values together.
 - Controls omitted from `states.yaml` stay disabled.
 - Moving a control to an unrecorded value (such as an unlisted slider step)
-  keeps the previous state visible and sets `data-marimo-studio-unrecorded` on
-  `<html>`. Export warns about slider gaps with
-  `prepared-states-skip-control-values`.
+  keeps the previous state visible, sets `data-marimo-studio-unrecorded` on
+  `<html>`, and tells the reader: **This combination of settings was not
+  recorded. The results show the last recorded one.** Export warns about
+  slider gaps with `prepared-states-skip-control-values`. You can
+  [place and style the notice](../reference/projections.md#notice).
 
 Filter or sort data already loaded on the page in JavaScript instead of adding
 recorded states for client-side interactions.

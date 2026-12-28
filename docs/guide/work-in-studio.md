@@ -104,7 +104,8 @@ view**, choose a [starter](#add-a-view), and click **Create view**. If the
 icon turns red, Studio could not open, and the panel says why.
 
 Drag the divider to resize the panel, or drag it shut, as with marimo's own
-panels. The browser remembers the panel width and whether you left it open.
+panels. The browser remembers the panel width and whether you left it open. In
+a narrow window the open panel covers the notebook.
 
 By default, Preview and the editor share a kernel. Change a control in
 Preview to rerun dependent cells, or run a cell in the editor to update
@@ -212,14 +213,15 @@ a conflict prompt:
 
 Saving any [build input](../reference/glossary.md#build-input) in Code, an
 external editor, or a coding agent triggers a build. Click the status indicator
-(**Not built**, **Building**, **Build failed**, or **Up to date**) to open
-**Build status**:
+(**Not built**, **Building**, **Build failed**, **Published with problems**,
+or **Up to date**) to open **Build status**:
 
-| Build status | What Preview displays                                        |
-| ------------ | ------------------------------------------------------------ |
-| Up to date   | The page built from the current saved source                 |
-| Building     | The last published page until the new revision finishes      |
-| Failed       | The last published page with the error and its file location |
+| Build status            | What Preview displays                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Up to date              | The page built from the current saved source                                                                   |
+| Published with problems | The page built from the current saved source, which names a cell or value it cannot show or has a script error |
+| Building                | The last published page until the new revision finishes                                                        |
+| Failed                  | The last published page with the error and its file location                                                   |
 
 A failed build overlays a diagnostic with **What you can do**,
 **Technical details**, and a link to the failing line in Code. Preview swaps
@@ -227,8 +229,17 @@ in a new revision only after it finishes loading. Following a relative link to
 another view (such as `<a href="../report/">`) switches the view menu to that
 view.
 
-When you rerun a cell in the shared kernel, Studio updates the affected
-outputs and values in Preview without rebuilding the view.
+When you rerun a cell in marimo, Studio updates the affected outputs and values
+in Preview without rebuilding the view. If marimo stops, Preview keeps the last
+results under **This notebook is not open in marimo.** and follows the notebook
+again once you open it.
+
+When the page names a cell or value the notebook does not have, Preview says so
+in its place, such as `No notebook value for “total_next_halff”`. **Problems on
+this page** collects these and opens by itself for a script error, with a link
+to its line in Code. Errors in the notebook's own cells show on the page and in
+marimo. Readers of a served or exported page see an empty host instead of these
+notes.
 
 ## Manage views and standalone tabs
 

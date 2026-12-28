@@ -337,10 +337,6 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
     /** Write the state's attributes and report it to the page's readiness. */
     #write(): void {
       const name = this.getAttribute("name");
-      this.toggleAttribute(
-        "data-marimo-studio-unrun",
-        this.#state._tag === "Missing" && !this.#state.ran,
-      );
       readiness.report(this, {
         phase: Lifecycle.phase(this.#state),
         failure: this.#state._tag === "Failed" ? this.#state.failure : null,
@@ -348,6 +344,7 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
         scope: "cell",
         source: this.#source,
         target: name ?? undefined,
+        ran: this.#state._tag !== "Missing" || this.#state.ran,
         lens: { source: Lifecycle.source(this.#state), label: name ?? "" },
       });
     }

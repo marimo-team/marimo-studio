@@ -7,14 +7,14 @@ import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "re
 import * as Layout from "../Layout.ts";
 import * as State from "../State.ts";
 import { PreviewAbsence } from "./Absence.tsx";
-import { buildLabel } from "./BuildDetails.tsx";
+import { buildLabel, usePageProblems } from "./BuildDetails.tsx";
 import { useShell } from "./context.ts";
 import { LayoutControls } from "./LayoutControls.tsx";
 import { NewView } from "./NewView.tsx";
 import { EditorBehind, NotebookPane } from "./NotebookPane.tsx";
 import { Panes, useGeometry } from "./Panes.tsx";
 import { PreviewPane } from "./PreviewPane.tsx";
-import { SourcePane } from "./SourcePane.tsx";
+import { SourcePane, useOpener } from "./SourcePane.tsx";
 import { Sources } from "./Sources.tsx";
 import { ViewMenu } from "./ViewMenu.tsx";
 import { WorkspaceMenu } from "./WorkspaceMenu.tsx";
@@ -47,7 +47,7 @@ const useLayout = (workspace: State.Workspace, view: State.View | null) => {
 };
 
 /**
- * The Preview of `view`. A link to one of the view's files opens it in Source
+ * The Preview of `view`. A link to one of the view's files opens it in Code
  * through `onSource`, and a link to another view shows that view.
  */
 const ViewPreview = ({
@@ -65,7 +65,7 @@ const ViewPreview = ({
 }) => {
   const shell = useShell();
   const choose = useAtomSet(shell.chosen);
-  const chooseTab = useAtomSet(shell.tab(view.name));
+  const opener = useOpener(records, view.name);
   const showView = useCallback(
     (name: string) => {
       if (name !== view.name && State.views(records).some((item) => item.name === name)) {
@@ -79,15 +79,33 @@ const ViewPreview = ({
       records={records}
       view={view}
       absence={absence}
-      onOpen={(path) => {
-        chooseTab(path);
-        onSource();
+      opener={(location) => {
+        const open = opener(location);
+        return (
+          open &&
+          (() => {
+            open();
+            onSource();
+          })
+        );
       }}
       onShow={showView}
       onControls={onControls}
     />
   );
 };
+
+/** The view's build and whether its page in Preview reports problems. */
+const ViewStatus = ({ view, build }: { view: State.View; build: State.BuildStatus }) => (
+  <span
+    className="studio-visually-hidden"
+    data-state={build.kind}
+    role="status"
+    aria-label="View status"
+  >
+    {buildLabel(build, view.revision !== null, usePageProblems(view.name))}
+  </span>
+);
 
 /**
  * The Studio shell of a notebook: the toolbar over its Notebook, Source, and
@@ -218,14 +236,7 @@ export const Studio = ({
           geometry={geometry}
           onLayout={showLayout}
         />
-        <span
-          className="studio-visually-hidden"
-          data-state={build.kind}
-          role="status"
-          aria-label="View status"
-        >
-          {buildLabel(build)}
-        </span>
+        <ViewStatus view={view} build={build} />
         {close}
       </header>
     );

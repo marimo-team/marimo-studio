@@ -60,10 +60,10 @@ page, and the shell opens it. marimo's answer holds its access token and the nam
 it has for itself. `editor_page` in `_upstream/configured.py` drops the token and
 puts the workspace's address of the host in place of a loopback one.
 
-`src/ui/Absence.tsx` says what a notebook lacks, in **Results** while it is
-open and otherwise over Preview. It offers **Open in marimo** for a `closed`
-editor. A second tab on an open notebook would only watch the first, so the
-line points to that tab, and says nothing more where the editor is `here`.
+`src/ui/Absence.tsx` says why a notebook has no live results, in **Results**
+while it is open and otherwise over Preview. It offers **Open in marimo** for a
+`closed` editor. A second tab on an open notebook would only watch the first, so
+the line points to that tab, and says nothing more where the editor is `here`.
 Preview reads the notebooks every two seconds until each has live results, and
 every ten seconds from then on.
 
@@ -71,7 +71,13 @@ every ten seconds from then on.
 
 `open` prints a Studio link whose launch key the `/open` page redeems for a
 cookie on the Studio origin. The shell then follows the workspace stream.
-Selecting a view launches it: `view.launch` returns a link with a fresh key
+The shell shows the view in `?view=`, else the view it holds open, `opened`
+in `Shell.ts`. That is the default view when the workspace stream first lists
+a view, and the default view again once another writer removes it. The
+step that applies each change of the records keeps it, so
+`marimo-studio view default` moves nobody who is already looking at a
+view. Selecting a view launches it: `view.launch`
+returns a link with a fresh key
 on the view's origin, and the preview frame opens it. The shell document's
 `frame-src` admits `http://127.0.0.1:*` and `http://localhost:*`, since a view created after the
 shell loaded gets a new port and a loaded document's policy stays fixed. A
@@ -90,6 +96,16 @@ A concurrent change answers `412` with the current document for comparison.
 **Overwrite** applies to the displayed revision. If another edit arrives
 first, Studio keeps the draft and shows the new comparison.
 
+Code keeps showing the document it opened until the author picks another
+tab. `Shell.tab(view)` holds that document's path from the step that first
+lists one. A document with unsaved edits, a write in flight, or a conflict keeps
+its tab when another writer removes or renames its file. `Shell.held` keeps
+the last record of each such document, the tab reads **Removed from disk**,
+and the draft stays until the author discards it. A version from disk
+replaces the text of a document without unsaved edits by changing only the
+range that differs, outside the editor's undo history. Undo then takes back
+the author's own edits and keeps the other writer's.
+
 Preview loads a new publication behind the visible frame. A newer revision
 cancels the pending launch or frame. Returning to the visible revision
 keeps that page running. At [`DOMContentLoaded`](https://developer.mozilla.org/en-US/docs/Web/API/Document/DOMContentLoaded_event),
@@ -97,11 +113,24 @@ the page announces its view and the revision served in its HTML. The shell
 checks the sending frame, origin, view and revision before switching.
 Notebook results can continue arriving after the switch.
 
+The page on screen posts its diagnostics after `FRAME_SHOWN`. `PreviewPane`
+keeps those of the shown frame in `Shell.page(view)` and lists them over the
+bottom of the page. Choosing a diagnostic's location sets
+`Shell.reveal(view)`, and the Code pane moves its editor's cursor there once
+the document's editor mounts. A place in a file the view does not list, such as
+a bundle, is named and opens nothing. `PreviewBoundary` keeps an error while
+showing Preview in its pane, so no page message takes away the drafts in Code.
+
 Launch attempts share a 15-second deadline. The new page has another 15
 seconds to announce itself. If either deadline expires, the shell keeps
 the previous preview visible and offers a retry. See the
 [live editing model](../testing.md#live-editing) for the orderings the
 tests explore.
+
+A build whose diagnostics include `view-project-missing` shows its view as
+**Removed from disk** in place of a failed build. The shell reads only a
+failed connection as **Studio could not reach its server**. Any other answer
+it cannot read names its HTTP status.
 
 ## The dock in marimo's editor
 
@@ -137,7 +166,9 @@ variables:
   fit. It leaves with marimo's sidebar in print and full screen.
 
 A view needs more room than marimo's panels, so the panel first opens at 40%
-of the window, clamped to 360–520 pixels. `localStorage` keeps the panel's
+of the window, clamped to 360–520 pixels, and always leaves marimo's page 640.
+In a window too narrow for both, the open panel covers marimo's page, which
+keeps its width under it, and the rail stays to close the panel. `localStorage` keeps the panel's
 width and open state under `marimo-studio:dock`. Closing the panel keeps a
 loaded shell mounted.
 

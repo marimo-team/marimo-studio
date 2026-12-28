@@ -23,8 +23,9 @@ In your HTML, use the field names where you want the region and count to appear.
 ```
 
 The page reads **Orders in South: 430**. When Python updates `summary`,
-Studio updates the region and the count. The [selector](../reference/projections.md#selectors)
-`summary.orders` reads `summary["orders"]`.
+Studio updates the region and the count. The
+[selector](../reference/projections.md#selectors) `summary.orders` reads
+`summary["orders"]`.
 
 ## Read a part of a variable with a selector
 
@@ -45,7 +46,9 @@ reads fail with `forbidden`. For a variable picker, see
 
 Use `[values.NAME]` to give a view access to part of a variable under a
 different name. For example, you can send your page the order count for
-each region while keeping individual rows in the kernel.
+each region while keeping individual rows in the kernel. This example reads
+the `orders` table from the notebook in
+[Display outputs and variables](view-pages.md#use-cells-and-variables-on-a-page).
 
 ```toml
 schema = 2
@@ -55,18 +58,15 @@ rules = ["rules.py"]
 
 [values.order-counts]
 variable = "orders"
-pointer = "/rows"
 transform = "transforms.py:count_by_region"
 accept = ["application/json"]
 ```
 
 ```python
 # transforms.py
-def count_by_region(rows):
-    counts = {}
-    for row in rows:
-        counts[row["region"]] = counts.get(row["region"], 0) + 1
-    return counts
+def count_by_region(orders):
+    counts = orders["region"].value_counts()
+    return {region: int(count) for region, count in counts.items()}
 ```
 
 ```python
@@ -79,9 +79,10 @@ def register(rules):
 <span mo-value="order-counts"></span>
 ```
 
-When the page requests `order-counts`, the kernel passes `orders["rows"]`
-to `count_by_region`. Your page receives a JSON object with a count for each
-region. The variable `orders` keeps its original name and value.
+When the page requests `order-counts`, the kernel passes the `orders`
+dataframe to `count_by_region`. Your page receives a JSON object with a count
+for each region, `{"North":534,"South":430}`. The variable `orders` keeps its
+original name and value.
 
 Studio applies your conversion rules in `rules.py` before the default rules
 from [marimo-export](https://marimo-team.github.io/marimo-export/), the

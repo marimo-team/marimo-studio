@@ -7,8 +7,9 @@ outside that identity, so a build output cannot make its own source appear
 changed.
 
 Studio compares each input before and after reading it, then copies the exact
-bytes into an isolated build directory. If any input changes during capture,
-the operation fails. Builds, source writes, presentation capture, cache reuse,
+bytes into an isolated build directory. An input that changes during capture
+raises ``ConcurrentChangeError``, and the caller may capture again. Builds,
+source writes, presentation capture, cache reuse,
 and export use this revision so one result cannot combine different versions
 of the authored files.
 """
@@ -37,6 +38,7 @@ from marimo_studio._filesystem.budgets import (
     BUILD_INPUT_BUDGET,
     FileBudgetTracker,
 )
+from marimo_studio._filesystem.errors import ConcurrentChangeError
 from marimo_studio._filesystem.files import FileTree
 from marimo_studio._filesystem.tree import bounded_tree_entries
 from marimo_studio._processes.cancellation import current_provider_cancellation
@@ -158,11 +160,11 @@ def _bounded_chunks(
     while remaining:
         chunk = stream.read(min(_CHUNK_BYTES, remaining))
         if not chunk:
-            raise ConfigurationError(f"{label} changed while it was read: {path}")
+            raise ConcurrentChangeError(f"{label} changed while it was read: {path}")
         remaining -= len(chunk)
         yield chunk
     if stream.read(1):
-        raise ConfigurationError(f"{label} changed while it was read: {path}")
+        raise ConcurrentChangeError(f"{label} changed while it was read: {path}")
 
 
 def _capture_entry(
@@ -302,33 +304,19 @@ def build_input_state(
     project: ViewProject,
     inspection: ProjectInspection,
     *,
-    observed: BuildInputState | None = None,
     allow_missing_manifest: bool = False,
 ) -> BuildInputState:
     """Capture bounded input metadata without reading file contents."""
     tree = FileTree(project.root)
-    if observed is None:
-        input_paths, directory_paths, absent = _input_catalog(project, inspection)
-        manifest = _manifest_path(project)
-        paths = tuple(
-            sorted(
-                set(input_paths)
-                | (
-                    set()
-                    if allow_missing_manifest and manifest in absent
-                    else {manifest}
-                ),
-                key=PurePosixPath.as_posix,
-            )
+    input_paths, directory_paths, absent = _input_catalog(project, inspection)
+    manifest = _manifest_path(project)
+    paths = tuple(
+        sorted(
+            set(input_paths)
+            | (set() if allow_missing_manifest and manifest in absent else {manifest}),
+            key=PurePosixPath.as_posix,
         )
-    else:
-        paths = observed.paths
-        directory_paths = tuple(observed.directories)
-        absent = tuple(
-            relative
-            for relative in observed.absent
-            if not tree.exists(project.root.joinpath(*relative.parts))
-        )
+    )
     # Entry names catch an added input file even where creating a child leaves
     # the directory mtime alone. Studio's artifact state is outside the inputs.
     artifacts = project_artifacts(project)
@@ -459,7 +447,7 @@ def snapshot_project(
     )
     after = build_input_state(project, inspection)
     if before != after:
-        raise ConfigurationError(
+        raise ConcurrentChangeError(
             f"View project {project.name!r} changed while its snapshot was captured"
         )
     return ProjectSnapshot(

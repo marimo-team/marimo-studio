@@ -12,6 +12,7 @@ let requests: Array<{ url: string; key: string | null }> = [];
 
 beforeEach(() => {
   localStorage.clear();
+  vi.stubGlobal("innerWidth", 1360);
   answers = [];
   requests = [];
   vi.stubGlobal(
@@ -298,12 +299,41 @@ describe("theme", () => {
 });
 
 describe("settings", () => {
-  test("the first open leaves room for the notebook in a narrow window", async () => {
+  test("the first open leaves room for the notebook beside the panel", async () => {
+    vi.stubGlobal("innerWidth", 1100);
+    start({ state: "ready", shell: SHELL });
+    const root = await shown();
+    button(root, "Studio").click();
+    expect(root.querySelector('[role="separator"]')?.getAttribute("aria-valuenow")).toBe("440");
+    expect(document.documentElement.style.getPropertyValue("--marimo-studio-dock-width")).toBe(
+      "calc(440px + 42px)",
+    );
+  });
+
+  test("in a window too narrow for both, the panel covers the notebook until it closes", async () => {
     vi.stubGlobal("innerWidth", 900);
     start({ state: "ready", shell: SHELL });
     const root = await shown();
     button(root, "Studio").click();
-    expect(root.querySelector('[role="separator"]')?.getAttribute("aria-valuenow")).toBe("360");
+    expect(root.host).toHaveAttribute("data-covering");
+    expect(root.querySelector('[role="separator"]')).not.toBeVisible();
+    // marimo's page keeps its width under the panel.
+    const reserved = () =>
+      document.documentElement.style.getPropertyValue("--marimo-studio-dock-width");
+    expect(reserved()).toBe("42px");
+    button(root, "Studio").click();
+    expect(root.host).not.toHaveAttribute("data-covering");
+  });
+
+  test("a window that narrows moves focus from the resize handle it hides to the rail", async () => {
+    start({ state: "ready", shell: SHELL });
+    const root = await shown();
+    button(root, "Studio").click();
+    root.querySelector<HTMLElement>('[role="separator"]')?.focus();
+
+    vi.stubGlobal("innerWidth", 900);
+    globalThis.dispatchEvent(new Event("resize"));
+    expect(root.activeElement).toBe(button(root, "Studio"));
   });
 
   test("the panel reopens at the width the person chose", async () => {
@@ -323,8 +353,10 @@ describe("settings", () => {
   });
 
   test("leaves marimo's page this much room at least", () => {
-    expect(Dock.panelWidth(2000, 1024)).toBe(664);
-    expect(Dock.panelWidth(100, 1024)).toBe(360);
+    expect(Dock.panelWidth(2000, 1360)).toBe(720);
+    expect(Dock.panelWidth(100, 1360)).toBe(360);
+    expect(Dock.covers(999)).toBe(true);
+    expect(Dock.covers(1000)).toBe(false);
   });
 
   test("a browser that refuses storage still shows the dock", async () => {

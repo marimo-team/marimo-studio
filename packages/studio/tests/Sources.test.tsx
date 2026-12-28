@@ -367,6 +367,20 @@ test("the preview leads to marimo until the notebook runs there", async () => {
   expect(screen.queryByRole("button", { name: "Open in marimo" })).toBeNull();
 });
 
+test("the preview says when marimo no longer serves the notebook", async () => {
+  await preview();
+  await answer({ results: "live" });
+  fireEvent.focus(window);
+  await answer({ status: "offline", results: "none", editor: "unavailable" });
+  expect(await screen.findByText("This notebook is not open in marimo.")).toBeInTheDocument();
+  fireEvent.focus(window);
+  await answer({ results: "running" });
+  await vi.waitFor(() =>
+    expect(screen.queryByText("This notebook is not open in marimo.")).toBeNull(),
+  );
+  expect(screen.queryByText("Running…")).toBeNull();
+});
+
 test("the preview names each notebook that waits once a view reads several", async () => {
   await preview();
   const read = { ...lab, views: ["report"] };

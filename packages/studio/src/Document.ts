@@ -516,7 +516,9 @@ export const make = Effect.fnUntraced(function* (address: Workspace.Address) {
     // that trails a write's answer reads back the revision the model
     // holds, which changes nothing.
     const latest = phase._tag === "Conflict" ? phase.current?.revision : model.saved?.revision;
-    if (document.revision !== latest) {
+    // A failed read leaves its error when the file returns to the revision the
+    // model holds, so that version is read again.
+    if (document.revision !== latest || (model.error !== null && !dirty(model))) {
       yield* read(true);
     }
   });

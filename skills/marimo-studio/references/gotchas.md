@@ -138,6 +138,12 @@ without a runtime, and Studio starts nothing on a host it attached to. Start
 the notebook in marimo, or run its cells from a page with the
 `run` capability.
 
+**A host on the page is empty, or a page script has no effect.**
+`marimoStudio.diagnostics()` lists each cell or value the page cannot show, with
+its reason, and each error a page script raised, with its line. Studio's Preview
+lists the same problems. `view inspect` warns when the saved notebook lacks a
+cell or variable the page names.
+
 **An exported folder opened from disk shows no notebook results.**
 Browsers block the folder's scripts on `file://` pages. Serve the folder over
 HTTP, for example with `python -m http.server --directory dist/dashboard`.

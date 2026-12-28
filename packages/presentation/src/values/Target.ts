@@ -38,8 +38,11 @@ export type Target =
   | { readonly kind: "connecting" }
   /** The host cannot read its target. */
   | { readonly kind: "unavailable"; readonly failure: Problem }
-  /** No record binds the name, and nothing runs. */
-  | { readonly kind: "missing" }
+  /**
+   * No record binds the name, and nothing runs. `ran` tells whether any cell
+   * of the notebook has a result.
+   */
+  | { readonly kind: "missing"; readonly ran: boolean }
   /** No record binds the name while a run is queued or running. */
   | { readonly kind: "pending" }
   /** The record that binds the name, with the cell and freshness of the execution that bound it. */
@@ -122,7 +125,9 @@ export function bind(
   const state = value.value;
   const variable = State.variable(state, root);
   if (variable === undefined) {
-    return pending(state) ? { kind: "pending" } : { kind: "missing" };
+    return pending(state)
+      ? { kind: "pending" }
+      : { kind: "missing", ran: Object.keys(state.executions).length > 0 };
   }
   const binder = state.executions[variable.execution_id];
   return {

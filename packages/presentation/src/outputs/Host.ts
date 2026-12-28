@@ -425,6 +425,7 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
         scope: "output",
         source: this.#source,
         target: this.#selector,
+        ran: Lifecycle.ran(state),
         lens: { source: Lifecycle.source(state, this.#selector), label: this.#selector },
       });
     }

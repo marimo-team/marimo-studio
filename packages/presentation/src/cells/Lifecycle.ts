@@ -299,19 +299,34 @@ export function transition(state: HostState, message: Message): Step {
   }
 }
 
-const outcomeFailure = (outcome: typeof S.ExecutionOutcome.Type): Failure | null => {
+type Outcome = typeof S.ExecutionOutcome.Type;
+
+/**
+ * Why marimo skipped the cell `cellId`: marimo's message and the name of the
+ * cell it blames, as marimo's editor shows them.
+ */
+const skipped = (
+  state: State.State,
+  cellId: string,
+  { message, related }: Extract<Outcome, { readonly kind: "skipped" }>,
+): string => {
+  const blamed = related.find((item) => item.cell_id !== cellId)?.cell_id;
+  const name = state.document?.cells.find((cell) => cell.id === blamed)?.name ?? "_";
+  return name === "_" || name === "" ? message : `${message}: ${name}`;
+};
+
+const outcomeFailure = (state: State.State, cellId: string, outcome: Outcome): Failure | null => {
   switch (outcome.kind) {
     case "succeeded":
       return null;
-    case "failed":
+    case "failed": {
+      const { name, message, traceback } = outcome.error;
       return {
         code: "execution-failed",
-        message:
-          outcome.error.name === null
-            ? outcome.error.message
-            : `${outcome.error.name}: ${outcome.error.message}`,
-        traceback: outcome.error.traceback,
+        message: [name, message].filter(Boolean).join(": "),
+        traceback,
       };
+    }
     case "cancelled":
       return {
         code: "execution-cancelled",
@@ -319,7 +334,11 @@ const outcomeFailure = (outcome: typeof S.ExecutionOutcome.Type): Failure | null
         traceback: null,
       };
     case "skipped":
-      return { code: "execution-skipped", message: outcome.message, traceback: null };
+      return {
+        code: "execution-skipped",
+        message: skipped(state, cellId, outcome),
+        traceback: null,
+      };
   }
 };
 
@@ -394,7 +413,9 @@ export function observe(input: {
       media: output?.media ?? null,
       console: logs,
       failure:
-        execution.state.status === "completed" ? outcomeFailure(execution.state.outcome) : null,
+        execution.state.status === "completed"
+          ? outcomeFailure(state, cell.id, execution.state.outcome)
+          : null,
     },
   });
 }

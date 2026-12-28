@@ -106,8 +106,9 @@ def built_host_site(
     if nested:
         return problem(
             "projection-host-nested",
-            "Projection hosts cannot contain other projection hosts.",
-            "Place the hosts beside each other.",
+            "A host cannot contain another host.",
+            "Close the host before this one with its end tag, such as "
+            "</marimo-cell>, or place the hosts beside each other.",
         )
     kind = kinds[0]
     if kind == "output" and "render" in attributes:
@@ -152,8 +153,7 @@ def built_host_site(
             return problem(
                 "projection-wildcard-invalid",
                 f"{error}.",
-                "Set it on a projection host whose selector page JavaScript changes "
-                "at runtime.",
+                "Set it on a host whose selector page JavaScript changes at runtime.",
             )
     try:
         accept = parse_accept(kind, _text(attributes, "accept"))

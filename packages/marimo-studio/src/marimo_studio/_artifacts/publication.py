@@ -70,6 +70,7 @@ from marimo_studio._artifacts.retention import (
     prune_artifacts_locked,
     quarantine_artifact_revision_locked,
 )
+from marimo_studio._filesystem.errors import ConcurrentChangeError
 from marimo_studio._filesystem.files import (
     ABSENT,
     FileTree,
@@ -256,12 +257,38 @@ def prepare_artifact_build(
         return ArtifactBuildPreparation(current, current_snapshot)
 
 
+CAPTURE_ATTEMPTS = 5
+"""Snapshot captures a build makes before it reports a project that keeps
+changing."""
+_CAPTURE_PAUSE_SECONDS = 0.02
+
+
+def _capture(
+    project: CatalogProject,
+    inspection: ProjectInspection,
+    tree: FileTree,
+    snapshot_root: Path,
+) -> ProjectSnapshot:
+    for _attempt in range(CAPTURE_ATTEMPTS - 1):
+        try:
+            return snapshot_project(project, inspection, snapshot_root)
+        except ConcurrentChangeError:
+            tree.remove(snapshot_root)
+            time.sleep(_CAPTURE_PAUSE_SECONDS)
+    return snapshot_project(project, inspection, snapshot_root)
+
+
 @contextmanager
 def capture_artifact_candidate(
     project: CatalogProject,
     inspection: ProjectInspection,
 ) -> Generator[ArtifactCandidate]:
-    """Capture immutable build inputs and own their temporary generation."""
+    """Capture immutable build inputs and own their temporary generation.
+
+    A capture that overlaps a write to an input starts over after a pause
+    that lets the writer finish. A project that changes during every attempt
+    raises ``ConcurrentChangeError``.
+    """
     generation_root = (
         artifact_root(project) / ".staging" / f"candidate-{secrets.token_hex(16)}"
     )
@@ -271,7 +298,7 @@ def capture_artifact_candidate(
     # above this directory.
     tag_cache_directory(tree, generation_root.parent)
     try:
-        captured = snapshot_project(project, inspection, generation_root / "project")
+        captured = _capture(project, inspection, tree, generation_root / "project")
         files_root = project_artifacts(captured.project) / "build" / "files"
         template_root = files_root.parent / "template"
         work_root = files_root.parent / "work"
@@ -298,7 +325,7 @@ def restore_cached_artifact(
     verified: ArtifactRevisionSnapshot,
     control: ProviderOperationControl,
     *,
-    confirm_current: Callable[[], ProjectDiagnostic | None],
+    confirm_current: Callable[[], None],
 ) -> ArtifactLease | None:
     """Lease a still-current publication after source stability is verified."""
     lease: ArtifactLease | None = None
@@ -324,9 +351,7 @@ def restore_cached_artifact(
                 return None
             lease = lease_artifact_locked(project, cached)
             prune_artifacts_locked(project)
-            rejection = confirm_current()
-            if rejection is not None:
-                raise ArtifactCommitRejected(rejection)
+            confirm_current()
             restored = ViewBuildState(
                 profile=profile,
                 phase="published",
@@ -506,7 +531,7 @@ def publish_artifact_candidate(
     existing_snapshot: ArtifactRevisionSnapshot | None,
     control: ProviderOperationControl,
     *,
-    confirm_current: Callable[[], ProjectDiagnostic | None],
+    confirm_current: Callable[[], None],
 ) -> ArtifactLease:
     """Atomically install one prepared candidate and publish its receipt."""
     publication_root = prepared.publication_root
@@ -576,9 +601,7 @@ def publish_artifact_candidate(
             artifact = artifact_from_publication(installed, profile, publication)
             lease = lease_artifact_locked(project, artifact)
             prune_artifacts_locked(project)
-            rejection = confirm_current()
-            if rejection is not None:
-                raise ArtifactCommitRejected(rejection)
+            confirm_current()
             committed = write_profile_state_if_active(
                 project,
                 profile_state(profile, publication, completed),

@@ -75,7 +75,7 @@ def test_the_runtime_loads_before_authored_head_scripts(line_ending: str) -> Non
         ]
     )
 
-    (import_map, _), (module, _), (authored, _) = scripts_of(
+    (import_map, _), (module, _), (errors, _), (authored, _) = scripts_of(
         page_document(source, {None: {}}, revision=REVISION, root="./")
     )
 
@@ -84,7 +84,31 @@ def test_the_runtime_loads_before_authored_head_scripts(line_ending: str) -> Non
         "module",
         "./../_studio/assets/runtime.js",
     )
+    # The script that keeps page errors runs before the authored one.
+    assert "type" not in errors and "src" not in errors
     assert authored["src"] == "site_libs/quarto.js"
+
+
+def test_a_served_page_keeps_the_line_of_every_authored_line() -> None:
+    source = "\n".join(
+        [
+            "<!doctype html>",
+            "<html>",
+            "<head><title>Brief</title></head>",
+            '<body><main id="app-shell"></main>',
+            "<script>broken();</script>",
+            "</body></html>",
+        ]
+    )
+
+    navigation = (Navigation("Course", {"brief": "Brief"}), "brief")
+    for document in (
+        page_document(source, {None: {}}, revision=REVISION, root="./"),
+        page_document(
+            source, {None: {}}, revision=REVISION, root="./", navigation=navigation
+        ),
+    ):
+        assert document.splitlines()[4] == "<script>broken();</script>"
 
 
 def test_the_import_map_resolves_marimo_studio_to_the_runtime() -> None:
@@ -96,7 +120,7 @@ def test_the_import_map_resolves_marimo_studio_to_the_runtime() -> None:
         root="./",
     )
 
-    (_, imports), _ = scripts_of(document)
+    (_, imports), *_ = scripts_of(document)
 
     assert json.loads(imports) == {
         "imports": {"marimo-studio": "./../_studio/assets/runtime.js"}
@@ -185,7 +209,7 @@ def test_an_exported_page_names_its_notebooks_and_escapes_navigation() -> None:
             "lesson",
         ),
     )
-    (mapping, imports), (module, _), (_, notice) = scripts_of(document)
+    (mapping, imports), (module, _), _, (_, notice) = scripts_of(document)
     assert mapping["type"] == "importmap"
     assert module["type"] == "module"
     assert module["src"] == json.loads(imports)["imports"]["marimo-studio"]

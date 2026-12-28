@@ -13,15 +13,19 @@ import threading
 from collections.abc import AsyncIterator, Callable
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 import anyio
 import pytest
 
+import marimo_studio._artifacts.publication as publication_module
 from marimo_studio._artifacts.retention import (
     ArtifactLease,
     artifact_exclusion_guard,
 )
+from marimo_studio._filesystem.errors import ConcurrentChangeError
 from marimo_studio._protocol import workspace
+from marimo_studio._providers.host.registry import provider_registry
 from marimo_studio._views.build import publish_view
 from marimo_studio._views.create import prepare_view
 from marimo_studio._views.publication_hold import (
@@ -36,7 +40,7 @@ from marimo_studio._workspace_api.changes import ProjectWatchPlan
 from marimo_studio._workspace_api.development import Development
 from marimo_studio._workspace_api.port import Published
 from marimo_studio._workspace_api.watcher import Watcher
-from marimo_studio.view_providers import BuildProfile
+from marimo_studio.view_providers import BuildProfile, BuildRequest, BuildResult
 
 from ..app_helpers import created_one_view
 from .support import Event, build_completed, opening, until
@@ -239,6 +243,147 @@ async def test_changes_during_a_build_run_it_again_as_one_build(
     assert isinstance(completed.state.outcome, workspace.BuildSucceeded)
 
 
+def _served_text(development: Development) -> str:
+    served = development.served("dashboard")
+    assert isinstance(served, Published)
+    return (served.artifact.root / "index.html").read_text(encoding="utf-8")
+
+
+def _outcomes(events: list[Event]) -> list[str]:
+    return [
+        event.data["build"]["state"]["outcome"]["kind"]
+        for event in events
+        if event.event == "build"
+        and event.data["build"]["state"]["status"] != "running"
+    ]
+
+
+async def test_a_change_during_a_build_publishes_the_earlier_state_then_the_later(
+    development: Development,
+    notebook_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    index = entry(notebook_path)
+    provider = provider_registry().get(
+        load_studio(notebook_path).views["dashboard"].provider
+    )
+    build = provider.build
+    changes: list[str] = []
+
+    def change_while_building(request: BuildRequest) -> BuildResult:
+        report = build(request)
+        if not changes:
+            changes.append("second-edit")
+            edit(index, "<p>second-edit</p>")
+        return report
+
+    monkeypatch.setattr(provider, "build", change_while_building)
+    async with development.feed.subscribe(None, development.snapshot) as stream:
+        opening(stream)
+        edit(index, "<p>first-edit</p>")
+        await development.refresh()
+        first = await until(stream, build_completed("dashboard"))
+        earlier = await anyio.to_thread.run_sync(_served_text, development)
+        await development.refresh()
+        second = await until(stream, build_completed("dashboard"))
+        later = await anyio.to_thread.run_sync(_served_text, development)
+
+    assert "first-edit" in earlier and "second-edit" not in earlier
+    assert "second-edit" in later
+    assert _outcomes([*first, *second]) == ["succeeded", "succeeded"]
+
+
+async def test_a_build_that_finds_the_project_changing_builds_again(
+    development: Development,
+    notebook_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    snapshot = publication_module.snapshot_project
+    attempts = 0
+
+    def changing(*args: Any, **kwargs: Any) -> Any:
+        nonlocal attempts
+        attempts += 1
+        if attempts <= publication_module.CAPTURE_ATTEMPTS:
+            raise ConcurrentChangeError("index.html changed while it was read")
+        return snapshot(*args, **kwargs)
+
+    monkeypatch.setattr(publication_module, "snapshot_project", changing)
+    async with development.feed.subscribe(None, development.snapshot) as stream:
+        opening(stream)
+        edit(entry(notebook_path), "<p>settled</p>")
+        await development.refresh()
+        events = await until(stream, build_completed("dashboard"))
+
+    assert attempts == publication_module.CAPTURE_ATTEMPTS + 1
+    assert _outcomes(events) == ["succeeded"]
+    assert "settled" in await anyio.to_thread.run_sync(_served_text, development)
+
+
+async def test_the_build_record_follows_a_notebook_change_that_strands_a_target(
+    development: Development, notebook_path: Path
+) -> None:
+    def warnings(events: list[Event]) -> list[str]:
+        state = events[-1].data["build"]["state"]
+        return [item["message"] for item in state["diagnostics"]]
+
+    def rename(before: str, after: str) -> None:
+        source = notebook_path.read_text(encoding="utf-8")
+        notebook_path.write_text(source.replace(before, after), encoding="utf-8")
+
+    async with development.feed.subscribe(None, development.snapshot) as stream:
+        opening(stream)
+        index = entry(notebook_path)
+        page = index.read_text(encoding="utf-8")
+        host = '<marimo-cell name="result"></marimo-cell></main>'
+        index.write_text(page.replace("</main>", host, 1), encoding="utf-8")
+        await development.refresh()
+        assert warnings(await until(stream, build_completed("dashboard"))) == []
+
+        await anyio.to_thread.run_sync(rename, "def result(", "def outcome(")
+        await development.refresh()
+        stranded = warnings(await until(stream, build_completed("dashboard")))
+        await anyio.to_thread.run_sync(rename, "def outcome(", "def result(")
+        await development.refresh()
+        restored = warnings(await until(stream, build_completed("dashboard")))
+
+    assert set(stranded) == {"Cell target 'result' does not resolve in the notebook."}
+    assert restored == []
+
+
+async def test_a_change_while_a_build_resolves_its_targets_builds_again(
+    development: Development,
+    notebook_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resolving = threading.Event()
+    release = threading.Event()
+    unresolved = development_module._unresolved
+
+    def held(*args: Any) -> tuple[workspace.Diagnostic, ...]:
+        resolving.set()
+        assert release.wait(timeout=30)
+        return unresolved(*args)
+
+    index = entry(notebook_path)
+    monkeypatch.setattr(development_module, "_unresolved", held)
+    try:
+        async with development.feed.subscribe(None, development.snapshot) as stream:
+            opening(stream)
+            edit(index, "<p>first-edit</p>")
+            await development.refresh()
+            assert await anyio.to_thread.run_sync(resolving.wait, 30)
+            edit(index, "<p>second-edit</p>")
+            await development.refresh()
+            release.set()
+            events = await until(stream, build_completed("dashboard"))
+    finally:
+        release.set()
+
+    assert _outcomes(events) == ["succeeded"]
+    assert "second-edit" in await anyio.to_thread.run_sync(_served_text, development)
+
+
 async def test_a_build_cancelled_by_a_failed_commit_leaves_no_running_build(
     development: Development,
     monkeypatch: pytest.MonkeyPatch,
@@ -281,6 +426,45 @@ async def test_a_build_cancelled_by_a_failed_commit_leaves_no_running_build(
         if isinstance(record, workspace.Build)
     ]
     assert [type(record.state) for record in snapshot] == states
+
+
+async def test_a_commit_that_interrupts_a_build_as_it_publishes_closes_its_leases(
+    development: Development,
+    notebook_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    build = development_module.build_view_project_sync
+    run = development_module.run_provider_operation
+    leases: list[ArtifactLease] = []
+    returned = anyio.Event()
+
+    def recorded(project: CatalogProject, *, profile: BuildProfile) -> ArtifactLease:
+        leases.append(build(project, profile=profile))
+        return leases[-1]
+
+    async def interrupted(operation: Any, **options: Any) -> Any:
+        built = await run(operation, **options)
+        returned.set()
+        # The commit cancels the build before the build takes its result.
+        with anyio.CancelScope(shield=True):
+            await anyio.wait_all_tasks_blocked()
+        return built
+
+    monkeypatch.setattr(development_module, "build_view_project_sync", recorded)
+    index = entry(notebook_path)
+    async with development.feed.subscribe(None, development.snapshot) as stream:
+        opening(stream)
+        edit(index, "<p>first-edit</p>")
+        await development.refresh()
+        await until(stream, build_completed("dashboard"))
+
+    monkeypatch.setattr(development_module, "run_provider_operation", interrupted)
+    edit(index, "<p>second-edit</p>")
+    development.request_build("dashboard")
+    with anyio.fail_after(30):
+        await returned.wait()
+        async with development.retiring("dashboard"):
+            assert [lease.closed for lease in leases] == [True, True]
 
 
 async def test_a_view_retires_after_the_catalog_reload_that_adds_it(

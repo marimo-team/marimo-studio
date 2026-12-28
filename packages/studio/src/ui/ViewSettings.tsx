@@ -6,7 +6,8 @@ import type { SettingValue, Starter } from "../State.ts";
 import type { ViewDraftModel } from "./useViewDraft.ts";
 
 import { HelpTip } from "./HelpTip.tsx";
-import { settingValue, VIEW_NAME_MAX_BYTES, VIEW_NAME_PATTERN, viewTitle } from "./useViewDraft.ts";
+import { settingValue, viewTitle } from "./useViewDraft.ts";
+import { ViewNameInput } from "./ViewNameInput.tsx";
 
 const SEGMENTED_CHOICES = 3;
 
@@ -197,23 +198,15 @@ export const ViewSettings = ({
           <HelpTip
             id="studio-view-name-hint"
             label="Name"
-            text="The view name is also its folder name. Start with a lowercase letter and use lowercase letters, digits, or hyphens."
+            text="The view name is also its folder name and part of its address. Use lowercase letters, digits, and hyphens, starting with a letter, such as sales-summary."
           />
         </div>
-        <input
+        <ViewNameInput
           ref={nameInput}
           className="studio-setting-text"
           id="studio-view-name"
           name="name"
-          type="text"
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          aria-describedby="studio-view-name-hint"
-          pattern={VIEW_NAME_PATTERN}
-          placeholder="executive-report"
-          maxLength={VIEW_NAME_MAX_BYTES}
-          required
+          describedBy="studio-view-name-hint"
           disabled={busy}
           value={draft.value.name}
           onChange={(event) => draft.update({ name: event.target.value })}

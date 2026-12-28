@@ -229,19 +229,45 @@ def test_vanilla_bounds_module_specifiers_and_diagnostics(tmp_path: Path) -> Non
     assert len(diagnostic.message.encode("utf-8")) < 1_024
 
 
-def test_vanilla_rejects_unparsed_javascript(tmp_path: Path) -> None:
+def test_vanilla_reports_a_script_syntax_error_where_it_is(tmp_path: Path) -> None:
     project = _project_with_local_sources(
         tmp_path,
         css="body { color: canvastext; }\n",
-        javascript="const broken = ;\n",
+        javascript="const ready = true;\nconst broken = ;\n",
     )
 
     inspection = provider.inspect(inspection_request(project))
 
-    assert [item.code for item in inspection.diagnostics] == ["local-source-dependency"]
-    diagnostic = inspection.diagnostics[0]
+    (diagnostic,) = inspection.diagnostics
+    assert diagnostic.code == "script-syntax-invalid"
+    assert "JavaScript syntax error" in diagnostic.message
+    assert diagnostic.hint is not None
+    assert "dependency" not in diagnostic.hint
     assert diagnostic.source is not None
     assert diagnostic.source.path == PurePosixPath("scripts/app.js")
+    assert diagnostic.source.line == 2
+
+
+def test_vanilla_reports_an_inline_script_syntax_error_in_the_page(
+    tmp_path: Path,
+) -> None:
+    project = _project(tmp_path)
+    source = project.root / "index.html"
+    lines = source.read_text(encoding="utf-8").replace(
+        "</head>", '<script type="module">\nconst x = ;\n</script></head>'
+    )
+    source.write_text(lines, encoding="utf-8")
+    line = lines.splitlines().index("const x = ;") + 1
+
+    inspection = provider.inspect(inspection_request(project))
+
+    (diagnostic,) = inspection.diagnostics
+    assert diagnostic.code == "script-syntax-invalid"
+    assert diagnostic.source is not None
+    assert (diagnostic.source.path, diagnostic.source.line) == (
+        PurePosixPath("index.html"),
+        line,
+    )
 
 
 @pytest.mark.parametrize("terminator", ("\r", "\u2028", "\u2029"))

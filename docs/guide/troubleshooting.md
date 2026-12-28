@@ -62,6 +62,14 @@ names the cause
 without a runtime. Start it in marimo, or run its cells from a page that has
 the `run` capability.
 
+**A `mo-value` shows nothing.** Open the view in Studio's Preview. The host
+names the value and the reason, such as `No notebook value for
+“total_next_halff”` for a misspelled variable or `Variable or pointer is
+missing` for a `[values.NAME]` entry whose `pointer` matches nothing, and
+Preview lists every such problem over the page. Fix the name in the page or
+in `view.toml` and save. `marimoStudio.diagnostics()` lists the same problems
+in the browser's console.
+
 **A host stays `missing`.** For `<marimo-cell>`, check that the cell has run,
 and check its function name with
 `uvx marimo-studio notebook inspect --target analysis.py`. For
@@ -120,6 +128,22 @@ is missing: `marimo-studio[deno]` (React, Reveal.js, Svelte, Notebook Kit),
 `marimo-studio[typst]` (Typst), Quarto 1.9.38+ (Quarto), or Tectonic 0.15+
 (LaTeX). Run `marimo-studio starters` or check setup commands in
 [Choose a format](formats.md).
+The diagnostic's **What you can do** gives the command that restarts Studio
+with a missing extra.
+
+**`The <marimo-cell> start tag is not closed`.** A start tag lost its `>`,
+as in `<marimo-cell name="chart"</marimo-cell>`, so the browser reads the next
+tag as part of it. Add `>` at the end of the start tag on the line the
+diagnostic names.
+
+**`A host cannot contain another host`** (`projection-host-nested`). A host
+such as `<marimo-cell>` lacks its end tag, so the hosts after it sit inside
+it. Close each host with its end tag, such as `</marimo-cell>`, before the next
+one starts.
+
+**`JavaScript syntax error`** (`script-syntax-invalid`). A page script has a
+typo at the line and column the diagnostic names. Click the location to open
+it in Code.
 
 **`value-not-acceptable`.** None of the requested media types match the `accept` list in `view.toml`. `<marimo-output>`
 without `accept` requests `"*/*"`, and entries match by exact equality

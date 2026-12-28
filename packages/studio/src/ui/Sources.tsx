@@ -233,9 +233,10 @@ const Browse = ({
   const active = groups
     .flatMap(({ source, items }) => items.map((item) => ({ source, item })))
     .find(({ source, item }) => keyOf(source, item) === selection);
+  const empty = sources.every((source) => source.items.length === 0);
   return (
     <>
-      <label className="studio-source-filter">
+      <label className="studio-source-filter" hidden={empty}>
         <SearchIcon aria-hidden />
         <input
           type="search"
@@ -359,7 +360,7 @@ const Browse = ({
           );
         })}
       </div>
-      <section className="studio-source-detail" aria-label="Result preview">
+      <section className="studio-source-detail" aria-label="Result preview" hidden={empty}>
         {active ? (
           <>
             <div>

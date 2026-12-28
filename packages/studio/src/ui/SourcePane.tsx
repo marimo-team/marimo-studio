@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 
-import { useAtom, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
+import type { Opener } from "./Diagnostic.tsx";
 import type { SourceEditorHandle } from "./SourceEditor.tsx";
 
 import * as Document from "../Document.ts";
@@ -11,6 +12,7 @@ import * as State from "../State.ts";
 import { Address } from "../Workspace.ts";
 import { BuildDetails } from "./BuildDetails.tsx";
 import { useShell } from "./context.ts";
+import { DiagnosticLocation } from "./Diagnostic.tsx";
 import { SourceConflict } from "./SourceConflict.tsx";
 
 // CodeMirror and its languages load with the first document the pane opens,
@@ -51,13 +53,6 @@ const revealTab = (tab: HTMLElement): void => {
   }
 };
 
-/** The document a view's Source pane opens first: its first editable page source. */
-export const firstDocument = (
-  documents: ReadonlyArray<State.Document>,
-): State.Document | undefined =>
-  documents.find((document) => document.path !== "view.toml" && document.access === "edit") ??
-  documents[0];
-
 const tabFor = (paths: ReadonlyArray<string>, current: string, key: string): string | undefined => {
   const index = paths.indexOf(current);
   if (index < 0) {
@@ -77,12 +72,33 @@ const tabFor = (paths: ReadonlyArray<string>, current: string, key: string): str
   }
 };
 
+let visits = 0;
+
+/**
+ * Open a place in view `view`'s source: show its document in the Source
+ * pane and move the editor's cursor to its line and column.
+ */
+export const useOpener = (records: State.State, view: string): Opener => {
+  const shell = useShell();
+  const choose = useAtomSet(shell.tab(view));
+  const reveal = useAtomSet(shell.reveal(view));
+  const documents = State.sourceDocuments(records, view, useAtomValue(shell.held(view)));
+  return (location) =>
+    documents.some(({ path }) => path === location.path)
+      ? () => {
+          choose(location.path);
+          visits += 1;
+          reveal({ ...location, visit: visits });
+        }
+      : undefined;
+};
+
 const SourceDiagnostic = ({
   diagnostic,
-  onOpen,
+  opener,
 }: {
   diagnostic: State.Diagnostic;
-  onOpen: (path: string) => void;
+  opener: Opener;
 }) => (
   <div
     className="studio-source-diagnostic"
@@ -90,17 +106,7 @@ const SourceDiagnostic = ({
     role={diagnostic.severity === "error" ? "alert" : "status"}
   >
     <span>{diagnostic.message}</span>
-    {diagnostic.source ? (
-      <button
-        type="button"
-        className="studio-source-diagnostic-location"
-        onClick={() => diagnostic.source && onOpen(diagnostic.source.path)}
-      >
-        <code>
-          {diagnostic.source.path}:{diagnostic.source.line}:{diagnostic.source.column}
-        </code>
-      </button>
-    ) : null}
+    {diagnostic.source ? <DiagnosticLocation source={diagnostic.source} opener={opener} /> : null}
     {diagnostic.hint ? <small>{diagnostic.hint}</small> : null}
   </div>
 );
@@ -129,6 +135,8 @@ const DocumentStatus = ({ model, onRetry }: { model: Document.Model; onRetry: ()
 
 interface Tabs {
   readonly documents: ReadonlyArray<State.Document>;
+  /** Whether the document's file left the workspace while the author held a draft of it. */
+  readonly removed: (path: string) => boolean;
   readonly active: State.Document | undefined;
   readonly status: State.BuildStatus;
   readonly choose: (path: string) => void;
@@ -168,7 +176,9 @@ const Header = ({
           {tabs.documents.map((document, index) => {
             const selected = document.path === activePath;
             const [diagnostic] = State.diagnostics(tabs.status, document.path);
+            const removed = tabs.removed(document.path);
             const descriptions = [
+              removed ? "Removed from disk" : null,
               diagnostic
                 ? `${diagnostic.severity === "error" ? "Error" : "Warning"}: ${diagnostic.message}`
                 : null,
@@ -191,6 +201,7 @@ const Header = ({
                 role="tab"
                 data-access={document.access}
                 data-diagnostic={diagnostic?.severity}
+                data-removed={removed || undefined}
                 aria-selected={selected}
                 aria-controls="studio-source-editor-panel"
                 aria-label={
@@ -270,8 +281,28 @@ const OpenDocument = ({
   const shell = useShell();
   const loaded = useAtomValue(shell.document(address));
   const editor = useRef<SourceEditorHandle | null>(null);
+  const [mounted, setMounted] = useState<SourceEditorHandle | null>(null);
+  const attach = useCallback((handle: SourceEditorHandle | null) => {
+    editor.current = handle;
+    setMounted(handle);
+  }, []);
+  const [reveal, setReveal] = useAtom(shell.reveal(view.name));
   const model = AsyncResult.isSuccess(loaded) ? loaded.value.handle : null;
   const state = AsyncResult.isSuccess(loaded) ? loaded.value.model : Document.Model.Loading();
+  // The editor loads on demand, so a place chosen before it mounts waits for
+  // it. While a file loads, `mounted` can still hold the editor that just left.
+  useEffect(() => {
+    if (
+      reveal === null ||
+      reveal.path !== document.path ||
+      mounted === null ||
+      mounted !== editor.current
+    ) {
+      return;
+    }
+    mounted.reveal(reveal.line, reveal.column);
+    setReveal(null);
+  }, [document.path, mounted, reveal, setReveal]);
   const tabId = `studio-source-tab-${tabs.documents.indexOf(document)}`;
   const focusEditor = () => editor.current?.focus();
   const failure = Document.failureOf(state);
@@ -311,7 +342,7 @@ const OpenDocument = ({
           >
             <Suspense fallback={<div className="studio-source-loading">Opening editor</div>}>
               <SourceEditor
-                ref={editor}
+                ref={attach}
                 active={visible}
                 documentId={`${address.view}:${address.path}`}
                 incarnation={0}
@@ -350,27 +381,26 @@ export const SourcePane = ({
   visible: boolean;
 }) => {
   const shell = useShell();
-  const documents = State.documents(records, view.name);
+  const documents = State.sourceDocuments(records, view.name, useAtomValue(shell.held(view.name)));
+  const listed = new Set<string>(State.documents(records, view.name).map(({ path }) => path));
   const [chosen, choose] = useAtom(shell.tab(view.name));
-  const active = documents.find((document) => document.path === chosen) ?? firstDocument(documents);
+  const opener = useOpener(records, view.name);
+  const active =
+    documents.find((document) => document.path === chosen) ?? State.firstDocument(documents);
   const status = State.buildStatus(State.build(records, view.name));
   const [diagnostic] =
     active === undefined ? State.diagnostics(status) : State.diagnostics(status, active.path);
   const shown = diagnostic ?? State.diagnostics(status)[0];
-  const open = (path: string) => {
-    if (documents.some((document) => document.path === path)) {
-      choose(path);
-    }
-  };
   const tabs: Tabs = {
     documents,
+    removed: (path) => !listed.has(path),
     active,
     status,
     choose,
     focusEditor: () => undefined,
     retry: () => undefined,
   };
-  const banner = shown ? <SourceDiagnostic diagnostic={shown} onOpen={open} /> : null;
+  const banner = shown ? <SourceDiagnostic diagnostic={shown} opener={opener} /> : null;
   if (active === undefined) {
     return (
       <>

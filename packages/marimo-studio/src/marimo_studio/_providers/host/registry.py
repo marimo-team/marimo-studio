@@ -25,6 +25,7 @@ from pathlib import Path
 from threading import Lock, RLock
 from typing import TypeVar, cast
 
+from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 
 from marimo_studio._processes.cancellation import current_provider_cancellation
@@ -44,6 +45,10 @@ from marimo_studio._providers.host.identity import (
     ProviderProvenance,
     provider_key,
     starter_id,
+)
+from marimo_studio._providers.host.installation import (
+    install_action,
+    requirement_installed,
 )
 from marimo_studio._providers.host.operations.process import (
     DEFAULT_PROVIDER_EXTENSION_TIMEOUT,
@@ -255,6 +260,12 @@ class _RegisteredProvider:
                 action=availability.action
                 or "Fix the error in the notebook's pixi metadata.",
             )
+        if not availability.available and not _installed(self.requirement):
+            # The provider names what it lacks. The host knows how Studio
+            # started, so it gives the command that adds the requirement.
+            availability = replace(
+                availability, action=install_action(self.requirement)
+            )
         self._availability[tools.identity] = availability
         return availability
 
@@ -365,6 +376,15 @@ class _RegisteredProvider:
         if self._provider is None:
             raise RuntimeError("Isolated provider has no in-process implementation")
         return self._provider
+
+
+def _installed(requirement: str) -> bool:
+    """Whether the extras `requirement` names are installed. A provider that
+    loaded has its own package, so only an extra can be missing."""
+    try:
+        return not Requirement(requirement).extras or requirement_installed(requirement)
+    except InvalidRequirement:
+        return True
 
 
 def _with_tool_problem(

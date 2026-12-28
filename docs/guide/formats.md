@@ -51,6 +51,12 @@ under the view's own route.
 
 These starters use [Deno](https://docs.deno.com/) to bundle JavaScript.
 Choose the tab for your format. The `deno` extra supplies the build tool.
+`view create` runs in the notebook's environment with the starter's extra,
+so the commands below work from a plain `uvx` install. A running
+`marimo-studio open` builds views only with the extras it started with. When
+one is missing, **New view** names the starter's requirement and the exact
+command that restarts Studio with it, such as
+`uvx --from 'marimo-studio[deno]==0.4.3' marimo-studio open analysis.py`.
 
 ::: code-group
 

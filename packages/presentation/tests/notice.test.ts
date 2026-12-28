@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "vite-plus/test";
 import type { Diagnostic } from "../src/Readiness.ts";
 
 import { notice } from "../src/Notice.ts";
+import { Readiness } from "../src/Readiness.ts";
 
 const lost: Diagnostic = {
   code: "host-unavailable",
@@ -52,18 +53,32 @@ describe("the page's notice", () => {
     expect(own.dataset.severity).toBe("warning");
   });
 
-  test("leaves a notebook that is not running to Studio's Preview", () => {
+  test("leaves the notebook's connection to Studio's Preview", () => {
     const show = notice(window);
-    const stopped: Diagnostic = { ...lost, code: "no-runtime", severity: "warning" };
-    show([stopped, lost]);
-    expect(status()?.childElementCount).toBe(2);
+    show([lost]);
+    expect(status()?.hidden).toBe(false);
 
     const data: Entry.FrameShown = { type: Entry.FRAME_SHOWN };
     window.dispatchEvent(new MessageEvent("message", { source: window.parent, data }));
-    expect(status()?.childElementCount).toBe(1);
-    expect(status()?.textContent).toBe(`${lost.message} ${lost.hint}`);
-
-    show([stopped]);
     expect(status()?.hidden).toBe(true);
+
+    show([{ ...lost, code: "no-runtime", severity: "warning" }]);
+    expect(status()?.hidden).toBe(true);
+  });
+
+  test("tells a reader that a setting was not recorded until they pick one that was", async () => {
+    const readiness = new Readiness(document.createElement("html"), notice(window));
+
+    readiness.unrecorded(true);
+    await Promise.resolve();
+    expect(status()?.textContent).toBe(
+      "This combination of settings was not recorded. The results show the last recorded one.",
+    );
+    expect(readiness.diagnostics().map(({ code }) => code)).toEqual(["state-unrecorded"]);
+
+    readiness.unrecorded(false);
+    await Promise.resolve();
+    expect(status()?.hidden).toBe(true);
+    expect(readiness.diagnostics()).toEqual([]);
   });
 });

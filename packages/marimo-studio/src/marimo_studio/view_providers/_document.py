@@ -205,6 +205,9 @@ def _srcset_urls(source: str) -> tuple[str, ...]:
     return tuple(urls)
 
 
+_BYTE_ORDER_MARK = "\ufeff"
+
+
 class HTMLDocumentParser(HTMLParser):
     """Collect projection hosts and enforce the replaceable shell boundary."""
 
@@ -286,7 +289,12 @@ class HTMLDocumentParser(HTMLParser):
             return
 
     def handle_data(self, data: str) -> None:
-        if self._document_phase in {"before-html", "before-head"} and data.strip():
+        # A byte order mark at the start of the file is its encoding
+        # signature, which browsers drop, not authored content.
+        authored = (
+            data.removeprefix(_BYTE_ORDER_MARK) if self.getpos() == (1, 0) else data
+        )
+        if self._document_phase in {"before-html", "before-head"} and authored.strip():
             self.canonical_head_order = False
         if self._open_tags and self._open_tags[-1][0] == "script":
             if self._inline_script:
@@ -340,6 +348,17 @@ class HTMLDocumentParser(HTMLParser):
                 self._document_phase = "in-head"
             else:
                 self.canonical_head_order = False
+        # A start tag without its closing `>` runs into the next tag, which
+        # then reads as attributes whose names start with `<`.
+        if any(name.startswith("<") for name, _ in attrs):
+            raw = self.get_starttag_text() or ""
+            following = raw[raw.find("<", 1) :].split(maxsplit=1)[0][:40]
+            raise ViewProjectError(
+                f"The <{tag}> start tag is not closed. Add > before {following}.",
+                line=line,
+                column=column + 1,
+                hint=f"End the <{tag}> start tag with > after its last attribute.",
+            )
         attribute_names: set[str] = set()
         for name, _ in attrs:
             normalized_name = name.casefold()
@@ -511,7 +530,7 @@ def validate_html_document(
             f'{source}: expected one element with id="app-shell"',
             source=source,
             hint=(
-                'Wrap the page content in one <div id="app-shell"> and keep every '
-                "projection host inside it."
+                'Wrap the page content in one element with id="app-shell", such '
+                'as <main id="app-shell">, and keep every host inside it.'
             ),
         )

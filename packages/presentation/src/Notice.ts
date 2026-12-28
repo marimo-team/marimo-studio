@@ -1,6 +1,7 @@
 /**
- * The page's notice: what its notebook connections report, such as a lost
- * connection or a notebook that is not running, as text a reader sees.
+ * The page's notice: what a reader should know about the results on screen,
+ * such as a lost connection, a notebook that is not running, or controls that
+ * select no recorded state, as text the reader sees.
  *
  * The notice fills the first element with `data-marimo-studio-notice` in
  * the document, so a view places and styles its own. A page without one
@@ -12,8 +13,8 @@
  * That a host lets no page read its controls concerns the view's author, so
  * `marimoStudio.diagnostics()` alone reports it.
  *
- * Studio's Preview says itself that a notebook has not run, with the way to
- * marimo, so a page shown there leaves that out.
+ * Studio's Preview says itself what a notebook's connection lacks, so the
+ * notice of a page shown there stays empty.
  *
  * @module
  */
@@ -67,11 +68,7 @@ const fill = (document: Document, diagnostics: ReadonlyArray<Diagnostic>): void 
 export const notice = (window: Window): Notice => {
   let reported: ReadonlyArray<Diagnostic> = [];
   let previewed = false;
-  const show = () =>
-    fill(
-      window.document,
-      previewed ? reported.filter(({ code }) => code !== "no-runtime") : reported,
-    );
+  const show = () => fill(window.document, previewed ? [] : reported);
   window.addEventListener("message", ({ source, data }) => {
     if (source === window.parent && isFrameShown(data)) {
       previewed = true;
