@@ -15,6 +15,7 @@ from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.config_snapshot import snapshot_workspace_config
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio._workspace.mutation_lock import (
+    RequireSaved,
     notebook_write_lock,
     view_retirement_lock,
 )
@@ -94,6 +95,7 @@ def _delete_view_locked(
     studio: StudioWorkspace,
     name: str,
     owner: PresentViewOwner | None,
+    require_saved: RequireSaved | None,
 ) -> StudioWorkspace:
     snapshot = snapshot_workspace_config(
         studio,
@@ -112,7 +114,10 @@ def _delete_view_locked(
         remaining,
         remaining[0] if current.default_view == name else current.default_view,
     )
-    with artifact_exclusion_guard(project):
+    with (
+        notebook_write_lock(current.config_path, writes, require_saved),
+        artifact_exclusion_guard(project),
+    ):
         expected = tree.tree_version(target, max_entries=_VIEW_DELETION_MAX_ENTRIES)
         target_version = tree.version(target)
         if expected is None or target_version is None:
@@ -163,14 +168,11 @@ def _delete_view_locked(
                 raise ConfigurationError(
                     f"View {name!r} changed before deletion committed"
                 )
-            with (
-                notebook_write_lock(current.config_path, writes),
-                workspace_transaction(
-                    "View deletion",
-                    current.root,
-                    writes,
-                    expected={**transaction_identities, target: tombstone},
-                ),
+            with workspace_transaction(
+                "View deletion",
+                current.root,
+                writes,
+                expected={**transaction_identities, target: tombstone},
             ):
                 updated = load_studio(current.config_path)
                 if (
@@ -224,7 +226,8 @@ def delete_view(
     name: str,
     *,
     owner: PresentViewOwner | None = None,
+    require_saved: RequireSaved | None = None,
 ) -> StudioWorkspace:
     """Delete one view directory and return the updated workspace."""
     with view_retirement_lock(studio.view_root, name):
-        return _delete_view_locked(studio, name, owner)
+        return _delete_view_locked(studio, name, owner, require_saved)

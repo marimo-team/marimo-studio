@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from urllib.parse import parse_qsl, urlencode
 
+import msgspec
+
 from marimo_studio._host.capability import Scope, Send
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Forward, Reply
@@ -20,18 +22,24 @@ _REQUEST_DROPPED_PREFIX = b"sec-fetch-"
 _RESPONSE_DROPPED_PREFIX = b"access-control-"
 
 
-def request_of(scope: Scope, path: str, body: bytes) -> Forward:
-    """The upstream request for `scope`, at `path` below the API base."""
+def request_of(scope: Scope, path: str, body: bytes, *, encoded: bool) -> Forward:
+    """The upstream request for `scope`, at `path` below the API base.
+    Without `encoded`, it asks for an answer without a content encoding, so
+    the gateway can read it."""
+    headers = [
+        (name.decode("latin-1"), value.decode("latin-1"))
+        for name, value in scope["headers"]
+        if name.lower() not in _REQUEST_DROPPED
+        and not name.lower().startswith(_REQUEST_DROPPED_PREFIX)
+        and (encoded or name.lower() != b"accept-encoding")
+    ]
+    if not encoded:
+        headers.append(("accept-encoding", "identity"))
     return Forward(
         method=scope["method"],
         path=path,
         query=scope.get("query_string", b"").decode("latin-1"),
-        headers=tuple(
-            (name.decode("latin-1"), value.decode("latin-1"))
-            for name, value in scope["headers"]
-            if name.lower() not in _REQUEST_DROPPED
-            and not name.lower().startswith(_REQUEST_DROPPED_PREFIX)
-        ),
+        headers=tuple(headers),
         body=body,
     )
 
@@ -87,3 +95,18 @@ async def pass_through(reply: Reply, send: Send) -> None:
     async for chunk in reply.body:
         await send({"type": "http.response.body", "body": chunk, "more_body": True})
     await send({"type": "http.response.body", "body": b""})
+
+
+async def send_answer(send: Send, status: int, answer: msgspec.Struct) -> None:
+    """Answer with `status` and one record as JSON."""
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"cache-control", b"no-store"),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": msgspec.json.encode(answer)})

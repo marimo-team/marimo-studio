@@ -21,10 +21,12 @@ import * as State from "@marimo-studio/notebook/State";
 import { Data } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
+import type { Grant } from "../Grant.ts";
 import type { Source } from "../Lens.ts";
 import type { Problem } from "../problems.ts";
 import type { Phase } from "../Readiness.ts";
 
+import { shows } from "../Grant.ts";
 import { describe } from "../problems.ts";
 import { pending } from "../values/Target.ts";
 
@@ -325,8 +327,12 @@ const outcomeFailure = (outcome: typeof S.ExecutionOutcome.Type): Failure | null
 export function observe(input: {
   readonly result: AsyncResult.AsyncResult<State.State, Notebook.StreamError>;
   readonly name: string | null;
+  /** The name as the host writes it, such as `lab:summary`. */
+  readonly reference: string;
+  /** What of the notebook the page shows. */
+  readonly grant: Grant;
 }): Observation {
-  const { result, name } = input;
+  const { result, name, reference, grant } = input;
   if (name === null || name === "") {
     return Observation.Unavailable({
       failure: {
@@ -351,6 +357,16 @@ export function observe(input: {
   const missing = () => Observation.Missing({ ran: State.hasRun(state) });
   if (cell === undefined) {
     return missing();
+  }
+  if (!shows(grant, name)) {
+    return Observation.Unavailable({
+      failure: {
+        code: "projection-target-not-allowed",
+        message: `This view does not show the cell ${reference}.`,
+        hint: "List the cell in cells in view.toml.",
+        traceback: null,
+      },
+    });
   }
   const execution = State.latestExecution(state, cell.id);
   if (execution === undefined) {

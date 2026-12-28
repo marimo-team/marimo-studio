@@ -183,6 +183,8 @@ reader clicks **Refresh orders**.
 `connect()` resolves when the initial notebook state arrives. `run()` resolves
 when marimo accepts the request. The button stays disabled while the cell
 is queued or running. When it finishes, `mo-value` displays the latest count.
+To read a cell's output in a script, show the cell with `<marimo-cell>` or
+list it in [`cells`](../reference/configuration.md#view-toml) in `view.toml`.
 If your view lacks a required capability, the call rejects with
 `StudioError` and the code `forbidden`. See [Page API](../reference/page-api.md)
 for the full list of methods and errors.

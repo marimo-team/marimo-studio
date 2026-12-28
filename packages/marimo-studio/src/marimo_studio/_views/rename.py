@@ -24,6 +24,7 @@ from marimo_studio._workspace.config_snapshot import snapshot_workspace_config
 from marimo_studio._workspace.generation import directory_generation
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio._workspace.mutation_lock import (
+    RequireSaved,
     notebook_write_lock,
     view_mutation_lock,
     view_retirement_lock,
@@ -56,6 +57,7 @@ def rename_view(
     new_name: str,
     *,
     owner: PresentViewOwner | None = None,
+    require_saved: RequireSaved | None = None,
 ) -> StudioWorkspace:
     """Rename one view project and return the updated workspace."""
     validate_view_name(new_name)
@@ -75,20 +77,20 @@ def rename_view(
             [new_name if view == name else view for view in current.views],
             new_name if current.default_view == name else current.default_view,
         )
-        with artifact_exclusion_guard(project):
+        with (
+            notebook_write_lock(current.config_path, writes, require_saved),
+            artifact_exclusion_guard(project),
+        ):
             # The rename gives the new name a fresh owner, so state from an
             # earlier incarnation must be recognized before the commit.
             owned = owns_artifact_state(project)
             moved = False
             try:
-                with (
-                    notebook_write_lock(current.config_path, writes),
-                    workspace_transaction(
-                        "View rename",
-                        current.root,
-                        writes,
-                        expected=expected,
-                    ),
+                with workspace_transaction(
+                    "View rename",
+                    current.root,
+                    writes,
+                    expected=expected,
                 ):
                     try:
                         source_generation = directory_generation(source)

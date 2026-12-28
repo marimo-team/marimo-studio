@@ -8,8 +8,8 @@ the widget state the recording keeps. The recording keeps:
   value's name, read with the view's rules as the session's rules: the
   values of `view.toml`, and the selectors the page's hosts show, each in
   the media types its hosts read it in
-- the outputs of the cells the page's cell hosts show, `cells_of`, and the
-  structure of every cell
+- the outputs of the cells the view's grant shows, and the structure of
+  every cell, with its source when the grant holds `code`
 - the widget state, when the view's grant reads it
 - each state of the view's recording plan, by setting its controls when the
   view's grant sends to them
@@ -53,7 +53,7 @@ from marimo_export.recorder import ExtensionContext, record
 from marimo_export.recording import Extension, Recording, RecordingError
 
 from marimo_studio._artifacts.records import ViewArtifact, view_values
-from marimo_studio._delivery.view_host import Decide, Shown, ViewHost, view_drivers
+from marimo_studio._delivery.view_host import Rule, ViewHost, view_drivers
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.values import Values
 from marimo_studio._protocol import protocol
@@ -120,8 +120,8 @@ class Recorded:
 @dataclass(frozen=True)
 class Source:
     """The notebook a recording reads: `notebook` on `host`, with `client` for
-    what the host's event streams do not carry. `grant` and `decide` are the
-    view's, as the gateway applies them to its page, and `rendering` reads what
+    what the host's event streams do not carry. `grant` and `rule` are the
+    view's, as the gateway applies them to a reader's page, and `rendering` reads what
     the view's renders read. For a notebook that was already running, `fresh`
     says how to record a fresh run in its place."""
 
@@ -129,7 +129,7 @@ class Source:
     client: HostClient
     notebook: protocol.NotebookId
     grant: Grant
-    decide: Decide
+    rule: Rule
     rendering: RenderSource | None
     fresh: str = ""
 
@@ -163,19 +163,6 @@ def reads_of(sites: tuple[ArtifactSite, ...], declared: Values) -> Values:
     return view_values(declared, sites)
 
 
-def cells_of(sites: Iterable[ArtifactSite]) -> tuple[str, ...] | None:
-    """The names of the cells the page's cell hosts show, sorted, or None
-    when a host picks its cell at runtime."""
-    names: set[str] = set()
-    for site in page_sites(sites):
-        if site.kind != "cell":
-            continue
-        if isinstance(site.targets, str):
-            return None
-        names.update(site.targets)
-    return tuple(sorted(names))
-
-
 async def record_source(
     artifact: ViewArtifact,
     view: str,
@@ -190,10 +177,8 @@ async def record_source(
     """Record what view `view` reads from the notebook of `name` into the new
     directory `destination`, and what its renders read into `captures`.
 
-    Reads and cell outputs come from the notebook's own grant and hosts. The
-    recording holds the state of the widgets the page shows. The one of a
-    named notebook keeps its code private, and needs hosts that name the cells
-    they may show.
+    Reads, cell outputs, and cell source come from the grant the view has for
+    the notebook. The recording holds the state of the widgets the page shows.
 
     Raises `ExportError` when a render cannot read its results, or the
     recorder refuses the view's notebook, plan, or reads. The recorder also
@@ -203,13 +188,7 @@ async def record_source(
     """
     sites = artifact.source_sites(name)
     reads = reads_of(sites, artifact.sources[name].values)
-    cells = cells_of(sites)
-    if cells is None and name is not None:
-        raise ExportError(
-            f"Page {view!r} has a cell host for source {name!r} "
-            f'with data-marimo-allow="{name}:*"',
-            hint="Name the cells the host may show before recording the source.",
-        )
+    cells = source.grant.cells
     rendering = [render for render, read in artifact.renders.items() if name in read]
     recorder = None
     if rendering:
@@ -220,10 +199,10 @@ async def record_source(
                 details={"code": "render-results-unavailable"},
             )
         recorder = ReadRecorder(artifact, name, source.rendering, captures)
-    host = ViewHost(source.host, source.decide)
-    outputs = "all" if cells is None else await _shown(source, host, view, cells)
-    declared = [item.read for item in reads.declared.values()]
-    shown = None if outputs == "all" else Shown(outputs, declared, reads.rules)
+    host = ViewHost(source.host, source.rule)
+    outputs = (
+        "all" if cells is None else await _shown(source, host, view, sorted(cells))
+    )
     started = time.monotonic()
     failures: dict[str, frozenset[str]] = {}
     read_warnings: dict[ExportWarning, None] = {}
@@ -282,12 +261,12 @@ async def record_source(
                 reads=specs,
                 rules=reads.rules,
                 drivers=await view_drivers(
-                    source.client, source.notebook, source.grant, shown
+                    source.client, host, source.notebook, source.grant, reads
                 ),
                 outputs=outputs,
                 limits=plan.limits,
                 widgets=plan.widgets,
-                include_code=name is None and plan.include_code,
+                include_code=source.grant.code,
                 record_read_problems=True,
                 extensions={VALUES: Extension(data={"names": list(specs)}, media={})},
                 extend_state=extend,

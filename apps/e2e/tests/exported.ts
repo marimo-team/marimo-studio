@@ -25,7 +25,15 @@ import { marimo } from "./studio.ts";
 
 const repository = resolve(appDirectory, "../..");
 const fixtures = join(appDirectory, "fixtures");
-export const VIEWS = ["native", "values", "controls", "paper", "states", "states-paper"] as const;
+export const VIEWS = [
+  "native",
+  "values",
+  "controls",
+  "viewer",
+  "paper",
+  "states",
+  "states-paper",
+] as const;
 const PREFIX = "/exports/";
 
 const TYPES = new Map([

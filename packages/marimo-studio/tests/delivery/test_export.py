@@ -92,7 +92,7 @@ def test_the_entry_document_selects_the_snapshot_host_with_relative_urls(
     document = files_of(studio, lease)[PurePosixPath("index.html")]
 
     text = unescape(document.decode())
-    assert 'data-marimo-studio-sources="{"":{"snapshot":"./"}}"' in text
+    assert 'data-marimo-studio-sources="{"":{"snapshot":"./","cells":[]}}"' in text
     assert f'data-marimo-studio-revision="{lease.artifact.artifact_revision}"' in text
     assert '"marimo-studio":"./_marimo-studio/assets/runtime.js"' in text
     assert 'http-equiv="content-security-policy"' in text

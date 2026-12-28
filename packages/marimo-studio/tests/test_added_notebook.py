@@ -55,6 +55,12 @@ def private():
 def failing():
     raise ValueError("RAISED")
     return
+
+
+@app.cell
+def hidden():
+    raise ValueError("HIDDEN")
+    return
 """
 
 
@@ -163,8 +169,8 @@ async def test_a_page_runs_one_notebook_and_plays_the_recording_of_another(
         )
 
     page = unescape(result.entrypoint.read_text(encoding="utf-8"))
-    assert '"":{"browser":"_marimo-studio/browser/configuration.json"}' in page
-    assert '"rates":{"snapshot":"./sources/rates/"}' in page
+    assert '"":{"browser":"_marimo-studio/browser/configuration.json"' in page
+    assert '"rates":{"snapshot":"./sources/rates/"' in page
     assert (result.output / "sources/rates/recording.json").is_file()
     assert not (result.output / "recording.json").exists()
 
@@ -249,6 +255,13 @@ class TestLive:
                 text.replace(MAIN, f"{PRIVATE}\n\n{MAIN}"),
                 encoding="utf-8",
             )
+        document = load_studio(notebook).view("report").root / "index.html"
+        text = document.read_text(encoding="utf-8")
+        failing = "".join(
+            f'<marimo-cell name="{name}"></marimo-cell>'
+            for name in ("failing", "rates:failing")
+        )
+        document.write_text(text.replace(SHELL, SHELL + failing), encoding="utf-8")
         launch = Launch(MARIMO, environment=environment(tmp_path / "state"))
 
         result = await _composition.export_views(
@@ -259,13 +272,13 @@ class TestLive:
             below: {
                 word
                 for path in (result.output / below / "states").iterdir()
-                for word in ("CONFIG", "PREVIEW", "RAISED", "Traceback")
+                for word in ("CONFIG", "PREVIEW", "RAISED", "HIDDEN", "Traceback")
                 if word in path.read_text(encoding="utf-8")
             }
             for below in (".", "sources/rates")
         }
-        # The default notebook's page shows a failed cell's exception.
-        assert held == {".": {"RAISED", "Traceback"}, "sources/rates": set()}
+        # Each page shows the message of the failed cell it places.
+        assert held == {".": {"RAISED"}, "sources/rates": {"RAISED"}}
 
     async def test_validation_runs_each_notebook(
         self, notebook: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

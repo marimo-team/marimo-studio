@@ -20,7 +20,9 @@ relayed stream. A client sees only the events of Studio's contract:
   attachments, with their known removals.
 - `host`, `project`, and `notebook` records are rewritten with the
   `operations` the client reaches. Every other member keeps its bytes.
-- Every other frame, `ready` and `reset` included, is forwarded untouched.
+- Every frame then passes `disclosure.disclose`, which drops the kinds a
+  client whose grant is not whole does not receive and rewrites the others
+  to the content its grant shows. `ready` and `reset` pass untouched.
 
 Each scoped catalog tracks ownership for id-only removals. A frame the
 gateway cannot read for these checks is dropped.
@@ -32,6 +34,11 @@ from collections.abc import Iterable
 
 import msgspec
 
+from marimo_studio._gateway.protocol.disclosure import (
+    WIDGET_MESSAGE,
+    Results,
+    disclose,
+)
 from marimo_studio._gateway.protocol.grants import (
     WIDGETS,
     Access,
@@ -41,9 +48,6 @@ from marimo_studio._host.keys import is_own
 from marimo_studio._upstream.port import Frame
 
 NARROWED = frozenset({"host", "project", "notebook"})
-
-WIDGET_MESSAGE = "studio.widget-message"
-"""The `type` of the `custom` events that carry widget messages."""
 
 WIDGET_NOTIFICATIONS = frozenset(
     {
@@ -242,12 +246,15 @@ def relay(
     notebook: str | None = None,
     own: OwnAttachments | None = None,
     catalog: CatalogScope | None = None,
+    results: Results | None = None,
 ) -> Frame | None:
     """The frame to send downstream in place of `frame`, or None to drop it.
 
     `notebook`, when given, is the only notebook the client may see. `own`
     collects the ids of Studio's own attachments across relays. `catalog`,
     when given, limits a view's catalog stream to its known records.
+    `results` follows a notebook stream's cells and executions for
+    `disclose`.
     """
     if frame.event == "marimo":
         translated = _widget_message(frame)
@@ -291,8 +298,11 @@ def relay(
     elif notebook is not None and not _shows(frame, notebook):
         return None
     if frame.event in NARROWED:
-        return _narrowed(frame, access)
-    return frame
+        narrowed = _narrowed(frame, access)
+        if narrowed is None:
+            return None
+        frame = narrowed
+    return disclose(frame, access.grant, results)
 
 
 def follows_widgets(

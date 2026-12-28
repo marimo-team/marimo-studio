@@ -56,7 +56,9 @@ the kernel and the selector points to a field it contains.
 name or selector that neither `view.toml` nor any host declares. Declare it in
 `view.toml`, add a hidden `mo-value` host, or add `data-marimo-allow="*"` on a
 host when selectors are chosen dynamically, as shown in
-[Read and transform values](values.md).
+[Read and transform values](values.md). On a `<marimo-cell>` whose `name` a
+script sets, the page does not receive that cell's results. List the cell in
+`cells` in `view.toml`.
 
 **`forbidden` or `value-unavailable`.** Check the notebook's `operations`
 and the view's [grant](../concepts/grants-and-capabilities.md) in
@@ -78,7 +80,10 @@ If Studio attached to an existing editor or you started marimo with
 ## A build fails
 
 Preview keeps the last published revision and overlays the build diagnostic
-with its file and line. Inspect builds from the CLI:
+with its file and line. The page keeps only the capabilities that the
+`view.toml` on disk also names, and none while Studio cannot read that file,
+as [Grants and capabilities](../concepts/grants-and-capabilities.md#how-grants-change-across-modes)
+describes. Inspect builds from the CLI:
 
 ```sh
 # dashboard  View to rebuild

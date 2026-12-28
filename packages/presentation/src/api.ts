@@ -49,6 +49,12 @@ export interface CellResult {
   /** The name a host shows the cell by, such as `summary` or `lab:summary`. */
   readonly name: string;
   readonly id: string;
+  /**
+   * Whether the page shows this cell's results. False for a cell that no
+   * `<marimo-cell>` host names and `cells` in `view.toml` does not list. Its
+   * `output` is then null and its error's `message` empty, whatever it produced.
+   */
+  readonly shown: boolean;
   readonly status: CellStatus;
   /** The output the latest execution set, or null when it set none. */
   readonly output: Media | null;

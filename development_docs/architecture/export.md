@@ -40,18 +40,17 @@ workspace take the same path:
    `states.NAME.yaml` for a named one.
 3. Attaches to the running notebooks, which fails before a build when one is
    gone, and builds the views for production.
-4. Reads the values (`reads_of`) and cells (`cells_of`) each view declares, and
-   counts the combinations of states its renders read.
+4. Reads the values each view declares (`reads_of`), and counts the combinations of states its renders read.
 5. Opens each notebook the first time a view records it. `_recording_source`
    runs a file once (`OpenRun`) on a private copy, and leaves a running notebook
    as it is. The `Source` a recording takes holds the host, the view's grant for
-   that notebook, the frame rule of the view's `Surface`, and the render
+   that notebook, the stream rule of the view's `Surface`, and the render
    service.
 6. `record_source` in `_delivery/recording.py` calls marimo-export's `record`
    with one named read per declared value under the value's name, a data
    host's and a display host's reads of one selector apart, as
    [Gateway](gateway.md#grants) names them, the view's rules as the session's
-   rules, the ids of the cells its hosts show as `outputs`, and the plan's
+   rules, the ids of the cells its grant shows as `outputs`, and the plan's
    states, widgets, and limits. marimo-export runs the transforms and rules.
    A failed read follows its read problem table: the recording keeps `404`,
    `406`, and `413` and the export warns with `value-unavailable`, and every
@@ -69,26 +68,20 @@ workspace take the same path:
 The recorder is a client of the attached host. `_delivery/view_host.py` puts
 the view's grant between them:
 
-| Part          | What it applies                                                                                                                                                                                                                                                                           |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ViewHost`    | Serves the recorder event streams alone. Each frame passes `Surface.decide`, the rule the gateway relays the view's streams by. It holds no credential                                                                                                                                    |
-| `ViewWidgets` | Reads widget state with `studio.widget.read` and sets controls with `studio.widget.send`, as the grant allows. Without the read, the recording holds no widget state. Of the widget models it returns those the page's cells and displayed values name, and the models these name in turn |
-| `ViewValues`  | Gives a failed read Studio's problem type, as the gateway's value reader does. The reads are the view's declared values, and a grant without `values` refuses them                                                                                                                        |
+| Part          | What it applies                                                                                                                                                                                                                                                                                            |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ViewHost`    | Serves the recorder event streams alone. Each frame passes `Surface.rule`, by which the gateway relays the view's streams. It holds no credential                                                                                                                                                          |
+| `ViewWidgets` | Reads widget state with `studio.widget.read` and sets controls with `studio.widget.send`, as the grant allows. Without the read, the recording holds no widget state. Of the widget models it returns those named in the outputs and displayed values the page receives, and the models these name in turn |
+| `ViewValues`  | Gives a failed read Studio's problem type, as the gateway's value reader does. The reads are the view's declared values, and a grant without `values` refuses them                                                                                                                                         |
 
-A rule that withholds part of a stream or of widget state from a page belongs
-in `Surface.decide` and `ViewWidgets.read`, where an export meets it too.
+A rule that withholds part of a stream from a page belongs in
+[`disclosure.py`](gateway.md#relay), where an export meets it too.
 
-Anyone who opens the page can read its recordings, so `published` in
-`view_host.py` also withholds what no page shows: input prompts, variable
-previews, the app's configuration, tracebacks a cell printed, and the messages
-of failed runs. The exception of a failed cell stays in the default notebook's
-recording, where its host shows it. A named notebook's page says that the cell
-failed. `serve` records its `delivery = "recorded"` sources by the same rule.
-
-`ViewWidgets` leaves out the model of a widget the page does not show, for the
-view's own notebook and an added one alike. A page that picks its cells while
-it runs gets every model of its own notebook, since the recorder cannot tell
-which it will show.
+Anyone who opens the page can read its recordings, so the grant is the one a
+reader of `serve` holds: `recorded_grant` in `_delivery/published.py` leaves out
+`edit` and `execute`, which would show a page the whole notebook. A recording of
+the default notebook, of a named one, and of a `delivery = "recorded"` source
+under `serve` all hold what that grant shows.
 
 ## Several notebooks
 
@@ -156,9 +149,11 @@ The recorder checks the cells and values of the page, so `_check_current` in
 
 `states.yaml` beside `view.toml` is a marimo-export recording plan, which
 `RecordingPlan.from_file` loads. Studio follows its `default_state`, `states`,
-`matrix`, `widgets`, `include_code`, and `limits`, and refuses a plan that
-names `ordinary`, `reads`, or `outputs`, which the view's hosts decide, or
-`rules`, which `view.toml` lists for the page and its recording alike. The
+`matrix`, `widgets`, and `limits`, and refuses a plan that names `ordinary`,
+`reads`, or `outputs`, which the view's hosts decide, or `rules` or
+`include_code`, which `view.toml` decides for the page and its recording
+alike. `record_source` records cell source when the view's grant holds `code`
+and the outputs of the cells `Grant.cells` names. The
 refusal comes before the plan resolves anything, so a plan that names rules
 fails at that key's line whatever the rules list holds. Every build loads
 the plan and fails with `prepared-states-invalid` when it cannot.

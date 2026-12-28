@@ -57,7 +57,8 @@ MODEL_UPDATE = (
     b'{"marimo":{"op":"model-lifecycle","model_id":"m-1","message":'
     b'{"method":"update","state":{"count":4},"buffer_paths":[],"buffers":[]}}}'
 )
-MARKER = b'{"custom":{"type":"test.marker","data":null},"time":"2026-11-23T12:00:00Z"}'
+# A record every view receives as the host sent it, to mark a point on a stream.
+MARKER = b'{"document":{"notebook_id":"marker","order":[]}}'
 
 
 def publish(
@@ -447,14 +448,14 @@ async def test_widget_messages_reach_only_views_with_controls(
         setup.fake.publish(
             setup.notebook_id, "marimo", b'{"marimo":{"op":"completed-run"}}'
         )
-        setup.fake.publish(setup.notebook_id, "custom", MARKER)
+        setup.fake.publish(setup.notebook_id, "document", MARKER)
         received: list[Frame] = []
         async for frame in events:
             received.append(frame)
             if frame.data == MARKER:
                 break
 
-    assert all(frame.event == "custom" for frame in received)
+    assert all(frame.event == "custom" for frame in received[:-1])
     widget_messages = [
         frame.decode(protocol.CustomMessage).custom.data
         for frame in received
@@ -479,7 +480,7 @@ async def test_widget_replay_preserves_the_upstream_timestamp_and_cursor(
             async with http.stream("GET", path, headers=PAGE) as stream:
                 events = frames(stream)
                 await until_ready(events)
-                marker = setup.fake.publish(setup.notebook_id, "custom", MARKER)
+                marker = setup.fake.publish(setup.notebook_id, "document", MARKER)
                 upstream = setup.fake.publish(
                     setup.notebook_id,
                     "marimo",
@@ -524,7 +525,7 @@ async def test_republishing_with_a_new_grant_ends_the_views_stream(
                     reopened_events = frames(reopened)
                     await until_ready(reopened_events)
                     setup.fake.publish(setup.notebook_id, "marimo", MODEL_UPDATE)
-                    marker = setup.fake.publish(setup.notebook_id, "custom", MARKER)
+                    marker = setup.fake.publish(setup.notebook_id, "document", MARKER)
                     assert (await anext(reopened_events)).id == marker.id
 
 
@@ -555,7 +556,7 @@ async def test_a_burst_of_widget_messages_reads_permissions_once_per_stream(
             await until_ready(received)
             for _ in range(5):
                 setup.fake.publish(setup.notebook_id, "marimo", MODEL_UPDATE)
-            setup.fake.publish(setup.notebook_id, "custom", MARKER)
+            setup.fake.publish(setup.notebook_id, "document", MARKER)
             relayed = [await anext(received) for _ in range(6)]
 
     assert [frame.data == MARKER for frame in relayed] == [False] * 5 + [True]
@@ -570,7 +571,7 @@ async def test_widget_messages_stop_when_the_notebook_loses_its_path(
         async with (
             browser(gateway_for(setup, views, tmp_path)) as http,
             http.stream(
-                "GET", path, headers=PAGE, params={"kinds": "custom"}
+                "GET", path, headers=PAGE, params={"kinds": "custom,document"}
             ) as stream,
         ):
             received = frames(stream)
@@ -582,7 +583,7 @@ async def test_widget_messages_stop_when_the_notebook_loses_its_path(
             # carries no order relative to this one.
             await anyio.wait_all_tasks_blocked()
             setup.fake.publish(setup.notebook_id, "marimo", MODEL_UPDATE)
-            marker = setup.fake.publish(setup.notebook_id, "custom", MARKER)
+            marker = setup.fake.publish(setup.notebook_id, "document", MARKER)
             assert (await anext(received)).id == marker.id
 
 

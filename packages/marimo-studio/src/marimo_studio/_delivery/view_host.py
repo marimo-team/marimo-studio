@@ -6,7 +6,7 @@ each of them passes the view's grant, as the page's own requests do:
 - `ViewHost` serves the notebook's event streams alone. Each frame passes
   the rule the gateway relays the view's streams by.
 - `ViewWidgets` reads and sends widget state as the grant allows, and reads
-  the models of the widgets the page shows.
+  the models of the widgets in what the page receives.
 - `ViewValues` names a failed read's problem as the gateway names it, which
   is how a page tells one failure from another.
 
@@ -18,6 +18,7 @@ recording nor the view's renders take it for the author's.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import (
     AsyncGenerator,
     AsyncIterator,
@@ -28,13 +29,12 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from functools import partial
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import unquote, urlencode
 
 import httpx
-import msgspec
 from marimo_export import ReadSpec, Rules, Transform
 from marimo_export.host import (
     HostClient,
@@ -61,93 +61,32 @@ from marimo_studio._host import errors, operations
 from marimo_studio._host.adapter import MEDIA_BYTES
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.keys import IDENTITY, new_shared_key
+from marimo_studio._host.values import NO_VALUES, Values
 from marimo_studio._upstream.port import Forward, Frame, UpstreamHost, parse_frames
 
-Decide = Callable[[Frame], Frame | None]
+Decide = Callable[[Frame], Awaitable[Frame | None]]
 """The frame a view's page receives in place of an upstream frame, or None."""
 
+Rule = Callable[[str | None], Awaitable[Decide]]
+"""What a view's page receives of the stream of the notebook with an ID, or of
+the catalog without one."""
+
 _ATTACHMENT = "Marimo-Attachment-Identity"
-_TRACEBACK = "application/vnd.marimo+traceback"
-_FAILURE = {
-    "kind": "internal",
-    "message": "Cell execution failed during recording.",
-    "name": None,
-    "range": None,
-    "related": [],
-    "severity": "error",
-    "source": None,
-    "traceback": None,
-}
-
-
-def published(decide: Decide, *, errors: bool) -> Decide:
-    """`decide` for a recording, which anyone who opens the page can read.
-
-    It withholds what no page shows: input prompts, variable previews, the
-    app's configuration, tracebacks a cell printed, and the messages of failed
-    runs and runtimes. These can hold source, paths, and argument values. A
-    page shows a failed cell's exception and its traceback, which stay with
-    `errors`.
-    """
-
-    def relayed(frame: Frame) -> Frame | None:
-        passed = decide(frame)
-        if passed is None or (errors and passed.event == "execution"):
-            return passed
-        return _withheld(passed)
-
-    return relayed
-
-
-def _withheld(frame: Frame) -> Frame | None:
-    kind = frame.event
-    if kind == "input":
-        return None
-    if kind not in {
-        "variable",
-        "document",
-        "execution",
-        "run",
-        "runtime",
-        "output",
-        "console",
-    }:
-        return frame
-    data = msgspec.json.decode(frame.data)
-    record = data[kind]
-    if kind in {"output", "console"}:
-        display = record["content"] if kind == "console" else record
-        media = display.get("media")
-        if media is not None and media["mimetype"] == _TRACEBACK:
-            return None
-        return frame
-    if kind == "variable":
-        record["preview"] = None
-    elif kind == "document":
-        record["app_config"] = {}
-    else:
-        outcome = record["state"].get("outcome")
-        if outcome is None or outcome["kind"] != "failed":
-            return frame
-        if kind == "execution":
-            outcome["error"] = _FAILURE
-        else:
-            outcome["message"] = None
-    return Frame.of(kind, msgspec.json.encode(data), frame.id)
+_NOTEBOOK = re.compile(r"notebooks/([^/]+)/events")
 
 
 class ViewHost(HostClient):
-    """The event streams of `host` as `decide` relays them to a page.
+    """The event streams of `host` as `rule` relays them to a page.
 
     It holds no credential, and refuses every other request.
     """
 
-    def __init__(self, host: UpstreamHost, decide: Decide) -> None:
+    def __init__(self, host: UpstreamHost, rule: Rule) -> None:
         super().__init__(
             "http://127.0.0.1/api/marimo/v1", "none", key_factory=new_shared_key
         )
         self._host = host
-        self._decide = decide
+        self._rule = rule
 
     @asynccontextmanager
     async def forward(
@@ -162,11 +101,13 @@ class ViewHost(HostClient):
     ) -> AsyncGenerator[httpx.Response]:
         if method != "GET" or editor or path.rpartition("/")[2] != "events":
             raise HostError("forbidden", "A recording reads the view's streams alone.")
+        path = path.lstrip("/")
+        notebook = _NOTEBOOK.fullmatch(path)
         sent = httpx.Headers(headers or {})
         sent[_ATTACHMENT] = IDENTITY
         request = Forward(
             method,
-            f"/{path.lstrip('/')}",
+            f"/{path}",
             urlencode(params or ()),
             tuple(sent.multi_items()),
         )
@@ -174,7 +115,8 @@ class ViewHost(HostClient):
             async with self._host.forward(request) as reply:
                 stream = reply.body
                 if reply.status == 200:
-                    stream = self._relayed(reply.body)
+                    decide = await self._rule(notebook and unquote(notebook[1]))
+                    stream = _relayed(reply.body, decide)
                 response = httpx.Response(
                     reply.status, headers=reply.headers, stream=_Body(stream)
                 )
@@ -189,11 +131,12 @@ class ViewHost(HostClient):
         except errors.HostError as error:
             raise HostError("connection-failed", str(error)) from error
 
-    async def _relayed(self, body: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
-        async for frame in parse_frames(body):
-            relayed = self._decide(frame)
-            if relayed is not None:
-                yield relayed.raw
+
+async def _relayed(body: AsyncIterator[bytes], decide: Decide) -> AsyncIterator[bytes]:
+    async for frame in parse_frames(body):
+        relayed = await decide(frame)
+        if relayed is not None:
+            yield relayed.raw
 
 
 class _Body(httpx.AsyncByteStream):
@@ -205,22 +148,16 @@ class _Body(httpx.AsyncByteStream):
             yield chunk
 
 
-@dataclass(frozen=True)
-class Shown:
-    """What a page shows of a notebook: the cells with these ids, and the
-    values it reads as `reads` with `rules`."""
-
-    cells: Sequence[str]
-    reads: Sequence[ReadSpec] = ()
-    rules: Sequence[Rules] = ()
-
-
 async def view_drivers(
-    client: HostClient, notebook: str, grant: Grant, shown: Shown | None = None
+    client: HostClient,
+    page: ViewHost,
+    notebook: str,
+    grant: Grant,
+    reads: Values = NO_VALUES,
 ) -> HostDrivers:
     """The drivers `client` binds for `notebook`, as far as `grant` reaches.
-    Widget state holds the models of the widgets in `shown`, or every model
-    without it, for a page that picks its cells at runtime.
+    Widget state holds the models of the widgets the view shows: those in what
+    `page` receives, and in the values `reads` displays.
 
     A host without widget access, such as one Studio attached to, gets a
     closed input driver, so the recorder records the page without widget
@@ -236,9 +173,9 @@ async def view_drivers(
     if not grant.allows(operations.WIDGET_READ):
         inputs = DeniedDriver(operations.WIDGET_READ)
     elif isinstance(inputs, MarimoWidgetDriver):
-        text = None if shown is None else partial(_shown, client, values, shown)
+        shown = partial(_shown, page, values, reads)
         inputs = MarimoWidgetDriver(
-            inputs.context, ViewWidgets(inputs.channel, grant, text)
+            inputs.context, ViewWidgets(inputs.channel, grant, shown)
         )
     return HostDrivers(
         inputs=inputs,
@@ -249,32 +186,24 @@ async def view_drivers(
 
 
 async def _shown(
-    client: HostClient, values: ValueReader, shown: Shown, notebook: str
+    page: ViewHost, values: ValueReader, reads: Values, notebook: str
 ) -> str:
     """The text of the outputs and displayed values a page shows, which name
     the models of the widgets in them."""
-    cells = frozenset(shown.cells)
-    executions: set[str] = set()
     variables: dict[str, Any] = {}
-    media: list[tuple[str, Any]] = []
-    for event in await client.snapshot(
+    found: list[str] = []
+    for event in await page.snapshot(
         notebook, kinds=("variable", "execution", "output", "console")
     ):
         if event.kind == "variable":
             variables[event.data["variable"]["name"]] = event.data["variable"]
-        elif event.kind == "execution":
-            if event.data["execution"]["cell_id"] in cells:
-                executions.add(event.data["execution"]["id"])
         elif event.kind in {"output", "console"}:
             record = event.data[event.kind]
             display = record["content"] if event.kind == "console" else record
-            media.append((record["execution_id"], display.get("media")))
-    found = [
-        item["data"]
-        for execution, item in media
-        if execution in executions and item is not None
-    ]
-    for read in shown.reads:
+            if display.get("media") is not None:
+                found.append(display["media"]["data"])
+    for declared in reads.declared.values():
+        read = declared.read
         variable = variables.get(read.variable)
         if variable is None or "*/*" not in read.accept:
             continue
@@ -286,7 +215,7 @@ async def _shown(
                 pointer=read.pointer,
                 transform=read.transform,
                 accept=read.accept,
-                rules=shown.rules,
+                rules=reads.rules,
             )
             data = (
                 await values.read_media(notebook, value.content)
@@ -321,16 +250,15 @@ def _referenced(models: Sequence[Any], text: str) -> tuple[Any, ...]:
 class ViewWidgets:
     """A `WidgetChannel` over `channel` for a client with `grant`.
 
-    `shown`, when given, reads the text of what the page shows. Anyone who
-    opens an export can read it, so the state of a widget the page does not
-    show stays out.
+    `shown` reads the text of what the page shows. Anyone who opens an export
+    can read it, so the state of a widget the page does not show stays out.
     """
 
     def __init__(
         self,
         channel: WidgetChannel,
         grant: Grant,
-        shown: Callable[[str], Awaitable[str]] | None = None,
+        shown: Callable[[str], Awaitable[str]],
     ) -> None:
         self._channel = channel
         self._grant = grant
@@ -339,7 +267,7 @@ class ViewWidgets:
     async def read(self, notebook_id: str) -> WidgetState:
         self._require(operations.WIDGET_READ)
         state = await self._channel.read(notebook_id)
-        if self._shown is None or not state.models:
+        if not state.models:
             return state
         text = await self._shown(notebook_id)
         return replace(state, models=_referenced(state.models, text))

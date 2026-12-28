@@ -88,6 +88,20 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def accepted_run() -> bytes:
+    """The body a host answers an accepted `runtime.run` with."""
+    return msgspec.json.encode(
+        protocol.Run(
+            created_at=datetime(2026, 12, 18, tzinfo=timezone.utc),
+            id=protocol.RunId("run-1"),
+            notebook_id=protocol.NotebookId("nb-1"),
+            origin=protocol.RunCellsOrigin(cell_ids=(protocol.CellId("cell-1"),)),
+            runtime_id=protocol.RuntimeId("rt-1"),
+            state=protocol.RunQueued(),
+        )
+    )
+
+
 @dataclass(frozen=True)
 class _Scripted:
     """How a run completes one cell's execution."""
@@ -388,6 +402,23 @@ class FakeHost:
             status,
             tuple((headers or {}).items()),
             body,
+        )
+
+    def edit_unsaved(self, notebook_id: protocol.NotebookId) -> None:
+        """Accept a change marimo has not saved: the document's etag runs
+        ahead of its saved etag, as after a keystroke in marimo's editor."""
+        notebook = self._notebook(notebook_id)
+        notebook.document = msgspec.structs.replace(
+            notebook.document,
+            etag=protocol.Etag(f"etag-{secrets.token_hex(4)}"),
+            version=notebook.document.version + 1,
+        )
+
+    def save(self, notebook_id: protocol.NotebookId) -> None:
+        """Persist the document, as marimo's save or autosave does."""
+        notebook = self._notebook(notebook_id)
+        notebook.document = msgspec.structs.replace(
+            notebook.document, saved_etag=notebook.document.etag
         )
 
     def start_slowly(self, notebook_id: protocol.NotebookId) -> None:

@@ -12,6 +12,7 @@ from marimo_studio._workspace.config import load_studio, updated_studio_config_s
 from marimo_studio._workspace.config_snapshot import snapshot_workspace_config
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio._workspace.mutation_lock import (
+    RequireSaved,
     notebook_write_lock,
     workspace_catalog_lock,
 )
@@ -26,6 +27,7 @@ def add_notebook(
     notebook: Path | None,
     *,
     expected_catalog_generation: str,
+    require_saved: RequireSaved | None = None,
 ) -> StudioWorkspace:
     """Declare `[sources.NAME]` and return the updated workspace. Each view
     grants itself the notebook in its own `view.toml`.
@@ -60,7 +62,7 @@ def add_notebook(
             )
         }
         with (
-            notebook_write_lock(path, writes),
+            notebook_write_lock(path, writes, require_saved),
             workspace_transaction(
                 "Notebook addition",
                 snapshot.studio.root,

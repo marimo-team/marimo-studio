@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expect, studio, test } from "./exported.ts";
 import { expectFigureSizes } from "./figures.ts";
+import { expectShownCells } from "./shown-cells.ts";
 
 const host = (name: string) => `marimo-cell[name="${name}"]`;
 const pageReady = 'html[data-marimo-studio-state="ready"]';
@@ -49,6 +50,12 @@ test("an exported page shows its cells' outputs from the recording", async ({ pa
   expect(await attachment.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
   expect(opened.elsewhere(exported.origin)).toEqual([]);
   expect(opened.refused).toEqual([]);
+});
+
+test("an exported page shows the cells it hosts and lists alone", async ({ page, exported }) => {
+  await open(page, exported.url("viewer"));
+
+  await expectShownCells(page);
 });
 
 test("an exported page shows its values, an Arrow table, and native output", async ({

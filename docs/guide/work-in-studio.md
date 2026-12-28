@@ -190,6 +190,11 @@ Code autosaves 350 ms after you stop typing. The status beside the tabs reads
 **Saved**, **Unsaved**, **Saving…**, or **Updated from disk** when another tool
 saves a file with no unsaved edits in Code.
 
+**Not saved** means that Studio could not write your edits. They stay in Code,
+and Studio saves them once its server answers again. Select **Retry** to save
+them now. **Not opened** means the same for a file that Studio could not read.
+When the server refuses the file, the reason appears below the tabs.
+
 If a file changes on disk while you hold unsaved edits in Code, Studio opens
 a conflict prompt:
 

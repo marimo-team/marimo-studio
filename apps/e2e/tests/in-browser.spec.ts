@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expectFigureSizes } from "./figures.ts";
 import { expect, REMOTE, test } from "./in-browser.ts";
+import { expectShownCells } from "./shown-cells.ts";
 
 // Each page loads Pyodide and installs the notebook's packages before its
 // cells run.
@@ -38,6 +39,15 @@ test("a page whose notebook runs in it shows its cells' outputs", async ({ page,
   await expect(page.locator(`${host("summary")} #summary`)).toHaveText(/^Run \d+$/);
   await expect(page.locator(host("plain"))).toHaveText("plain text");
   expect(opened.elsewhere(inBrowser.origin)).toEqual([]);
+});
+
+test("a page whose notebook runs in it shows the cells it hosts and lists alone", async ({
+  page,
+  inBrowser,
+}) => {
+  await open(page, inBrowser.url("viewer"));
+
+  await expectShownCells(page);
 });
 
 test("a page whose notebook runs in it reads a value and an Arrow table", async ({

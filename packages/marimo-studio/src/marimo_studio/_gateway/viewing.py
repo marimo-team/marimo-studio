@@ -46,7 +46,7 @@ from marimo_studio._delivery.pages.html import (
     Navigation,
     page_document,
 )
-from marimo_studio._delivery.published import grant_for, page_sources, source_root
+from marimo_studio._delivery.published import page_sources, served_grant, source_root
 from marimo_studio._gateway import pages
 from marimo_studio._gateway.files import (
     Assets,
@@ -402,7 +402,7 @@ class ViewOrigin:
                 else None
             )
             if path is not None:
-                await self._file(scope, send, target, path, framing, ancestors)
+                await self._file(scope, send, target, served, path, framing, ancestors)
                 return
             if (
                 below.startswith((VIRTUAL_FILES, PUBLIC_FILES))
@@ -454,7 +454,7 @@ class ViewOrigin:
         )
 
     def _grant(self, served: Published, source: str | None) -> Grant:
-        grant = grant_for(served.artifact, source)
+        grant = served_grant(served, source)
         return grant if self._operations is None else grant.within(self._operations)
 
     @asynccontextmanager
@@ -499,6 +499,7 @@ class ViewOrigin:
         scope: Scope,
         send: Send,
         target: Target,
+        served: Published,
         path: PurePosixPath,
         framing: tuple[str, ...],
         ancestors: str,
@@ -516,6 +517,7 @@ class ViewOrigin:
                     target.segment,
                     self._navigation(),
                     partial(self._reach, target.segment, target.view_root),
+                    partial(self._grant, replace(served, artifact=lease.artifact)),
                 )
                 if document is None:
                     await pages.send_page(
@@ -649,10 +651,12 @@ async def _document(
     page: str,
     navigation: Navigation | None,
     reach: Callable[[str | None], Mapping[str, str]],
+    grant: Callable[[str | None], Grant],
 ) -> str | None:
     """An HTML file of the artifact, with the runtime when it is the entry
-    document. `root` names the view's root relative to the document, and
-    `reach` how the page finds a source. None when its bytes fail verification."""
+    document. `root` names the view's root relative to the document, `reach`
+    how the page finds a source, and `grant` what it holds of one. None when
+    its bytes fail verification."""
     try:
         source = await anyio.to_thread.run_sync(lease.read_text, path)
     except ArtifactIntegrityError as error:
@@ -665,7 +669,7 @@ async def _document(
         return source
     return page_document(
         source,
-        page_sources(lease.artifact, reach),
+        page_sources(lease.artifact, reach, grant),
         revision=lease.artifact.artifact_revision,
         root=root,
         navigation=None if navigation is None else (navigation, page),
@@ -729,7 +733,7 @@ async def _send_configuration(
                 configuration,
                 view,
                 artifact.artifact_revision,
-                grant_for(artifact, source),
+                served_grant(served, source),
                 browser.notebooks[source],
                 browser.wheel,
                 f"{root}{wheel}",

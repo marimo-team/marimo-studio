@@ -72,7 +72,7 @@ from marimo_studio._host.capability import (
     read_body,
 )
 from marimo_studio._host.errors import Full
-from marimo_studio._host.grant import GRANTED_BY, VIEW_OPERATIONS
+from marimo_studio._host.grant import READER_OPERATIONS
 from marimo_studio._protocol import protocol
 from marimo_studio._renders.recorded import SharedRecordings
 from marimo_studio._renders.service import Renders
@@ -83,8 +83,6 @@ HEALTH_PATH = "/health"
 LOGIN_PATH = "/_studio/login"
 LOGIN_ATTEMPTS = 10
 LOGIN_WINDOW = 60.0
-
-READER_OPERATIONS = VIEW_OPERATIONS - (GRANTED_BY["edit"] | GRANTED_BY["execute"])
 
 _READS = frozenset({"GET", "HEAD"})
 _ANCESTORS = "'self'"

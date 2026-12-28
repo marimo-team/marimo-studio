@@ -236,8 +236,17 @@
 }
 
 .studio-source-status[data-state="conflict"],
-.studio-source-status[data-state="error"] {
+.studio-source-status[data-state="not-opened"],
+.studio-source-status[data-state="not-saved"],
+.studio-source-status[data-state="stale"] {
   color: var(--studio-error);
+}
+
+.studio-source-retry {
+  color: var(--studio-primary);
+  font-size: 0.6875rem;
+  height: 1.7rem;
+  padding-inline: 0.35rem;
 }
 
 .studio-source-conflict {

@@ -10,7 +10,11 @@ import anyio
 
 from marimo_studio._artifacts.records import ViewArtifact
 from marimo_studio._artifacts.retention import ArtifactLease
-from marimo_studio._host.grant import Grant
+from marimo_studio._host.grant import (
+    READER_OPERATIONS,
+    Grant,
+    parse_view_capabilities,
+)
 from marimo_studio._protocol import workspace
 from marimo_studio._workspace.models import StudioWorkspace
 from marimo_studio._workspace_api.feed import Feed
@@ -54,11 +58,29 @@ class PublishedViews:
         return view_record(self.studio, name, lease.artifact.artifact_revision)
 
 
+def served_grant(served: Published, source: str | None = None) -> Grant:
+    """The grant a page of `served` holds for `source`: its publication's,
+    narrowed to the capability words its manifest on disk names after a
+    failed build."""
+    grant = grant_for(served.artifact, source)
+    if served.named is None:
+        return grant
+    return grant.naming(parse_view_capabilities(served.named.get(source, ())))
+
+
 def grant_for(artifact: ViewArtifact, source: str | None = None) -> Grant:
     """What the view may do with one notebook it reads."""
     return Grant.for_view(
-        artifact.sources[source].capabilities, artifact.source_values(source)
+        artifact.sources[source].capabilities,
+        artifact.source_values(source),
+        artifact.source_cells(source),
     )
+
+
+def recorded_grant(artifact: ViewArtifact, source: str | None = None) -> Grant:
+    """What the recording of one notebook holds: what a reader of the page
+    receives, since anyone who opens the page can read it."""
+    return grant_for(artifact, source).within(READER_OPERATIONS)
 
 
 def source_root(source: str | None) -> PurePosixPath:
@@ -67,13 +89,24 @@ def source_root(source: str | None) -> PurePosixPath:
 
 
 def page_sources(
-    artifact: ViewArtifact, reach: Callable[[str | None], Mapping[str, str]]
+    artifact: ViewArtifact,
+    reach: Callable[[str | None], Mapping[str, str]],
+    grant: Callable[[str | None], Grant],
 ) -> dict[str | None, dict[str, object]]:
     """The notebooks the page of `artifact` reads. `reach` gives the `snapshot`
-    or `browser` entry of one, or nothing when it runs behind the gateway."""
+    or `browser` entry of one, or nothing when it runs behind the gateway, and
+    `grant` what the page holds of one that is not recorded. The page shows the
+    results of `cells`, or of every cell without it, and tracebacks with
+    `code`."""
     sources: dict[str | None, dict[str, object]] = {}
     for name, declared in artifact.sources.items():
         sources[name] = dict(reach(name))
         if variables := declared.values.variables:
             sources[name]["values"] = dict(sorted(variables.items()))
+        recorded = "snapshot" in sources[name]
+        held = recorded_grant(artifact, name) if recorded else grant(name)
+        if held.shown is not None:
+            sources[name]["cells"] = sorted(held.shown)
+        if held.shows_code:
+            sources[name]["code"] = True
     return sources

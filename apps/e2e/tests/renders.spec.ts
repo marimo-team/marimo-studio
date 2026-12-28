@@ -121,11 +121,15 @@ test("a page with a render and controls holds at most two event streams", async 
   await page.goto(studio.url("paper"));
   await opened(page);
 
-  // Page code adds a control beside the render, as a view's script can.
+  // Page code adds a cell host beside the render, which follows the notebook
+  // stream. The view's `cells` lists the cell, which no authored host names.
   await page.evaluate(() =>
     document.body.insertAdjacentHTML("beforeend", '<marimo-cell name="threshold"></marimo-cell>'),
   );
-  await expect(page.locator('marimo-cell[name="threshold"]').getByRole("slider")).toBeVisible();
+  await expect(page.locator('marimo-cell[name="threshold"]')).toHaveAttribute(
+    "data-state",
+    "ready",
+  );
 
   await expect.poll(() => open.size).toBeLessThanOrEqual(2);
   expect(viewStreams).toBe(1);

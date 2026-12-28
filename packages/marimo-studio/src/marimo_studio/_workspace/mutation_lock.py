@@ -7,9 +7,10 @@ import os
 import stat
 import tempfile
 import threading
-from collections.abc import Collection, Generator
+from collections.abc import Callable, Collection, Generator
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from pathlib import Path
+from typing import TypeAlias
 from weakref import WeakValueDictionary
 
 from marimo_studio._filesystem._entry import is_link
@@ -18,6 +19,10 @@ from marimo_studio._filesystem.files import FileTree
 from marimo_studio._filesystem.ignore import ignore_generated_directory
 from marimo_studio._workspace.models import VIEW_PATTERN
 from marimo_studio.errors import ConfigurationError
+
+RequireSaved: TypeAlias = Callable[[Path], None]
+"""Raises `NotebookUnsavedError` for a notebook whose marimo editor holds
+unsaved changes. Rewriting the file could drop them."""
 
 _THREAD_LOCKS_GUARD = threading.Lock()
 _THREAD_LOCKS: WeakValueDictionary[Path, threading.RLock] = WeakValueDictionary()
@@ -236,13 +241,19 @@ def notebook_file_lock(path: Path) -> Generator[None]:
 def notebook_write_lock(
     config_path: Path,
     writes: Collection[Path],
+    require_saved: RequireSaved | None,
 ) -> AbstractContextManager[None]:
     """Return a notebook's write lock when ``writes`` rewrites the
-    configuration in its script header.
+    configuration in its script header, after ``require_saved``, when given,
+    accepts the rewrite.
 
-    Studio takes it inside the workspace catalog lock and never the other way
-    around, so two transactions cannot deadlock on the pair.
+    Take it before the transaction moves or stages files, so a refusal leaves
+    the view projects as they were. Studio takes it inside the workspace
+    catalog lock and never the other way around, so two transactions cannot
+    deadlock on the pair.
     """
     if config_path.suffix != ".py" or config_path not in writes:
         return nullcontext()
+    if require_saved is not None:
+        require_saved(config_path)
     return notebook_file_lock(config_path)

@@ -23,6 +23,7 @@ import * as OutputRenderer from "@marimo-studio/notebook/OutputRenderer";
 import { Effect, Exit, Queue, Scope } from "effect";
 import { AtomRegistry } from "effect/reactivity";
 
+import type { Grant } from "../Grant.ts";
 import type { Problem } from "../problems.ts";
 import type { Readiness } from "../Readiness.ts";
 import type { Resolve } from "../Sources.ts";
@@ -174,9 +175,11 @@ type Parts = Effect.Success<ReturnType<typeof makeParts>>;
 const follow = Effect.fnUntraced(function* (options: {
   readonly host: HTMLElement;
   readonly name: string | null;
+  readonly reference: string;
+  readonly grant: Grant;
   readonly apply: (observation: Lifecycle.Observation, parts: Parts) => Effect.Effect<void>;
 }) {
-  const { host, name } = options;
+  const { host, name, reference, grant } = options;
   // The runtime can be built already and run this synchronously. Yield so
   // that no event fires before the code that inserted the host returns.
   yield* Effect.yieldNow;
@@ -190,6 +193,8 @@ const follow = Effect.fnUntraced(function* (options: {
       Lifecycle.observe({
         result: registry.get(notebook.state),
         name,
+        reference,
+        grant,
       }),
     );
   yield* Effect.acquireRelease(
@@ -256,6 +261,8 @@ export function define(dependencies: Dependencies): CustomElementConstructor {
         follow({
           host: this,
           name,
+          reference: reference ?? "",
+          grant: connection.grant,
           apply: (observation, parts) =>
             this.#apply(Lifecycle.Message.Observed({ observation }), parts),
         }),

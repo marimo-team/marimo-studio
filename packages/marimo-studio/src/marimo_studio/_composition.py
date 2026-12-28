@@ -48,14 +48,17 @@ from marimo_studio._delivery.pages.assets import (
 from marimo_studio._delivery.pages.browser import BrowserWheel
 from marimo_studio._delivery.pages.html import Navigation
 from marimo_studio._delivery.progress import StaticExportProgress
-from marimo_studio._delivery.published import PublishedViews, grant_for, source_root
+from marimo_studio._delivery.published import (
+    PublishedViews,
+    recorded_grant,
+    source_root,
+)
 from marimo_studio._delivery.recording import (
     FRESH,
     RECORD_TIMEOUT,
     Source,
     record_source,
 )
-from marimo_studio._delivery.view_host import published
 from marimo_studio._delivery.workflow import (
     OpenSource,
     Plans,
@@ -108,6 +111,7 @@ from marimo_studio._upstream.port import (
 )
 from marimo_studio._upstream.process_per_reader import RuntimePool
 from marimo_studio._upstream.sources import Input, inspect_sources, open_source
+from marimo_studio._upstream.unsaved import unsaved_hosts
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._views.plan import load_plan, plan_path
 from marimo_studio._workspace.config import (
@@ -129,7 +133,12 @@ from marimo_studio._workspace_api.errors import StaleWorkspace
 from marimo_studio._workspace_api.port import Views
 from marimo_studio._workspace_api.records import snippet_records
 from marimo_studio._workspace_api.watcher import Watcher
-from marimo_studio.errors import ConfigurationError, ExportError, ProtocolError
+from marimo_studio.errors import (
+    ConfigurationError,
+    ExportError,
+    NotebookUnsavedError,
+    ProtocolError,
+)
 
 App: TypeAlias = Callable[[Scope, Receive, Send], Awaitable[None]]
 
@@ -657,7 +666,7 @@ async def _serve_workspace(
         stack.push_async_callback(gateway.aclose)
     else:
         await _served(stack, serve, gateway, host)
-    authoring = Authoring(development)
+    authoring = Authoring(development, require_saved)
 
     async def inspect() -> workspace.SourceList:
         studio = development.studio
@@ -762,12 +771,16 @@ async def _lacking(attachment: Attachment) -> Lacking | None:
 async def _check_running(
     attachment: Attachment, view: str, *, renders: bool, hint: str
 ) -> None:
-    """Raise `ExportError` unless the running notebook has the results `view`
-    shows. A render reads values, which need a live runtime."""
-    lacking = await _lacking(attachment)
-    if lacking == "results":
+    """Raise `ExportError` unless the running notebook is idle with the results
+    `view` shows. A render reads values, which need a live runtime. The host is
+    asked, since a view's own stream leaves scratch runs out."""
+    assert attachment.notebook is not None
+    snapshot = await attachment.host.notebook(attachment.notebook)
+    if not snapshot.has_results:
         raise ExportError("The running notebook has no results to record", hint=hint)
-    if renders and lacking == "runtime":
+    if snapshot.busy:
+        raise ExportError("The running notebook has unfinished work", hint=hint)
+    if renders and not snapshot.has_live_results:
         raise ExportError(
             f"The running notebook has no live runtime to render {view} from",
             hint=hint,
@@ -1101,6 +1114,15 @@ def _listening_socket(host: str, port: int) -> socket.socket:
     return socket.create_server((host, port), family=family)
 
 
+def require_saved(notebook: Path) -> None:
+    """Raise `NotebookUnsavedError` when a running marimo host serves
+    `notebook` and still holds unsaved changes once marimo has had a few
+    seconds to save them. Call it from a thread without an event loop."""
+    hosts = anyio.run(unsaved_hosts, notebook)
+    if hosts:
+        raise NotebookUnsavedError(notebook, hosts)
+
+
 async def running_notebooks() -> tuple[Target, ...]:
     """The notebooks `--attach` can name. One that Studio relays is listed by
     the host that runs it, and by Studio only when that host is not."""
@@ -1311,13 +1333,13 @@ def _recordings(
                 hint=fresh,
             )
         assert attachment.notebook is not None and attachment.client is not None
-        surface = attachment.surface(f"view:{view}", grant_for(artifact, name))
+        surface = attachment.surface(f"view:{view}", recorded_grant(artifact, name))
         yield Source(
             attachment.host,
             attachment.client,
             attachment.notebook,
             surface.access.grant,
-            published(surface.decide, errors=name is None),
+            partial(surface.rule, attachment.host),
             attachment.rendering,
             fresh=fresh,
         )

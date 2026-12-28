@@ -96,6 +96,7 @@ CONTROLS = """<!doctype html>
     <main id="app-shell">
       <marimo-cell name="threshold"></marimo-cell>
       <marimo-cell name="threshold_out"></marimo-cell>
+      <marimo-cell name="note"></marimo-cell>
     </main>
   </body>
 </html>

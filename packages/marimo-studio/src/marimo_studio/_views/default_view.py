@@ -12,6 +12,7 @@ from marimo_studio._workspace.config import (
 from marimo_studio._workspace.config_snapshot import snapshot_workspace_config
 from marimo_studio._workspace.models import StudioDefinition, StudioWorkspace
 from marimo_studio._workspace.mutation_lock import (
+    RequireSaved,
     notebook_write_lock,
     workspace_catalog_lock,
 )
@@ -25,6 +26,7 @@ def set_default_view(
     name: str,
     *,
     owner: PresentViewOwner | None = None,
+    require_saved: RequireSaved | None = None,
 ) -> StudioWorkspace:
     """Make one present view the default and return the updated workspace.
 
@@ -47,7 +49,7 @@ def set_default_view(
             current, snapshot.source, views=current.order or (), default_view=name
         )
         with (
-            notebook_write_lock(current.config_path, writes),
+            notebook_write_lock(current.config_path, writes, require_saved),
             workspace_transaction(
                 "Default view selection",
                 current.root,

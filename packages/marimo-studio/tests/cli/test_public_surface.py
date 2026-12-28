@@ -91,6 +91,7 @@ def test_expected_errors_are_public() -> None:
         "LastViewError",
         "MarimoStudioError",
         "NoHostRecordError",
+        "NotebookUnsavedError",
         "NotebookSourceError",
         "ProtocolError",
         "ProviderNotFoundError",

@@ -43,7 +43,7 @@ from marimo_studio._workspace_api.port import Unpublished
 
 from ..asgi_client import client_for
 from ..helpers import load_standalone_project
-from ..upstream.support import STABLE_OPERATIONS, FakeHost
+from ..upstream.support import STABLE_OPERATIONS, FakeHost, accepted_run
 from ..workspace_api.fakes import StaticViews
 from .asgi_support import redeem
 
@@ -500,7 +500,8 @@ async def test_a_run_view_can_run_and_cannot_edit(
     gateway: Gateway, fake: FakeHost, notebook_id: protocol.NotebookId
 ) -> None:
     runs = f"/notebooks/{notebook_id}/runtime/runs"
-    fake.reply("POST", runs, 202, b'{"id":"run-1"}')
+    accepted = accepted_run()
+    fake.reply("POST", runs, 202, accepted)
 
     async with browser(gateway) as http:
         ran = await http.post(
@@ -514,7 +515,7 @@ async def test_a_run_view_can_run_and_cannot_edit(
             headers={**PAGE, "Idempotency-Key": "k-2"},
         )
 
-    assert (ran.status_code, ran.content) == (202, b'{"id":"run-1"}')
+    assert (ran.status_code, ran.content) == (202, accepted)
     assert isinstance(problem_of(edited), protocol.ForbiddenProblem)
     assert [request.path for request in fake.forwarded] == [runs]
     forwarded = {name.lower() for name, _ in fake.forwarded[0].headers}

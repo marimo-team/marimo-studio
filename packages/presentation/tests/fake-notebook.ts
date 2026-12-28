@@ -8,6 +8,7 @@ import { SecureRandom } from "effect/crypto";
 import { AtomRegistry } from "effect/reactivity";
 
 import type { Lease } from "../src/Connection.ts";
+import type { Grant } from "../src/Grant.ts";
 import type { Source, Sources } from "../src/Sources.ts";
 import type { Declared } from "../src/values/Target.ts";
 
@@ -49,14 +50,17 @@ const steer = (host: Fake.Interface) => ({
     Effect.runPromise(Effect.flatMap(host.lensRead, (read) => read.reply(reply))),
 });
 
-/** The fake host of each connection, by the connection's notebook. */
-const hosts = new WeakMap<Notebook.Interface, Steering>();
+/** The fake host of each connection, by the connection's registry. */
+const hosts = new WeakMap<AtomRegistry.AtomRegistry, Steering>();
 
 /** The page's adapters, each build over a new fake host that `fakeHost` finds. */
 const steered = pageLayer.pipe(
   Layer.tap((context) =>
     Effect.sync(() =>
-      hosts.set(Context.get(context, Notebook.Service), steer(Context.get(context, Fake.Service))),
+      hosts.set(
+        Context.get(context, AtomRegistry.AtomRegistry),
+        steer(Context.get(context, Fake.Service)),
+      ),
     ),
   ),
 );
@@ -68,8 +72,9 @@ const steered = pageLayer.pipe(
 export const fakeConnection = (
   readiness = new Readiness(document.createElement("html")),
   source: string | null = null,
+  grant: Grant = { cells: null, code: true },
 ): Connection =>
-  new Connection({ adapters: () => steered, readiness, source, dock: document.body });
+  new Connection({ adapters: () => steered, readiness, grant, source, dock: document.body });
 
 export const fakeSource = (
   connection = fakeConnection(),
@@ -88,7 +93,7 @@ export const pageOf = (...sources: ReadonlyArray<Source>): Sources =>
 
 /** The fake host behind `lease`. */
 export const fakeHost = (lease: Lease): Steering => {
-  const host = hosts.get(lease.runtime.runSync(Notebook.Service));
+  const host = hosts.get(lease.runtime.runSync(AtomRegistry.AtomRegistry));
   if (host === undefined) {
     throw new Error("The lease does not belong to a fake connection.");
   }
@@ -136,6 +141,27 @@ export const edited: ReadonlyArray<Fake.WireEvent> = [
 
 /** An execution's `state` as a host writes it. */
 export type WireState = typeof S.ExecutionState.Encoded;
+
+/** The state of an execution that raised `message`, with the traceback a host renders. */
+export const failed = (message: string): WireState => ({
+  status: "completed",
+  started_at: "2026-11-23T12:00:00Z",
+  completed_at: "2026-11-23T12:00:01Z",
+  outcome: {
+    kind: "failed",
+    error: {
+      kind: "exception",
+      message,
+      name: "ValueError",
+      traceback: { mimetype: "text/html", data: "<pre>line 3</pre>" },
+      source: "marimo",
+      severity: "error",
+      range: null,
+      related: [],
+    },
+  },
+  depends_on: {},
+});
 
 export const execution = (
   id: string,

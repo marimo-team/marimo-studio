@@ -27,6 +27,7 @@ from marimo_studio.view_providers import (
     SourceDocument,
     ViewProject,
 )
+from marimo_studio.view_providers._targets import cell_names
 from marimo_studio.view_providers._validation import validate_provider_key
 
 VIEW_MANIFEST_SCHEMA = 2
@@ -96,9 +97,10 @@ def decode_view_provider(data: dict[str, object], source: Path) -> str:
 class ViewSource:
     """One notebook a view reads from.
 
-    ``capabilities`` bounds what the page may do with this notebook. The raw
-    ``values`` and ``rules`` declarations load with their files when the view
-    builds, independently of every other source.
+    ``capabilities`` bounds what the page may do with this notebook, and
+    ``cells`` names the cells of this notebook the page's scripts read. The
+    raw ``values`` and ``rules`` declarations load with their files when the
+    view builds, independently of every other source.
     """
 
     capabilities: tuple[ViewCapability, ...]
@@ -106,6 +108,7 @@ class ViewSource:
         default_factory=lambda: MappingProxyType({})
     )
     rules: tuple[str, ...] = ()
+    cells: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -128,6 +131,13 @@ def _capabilities(
 ) -> tuple[ViewCapability, ...]:
     try:
         return parse_view_capabilities(value)
+    except ValueError as error:
+        raise ConfigurationError(f"{where}: {error} in {source}") from error
+
+
+def _cells(value: object, source: Path, where: str = "cells") -> tuple[str, ...]:
+    try:
+        return cell_names(value)
     except ValueError as error:
         raise ConfigurationError(f"{where}: {error} in {source}") from error
 
@@ -165,10 +175,11 @@ def _declared(data: Mapping[str, object], source: Path, prefix: str = "") -> Vie
         ),
         values=_values(data.get("values", {}), source, f"{prefix}values"),
         rules=_rules(data.get("rules", []), source, f"{prefix}rules"),
+        cells=_cells(data.get("cells", []), source, f"{prefix}cells"),
     )
 
 
-_SOURCE_FIELDS = frozenset({"capabilities", "values", "rules"})
+_SOURCE_FIELDS = frozenset({"capabilities", "cells", "values", "rules"})
 
 
 def _source(value: object, alias: str, source: Path) -> ViewSource:
@@ -224,10 +235,10 @@ def decode_view_manifest(data: dict[str, object], source: Path) -> ViewManifest:
             f"capabilities is required in {source}. List what the view's page "
             "does with its notebook, or [] for a read-only view."
         )
-    elif "values" in data or "rules" in data:
+    elif data.keys() & _SOURCE_FIELDS:
         raise ConfigurationError(
-            f"{source} declares values or rules without capabilities. List what "
-            "the page does with the view's notebook in capabilities, or move "
+            f"{source} declares cells, values, or rules without capabilities. List "
+            "what the page does with the view's notebook in capabilities, or move "
             "them to the [sources.NAME] table of the notebook they read."
         )
     if "sources" in data:
@@ -270,6 +281,8 @@ def encode_view_manifest(
         for alias, source in sources.items():
             validate_source_alias(alias, Path("view.toml"))
             table: dict[str, object] = {"capabilities": list(source.capabilities)}
+            if source.cells:
+                table["cells"] = list(source.cells)
             if source.values:
                 table["values"] = dict(source.values)
             if source.rules:

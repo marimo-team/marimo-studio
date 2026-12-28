@@ -8,6 +8,7 @@ import { resolver } from "../src/Sources.ts";
 import {
   edited,
   execution,
+  failed,
   fakeConnection,
   fakeHost,
   fakeSource,
@@ -437,4 +438,59 @@ describe("<marimo-cell> Lens provenance", () => {
 
     expect(lens(second)).toEqual({ cellId: "c1", selector: null, output: "c1" });
   });
+});
+
+test("a page without code shows a failing cell's message and no traceback", async () => {
+  const narrow = fakeConnection(undefined, null, { cells: new Set(["summary"]), code: false });
+  customElements.define(
+    "narrowed-cell",
+    Host.define({ resolve: resolver(pageOf(fakeSource(narrow))), readiness }),
+  );
+  const held = narrow.hold();
+  const sending = fakeHost(held);
+  const insert = (name: string) => {
+    const element = document.createElement("narrowed-cell");
+    element.setAttribute("name", name);
+    const reported = new Promise<Event>((resolve) => {
+      element.addEventListener("marimo-cell-error", resolve, { once: true });
+    });
+    document.body.append(element);
+    return { element, reported };
+  };
+  const summary = insert("summary");
+  const chart = insert("chart");
+  await sending.connected();
+  await sending.send(
+    ...snapshot({
+      records: [
+        execution("e1", "c1", failed("bad total")),
+        {
+          event: "output",
+          data: { output: { id: "e1:output", execution_id: "e1", media: null } },
+        },
+        {
+          event: "console",
+          data: {
+            console: {
+              id: "e1:0",
+              execution_id: "e1",
+              seq: 0,
+              content: {
+                kind: "media",
+                media: { mimetype: "application/vnd.marimo+traceback", data: "line 3" },
+              },
+            },
+          },
+        },
+        execution("chart", "c2"),
+      ],
+    }),
+  );
+
+  expect(await summary.reported).toMatchObject({ detail: { code: "execution-failed" } });
+  expect(summary.element.textContent).toBe("ValueError: bad total");
+  expect(await chart.reported).toMatchObject({
+    detail: { name: "chart", code: "projection-target-not-allowed" },
+  });
+  held.release();
 });

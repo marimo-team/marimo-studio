@@ -1,0 +1,406 @@
+"""Decide what a client's grant shows of everything the host sends it.
+
+A grant that holds an operation of `WHOLE` sees every frame and answer as the
+host sent it. Any other grant sees the notebook's shape, its cells, document,
+runtime, runs, executions, and variables with their ids, names, etags,
+fingerprints, versions, and revisions, which a page needs to place results
+and compute their freshness. `disclose` names the event kinds it receives and
+drops every other kind. Content reaches it only as the grant names it:
+
+- A `cell` carries its source only with `Grant.code`. Otherwise `code` is
+  null, which the host protocol defines as withheld source: etags,
+  fingerprints, and versions stay the host's.
+- An `output`, `console`, or `input` reaches the client only for an
+  execution of a cell `Grant.shows`. Without `Grant.code`, a console
+  traceback, which quotes source lines and file paths, is dropped.
+- A failed or skipped execution of a cell the grant does not show keeps its
+  error's kind, name, and severity, with an empty message and no traceback,
+  range, or related cells. A shown cell's error keeps its message, and its
+  traceback only with `Grant.code`.
+- A scratch run, one whose origin is code, is dropped with its executions
+  and their items.
+- A `variable` carries no `preview` or `type`. Values reach a client through
+  `studio.value.read` under its grant.
+- An `analysis` carries no diagnostics without `Grant.code`, since they
+  describe the source.
+- A `custom` event carries what its producer defines, so only a widget
+  message reaches the client.
+- A `project` carries no `root`, a `notebook` no `path`, and a `document` no
+  `app_config`, which names files beside the notebook. No page reads them.
+- A failed run or runtime carries no message. It names no cell the grant could
+  show, and can quote a path or a command.
+
+Each rewrite replaces members in place and keeps every other member's bytes,
+so a frame keeps its cursor and the stream keeps its order. Removals carry
+ids alone and pass through.
+
+`disclose_answer` applies the same rule to the host's answer to a request. It
+reads the answer as the record or problem the operation answers with and
+keeps the members this protocol version defines. A cell in a problem
+carries its source only with `Grant.code`. A client can name a run or an
+input that its stream left out, so an answered run carries no scratch code
+and an answered input no prompt.
+
+A page's own runtime cuts what it shows to the same grant on every host, in
+`packages/presentation/src/Grant.ts`. This module is the boundary that holds
+for a page that bypasses the runtime.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping
+from types import MappingProxyType
+from typing import Any, TypeAlias
+
+import msgspec
+
+from marimo_studio._host import operations
+from marimo_studio._host.errors import Problem
+from marimo_studio._host.grant import Grant
+from marimo_studio._host.operations import Operation
+from marimo_studio._protocol import protocol
+from marimo_studio._upstream.port import Frame
+
+WIDGET_MESSAGE = "studio.widget-message"
+"""The `type` of the `custom` events that carry widget messages."""
+
+TRACEBACK = "application/vnd.marimo+traceback"
+"""The media type of the traceback marimo writes to a failing cell's console."""
+
+SEEDED = ("cell", "execution")
+"""The kinds a `Results` reads before its stream starts."""
+
+Answer: TypeAlias = protocol.Runtime | protocol.Run | protocol.Input
+
+ANSWERS: Mapping[Operation, type[Answer]] = MappingProxyType(
+    {
+        operations.RUNTIME_START: protocol.Runtime,
+        operations.RUNTIME_INTERRUPT: protocol.Runtime,
+        operations.RUNTIME_RUN: protocol.Run,
+        operations.RUNTIME_CANCEL: protocol.Run,
+        operations.INPUT_REPLY: protocol.Input,
+    }
+)
+"""The record that answers each operation the gateway forwards for a grant
+that is not whole."""
+
+_UNCHANGED = frozenset(
+    {
+        "ready",
+        "reset",
+        "host",
+        "attachment",
+        "project.removed",
+        "notebook.removed",
+        "runtime.removed",
+        "attachment.removed",
+        "cell.removed",
+        "run.removed",
+        "execution.removed",
+        "output.removed",
+        "console.removed",
+        "variable.removed",
+    }
+)
+"""The kinds every client receives as the relay passes them."""
+
+_ITEMS = frozenset({"output", "console", "input"})
+_NOTEBOOK_RUNS = frozenset({"cells", "runtime"})
+_NULL = msgspec.Raw(b"null")
+
+
+class Results:
+    """The cells and executions one relayed notebook stream has seen.
+
+    A grant shows results by cell name, and an item names only its execution,
+    so the relay learns each execution's cell and each cell's name from the
+    stream. A read of the notebook's cells and executions seeds it before the
+    stream starts, because a stream resumed from a cursor replays items whose
+    execution came before the cursor. An item whose execution it has not seen
+    is dropped. `reset` clears it, and the relay seeds it again.
+    """
+
+    def __init__(self, frames: Iterable[Frame] = ()) -> None:
+        self._names: dict[str, str] = {}
+        self._cells: dict[str, str | None] = {}
+        for frame in frames:
+            self.observe(frame)
+
+    def observe(self, frame: Frame) -> None:
+        """Learn from one frame of the stream."""
+        try:
+            if frame.event == "reset":
+                self._names.clear()
+                self._cells.clear()
+            elif frame.event == "cell":
+                cell = frame.decode(_CellMessage).cell
+                self._names[cell.id] = cell.name
+            elif frame.event == "execution":
+                execution = frame.decode(_ExecutionMessage).execution
+                self._cells[execution.id] = execution.cell_id
+            elif frame.event == "execution.removed":
+                self._cells.pop(frame.decode(_Id).id, None)
+            elif frame.event == "cell.removed":
+                self._names.pop(frame.decode(_Id).id, None)
+        except msgspec.DecodeError:
+            return
+
+    def of_cell(self, execution: str) -> bool:
+        """Whether `execution` is a cell's execution this stream has seen."""
+        return self._cells.get(execution) is not None
+
+    def name(self, execution: str) -> str | None:
+        """The name of the cell `execution` evaluates, or None for a scratch
+        execution or a cell this stream has not named."""
+        cell = self._cells.get(execution)
+        return None if cell is None else self._names.get(cell)
+
+
+def disclose(frame: Frame, grant: Grant, results: Results | None) -> Frame | None:
+    """The frame a client with `grant` receives in place of `frame`, or None
+    to drop it. `results` follows a notebook stream and is None on the
+    catalog stream."""
+    if grant.whole:
+        return frame
+    if results is not None:
+        results.observe(frame)
+    try:
+        return _disclosed(frame, grant, results)
+    except (msgspec.DecodeError, KeyError, TypeError):
+        return None
+
+
+def disclose_answer(
+    operation: Operation, status: int, body: bytes, grant: Grant
+) -> Answer | Problem:
+    """What a client with `grant`, which is not whole, receives for the
+    host's answer to `operation`. An answer that is not one the operation
+    gives becomes a problem that carries none of its body."""
+    if status >= 400:
+        return _problem(status, body, grant)
+    record = ANSWERS.get(operation)
+    try:
+        if record is None or not 200 <= status < 300:
+            raise msgspec.DecodeError
+        answer = msgspec.json.decode(body, type=record)
+    except msgspec.DecodeError:
+        return protocol.InternalProblem(
+            detail="The host gave an answer this view cannot receive"
+        )
+    if isinstance(answer, protocol.Input):
+        return msgspec.structs.replace(answer, prompt="")
+    if isinstance(answer, protocol.Run) and isinstance(
+        answer.origin, protocol.RunCodeOrigin
+    ):
+        answer = msgspec.structs.replace(answer, origin=protocol.RunCodeOrigin(code=""))
+    outcome = getattr(answer.state, "outcome", None)
+    if isinstance(outcome, (protocol.RunFailedOutcome, protocol.RuntimeFailedOutcome)):
+        silent = msgspec.structs.replace(outcome, message=None)
+        state = msgspec.structs.replace(answer.state, outcome=silent)
+        answer = msgspec.structs.replace(answer, state=state)
+    return answer
+
+
+def _problem(status: int, body: bytes, grant: Grant) -> Problem:
+    """The host's problem. One of a type this protocol version does not
+    define keeps its type and title alone, and any other body its status."""
+    try:
+        problem = msgspec.json.decode(body, type=protocol.Problem)
+    except msgspec.DecodeError:
+        try:
+            unknown = msgspec.json.decode(body, type=protocol.UnknownProblem)
+        except msgspec.DecodeError:
+            unknown = protocol.UnknownProblem(
+                status=status, title="The host refused the request", type="about:blank"
+            )
+        return protocol.UnknownProblem(
+            status=status, title=unknown.title, type=unknown.type
+        )
+    if isinstance(problem, protocol.PreconditionFailedProblem):
+        cell = problem.cell
+        if cell is not None and not grant.code:
+            cell = msgspec.structs.replace(cell, code=None)
+        document = msgspec.structs.replace(problem.document, app_config={})
+        return msgspec.structs.replace(problem, cell=cell, document=document)
+    return problem
+
+
+def _disclosed(frame: Frame, grant: Grant, results: Results | None) -> Frame | None:
+    event = frame.event
+    if event in _UNCHANGED:
+        return frame
+    if event == "project":
+        return _rewritten(frame, {"root": lambda _: None})
+    if event == "notebook":
+        return _rewritten(frame, {"path": lambda _: None})
+    if event == "cell":
+        return frame if grant.code else _rewritten(frame, {"code": lambda _: None})
+    if event == "document":
+        return _rewritten(frame, {"app_config": lambda _: {}})
+    if event == "runtime":
+        return _rewritten(frame, {"state": _unexplained})
+    if event == "run":
+        run = frame.decode(_RunMessage).run
+        if run.origin.kind not in _NOTEBOOK_RUNS:
+            return None
+        return _rewritten(frame, {"state": _unexplained})
+    if event == "variable":
+        return _rewritten(frame, {"preview": lambda _: None, "type": lambda _: None})
+    if event == "analysis":
+        return frame if grant.code else _rewritten(frame, {"cells": _undiagnosed})
+    if event == "custom":
+        custom = frame.decode(_CustomMessage).custom
+        return frame if custom.type == WIDGET_MESSAGE else None
+    if results is None:
+        return None
+    if event == "execution":
+        execution = frame.decode(_ExecutionMessage).execution
+        if execution.cell_id is None:
+            return None
+        shown = grant.shows(results.name(execution.id))
+        if shown and grant.code:
+            return frame
+        return _rewritten(frame, {"state": lambda state: _state(state, shown)})
+    if event in _ITEMS:
+        item = frame.decode(_ItemMessage[event])
+        record = getattr(item, event)
+        if not results.of_cell(record.execution_id) or not grant.shows(
+            results.name(record.execution_id)
+        ):
+            return None
+        if event == "console" and not grant.code and _is_traceback(record.content):
+            return None
+        return frame
+    return None
+
+
+def _rewritten(frame: Frame, members: dict[str, Callable[[Any], Any]]) -> Frame:
+    """`frame` with each named member of its record replaced by what its
+    function returns for the member's value. A member the record lacks stays
+    absent, and every other member keeps its bytes."""
+    message = msgspec.json.decode(frame.data, type=dict[str, msgspec.Raw])
+    record = msgspec.json.decode(message[frame.event], type=dict[str, msgspec.Raw])
+    for name, change in members.items():
+        if name not in record:
+            continue
+        value = change(msgspec.json.decode(record[name]))
+        record[name] = (
+            _NULL if value is None else msgspec.Raw(msgspec.json.encode(value))
+        )
+    message[frame.event] = msgspec.Raw(msgspec.json.encode(record))
+    return Frame.of(frame.event, msgspec.json.encode(message), frame.id)
+
+
+def _state(state: dict[str, Any], shown: bool) -> dict[str, Any]:
+    """An execution's state with its outcome's error text cut to what the
+    grant shows: a shown cell keeps its message, and no traceback."""
+    outcome = state.get("outcome")
+    if not isinstance(outcome, dict):
+        return state
+    if outcome.get("kind") == "failed" and isinstance(outcome.get("error"), dict):
+        error = {**outcome["error"], "traceback": None}
+        if not shown:
+            error.update(message="", range=None, related=[])
+        return {**state, "outcome": {**outcome, "error": error}}
+    if outcome.get("kind") == "skipped" and not shown:
+        return {**state, "outcome": {**outcome, "message": "", "related": []}}
+    return state
+
+
+def _unexplained(state: dict[str, Any]) -> dict[str, Any]:
+    """A run's or a runtime's state without the message of its failure."""
+    outcome = state.get("outcome")
+    if not isinstance(outcome, dict) or outcome.get("kind") != "failed":
+        return state
+    return {**state, "outcome": {**outcome, "message": None}}
+
+
+def _undiagnosed(cells: dict[str, Any]) -> dict[str, Any]:
+    return {
+        cell: {**analysis, "diagnostics": []}
+        if isinstance(analysis, dict)
+        else analysis
+        for cell, analysis in cells.items()
+    }
+
+
+def _is_traceback(content: _Content) -> bool:
+    return content.media is not None and content.media.mimetype == TRACEBACK
+
+
+class _Id(msgspec.Struct):
+    id: str
+
+
+class _Cell(msgspec.Struct):
+    id: str
+    name: str
+
+
+class _CellMessage(msgspec.Struct):
+    cell: _Cell
+
+
+class _Execution(msgspec.Struct):
+    id: str
+    cell_id: str | None
+
+
+class _ExecutionMessage(msgspec.Struct):
+    execution: _Execution
+
+
+class _Origin(msgspec.Struct):
+    kind: str
+
+
+class _Run(msgspec.Struct):
+    origin: _Origin
+
+
+class _RunMessage(msgspec.Struct):
+    run: _Run
+
+
+class _Custom(msgspec.Struct):
+    type: str
+
+
+class _CustomMessage(msgspec.Struct):
+    custom: _Custom
+
+
+class _Media(msgspec.Struct):
+    mimetype: str
+
+
+class _Content(msgspec.Struct):
+    media: _Media | None = None
+
+
+class _Output(msgspec.Struct):
+    execution_id: str
+
+
+class _Console(msgspec.Struct):
+    execution_id: str
+    content: _Content
+
+
+class _OutputMessage(msgspec.Struct):
+    output: _Output
+
+
+class _ConsoleMessage(msgspec.Struct):
+    console: _Console
+
+
+class _InputMessage(msgspec.Struct):
+    input: _Output
+
+
+_ItemMessage: dict[str, type[_OutputMessage | _ConsoleMessage | _InputMessage]] = {
+    "output": _OutputMessage,
+    "console": _ConsoleMessage,
+    "input": _InputMessage,
+}

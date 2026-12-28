@@ -44,6 +44,7 @@ from marimo_studio._upstream.port import (
     Target,
     UpstreamHost,
 )
+from marimo_studio._upstream.unsaved import unsaved_hosts
 
 from ..upstream.support import FakeHost
 
@@ -897,3 +898,45 @@ async def test_a_close_failure_does_not_leave_other_connections_open(
         await DiscoveryLocator(records, connect=Failing).listing()
 
     assert sorted(closed) == ["a", "b"]
+
+
+async def test_a_host_with_unsaved_changes_is_reported_until_it_saves(
+    records: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(
+        records,
+        "gateway.json",
+        record_data(name="Marimo Studio", url="http://127.0.0.1:1001/api/marimo/v1"),
+    )
+    _write_at(records, "marimo.json", "http://127.0.0.1:1002/api/marimo/v1")
+    shared = Shared({"gateway": ("same.py",), "marimo": ("same.py",)})
+    _connect_to(shared, monkeypatch)
+    edited: list[FakeHost] = []
+
+    def connect(record: HostRecord) -> UpstreamHost:
+        host = shared(record)
+        assert isinstance(host, FakeHost)
+        host.edit_unsaved(protocol.NotebookId("nb-same"))
+        edited.append(host)
+        return host
+
+    monkeypatch.setattr(
+        MarimoHost, "from_record", classmethod(lambda _cls, r: connect(r))
+    )
+    notebook = Path("/project/same.py")
+    environment = _environment(records)
+
+    unsaved = await unsaved_hosts(notebook, environment=environment, wait=0.3)
+
+    async def save_soon() -> None:
+        await anyio.sleep(0.2)
+        edited[-1].save(protocol.NotebookId("nb-same"))
+
+    saved: tuple[str, ...] = ("not checked",)
+    async with anyio.create_task_group() as tasks:
+        tasks.start_soon(save_soon)
+        saved = await unsaved_hosts(notebook, environment=environment, wait=2)
+
+    assert unsaved == ("marimo",)
+    assert saved == ()
+    assert sorted(shared.closed).count("marimo") == 2

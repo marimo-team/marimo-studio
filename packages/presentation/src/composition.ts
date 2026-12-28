@@ -71,6 +71,8 @@ const decodeSources = Schema.decodeUnknownOption(
         snapshot: Schema.optionalKey(Schema.String),
         browser: Schema.optionalKey(Schema.String),
         values: Schema.optionalKey(ValueNames),
+        cells: Schema.optionalKey(Schema.Array(Schema.String)),
+        code: Schema.optionalKey(Schema.Boolean),
       }),
     ),
   ),
@@ -182,7 +184,7 @@ const transport = ({ name, browser }: SourceEntry, recorded: Recording | null) =
 
 export const readiness = new Readiness(document.documentElement);
 const makeSource = (entry: SourceEntry, recorded: Recording | null): Source => {
-  const { name, snapshot, values } = entry;
+  const { name, snapshot, values, cells, code = false } = entry;
   // The renderer of a named notebook keeps its files and styles to itself.
   const files = snapshot === undefined ? sourceRoot(name) : new URL(snapshot, document.baseURI);
   const assetBase = name === null ? undefined : files;
@@ -200,6 +202,7 @@ const makeSource = (entry: SourceEntry, recorded: Recording | null): Source => {
           Layer.provideMerge(AtomRegistry.layer),
         ),
       readiness,
+      grant: { cells: cells === undefined ? null : new Set(cells), code },
       source: name,
       dock: name === null ? document.body : null,
     }),
@@ -317,21 +320,21 @@ export const renders: RenderRecords.Records | null =
  * view's page, and only the page knows where the frame went.
  */
 export function announceView(window: Window): void {
-  if (
-    window.parent === window ||
-    window.document.documentElement.getAttribute(Entry.ROOT) === null
-  ) {
+  const root = window.document.documentElement;
+  const revision = root.dataset.marimoStudioRevision;
+  if (window.parent === window || revision === undefined || !root.hasAttribute(Entry.ROOT)) {
     return;
   }
   const view = decodeURIComponent(viewRoot().pathname.split("/").filter(Boolean).at(-1) ?? "");
-  const message: Entry.ViewShown = { type: Entry.VIEW_SHOWN, view };
-  // The message names only the view, which the URL the frame loaded already
-  // told the window that frames it, so the page posts to any origin.
-  window.parent.postMessage(message, "*");
-  if (window.document.documentElement.dataset.marimoStudioRevision !== undefined) {
-    window.document.documentElement.setAttribute("data-marimo-studio-preview", "");
-    Revisions.previewScroll(window);
-  }
+  const message: Entry.ViewShown = { type: Entry.VIEW_SHOWN, view, revision };
+  root.setAttribute("data-marimo-studio-preview", "");
+  Revisions.previewScroll(window);
+  // The gateway places the runtime before the page's own module scripts.
+  window.document.addEventListener(
+    "DOMContentLoaded",
+    () => window.parent.postMessage(message, "*"),
+    { once: true },
+  );
 }
 
 /**

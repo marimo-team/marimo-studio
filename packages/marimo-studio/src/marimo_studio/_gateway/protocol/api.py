@@ -7,7 +7,8 @@ for a view surface, the opened notebook's id there and its renders.
 route table (`404`, `405`), the surface's notebook (`404`), authorization of
 the route's operation against the surface's grant (`501`, then `403`), and
 then a capability's handler, or forwarding, with event streams relayed
-frame by frame.
+frame by frame. `disclosure` decides what of a stream or an answer reaches a
+client whose grant is not whole.
 """
 
 from __future__ import annotations
@@ -20,13 +21,17 @@ import anyio
 import msgspec
 
 from marimo_studio._gateway.problems import send_problem
+from marimo_studio._gateway.protocol.disclosure import (
+    Answer,
+    disclose_answer,
+)
 from marimo_studio._gateway.protocol.forwarding import (
     pass_through,
     request_of,
+    send_answer,
     stream_query,
 )
 from marimo_studio._gateway.protocol.frames import (
-    CatalogScope,
     OwnAttachments,
     follows_widgets,
     is_widget_message,
@@ -41,7 +46,6 @@ from marimo_studio._gateway.protocol.grants import (
 from marimo_studio._gateway.protocol.relay import relay
 from marimo_studio._gateway.protocol.surface import Surface
 from marimo_studio._gateway.routing import WrongMethod, match, route_table
-from marimo_studio._host import operations
 from marimo_studio._host.capability import (
     BodyTooLarge,
     Caller,
@@ -209,11 +213,6 @@ class _NotebookWatch:
         relayed.cancel()
 
 
-async def _catalog_scope(host: UpstreamHost, notebook_id: str) -> CatalogScope:
-    """The records a view's catalog may show, read before its stream opens."""
-    return CatalogScope(notebook_id, (await host.catalog()).frames)
-
-
 async def answer(
     upstream: Upstream,
     surface: Surface,
@@ -292,7 +291,8 @@ async def answer(
         )
         await send_problem(send, problem)
         return
-    request = request_of(scope, relative, body)
+    whole = surface.access.grant.whole
+    request = request_of(scope, relative, body, encoded=whole)
     if stream:
         query = stream_query(
             request.query,
@@ -304,14 +304,7 @@ async def answer(
         request = replace(request, query=query)
     async with upstream.host.forward(request) as reply:
         if stream and _is_event_stream(reply):
-            catalog = (
-                await _catalog_scope(upstream.host, surface.notebook)
-                if notebook_id is None
-                and surface.notebook is not None
-                and operation == operations.EVENTS
-                else None
-            )
-
+            receives = await surface.rule(upstream.host, notebook_id)
             watch = (
                 _NotebookWatch(upstream.host, notebook_id)
                 if notebook_id is not None and follows_widgets(surface.access)
@@ -319,10 +312,7 @@ async def answer(
             )
 
             async def decide(frame: Frame) -> Frame | None:
-                nonlocal catalog
-                relayed = surface.decide(frame, catalog)
-                if catalog is not None and frame.event == "reset":
-                    catalog = await _catalog_scope(upstream.host, catalog.notebook)
+                relayed = await receives(frame)
                 if relayed is None or not is_widget_message(relayed):
                     return relayed
                 if watch is None:
@@ -344,8 +334,17 @@ async def answer(
                     yield
 
             await relay(reply, receive, send, decide, ping=ping, guard=guard)
-        else:
+        elif whole:
             await pass_through(reply, send)
+        else:
+            content = b"".join([chunk async for chunk in reply.body])
+            answered = disclose_answer(
+                operation, reply.status, content, surface.access.grant
+            )
+            if isinstance(answered, Answer):
+                await send_answer(send, reply.status, answered)
+            else:
+                await send_problem(send, answered)
 
 
 def _is_event_stream(reply: Reply) -> bool:

@@ -629,6 +629,7 @@ def _publish_locked(
                             },
                             source=name,
                         ),
+                        source.cells,
                     )
                     for name, source in manifest.sources.items()
                 }

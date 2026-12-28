@@ -28,6 +28,18 @@ export function describe(error: Workspace.StreamError): string {
   return UNREACHABLE;
 }
 
+/** Why a request failed, and whether the server refused it. */
+export interface Failure {
+  readonly message: string;
+  /** A refused request fails again, while any other may succeed once the server answers. */
+  readonly refused: boolean;
+}
+
+export const failure = (error: Workspace.StreamError): Failure => ({
+  message: describe(error),
+  refused: Client.isRejection(error),
+});
+
 /**
  * How a failed request reads to the author. A defect or an interruption reads
  * as an unreachable server.

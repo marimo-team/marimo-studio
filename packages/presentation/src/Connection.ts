@@ -5,8 +5,8 @@
  * release closes it only after the current task, so a host that moves in the
  * DOM, and so disconnects and reconnects at once, keeps the connection.
  *
- * While it is open, the connection follows the notebook's state into the
- * page's readiness, runs the notebook's Lens dock, and shares value reads
+ * While it is open, the connection cuts the notebook's state to what the page
+ * shows, follows it into the page's readiness, runs the notebook's Lens dock, and shares value reads
  * between the hosts and page code that hold it.
  *
  * @module
@@ -22,6 +22,7 @@ import type { Problem } from "./problems.ts";
 import type { ConnectionState, Diagnostic, Readiness, Report } from "./Readiness.ts";
 
 import * as Dock from "./dock/Dock.ts";
+import * as Grant from "./Grant.ts";
 import { describe } from "./problems.ts";
 import * as Reads from "./values/Reads.ts";
 
@@ -36,6 +37,8 @@ export interface Options {
   readonly adapters: () => Layer.Layer<Adapters>;
   /** The page's readiness, which follows each connection's state. */
   readonly readiness: Readiness;
+  /** What of the notebook the page shows. */
+  readonly grant: Grant.Grant;
   readonly source?: string | null | undefined;
   /** The element the notebook's Lens dock mounts at the end of. */
   readonly dock: HTMLElement | null;
@@ -96,7 +99,7 @@ const followState = Effect.fnUntraced(function* (report: Report) {
 
 /** One connection's services over `adapters`, with its followers running. */
 const connection = (options: Options, report: Report): Layer.Layer<Services> => {
-  const adapters = options.adapters();
+  const adapters = Grant.layer(options.grant).pipe(Layer.provideMerge(options.adapters()));
   // Built before the adapters, so the page hears the connection close even
   // while the notebook has not settled.
   const closes = Layer.effectDiscard(
@@ -128,6 +131,11 @@ export class Connection {
 
   constructor(options: Options) {
     this.#options = options;
+  }
+
+  /** What of the notebook the page shows. */
+  get grant(): Grant.Grant {
+    return this.#options.grant;
   }
 
   hold(): Lease {

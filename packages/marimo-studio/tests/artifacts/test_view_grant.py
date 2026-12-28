@@ -135,6 +135,54 @@ def test_a_runtime_selector_lets_the_page_read_any_value(tmp_path: Path) -> None
     assert dict(values.declared) == {}
 
 
+def test_a_page_shows_the_cells_of_its_hosts_and_of_view_toml(tmp_path: Path) -> None:
+    view = project(tmp_path)
+    (view.root / "index.html").write_text(
+        '<!doctype html><html><head></head><body><main id="app-shell">'
+        '<marimo-cell name="chart"></marimo-cell></main></body></html>',
+        encoding="utf-8",
+    )
+    before = publish_artifact(view, "development")
+    view.manifest.write_text(
+        f'{view.manifest.read_text(encoding="utf-8")}cells = ["summary"]\n',
+        encoding="utf-8",
+    )
+    view = load_view_project(view.root, locations=view.locations)
+
+    publish_artifact(view, "development")
+    after = read_published_artifact(view, "development")
+
+    assert after is not None
+    assert after.artifact_revision != before.artifact_revision
+    assert grant_for(before).shown == {"chart"}
+    assert grant_for(after).shown == {"chart", "summary"}
+
+
+def test_the_cells_of_a_notebook_show_in_that_notebook_alone(tmp_path: Path) -> None:
+    view = project(tmp_path)
+    view.manifest.write_text(
+        encode_view_manifest(
+            view.provider, (), sources={"lab": ViewSource((), cells=("samples",))}
+        ),
+        encoding="utf-8",
+    )
+    view = over_named_sources(view)
+    (view.root / "index.html").write_text(
+        '<!doctype html><html><head></head><body><main id="app-shell">'
+        '<marimo-cell name="summary"></marimo-cell>'
+        '<marimo-cell name="lab:bias"></marimo-cell>'
+        "</main></body></html>",
+        encoding="utf-8",
+    )
+
+    publish_artifact(view, "development")
+    artifact = read_published_artifact(view, "development")
+
+    assert artifact is not None
+    assert grant_for(artifact).shown == {"summary"}
+    assert grant_for(artifact, "lab").shown == {"bias", "samples"}
+
+
 def test_changing_capabilities_publishes_another_revision(tmp_path: Path) -> None:
     view = project(tmp_path)
     before = publish_artifact(view, "development")

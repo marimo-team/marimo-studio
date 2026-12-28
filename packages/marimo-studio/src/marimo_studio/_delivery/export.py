@@ -44,6 +44,7 @@ import stat
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path, PurePosixPath
 
 from marimo_export.recording import Recording
@@ -56,7 +57,7 @@ from marimo_studio._delivery.pages.html import (
     Navigation,
     exported_document,
 )
-from marimo_studio._delivery.published import page_sources
+from marimo_studio._delivery.published import grant_for, page_sources
 from marimo_studio._delivery.recording import ExportWarning
 from marimo_studio._filesystem.errors import UnsafePathError
 from marimo_studio._filesystem.files import ConditionalWriteError, FileTree, Version
@@ -191,7 +192,7 @@ def page_files(
         yield item.path, lease.read_bytes(item.path)
     entry = exported_document(
         lease.read_text(artifact.document),
-        page_sources(artifact, reach),
+        page_sources(artifact, reach, partial(grant_for, artifact)),
         revision=artifact.artifact_revision,
         assets=assets,
         navigation=navigation,
