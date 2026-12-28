@@ -63,10 +63,11 @@ pixi run uv run \
 Studio opens `monitor`, the default view. Switch among `monitor`, `pdf-report`,
 `paper`, and `model-review`.
 
-The paper's first compile downloads required TeX packages and can exceed the
-120-second build limit (`latex-compile-unfinished`). Build again to resume from
-the cache, or pre-fetch the packages once from a checkout prepared with
-`pnpm bootstrap`:
+The paper's first build downloads the TeX packages it uses, which can take a
+few minutes while Studio shows **Downloading dependencies**. A build that runs
+out of the download limit reports `provider-download-limit`. Build again to
+resume from the cache, or pre-fetch the packages once from a checkout prepared
+with `pnpm bootstrap`:
 
 ```console
 node scripts/tex-packages.ts

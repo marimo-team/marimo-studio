@@ -106,15 +106,26 @@ def analyze_sources(
         read_paths = permission_paths(
             project.root, script_path.parent, shared_analyzers
         )
+        locked = (
+            "--no-config",
+            f"--lock={project.root.joinpath(*lockfile.parts)}",
+            "--frozen",
+            "--node-modules-dir=none",
+        )
         try:
+            # Fetch the analyzer's modules under the download limit. A failed
+            # fetch leaves its error to the run, which reports it.
+            execution.run(
+                ("install", *locked, "--entrypoint", str(script_path)),
+                cwd=project.root,
+                network_environment=True,
+                downloads=True,
+            )
             result = execution.run(
                 (
                     "run",
                     "--no-prompt",
-                    "--no-config",
-                    f"--lock={project.root.joinpath(*lockfile.parts)}",
-                    "--frozen",
-                    "--node-modules-dir=none",
+                    *locked,
                     f"--allow-read={read_paths}",
                     f"--allow-env={_TYPESCRIPT_ENVIRONMENT}",
                     str(script_path),

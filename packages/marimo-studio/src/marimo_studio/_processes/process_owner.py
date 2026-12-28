@@ -6,9 +6,11 @@ import os
 import secrets
 import signal
 import subprocess
+import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
+from dataclasses import dataclass
 from typing import Any, Protocol, cast
 
 TERMINATION_TIMEOUT = 2.0
@@ -17,6 +19,10 @@ _KILL_PROCESS_GROUP = cast(
     "Callable[[int, int], None] | None",
     getattr(os, "killpg", None),
 )
+_DETACHED_SCANS = 5
+"""Scans one search for detached processes makes at most. An owned process stays
+hidden only while a new one forks and exits during each scan in turn, and on a
+busy machine unrelated processes exit during every scan."""
 _PROCESS_OWNER_ENV = "_MARIMO_STUDIO_PROCESS_OWNER"
 _PROCESS_GROUP_OWNER_ENV = "_MARIMO_STUDIO_PROCESS_GROUP_OWNER"
 
@@ -39,17 +45,24 @@ def create_process_owner(
     owns_process_tree: bool,
     platform: str = os.name,
 ) -> ProcessOwner:
-    """Create the platform owner before launching its process."""
+    """Create the platform owner before launching its process.
+
+    On POSIX, a process whose tree an enclosing owner holds stays in that
+    owner's process group. A Windows job nests inside the job of an enclosing
+    owner, so every Windows process gets a job that ends its whole tree, and a
+    descendant cannot keep the process's output pipes open past its limit.
+    """
+    if platform != "posix":
+        return _WindowsProcessOwner(_windows_environment(environment))
     if not owns_process_tree:
         return _SingleProcessOwner(_inherited_environment(environment))
-    if platform == "posix":
-        launch_environment, owner_token, group_token = _owned_environment(environment)
-        return _PosixProcessOwner(
-            launch_environment,
-            owner_token=owner_token,
-            group_token=group_token,
-        )
-    return _WindowsProcessOwner(_windows_environment(environment))
+    launch_environment, owner_token, group_token = _owned_environment(environment)
+    return _PosixProcessOwner(
+        launch_environment,
+        owner_token=owner_token,
+        group_token=group_token,
+        launched=_task_counters(),
+    )
 
 
 def wait_for_exit(process: subprocess.Popen[bytes], timeout: float) -> bool:
@@ -78,7 +91,7 @@ class _ProcessOwnerBase:
 
 
 class _SingleProcessOwner(_ProcessOwnerBase):
-    """Stop one child while an enclosing owner retains its descendants."""
+    """Stop one child while an enclosing process group retains its descendants."""
 
     def terminate(self) -> None:
         process = self._attached_process()
@@ -106,10 +119,12 @@ class _PosixProcessOwner(_ProcessOwnerBase):
         *,
         owner_token: str | None,
         group_token: str,
+        launched: _TaskCounters | None = None,
     ) -> None:
         super().__init__(launch_environment)
         self._owner_token = owner_token
         self._group_token = group_token
+        self._launched = launched
 
     def terminate(self) -> None:
         process = self._attached_process()
@@ -128,11 +143,12 @@ class _PosixProcessOwner(_ProcessOwnerBase):
             raise group_error
 
     def owns_process_group(self, group: int) -> bool:
-        """Return whether ``group`` has live members this owner launched.
+        """Return whether ``group`` is this owner's to signal.
 
-        An unreaped leader proves the group is this owner's, so descendants
-        that cleared their environment are covered. After the leader is
-        reaped, every live member must carry this owner's nonce.
+        An unreaped leader proves the group is this owner's without listing
+        processes, so descendants that cleared their environment are covered.
+        After the leader is reaped, the group must have live members, and
+        every one must carry this owner's nonce.
         """
         try:
             import psutil
@@ -140,13 +156,13 @@ class _PosixProcessOwner(_ProcessOwnerBase):
             raise OSError(
                 "Process group verification requires the installed psutil runtime."
             ) from error
+        if self._leader_holds_group(psutil, group):
+            return True
         owner = os.getuid() if hasattr(os, "getuid") else None
         for _attempt in range(3):
             processes = _live_process_group_members(psutil, group)
             if processes is None or not processes:
                 return False
-            if self._leader_holds_group(psutil, group):
-                return True
             matches = [
                 _process_matches_token(
                     psutil,
@@ -178,14 +194,17 @@ class _PosixProcessOwner(_ProcessOwnerBase):
             return False
 
     def _terminate_process_group(self, process: subprocess.Popen[bytes]) -> None:
+        # The leader stays unreaped throughout, so it proves the forced signal's
+        # target even when the members left cleared their environment.
         if not self._signal_process_group(process, signal.SIGTERM):
             return
-        if _wait_for_process_group_exit(process, TERMINATION_TIMEOUT):
-            return
+        _wait_for_process_group_exit(process.pid, TERMINATION_TIMEOUT)
+        # A member that forks and exits while the wait lists processes can hide
+        # its child from the listing. The kernel signals the whole group at once.
         if not self._signal_process_group(process, _FORCED_SIGNAL):
             return
         if not _wait_for_process_group_exit(
-            process,
+            process.pid,
             TERMINATION_TIMEOUT,
         ) and self.owns_process_group(process.pid):
             raise OSError(
@@ -203,14 +222,13 @@ class _PosixProcessOwner(_ProcessOwnerBase):
             _KILL_PROCESS_GROUP(process.pid, requested_signal)
         except ProcessLookupError:
             return False
-        except OSError as error:
-            if _process_group_disappeared(process):
-                return False
-            if _wait_for_process_group_exit(process, TERMINATION_TIMEOUT):
+        except OSError:
+            # Darwin refuses to signal a group whose members have all exited.
+            if _wait_for_process_group_exit(process.pid, TERMINATION_TIMEOUT):
                 return False
             if not self.owns_process_group(process.pid):
                 return False
-            raise error
+            raise
         return True
 
     def _terminate_detached_processes(self) -> None:
@@ -240,19 +258,138 @@ class _PosixProcessOwner(_ProcessOwnerBase):
             )
 
     def _matching_detached_processes(self, psutil: Any) -> list[Any]:
+        """Return the running processes that carry this owner's nonce.
+
+        A process that exits during a scan may have forked one that the listing
+        lacks, and its environment is gone before its PID is. A scan of the PIDs
+        assigned since launch therefore repeats while it meets a process that
+        became unreadable since the scan before it, up to ``_DETACHED_SCANS``
+        times.
+        """
         owner = os.getuid() if hasattr(os, "getuid") else None
-        matches = []
-        for process in psutil.process_iter(("pid", "uids")):
-            match = _process_matches_token(
-                psutil,
-                process,
-                owner=owner,
-                variable=_PROCESS_OWNER_ENV,
-                token=self._owner_token,
+        unread: set[int] = set()
+        matches: list[Any] = []
+        for _scan in range(_DETACHED_SCANS):
+            created = self._created_since_launch()
+            processes = (
+                psutil.process_iter(("pid", "uids"))
+                if created is None
+                else _processes(psutil, created)
             )
-            if match:
-                matches.append(process)
+            missing = set(created or ())
+            matches = []
+            for process in processes:
+                match = _process_matches_token(
+                    psutil,
+                    process,
+                    owner=owner,
+                    variable=_PROCESS_OWNER_ENV,
+                    token=self._owner_token,
+                )
+                if match is not None:
+                    missing.discard(process.pid)
+                if match:
+                    matches.append(process)
+            if matches or missing <= unread:
+                break
+            unread |= missing
         return matches
+
+    def _created_since_launch(self) -> list[int] | None:
+        """Return the PIDs Linux assigned since this owner's launch.
+
+        A process that carries the owner nonce descends from the launched
+        process, so it was created after the launch. Linux assigns the PIDs of
+        a namespace in increasing order and wraps at ``pid_max``, so its PID
+        lies after the namespace's last PID at launch and at most its last PID
+        once ``/proc`` is listed. Each new task moves the allocator one PID,
+        plus one for each PID in use that it skips. A task keeps at most three
+        PIDs in use, its own, its process group's, and its session's, and the
+        tasks alive during the command are at most those alive at launch plus
+        the new ones. Fewer than ``(cycle - 3 * tasks) / 4`` new tasks
+        therefore cannot carry the allocator around past the launch position.
+
+        Returns None, so the caller lists every process, where Linux offers
+        no counters, where ``/proc`` numbers another PID namespace, or where
+        the launched process falls outside the range the counters report.
+        """
+        launched = self._launched
+        process = self._process
+        if launched is None or process is None:
+            return None
+        try:
+            names = os.listdir("/proc")
+        except OSError:
+            return None
+        # Read after the listing, so the range covers every PID in it.
+        now = _task_counters()
+        if now is None:
+            return None
+        pid_max = launched.pid_max
+        forks = now.forks - launched.forks
+        # PIDs below 300 return to use only after the first wrap.
+        cycle = pid_max - 300
+        if forks < 1 or 4 * forks + 3 * launched.tasks >= cycle:
+            return None
+        span = (now.last_pid - launched.last_pid) % pid_max
+
+        def created(pid: int) -> bool:
+            return 0 < (pid - launched.last_pid) % pid_max <= span
+
+        if not created(process.pid):
+            return None
+        return [int(name) for name in names if name.isdigit() and created(int(name))]
+
+
+@dataclass(frozen=True)
+class _TaskCounters:
+    """Linux's task counters, from ``/proc/loadavg`` and ``/proc/stat``."""
+
+    last_pid: int
+    """The PID this PID namespace assigned last."""
+    tasks: int
+    """The tasks that exist on the machine."""
+    forks: int
+    """The tasks the machine has created since boot."""
+    pid_max: int
+
+
+def _task_counters() -> _TaskCounters | None:
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        # A /proc mounted for another PID namespace numbers other processes.
+        if os.readlink("/proc/self") != str(os.getpid()):
+            return None
+        with open("/proc/loadavg", "rb") as stream:
+            load = stream.read().split()
+        with open("/proc/stat", "rb") as stream:
+            forks = next(
+                int(line.split()[1])
+                for line in stream
+                if line.startswith(b"processes ")
+            )
+        with open("/proc/sys/kernel/pid_max", "rb") as stream:
+            pid_max = int(stream.read())
+        return _TaskCounters(
+            last_pid=int(load[4]),
+            tasks=int(load[3].split(b"/")[1]),
+            forks=forks,
+            pid_max=pid_max,
+        )
+    except (OSError, ValueError, IndexError, StopIteration):
+        return None
+
+
+def _processes(psutil: Any, pids: Iterable[int]) -> Iterable[Any]:
+    """Yield the processes ``pids`` name, with the fields ``process_iter`` reads."""
+    for pid in pids:
+        try:
+            process = psutil.Process(pid)
+            process.info = process.as_dict(attrs=["pid", "uids"])
+        except psutil.Error:
+            continue
+        yield process
 
 
 class _WindowsProcessOwner(_ProcessOwnerBase):
@@ -346,11 +483,14 @@ def _process_matches_token(
     variable: str,
     token: str | None,
 ) -> bool | None:
+    """Return whether ``process`` carries ``token``, or None if it is unreadable."""
     try:
         uids = process.info.get("uids")
         if owner is not None and (uids is None or uids.real != owner):
             return False
-        return process.environ().get(variable) == token
+        # Linux reports an empty environment for a process that is exiting.
+        environment = process.environ()
+        return environment.get(variable) == token if environment else None
     except SystemError as error:
         if not isinstance(error.__cause__, PermissionError):
             raise
@@ -379,71 +519,39 @@ def _live_process_group_members(psutil: Any, group: int) -> list[Any] | None:
     return sorted(members, key=lambda process: process.pid)
 
 
-def _process_group_disappeared(process: subprocess.Popen[bytes]) -> bool:
-    if _KILL_PROCESS_GROUP is None:
-        return True
-    try:
-        _KILL_PROCESS_GROUP(process.pid, 0)
-    except ProcessLookupError:
-        return True
-    except PermissionError:
-        return _process_group_has_live_members(process.pid) is False
-    except OSError:
-        return False
-    return _process_group_has_live_members(process.pid) is False
+def _process_group_has_live_members(group: int) -> bool:
+    """Return whether a process of ``group`` still runs.
 
+    An unreaped leader keeps a signal probe of its group succeeding, so this
+    asks the kernel for each process's group ID, and reads the state of the
+    group's own members alone.
+    """
+    import psutil
 
-def _process_group_has_live_members(group: int) -> bool | None:
-    """Inspect a POSIX group after Darwin reports EPERM for a zombie leader."""
-    try:
-        result = subprocess.run(
-            ["ps", "-axo", "pgid=,stat="],
-            check=False,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=TERMINATION_TIMEOUT,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if result.returncode != 0:
-        return None
-    for line in result.stdout.splitlines():
-        fields = line.split(maxsplit=1)
-        if len(fields) != 2:
-            continue
+    for pid in psutil.pids():
         try:
-            process_group = int(fields[0])
-        except ValueError:
-            continue
-        if process_group == group and not fields[1].startswith("Z"):
+            if os.getpgid(pid) != group:
+                continue
+            if psutil.Process(pid).status() != psutil.STATUS_ZOMBIE:
+                return True
+        except psutil.AccessDenied:
             return True
+        except (OSError, psutil.NoSuchProcess):
+            continue
     return False
 
 
-def _wait_for_process_group_exit(
-    process: subprocess.Popen[bytes],
-    timeout: float,
-) -> bool:
-    if _KILL_PROCESS_GROUP is None:
-        return process.poll() is not None
+def _wait_for_process_group_exit(group: int, timeout: float) -> bool:
+    """Wait until no process of ``group`` runs, and leave its leader unreaped."""
     deadline = time.monotonic() + timeout
-    while True:
-        try:
-            _KILL_PROCESS_GROUP(process.pid, 0)
-        except ProcessLookupError:
-            return True
-        except PermissionError:
-            if _process_group_has_live_members(process.pid) is False:
-                return True
-        else:
-            if _process_group_has_live_members(process.pid) is False:
-                return True
+    interval = 0.01
+    while _process_group_has_live_members(group):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return False
-        time.sleep(min(0.01, remaining))
+        time.sleep(min(interval, remaining))
+        interval = min(2 * interval, 0.1)
+    return True
 
 
 def _terminate_windows_process_tree(process: subprocess.Popen[bytes]) -> None:

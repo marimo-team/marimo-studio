@@ -8,7 +8,7 @@ from pathlib import Path
 
 import click
 
-from marimo_studio._cli.activity import activity
+from marimo_studio._cli.activity import activity, provider_downloads
 from marimo_studio._cli.diagnostics import diagnostics, json_option, run_in_environment
 from marimo_studio._cli.environment import provider_bootstrap_required
 from marimo_studio._cli.options import (
@@ -81,7 +81,10 @@ def export(
     launch = with_sandbox(
         Launch(command, arguments=args), sandbox, path, attach, private=True
     )
-    with activity(diagnostics(), phase="export", view=view) as progress:
+    with (
+        activity(diagnostics(), phase="export", view=view) as progress,
+        provider_downloads(diagnostics(), view),
+    ):
         result = asyncio.run(
             export_views(
                 path,

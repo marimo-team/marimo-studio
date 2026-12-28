@@ -408,8 +408,9 @@ class _Tectonic:
         command: Sequence[str],
         *,
         cwd: Path,
-        timeout: float = 120.0,
+        timeout: float | None = None,
         environment: Mapping[str, str] | None = None,
+        downloads: bool = False,
     ) -> ProviderCommandResult:
         output = Path(command[command.index("--outdir") + 1])
         stem = Path(command[-1]).stem
@@ -555,8 +556,9 @@ class _Raising:
         command: Sequence[str],
         *,
         cwd: Path,
-        timeout: float = 120.0,
+        timeout: float | None = None,
         environment: Mapping[str, str] | None = None,
+        downloads: bool = False,
     ) -> ProviderCommandResult:
         raise self.error
 
@@ -565,33 +567,147 @@ def _build(
     project: ViewProject,
     staging: Path,
     runner: ProviderRunner,
-    *,
-    cancelled: bool = False,
 ) -> BuildResult:
     staging.mkdir(exist_ok=True)
     request = provider_build_request(
         project, inspect_view_project_sync(project), staging
     )
-    if cancelled:
-        request.cancellation.cancel()
     return provider.build(replace(request, runner=runner))
 
 
-def test_a_build_compiles_once_within_the_build_budget(
+def test_a_build_compiles_once_from_cached_packages_within_the_build_budget(
     tmp_path: Path, stand_in: None
 ) -> None:
     project = _project(tmp_path)
-    compiles: list[float] = []
+    compiles: list[tuple[bool, bool]] = []
 
     class Recording(_Tectonic):
-        def run(self, command, *, cwd, timeout=120.0, environment=None):
-            compiles.append(timeout)
+        def run(self, command, *, cwd, timeout=None, environment=None, downloads=False):
+            compiles.append(("--only-cached" in command, downloads))
             return super().run(command, cwd=cwd, timeout=timeout)
 
     result = _build(project, tmp_path / "staging", Recording(0, ""))
 
     assert result.document == PurePosixPath("index.html")
-    assert compiles == [120.0]
+    assert compiles == [(True, False)]
+
+
+@pytest.mark.parametrize(
+    "error",
+    (
+        pytest.param(
+            "error: main.tex:4: ! LaTeX Error: File `siunitx.sty' not found.",
+            id="latex-package",
+        ),
+        pytest.param(
+            "error: main.tex:4: Package tikz Error: I did not find the tikz library "
+            "'mindmap'. I looked for files named tikzlibrarymindmap.code.tex and "
+            "pgflibrarymindmap.code.tex, but neither could be found in the current "
+            "texmf trees..\n\nSee the tikz package documentation for explanation.",
+            id="tikz-library",
+        ),
+        pytest.param(
+            "error: main.tex:4: Package fontspec Error: The font "
+            '"texgyrepagella-regular" cannot be found.',
+            id="fontspec-font",
+        ),
+        pytest.param(
+            "error: main.tex:4: Package Listings Error: Couldn't load requested "
+            "language.",
+            id="listings-language",
+        ),
+        pytest.param(
+            "error: main.tex:4: LaTeX3 Error: The key "
+            "'polyglossia/hungarian/hyphenmins' requires a value.",
+            id="polyglossia-language",
+        ),
+        pytest.param(
+            "error: the XeTeX engine had an unrecoverable error\n"
+            'caused by: failed to open input file "tcbbreakable.code.tex"',
+            id="input-primitive",
+        ),
+    ),
+)
+def test_a_build_downloads_the_files_it_lacks_under_the_download_limit(
+    tmp_path: Path, stand_in: None, error: str
+) -> None:
+    project = _project(tmp_path)
+    compiles: list[tuple[bool, bool]] = []
+
+    class FirstCompile(_Tectonic):
+        def run(self, command, *, cwd, timeout=None, environment=None, downloads=False):
+            cached_only = "--only-cached" in command
+            compiles.append((cached_only, downloads))
+            self.result = (
+                ProviderCommandResult(1, "", error)
+                if cached_only
+                else ProviderCommandResult(0, "", "")
+            )
+            return super().run(command, cwd=cwd, timeout=timeout)
+
+    result = _build(project, tmp_path / "staging", FirstCompile(0, ""))
+
+    assert result.document == PurePosixPath("index.html")
+    assert compiles == [(True, False), (False, True)]
+
+
+@pytest.mark.parametrize(
+    "message",
+    (
+        "Undefined control sequence",
+        "! LaTeX Error: \\begin{itemize} on input line 5 ended by \\end{document}.",
+    ),
+)
+def test_an_error_in_the_document_compiles_once(
+    tmp_path: Path, stand_in: None, message: str
+) -> None:
+    project = _project(tmp_path)
+    compiles: list[bool] = []
+
+    class Recording(_Tectonic):
+        def run(self, command, *, cwd, timeout=None, environment=None, downloads=False):
+            compiles.append(downloads)
+            return super().run(command, cwd=cwd, timeout=timeout)
+
+    result = _build(
+        project,
+        tmp_path / "staging",
+        Recording(1, f"error: main.tex:7: {message}"),
+    )
+
+    assert result.document is None
+    assert compiles == [False]
+    (diagnostic,) = result.diagnostics
+    assert diagnostic.source == SourceLocation(MAIN, 7, 1)
+
+
+def test_a_failure_outside_the_document_compiles_again_with_downloads(
+    tmp_path: Path, stand_in: None
+) -> None:
+    project = _project(tmp_path)
+    compiles: list[tuple[bool, bool]] = []
+
+    class InterruptedDownload(_Tectonic):
+        def run(self, command, *, cwd, timeout=None, environment=None, downloads=False):
+            cached_only = "--only-cached" in command
+            compiles.append((cached_only, downloads))
+            # A format that an interrupted download left without its fonts.
+            self.result = (
+                ProviderCommandResult(
+                    1,
+                    "",
+                    "error: preload.ltx:57: Font OML/cmm/m/it/7=cmmi7 at 7.0pt not "
+                    "loadable: Metric (TFM) file or installed font not found.",
+                )
+                if cached_only
+                else ProviderCommandResult(0, "", "")
+            )
+            return super().run(command, cwd=cwd, timeout=timeout)
+
+    result = _build(project, tmp_path / "staging", InterruptedDownload(0, ""))
+
+    assert result.document == PurePosixPath("index.html")
+    assert compiles == [(True, False), (False, True)]
 
 
 def test_a_build_reports_the_largest_size_the_document_places_each_figure_at(
@@ -663,44 +779,22 @@ def test_marimo_warnings_in_the_log_appear_beside_the_document(
 
 
 @pytest.mark.parametrize(
-    "message",
-    [
-        "Provider commands exceeded their 120 second aggregate budget",
-        "The compiler reached its time limit",
-    ],
-    ids=("aggregate-budget", "command-timeout"),
-)
-def test_a_build_that_outlasts_its_budget_explains_the_first_compile(
-    tmp_path: Path, stand_in: None, message: str
-) -> None:
-    project = _project(tmp_path)
-    error = ProviderCommandError(message, timed_out=True)
-
-    result = _build(project, tmp_path / "staging", _Raising(error))
-
-    (diagnostic,) = result.diagnostics
-    assert diagnostic.code == "latex-compile-unfinished"
-    assert "Run `tectonic -X compile main.tex` in the view folder" in diagnostic.hint
-
-
-@pytest.mark.parametrize(
-    ("message", "cancelled"),
+    ("message", "timed_out"),
     (
         ("Provider command produced more output than Studio accepts", False),
-        ("Provider commands exceeded their 120 second aggregate budget", True),
+        ("Provider build commands ran past their 120 second budget", True),
     ),
 )
-def test_other_build_command_errors_propagate(
-    tmp_path: Path, stand_in: None, message: str, cancelled: bool
+def test_build_command_errors_propagate(
+    tmp_path: Path, stand_in: None, message: str, timed_out: bool
 ) -> None:
     project = _project(tmp_path)
 
-    with pytest.raises(ProviderCommandError):
+    with pytest.raises(ProviderCommandError, match=message):
         _build(
             project,
             tmp_path / "staging",
-            _Raising(ProviderCommandError(message)),
-            cancelled=cancelled,
+            _Raising(ProviderCommandError(message, timed_out=timed_out)),
         )
 
 

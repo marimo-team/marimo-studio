@@ -8,7 +8,7 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any, BinaryIO, cast
@@ -164,11 +164,13 @@ class ProcessSupervisor:
     def run(
         self,
         command: list[str],
-        timeout: float,
+        timeout: float | Callable[[], bool],
         *,
         cwd: str | os.PathLike[str] | None = None,
         env: Mapping[str, str] | None = None,
     ) -> ProcessResult:
+        """Run `command` until it exits, the caller cancels, or `timeout`
+        seconds pass. A `timeout` that is a function says when time is up."""
         if self._cancelled.is_set():
             return ProcessResult(
                 returncode=-int(signal.SIGTERM),
@@ -222,7 +224,7 @@ class ProcessSupervisor:
             _start_readers(process, stdout, stderr, stop_readers, readers)
             if self._cancelled.is_set():
                 terminate_processes()
-            deadline = time.monotonic() + timeout
+            ran_out = timeout if callable(timeout) else _after(timeout)
             while True:
                 if overflow.is_set():
                     terminate_processes()
@@ -232,7 +234,7 @@ class ProcessSupervisor:
                     break
                 if exit_observer.exited():
                     break
-                if time.monotonic() >= deadline:
+                if ran_out():
                     timed_out = True
                     terminate_processes()
                     break
@@ -309,6 +311,12 @@ class ProcessSupervisor:
         )
 
 
+def _after(seconds: float) -> Callable[[], bool]:
+    """Whether `seconds` have passed since this call."""
+    deadline = time.monotonic() + seconds
+    return lambda: time.monotonic() >= deadline
+
+
 def _start_process(
     command: list[str],
     *,
@@ -327,13 +335,13 @@ def _start_process(
             start_new_session=owns_process_tree,
             text=False,
         )
-    creation_flag = 0
-    if owns_process_tree:
-        creation_flag = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(
-            subprocess,
-            "CREATE_SUSPENDED",
-            0x00000004,
-        )
+    # The process starts suspended so its job holds it before it can start a
+    # descendant.
+    creation_flag = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(
+        subprocess,
+        "CREATE_SUSPENDED",
+        0x00000004,
+    )
     return subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL,

@@ -11,6 +11,7 @@ from marimo_studio._artifacts.repository import read_artifact_state
 from marimo_studio._notebook.inspection import inspect_notebook
 from marimo_studio._processes.cancellation import (
     current_provider_cancellation,
+    current_provider_operation,
     run_provider_operation,
 )
 from marimo_studio._processes.provider_runner import create_provider_runner
@@ -48,6 +49,7 @@ def inspection_request(
 ) -> InspectionRequest:
     """Construct one supervised provider inspection request."""
     control = cancellation or current_provider_cancellation() or ProviderCancellation()
+    operation = current_provider_operation()
     return InspectionRequest(
         # Providers receive the provider-facing record, never Studio's state
         # location.
@@ -58,7 +60,13 @@ def inspection_request(
             project.provider,
             project.options,
         ),
-        runner=runner or create_provider_runner(project.root, control, command_timeout),
+        runner=runner
+        or create_provider_runner(
+            project.root,
+            control,
+            command_timeout,
+            report=operation.report if operation is not None else None,
+        ),
         cancellation=control,
         cache_root=provider_cache_root(project.provider),
         command_timeout=command_timeout,
