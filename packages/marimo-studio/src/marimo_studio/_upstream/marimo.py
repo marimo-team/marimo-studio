@@ -295,6 +295,8 @@ class MarimoHost:
         headers = [
             ("Accept", "text/event-stream"),
             ("Marimo-Attachment-Identity", IDENTITY),
+            # Tells another Studio on this host from marimo's editor.
+            ("Marimo-Attachment-Kind", "studio"),
         ]
         if cursor is not None:
             headers.append(("Last-Event-ID", cursor))
@@ -349,6 +351,19 @@ class MarimoHost:
             "PUT", path, request, key, protocol.Runtime
         )
         return RuntimeStart(runtime, started=status == 202)
+
+    async def open_notebook(
+        self, notebook_id: protocol.NotebookId, key: RequestKey
+    ) -> None:
+        path = operations.route_path(operations.NOTEBOOK_OPEN, notebook_id=notebook_id)
+        async with self._response(
+            "POST", path, params=[], headers=[("Idempotency-Key", key)]
+        ) as response:
+            body = b"".join([chunk async for chunk in _chunks(response, CALL_TIMEOUT)])
+        if response.status_code >= 400:
+            raise problem_error(
+                response.status_code, response.headers.get("content-type"), body
+            )
 
     async def run(
         self,

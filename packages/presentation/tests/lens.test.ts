@@ -176,11 +176,11 @@ const message = (command: CellCommand): Cells.Message => {
     case "Connecting":
       return Cells.Message.Observed({ observation: Cells.Observation.Connecting() });
     case "Missing":
-      return Cells.Message.Observed({ observation: Cells.Observation.Missing() });
+      return Cells.Message.Observed({ observation: Cells.Observation.Missing({ ran: true }) });
     case "Unavailable":
       return Cells.Message.Observed({
         observation: Cells.Observation.Unavailable({
-          failure: { code: "duplicate-cell-host", message: "Taken.", traceback: null },
+          failure: { code: "cell-name-missing", message: "Choose a cell name.", traceback: null },
         }),
       });
     case "Pending":

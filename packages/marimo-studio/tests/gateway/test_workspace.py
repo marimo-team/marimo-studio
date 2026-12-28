@@ -38,7 +38,7 @@ from marimo_studio._workspace_api.development import Development
 from ..app_helpers import created_one_view
 from ..asgi_client import client_for
 from ..upstream.support import FakeHost
-from .asgi_support import redeem
+from .asgi_support import UNREAD, redeem
 
 pytestmark = pytest.mark.anyio
 
@@ -120,6 +120,7 @@ async def studio(tmp_path: Path, notebook_path: Path) -> AsyncIterator[Studio]:
                 assets=Assets(assets),
                 launch=listeners.launch,
                 ping=15,
+                sources=UNREAD,
             )
             yield Studio(gateway, development, shell, listeners, served)
             await shell.aclose()
@@ -981,6 +982,7 @@ async def test_a_shell_inside_marimos_editor_is_framed_by_the_editor_alone(
         assets=Assets(tmp_path / "assets"),
         launch=studio.listeners.launch,
         ping=15,
+        sources=UNREAD,
         framed_by=2718,
     )
     async with client_for(framed, port=STUDIO_PORT) as (http, _):

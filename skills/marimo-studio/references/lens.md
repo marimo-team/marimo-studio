@@ -13,8 +13,12 @@ below without Lens setup.
 Lens runs in the notebook's environment. Start Studio with `marimo-lens` in
 the command that starts marimo:
 
-```console
-uvx marimo-studio open notebook.py --marimo "uv run --no-project --with marimo==0.26.0 --with marimo-lens marimo"
+```sh
+notebook=notebook.py  # Notebook to open
+lens=marimo-lens      # Add Lens to the kernel environment
+
+uvx marimo-studio open "$notebook" \
+  --marimo "uv run --no-project --with marimo>=0.26.0 --with $lens marimo"
 ```
 
 marimo mounts a Lens once a cell that imports marimo runs. Under `open`, every

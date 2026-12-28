@@ -27,7 +27,7 @@ from marimo_studio._gateway.intake import Intake
 from marimo_studio._gateway.origin import LOOPBACK, Origin, loopback_name
 from marimo_studio._gateway.problems import send_problem
 from marimo_studio._gateway.session import Sessions, send_launch
-from marimo_studio._gateway.workspace import API_PATH, WorkspaceApi
+from marimo_studio._gateway.workspace import API_PATH, Sources, WorkspaceApi
 from marimo_studio._host.capability import Receive, Scope, Send
 from marimo_studio._protocol import protocol
 from marimo_studio._workspace_api.port import Workspace
@@ -60,6 +60,7 @@ class Studio:
         assets: Assets,
         launch: Callable[[str, str], Awaitable[str | None]],
         ping: float,
+        sources: Sources,
         framed_by: int | None = None,
     ) -> None:
         self.origin = Origin(port)
@@ -67,7 +68,7 @@ class Studio:
         self.sessions = Sessions()
         self._assets = assets
         self._intake = Intake()
-        self._api = WorkspaceApi(workspace, ping=ping, launch=launch)
+        self._api = WorkspaceApi(workspace, ping=ping, launch=launch, sources=sources)
 
     def launch_link(self, name: str = LOOPBACK) -> str:
         """A link that opens the shell at loopback name `name` and

@@ -1,10 +1,12 @@
+import type { Ref } from "react";
+
 import { useId } from "react";
 
 import type { SettingValue, Starter } from "../State.ts";
 import type { ViewDraftModel } from "./useViewDraft.ts";
 
 import { HelpTip } from "./HelpTip.tsx";
-import { settingValue, viewTitle } from "./useViewDraft.ts";
+import { settingValue, VIEW_NAME_MAX_BYTES, VIEW_NAME_PATTERN, viewTitle } from "./useViewDraft.ts";
 
 const SEGMENTED_CHOICES = 3;
 
@@ -26,11 +28,11 @@ const studioFields = (draft: ViewDraftModel, firstView: boolean): Array<SettingF
   {
     key: "studio:title",
     label: "Title",
-    help: "The title the starter writes into the view. Leave it empty to use a title made from the view name.",
+    help: "Leave this blank to use the view name as the title.",
     kind: "text",
     value: draft.value.title,
     choices: [],
-    placeholder: viewTitle(draft.value.name) || "Made from the view name",
+    placeholder: viewTitle(draft.value.name) || "Use the view name",
     maxLength: 200,
     onChange: (title) => draft.update({ title: String(title) }),
   },
@@ -174,24 +176,52 @@ const SettingRow = ({ field, busy }: { field: SettingField; busy: boolean }) => 
 
 export const ViewSettings = ({
   draft,
-  starter,
+  nameInput,
   firstView,
   busy,
 }: {
   draft: ViewDraftModel;
-  starter: Starter;
+  nameInput: Ref<HTMLInputElement>;
   firstView: boolean;
   busy: boolean;
 }) => {
-  const fields = [...studioFields(draft, firstView), ...starterFields(draft, starter)];
+  const fields = [
+    ...studioFields(draft, firstView),
+    ...(draft.selected ? starterFields(draft, draft.selected) : []),
+  ];
   return (
-    <section className="studio-view-settings" aria-labelledby="studio-view-settings-title">
-      <h4 id="studio-view-settings-title">Settings</h4>
-      <div className="studio-setting-list">
-        {fields.map((field) => (
-          <SettingRow key={field.key} field={field} busy={busy} />
-        ))}
+    <section className="studio-view-settings" aria-label="Settings">
+      <div className="studio-setting">
+        <div className="studio-setting-label">
+          <label htmlFor="studio-view-name">Name</label>
+          <HelpTip
+            id="studio-view-name-hint"
+            label="Name"
+            text="The view name is also its folder name. Start with a lowercase letter and use lowercase letters, digits, or hyphens."
+          />
+        </div>
+        <input
+          ref={nameInput}
+          className="studio-setting-text"
+          id="studio-view-name"
+          name="name"
+          type="text"
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          aria-describedby="studio-view-name-hint"
+          pattern={VIEW_NAME_PATTERN}
+          placeholder="executive-report"
+          maxLength={VIEW_NAME_MAX_BYTES}
+          required
+          disabled={busy}
+          value={draft.value.name}
+          onChange={(event) => draft.update({ name: event.target.value })}
+        />
       </div>
+      {fields.map((field) => (
+        <SettingRow key={field.key} field={field} busy={busy} />
+      ))}
     </section>
   );
 };

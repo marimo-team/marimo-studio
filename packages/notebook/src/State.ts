@@ -280,6 +280,26 @@ export function console(state: State, executionId: string): ReadonlyArray<Consol
     .sort((a, b) => a.seq - b.seq);
 }
 
+/**
+ * Whether the notebook has the results of a run. As its editor opens, marimo
+ * renders the cells that hold markdown alone, before it runs the cell that
+ * defines `mo`. So an execution counts once each parent of its cell has one in
+ * the same runtime.
+ */
+export function hasRun(state: State): boolean {
+  const cells = state.analysis?.cells ?? {};
+  const executions = Object.values(state.executions);
+  return executions.some(({ cell_id: id, runtime_id: runtime }) => {
+    if (id === null) {
+      return false;
+    }
+    const parents = (Object.hasOwn(cells, id) ? cells[id].parents : undefined) ?? [];
+    return parents.every((parent) =>
+      executions.some((other) => other.cell_id === parent && other.runtime_id === runtime),
+    );
+  });
+}
+
 /** The variable bound under `name`, preferring a cell that currently defines it. */
 export function variable(state: State, name: string): Variable | undefined {
   let first: Variable | undefined;

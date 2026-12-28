@@ -329,6 +329,7 @@ class Workspace:
         output: Path,
         *,
         view: str | None,
+        owner: PresentViewOwner | None = None,
         force: bool,
         attach: Attach,
         launch: Launch,
@@ -341,6 +342,7 @@ class Workspace:
             output,
             launch,
             view=view,
+            owner=owner,
             force=force,
             attach=_references(attach),
             progress=progress,
@@ -442,8 +444,7 @@ class View:
             self.workspace.path,
             self.name,
             path,
-            expected_catalog_generation=self.catalog_generation,
-            expected_generation=self.generation,
+            owner=self._present_owner(),
         )
         return await run_provider_operation(operation)
 
@@ -502,6 +503,7 @@ class View:
         return await self.workspace._export(
             output,
             view=self.name,
+            owner=self._present_owner(),
             force=force,
             attach=attach,
             launch=Launch(marimo, arguments),

@@ -51,7 +51,7 @@ describe("Lifecycle.transition", () => {
 
   test("a rerun keeps the previous result updating until the new execution sets output", () => {
     const ready = run([result("e1", "<p>20</p>")]).state;
-    const pending = run([observed(Observation.Missing())], ready);
+    const pending = run([observed(Observation.Missing({ ran: true }))], ready);
     const queued = run([observed(Observation.Pending({ cellId: "c1" }))], ready);
 
     expect(Lifecycle.phase(queued.state)).toBe("updating");
@@ -115,7 +115,7 @@ describe("Lifecycle.transition", () => {
 
   test("an unavailable target enters error and replaces the result with its failure", () => {
     const ready = run([result("e1", "<p>20</p>")]).state;
-    const failure = { code: "duplicate-cell-host", message: "taken", traceback: null };
+    const failure = { code: "cell-name-missing", message: "Choose a cell name.", traceback: null };
     const { state, effects } = Lifecycle.transition(
       ready,
       observed(Observation.Unavailable({ failure })),

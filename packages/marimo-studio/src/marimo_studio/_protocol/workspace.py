@@ -12,6 +12,11 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, NewType, TypeAlias
 from msgspec import UNSET, Meta, Struct, UnsetType
 
 
+class AddSourceRequest(Struct, frozen=True, forbid_unknown_fields=True):
+    attach: Annotated[str, Meta(min_length=1)]
+    name: Annotated[str, Meta(min_length=1)]
+
+
 class Availability(Struct, frozen=True):
     action: (
         Annotated[
@@ -223,6 +228,27 @@ class NotFoundProblem(
     title: str = "Not found"
 
 
+Name: TypeAlias = Annotated[
+    str,
+    Meta(
+        description="The notebook to open, by its name in the workspace. Null for the default.",
+        min_length=1,
+    ),
+]
+
+
+class OpenSourceRequest(Struct, frozen=True, forbid_unknown_fields=True):
+    name: (
+        Annotated[
+            Name,
+            Meta(
+                description="The notebook to open, by its name in the workspace. Null for the default."
+            ),
+        ]
+        | None
+    )
+
+
 if TYPE_CHECKING:
     ProviderKey = NewType("ProviderKey", str)
 else:
@@ -364,9 +390,34 @@ class ResetEvent(Struct, frozen=True, tag_field="event", tag="reset"):
     ) = UNSET
 
 
+class RunningNotebook(Struct, frozen=True):
+    attach: Annotated[
+        str,
+        Meta(
+            description="What `--attach` takes for this notebook.",
+            min_length=1,
+        ),
+    ]
+    name: str
+    path: str | None
+
+
 class SettingChoice(Struct, frozen=True):
     label: str
     value: str
+
+
+class Snippets(Struct, frozen=True):
+    cell: Annotated[str, Meta(description="Shows a named cell.")]
+    variable: Annotated[str, Meta(description="Shows a variable.")]
+    view: str
+
+
+class SourceItem(Struct, frozen=True):
+    kind: Literal["variable", "cell"]
+    name: str
+    preview: str
+    status: Literal["ready", "stale", "running", "error", "unrun", "unknown"]
 
 
 class SourceLocation(Struct, frozen=True):
@@ -732,6 +783,35 @@ class DocumentMessage(Struct, frozen=True):
     ) = UNSET
 
 
+class NotebookSource(Struct, frozen=True):
+    editor: Annotated[
+        Literal["open", "closed", "unavailable"],
+        Meta(
+            description="Where marimo's editor is for the notebook: `open` in a tab, `closed` when `source.open` opens it, or `unavailable` when its host does not offer that."
+        ),
+    ]
+    items: tuple[SourceItem, ...]
+    name: (
+        Annotated[
+            str,
+            Meta(
+                description="The notebook's name in the workspace. Null for its default notebook."
+            ),
+        ]
+        | None
+    )
+    path: str | None
+    results: Annotated[
+        Literal["none", "running", "live", "saved"],
+        Meta(
+            description="What the notebook has to show. `live` results come from its runtime, whose values pages can read. `saved` results come from an earlier runtime. `running` is a run of a notebook without live results, or one Studio started."
+        ),
+    ]
+    running: RunningNotebook | None
+    status: Literal["connected", "offline", "ambiguous", "unavailable"]
+    views: tuple[str, ...]
+
+
 class Provider(Struct, frozen=True):
     availability: Availability
     key: ProviderKey
@@ -882,6 +962,20 @@ class SourceConflictProblem(
     instance: str | UnsetType = UNSET
     status: Literal[412] = 412
     title: str = "Source changed"
+
+
+class SourceList(Struct, frozen=True):
+    available: Annotated[
+        tuple[RunningNotebook, ...],
+        Meta(description="Running notebooks the workspace does not read."),
+    ]
+    snippets: Annotated[
+        tuple[Snippets, ...],
+        Meta(
+            description="The snippets of each view whose provider can be loaded."
+        ),
+    ]
+    sources: tuple[NotebookSource, ...]
 
 
 class Starter(Struct, frozen=True):

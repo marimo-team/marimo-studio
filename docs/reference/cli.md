@@ -19,6 +19,7 @@ marimo-studio [--version] [-h] COMMAND [ARGS]...
 | [`doctor`](#doctor)                     | Check view providers or a notebook's dependencies                  |
 | [`notebook inspect`](#notebook-inspect) | List a notebook's cells                                            |
 | [`notebook list`](#notebook-list)       | List the running notebooks `--attach` can name                     |
+| [`notebook results`](#notebook-results) | List what the notebooks show now                                   |
 | [`view create`](#view-create)           | Create a view                                                      |
 | [`view build`](#view-build)             | Build a view                                                       |
 | [`view inspect`](#view-inspect)         | Show a view's documents, diagnostics, and build state              |
@@ -416,6 +417,21 @@ marimo-studio notebook list [--json]
 ```
 
 Lists each notebook the running marimo hosts serve, as `--attach` takes it.
+
+## `notebook results` {#notebook-results}
+
+```console
+marimo-studio notebook results [--target PATH] [--attach HOST_ID/NOTEBOOK_ID] [--json]
+```
+
+Lists the named cells and variables of a running notebook with their status and
+a preview. The command runs nothing.
+
+With `--json`, each entry of `notebooks[].results` has the `reference` a page
+writes, its `kind` (`cell` or `variable`), its `status`, and a `preview`.
+`notebooks[].status` is `connected`, `offline`, `ambiguous` when several hosts
+serve the file, or `unavailable`. `notebooks[].shows` tells whether its results
+are `live`, `saved` from an earlier runtime, still `running`, or `none`.
 
 ## `view create` {#view-create}
 

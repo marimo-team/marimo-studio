@@ -27,6 +27,22 @@ BuildInputKind = Literal["file", "directory"]
 
 
 @dataclass(frozen=True)
+class Snippets:
+    """What an author pastes into a view's source to show a notebook result.
+
+    ``variable`` shows a variable and ``cell`` a named cell. ``$name`` stands
+    for the name the view uses for the result, such as ``total``, or
+    ``rates:total`` for a result of another notebook.
+    """
+
+    variable: str = '<span mo-value="$name"></span>'
+    cell: str = '<marimo-cell name="$name"></marimo-cell>'
+
+    def to_dict(self) -> dict[str, str]:
+        return {"variable": self.variable, "cell": self.cell}
+
+
+@dataclass(frozen=True)
 class ProviderInfo:
     """Describe a provider in the view picker.
 
@@ -34,13 +50,14 @@ class ProviderInfo:
     rejects any other option before it inspects or builds a view.
     ``requirement`` names what the provider needs to build, such as
     ``"Quarto 1.9.38+"``, and the New view dialog shows it while the provider
-    is unavailable.
+    is unavailable. ``snippets`` holds what the Results panel copies.
     """
 
     title: str
     summary: str
     options: frozenset[str] = frozenset()
     requirement: str | None = None
+    snippets: Snippets = Snippets()
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -49,6 +66,7 @@ class ProviderInfo:
             "summary": self.summary,
             "options": sorted(self.options),
             "requirement": self.requirement,
+            "snippets": self.snippets.to_dict(),
         }
 
 

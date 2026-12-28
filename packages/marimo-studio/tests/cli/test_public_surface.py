@@ -39,8 +39,9 @@ PARITY = (
 )
 # Commands that serve the Studio API until interrupted, not authoring steps.
 SERVING = frozenset({("demo",), ("open",), ("serve",)})
-# Finds what `--attach` can name, for a person to choose from.
-LISTING = {("notebook", "list")}
+# Lists what `--attach` can name and what notebooks show now, for a person to
+# choose from.
+LISTING = {("notebook", "list"), ("notebook", "results")}
 
 
 def _leaf_paths(
@@ -169,6 +170,7 @@ def test_view_provider_sdk_exports_its_contract() -> None:
         "SettingChoice",
         "SettingValue",
         "Size",
+        "Snippets",
         "SourceDocument",
         "SourceLocation",
         "SourceSpan",
@@ -236,7 +238,13 @@ _RECORD_FIELDS = {
         "renders",
     ),
     providers.Render: ("source", "values", "outputs", "cells"),
-    providers.ProviderInfo: ("title", "summary", "options", "requirement"),
+    providers.ProviderInfo: (
+        "title",
+        "summary",
+        "options",
+        "requirement",
+        "snippets",
+    ),
     providers.ProviderStarter: (
         "key",
         "title",

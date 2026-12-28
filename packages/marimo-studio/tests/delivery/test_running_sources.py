@@ -131,7 +131,7 @@ async def test_a_binding_names_the_file_its_source_does(
     async def listed(*_args: object) -> AsyncGenerator[object]:
         yield Listing({REF.host_id: (Target(REF, "lab", other),)}), {}
 
-    monkeypatch.setattr(DiscoveryLocator, "_probe", listed)
+    monkeypatch.setattr(DiscoveryLocator, "probe", listed)
     launch = Launch(MARIMO)
 
     refusals = []

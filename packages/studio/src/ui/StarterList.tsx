@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { SearchIcon } from "lucide-react";
+import { DownloadIcon, SearchIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import type { Starter } from "../State.ts";
@@ -39,14 +39,16 @@ const StarterOption = ({
     <StarterMark starter={starter} url={previewUrl} />
     <span className="studio-starter-option-text">
       <strong>{starter.title}</strong>
-      {starter.availability.available ? (
-        <small>
-          {starter.format ?? (starter.homepage ? homepageHost(starter.homepage) : starter.provider)}
-        </small>
-      ) : (
-        <small className="studio-starter-option-setup">{setupLabel(starter)}</small>
-      )}
+      <small>
+        {starter.format ?? (starter.homepage ? homepageHost(starter.homepage) : starter.provider)}
+      </small>
     </span>
+    {!starter.availability.available ? (
+      <span className="studio-starter-option-setup" title={setupLabel(starter)}>
+        <DownloadIcon aria-hidden="true" />
+        <span className="studio-visually-hidden">{setupLabel(starter)}</span>
+      </span>
+    ) : null}
   </label>
 );
 
@@ -72,6 +74,24 @@ export const StarterList = ({
   );
   return (
     <div className="studio-starter-browser">
+      {notice}
+      {starters.length > 0 ? (
+        <label className="studio-starter-picker">
+          Starter
+          <select
+            className="studio-setting-select"
+            value={selected}
+            onChange={(event) => onSelect(event.target.value)}
+          >
+            {starters.map((starter) => (
+              <option key={starter.id} value={starter.id}>
+                {starter.title}
+                {starter.availability.available ? "" : " (setup required)"}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <label className="studio-starter-search" htmlFor={searchId}>
         <SearchIcon aria-hidden="true" />
         <input
@@ -92,12 +112,9 @@ export const StarterList = ({
       </label>
       <fieldset className="studio-starter-groups">
         <legend className="studio-visually-hidden">Starter</legend>
-        {notice}
         {groups.map((group) => (
           <fieldset key={group.distribution} className="studio-starter-group">
-            <legend>
-              <code>{group.distribution}</code>
-            </legend>
+            {groups.length > 1 ? <legend>{group.distribution}</legend> : null}
             {group.starters.map((starter) => (
               <StarterOption
                 key={starter.id}

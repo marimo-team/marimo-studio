@@ -127,6 +127,23 @@ what the provider needs to build, such as `"Quarto 1.9.38+"`. The **New view**
 dialog shows "Needs Quarto 1.9.38+" beside each of its starters while the
 provider is unavailable.
 
+`snippets` holds the text that **Results** copies when an author picks a
+variable or a named cell. `$name` stands for the name the view uses for the
+result, such as `total`, or `rates:total` for a result of another notebook. The
+default copies `mo-value` and `<marimo-cell>`, so set it for a format that
+names results in another way, as the Typst provider does:
+
+```python
+ProviderInfo(
+    title="Typst",
+    summary="Renders a Typst document to PDF with live notebook values.",
+    snippets=Snippets(
+        variable='#marimo_value("$name")',
+        cell='#marimo_cell("$name")',
+    ),
+)
+```
+
 ## Create starting files
 
 `starters()` returns `ProviderStarter` records, each with a starter key, a

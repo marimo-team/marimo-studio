@@ -5,6 +5,24 @@ to create views, edit their files, and follow builds. Open the Studio link
 printed by `marimo-studio open` to start a session. The API lives under
 `/api` on the editor’s origin.
 
+## See notebook results
+
+`GET /api/sources` lists the workspace's notebooks with their named cells and
+variables, and the other running notebooks an author could add. It reads the
+latest snapshot of each host and runs nothing. `name` is null for the
+workspace's default notebook.
+
+`POST /api/sources` takes the `name` to give a running notebook and its
+`attach`, as `GET` lists it, with the workspace revision in `If-Match` and an
+`Idempotency-Key`. Studio writes a `[sources.NAME]` table to the workspace's
+configuration. Each view still grants itself the notebook in its `view.toml`.
+
+`POST /api/sources/open` takes the `name` of a notebook, or `null` for the
+default one, and asks its host to show it in marimo's editor. It answers `204`
+once the host accepted, and `409` for a notebook that no host serves. `editor`
+in `GET /api/sources` tells whether the editor is already open and whether the
+host offers to open it.
+
 ## Edit a view
 
 Read a file with `document.read`. To save your changes, call `document.write`

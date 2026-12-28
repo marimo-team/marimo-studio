@@ -11,8 +11,8 @@ import type { Lease } from "../src/Connection.ts";
 import type { Source, Sources } from "../src/Sources.ts";
 import type { Declared } from "../src/values/Target.ts";
 
-import { Claims } from "../src/cells/Claims.ts";
 import { Connection } from "../src/Connection.ts";
+import { Claims } from "../src/outputs/Claims.ts";
 import { Readiness } from "../src/Readiness.ts";
 
 /** The notebook the fake host's catalog lists. */
@@ -79,7 +79,6 @@ export const fakeSource = (
   name,
   connection,
   declared,
-  cellClaims: new Claims(),
   outputClaims: new Claims(),
 });
 

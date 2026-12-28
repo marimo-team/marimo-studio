@@ -1,6 +1,6 @@
 /**
  * The page's composition root. A notebook source owns its connection,
- * recording, renderer, and host claims. The page combines their readiness
+ * recording, renderer, and output claims. The page combines their readiness
  * and follows its own view revision stream.
  *
  * @module
@@ -22,8 +22,8 @@ import { AtomRegistry } from "effect/reactivity";
 
 import type { Source } from "./Sources.ts";
 
-import { Claims } from "./cells/Claims.ts";
 import { Connection } from "./Connection.ts";
+import { Claims } from "./outputs/Claims.ts";
 import { Readiness } from "./Readiness.ts";
 import * as RenderRecords from "./renders/Records.ts";
 import * as Revisions from "./Revisions.ts";
@@ -189,7 +189,6 @@ const makeSource = (entry: SourceEntry, recorded: Recording | null): Source => {
   return {
     name,
     declared: new Map(Object.entries(values ?? {})),
-    cellClaims: new Claims(),
     outputClaims: new Claims(),
     connection: new Connection({
       adapters: () =>
@@ -329,6 +328,10 @@ export function announceView(window: Window): void {
   // The message names only the view, which the URL the frame loaded already
   // told the window that frames it, so the page posts to any origin.
   window.parent.postMessage(message, "*");
+  if (window.document.documentElement.dataset.marimoStudioRevision !== undefined) {
+    window.document.documentElement.setAttribute("data-marimo-studio-preview", "");
+    Revisions.previewScroll(window);
+  }
 }
 
 /**

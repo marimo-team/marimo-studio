@@ -30,6 +30,7 @@ from marimo_studio.view_providers import (
     ProviderStarter,
     Render,
     RenderCell,
+    Snippets,
     SourceDocument,
     SourceLocation,
     ViewProject,
@@ -74,6 +75,24 @@ def test_provider_paths_reject_noncanonical_project_locations(path: str) -> None
         validate_relative_path(path, field="test path")
 
 
+@pytest.mark.parametrize(
+    ("snippets", "problem"),
+    (
+        (Snippets(variable="#value()"), r"requires \$name in its variable snippet"),
+        (Snippets(cell="#cell(name)"), r"requires \$name in its cell snippet"),
+        (("$name", "$name"), "requires snippets to be a Snippets record"),
+    ),
+)
+def test_provider_snippets_name_the_result(snippets: object, problem: str) -> None:
+    info = ProviderInfo("Reports", "Builds report frontends.")
+    object.__setattr__(info, "snippets", snippets)
+
+    with pytest.raises(ConfigurationError, match=problem):
+        conformance_module.ProviderConformance.validate_info(
+            info, provider="acme/report"
+        )
+
+
 def test_provider_info_contains_only_discovery_contracts() -> None:
     info = ProviderInfo(
         title="Reports",
@@ -87,6 +106,10 @@ def test_provider_info_contains_only_discovery_contracts() -> None:
         "summary": "Builds report frontends.",
         "options": ["entrypoint", "template"],
         "requirement": None,
+        "snippets": {
+            "variable": '<span mo-value="$name"></span>',
+            "cell": '<marimo-cell name="$name"></marimo-cell>',
+        },
     }
 
 

@@ -119,7 +119,12 @@ async def listing(
 ) -> Listing:
     """What the running hosts serve, or with `wanted`, what the hosts that may
     serve one of those notebooks do."""
-    return await DiscoveryLocator(hosts_directory(environment)).listing(wanted)
+    return await locator(environment).listing(wanted)
+
+
+def locator(environment: Mapping[str, str] | None = None) -> DiscoveryLocator:
+    """The locator of the hosts that publish their records in `environment`."""
+    return DiscoveryLocator(hosts_directory(environment))
 
 
 def select(
@@ -211,7 +216,7 @@ class DiscoveryLocator:
     async def listing(self, wanted: Collection[Path | NotebookRef] = ()) -> Listing:
         """What the running hosts serve, or with `wanted`, what the hosts that
         may serve one of those notebooks do."""
-        async with self._probe(wanted) as (listed, _hosts):
+        async with self.probe(wanted) as (listed, _hosts):
             return listed
 
     @asynccontextmanager
@@ -224,7 +229,7 @@ class DiscoveryLocator:
         Every other connection closes before the body runs. Raises what
         `select` raises.
         """
-        async with self._probe((reference,)) as (listed, hosts):
+        async with self.probe((reference,)) as (listed, hosts):
             found = await anyio.to_thread.run_sync(
                 partial(select, listed, reference, file=file)
             )
@@ -239,12 +244,13 @@ class DiscoveryLocator:
                 )
 
     @asynccontextmanager
-    async def _probe(
-        self, wanted: Collection[Path | NotebookRef]
+    async def probe(
+        self, wanted: Collection[Path | NotebookRef] = ()
     ) -> AsyncGenerator[tuple[Listing, dict[str, UpstreamHost]]]:
-        """Yield what the hosts that may serve `wanted` list, and the
-        connection to each by its record's ID. Leaving closes the connections
-        the body did not take out."""
+        """Yield what the running hosts serve, or with `wanted`, what the hosts
+        that may serve one of those notebooks do, and the connection to each
+        by its record's ID. Leaving closes the connections the body did not
+        take out."""
         records = [
             record
             for _path, record in await anyio.to_thread.run_sync(

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "bootstrap": "pixi install --locked && uv sync --locked --reinstall-package marimo-studio && pnpm install --frozen-lockfile && pnpm build && pnpm --filter @marimo-studio/e2e install-browser",
-    "build": "pnpm --filter @marimo-studio/outputs build && pnpm --filter @marimo-studio/browser build && pnpm --filter @marimo-studio/hosts build && node scripts/package.ts assets",
+    "build": "pnpm --filter @marimo-studio/outputs build && pnpm --filter @marimo-studio/browser build && pnpm --filter @marimo-studio/hosts build && node scripts/package.ts demo && node scripts/package.ts assets",
     "format": "node scripts/check.ts format",
     "lint": "node scripts/check.ts lint",
     "typecheck": "node scripts/check.ts typecheck",

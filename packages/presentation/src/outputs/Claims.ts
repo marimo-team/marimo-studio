@@ -1,6 +1,5 @@
 /**
- * Which host on a page shows each target. A page keeps one set of claims
- * for cells and one for output targets.
+ * Each notebook tracks which <marimo-output> displays each output target.
  *
  * The first host that claims a name owns it. A later host for the same name
  * waits, and owns the name once every earlier claim is released.
@@ -39,11 +38,6 @@ export class Claims {
   /** The host that holds the first claim on `name`. */
   owner(name: string): Element | undefined {
     return this.#claims.get(name)?.[0];
-  }
-
-  /** Whether `host` holds the first claim on `name`. */
-  owns(name: string, host: Element): boolean {
-    return this.owner(name) === host;
   }
 
   /** Call `listener` when a name passes to another host. */

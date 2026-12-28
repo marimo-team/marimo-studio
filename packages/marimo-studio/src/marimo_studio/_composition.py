@@ -72,6 +72,7 @@ from marimo_studio._gateway.record import HostRecordFile
 from marimo_studio._gateway.serving import Notebooks, ServingGateway
 from marimo_studio._gateway.startup import Failed, OpenRun
 from marimo_studio._gateway.studio import Studio
+from marimo_studio._gateway.workspace import Sources
 from marimo_studio._host import operations
 from marimo_studio._host.capability import Receive, Scope, Send
 from marimo_studio._host.errors import Conflict
@@ -85,6 +86,7 @@ from marimo_studio._processes.ownership import (
     propagate_cancellation,
     settle_ownership,
 )
+from marimo_studio._protocol import workspace
 from marimo_studio._renders.capture import RenderSource
 from marimo_studio._renders.recorded import (
     RecordedReads,
@@ -95,15 +97,17 @@ from marimo_studio._renders.recorded import (
     rendered_media_types,
 )
 from marimo_studio._renders.service import Renders
-from marimo_studio._upstream.discovery import GATEWAY_NAME, targets
+from marimo_studio._upstream.discovery import GATEWAY_NAME, listing, select, targets
 from marimo_studio._upstream.port import (
     Launch,
     NotebookRef,
     PrivateCopy,
+    SelectionError,
     Target,
     UpstreamHost,
 )
 from marimo_studio._upstream.process_per_reader import RuntimePool
+from marimo_studio._upstream.sources import Input, inspect_sources, open_source
 from marimo_studio._views.build import build_view_project_sync
 from marimo_studio._views.plan import load_plan, plan_path
 from marimo_studio._workspace.config import (
@@ -114,9 +118,16 @@ from marimo_studio._workspace.config import (
 )
 from marimo_studio._workspace.locations import STUDIO_NAME
 from marimo_studio._workspace.models import StudioDefinition, StudioWorkspace
+from marimo_studio._workspace.project_manifest import CatalogProject
+from marimo_studio._workspace.view_owners import (
+    PresentViewOwner,
+    require_view_generations,
+)
 from marimo_studio._workspace_api.authoring import Authoring
 from marimo_studio._workspace_api.development import Development
+from marimo_studio._workspace_api.errors import StaleWorkspace
 from marimo_studio._workspace_api.port import Views
+from marimo_studio._workspace_api.records import snippet_records
 from marimo_studio._workspace_api.watcher import Watcher
 from marimo_studio.errors import ConfigurationError, ExportError, ProtocolError
 
@@ -289,7 +300,7 @@ async def compose_host(
             served.shell.origin.url,
             served.shell.launch_link(),
             served.views,
-            notebooks.runs,
+            notebooks.ran,
             await notebooks.lacking(),
             {
                 name: attachment.editor
@@ -370,7 +381,8 @@ class _Attached:
     `attach` names a running notebook for a source, and `launch` starts a
     host for a file none serves, or is None where Studio starts nothing.
     `here` is a notebook and the attachment to it that the caller holds.
-    `opened` and `runs` fill as notebooks open.
+    `opened` fills as notebooks open, and `ran` with the runs Studio starts as
+    it opens them.
     """
 
     def __init__(
@@ -381,13 +393,13 @@ class _Attached:
         report: Callable[[str], None],
         here: tuple[Path, Attachment] | None = None,
     ) -> None:
-        self._attach = attach
+        self._attach = dict(attach)
         self._launch = launch
         self._report = report
         self._here = here
         self._files: dict[str | None, Path | None] = {}
         self.opened: dict[str | None, Attachment] = {}
-        self.runs: dict[str | None, OpenRun] = {}
+        self.ran: dict[str | None, OpenRun] = {}
 
     @asynccontextmanager
     async def open(
@@ -424,9 +436,37 @@ class _Attached:
                 tasks = await stack.enter_async_context(anyio.create_task_group())
                 stack.callback(tasks.cancel_scope.cancel)
                 tasks.start_soon(_open, opened, self._report)
-                self.runs[name] = opened
+                self.ran[name] = opened
             self.opened[name] = attachment
             yield attachment
+
+    @property
+    def environment(self) -> Mapping[str, str] | None:
+        """The environment whose discovery records Studio reads."""
+        return None if self._launch is None else self._launch.environment
+
+    def name(self, source: str, reference: NotebookRef) -> None:
+        """Read running notebook `reference` for a source added meanwhile."""
+        self._attach[source] = reference
+
+    def inputs(
+        self, studio: StudioDefinition, views: Mapping[str, CatalogProject]
+    ) -> list[Input]:
+        """The notebooks of `studio` as the shell inspects them."""
+        inputs: list[Input] = []
+        for item in _inputs(studio, views, self._attach):
+            held = self.opened.get(item.name)
+            if held is not None and held.notebook is not None and held.alive():
+                item = replace(
+                    item,
+                    reference=held.reference or item.reference,
+                    active=(held.host, held.notebook),
+                )
+            ran = self.ran.get(item.name)
+            inputs.append(
+                replace(item, running=ran is not None and ran.outcome is None)
+            )
+        return inputs
 
     def at_once(
         self, definition: StudioDefinition, read: Collection[str | None]
@@ -463,7 +503,7 @@ class _Attached:
         """What pages miss from each notebook that is open and not run here."""
         found: dict[str | None, Lacking] = {}
         for name, attachment in self.opened.items():
-            if name in self.runs or attachment.started:
+            if name in self.ran or attachment.started:
                 continue
             if (missing := await _lacking(attachment)) is not None:
                 found[name] = missing
@@ -618,6 +658,39 @@ async def _serve_workspace(
     else:
         await _served(stack, serve, gateway, host)
     authoring = Authoring(development)
+
+    async def inspect() -> workspace.SourceList:
+        studio = development.studio
+        views = {} if studio is None else studio.views
+        return await inspect_sources(
+            attached.inputs(studio or definition, views),
+            attached.environment,
+            snippets=await anyio.to_thread.run_sync(snippet_records, views),
+        )
+
+    async def add(request: workspace.AddSourceRequest, etag: str) -> None:
+        try:
+            reference = NotebookRef.parse(request.attach)
+            chosen = select(await listing(attached.environment, [reference]), reference)
+        except (ValueError, SelectionError) as error:
+            raise Conflict(
+                "This notebook stopped running. Refresh the list."
+            ) from error
+        assert chosen is not None
+        with anyio.CancelScope(shield=True):
+            await authoring.add_notebook(request.name, chosen.path, etag)
+            attached.name(request.name, reference)
+
+    async def show(request: workspace.OpenSourceRequest, etag: str) -> None:
+        current = authoring.read_workspace()
+        if current.etag != etag:
+            raise StaleWorkspace("The workspace changed.", current)
+        for source in attached.inputs(development.studio or definition, {}):
+            if source.name == request.name:
+                await open_source(source, attached.environment)
+                return
+        raise Conflict(f"The workspace has no notebook named {request.name}.")
+
     listeners = await stack.enter_async_context(
         ViewListeners(gateway, authoring, serve)
     )
@@ -632,6 +705,7 @@ async def _serve_workspace(
         assets=Assets(browser_assets_path()),
         launch=listeners.launch,
         ping=PING_INTERVAL,
+        sources=Sources(inspect, add, show),
         framed_by=framed_by,
     )
     await _served(stack, serve, shell, studio_socket)
@@ -1039,6 +1113,38 @@ async def running_notebooks() -> tuple[Target, ...]:
     )
 
 
+async def notebook_results(
+    target: Path, attach: Mapping[str | None, NotebookRef]
+) -> workspace.SourceList:
+    """What the notebooks of the workspace `target` names show now. It reads
+    running hosts and runs nothing."""
+    definition = await anyio.to_thread.run_sync(discover_studio_definition, target)
+    if definition is None:
+        definition = lone_notebook(target)
+    require_sources(attach, definition.sources)
+    views = await anyio.to_thread.run_sync(discover_views, definition.locations)
+    return await inspect_sources(
+        _inputs(definition, views, attach),
+        snippets=await anyio.to_thread.run_sync(snippet_records, views),
+    )
+
+
+def _inputs(
+    studio: StudioDefinition,
+    views: Mapping[str, CatalogProject],
+    attach: Mapping[str | None, NotebookRef],
+) -> list[Input]:
+    return [
+        Input(
+            name,
+            attach.get(name) or source.notebook,
+            source.notebook,
+            tuple(view for view, project in views.items() if name in project.sources),
+        )
+        for name, source in studio.sources.items()
+    ]
+
+
 def _references(
     studio: StudioWorkspace,
     views: Collection[str],
@@ -1229,6 +1335,7 @@ async def export_views(
     attach: Mapping[str | None, NotebookRef] | None = None,
     progress: Callable[[StaticExportProgress], None] | None = None,
     record_timeout: float = RECORD_TIMEOUT,
+    owner: PresentViewOwner | None = None,
 ) -> ExportResult:
     """Export view `view` of the workspace `target` names as static files in
     `output`, or every view, each in a folder of its name.
@@ -1238,7 +1345,7 @@ async def export_views(
     that `launch` starts, and records it in each state of the view's plan. A
     notebook `attach` names is recorded in the state it has, and Studio runs
     nothing there. A notebook whose host is `browser` runs in the page, and
-    nothing runs at export.
+    nothing runs at export. `owner` is what the caller saw of the view.
 
     Raises `ExportError` for a destination `destination` refuses, a run or a
     recording that fails, and a running notebook that a page runs itself or
@@ -1248,6 +1355,13 @@ async def export_views(
     report = progress or (lambda _event: None)
     await anyio.to_thread.run_sync(validate_browser_sources)
     studio = await anyio.to_thread.run_sync(load_studio, target)
+    if view is not None and owner is not None:
+        require_view_generations(
+            studio,
+            view,
+            expected_catalog_generation=owner.catalog_generation,
+            expected_generation=owner.view_generation,
+        )
     views = tuple(studio.views) if view is None else (studio.view(view).name,)
     references = _references(studio, views, attach or {})
     folder = await anyio.to_thread.run_sync(

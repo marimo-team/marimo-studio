@@ -38,6 +38,10 @@ after `--`, and add every package the notebook imports to `--marimo` with
 and expires when Studio stops. Open a fresh link from the terminal or click
 **Open preview in new tab** in **Workspace options**.
 
+**Preview says `This notebook has not run.`** Studio attached to a marimo that
+was already running, where you run the notebook. Select **Open in marimo**, or
+go to the marimo tab you have open, and run the cells.
+
 **A host stays `missing`.** The cell has not run, no notebook cell matches
 `name`, or no cell defines the requested variable. In a marimo you started, run
 the notebook's cells there. `marimo-studio validate <view> --target analysis.py`

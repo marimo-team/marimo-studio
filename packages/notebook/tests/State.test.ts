@@ -9,6 +9,24 @@ const [analysis] = snapshot.flatMap((item) =>
   !("_tag" in item) && item.event === "analysis" ? [item] : [],
 );
 
+test("a cell marimo renders before the cells it depends on is no run", () => {
+  const state = State.view(live);
+  const ran = (...ids: ReadonlyArray<string>) =>
+    State.hasRun({
+      ...state,
+      executions: Object.fromEntries(
+        Object.entries(state.executions).filter(([, { cell_id: id }]) => ids.includes(id ?? "")),
+      ),
+    });
+  const { cells } = state.analysis!;
+  const [child] = Object.entries(cells).find(([, cell]) => (cell.parents ?? []).length > 0)!;
+
+  expect(State.hasRun(state)).toBe(true);
+  expect(ran()).toBe(false);
+  expect(ran(child)).toBe(false);
+  expect(ran(child, ...Object.keys(cells))).toBe(true);
+});
+
 describe("State.reduce", () => {
   test("publishes the snapshot's document at ready, with cells in document order", () => {
     const beforeReady = State.view(fold(snapshot.slice(0, -1)));

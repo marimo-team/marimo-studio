@@ -59,6 +59,7 @@ from marimo_studio.view_providers import (
     RenderFile,
     RenderRequest,
     RenderResult,
+    Snippets,
     SourceLocation,
     StarterContext,
     StarterPlan,
@@ -85,6 +86,7 @@ class LatexProvider:
         summary="Typesets a LaTeX document to PDF with live notebook values.",
         options=frozenset({"entrypoint"}),
         requirement=f"Tectonic {TECTONIC_MIN_VERSION}+",
+        snippets=Snippets(variable=r"\marimovalue{$name}", cell=r"\marimocell{$name}"),
     )
 
     def availability(self) -> ProviderAvailability:

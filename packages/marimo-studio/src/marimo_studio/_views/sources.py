@@ -66,6 +66,7 @@ from marimo_studio._workspace.project_manifest import (
     decode_view_provider,
 )
 from marimo_studio._workspace.view_owners import (
+    PresentViewOwner,
     ensure_present_view_owner,
     require_view_generations,
 )
@@ -310,7 +311,7 @@ def _require_source_owner(
     *,
     expected_catalog_generation: str | None,
     expected_generation: str | None,
-) -> None:
+) -> PresentViewOwner:
     catalog_generation, current_generation = _manifest_owner_generations(
         studio,
         view_name,
@@ -322,6 +323,7 @@ def _require_source_owner(
         and catalog_generation != expected_catalog_generation
     ):
         raise WorkspaceGenerationConflictError()
+    return PresentViewOwner(catalog_generation, current_generation)
 
 
 def _reload_source_owner(
@@ -368,6 +370,8 @@ def admit_source_owner(
 def read_view_manifest_with_owner(
     studio: StudioDefinition,
     view_name: str,
+    *,
+    owner: PresentViewOwner | None = None,
 ) -> OwnedViewDocument:
     """Read the core manifest with the owners observed under its view lock."""
     _validate_source_view_name(view_name)
@@ -378,23 +382,21 @@ def read_view_manifest_with_owner(
         current = load_studio_definition(studio.config_path)
         if current.view_root != studio.view_root:
             raise WorkspaceGenerationConflictError()
-        before_catalog, before_view = _manifest_owner_generations(
+        before = _require_source_owner(
             current,
             view_name,
+            expected_catalog_generation=owner.catalog_generation if owner else None,
+            expected_generation=owner.view_generation if owner else None,
         )
         document = _read_view_manifest_locked(current, view_name)
-        catalog_generation, view_generation = _manifest_owner_generations(
+        _require_source_owner(
             current,
             view_name,
+            expected_catalog_generation=before.catalog_generation,
+            expected_generation=before.view_generation,
         )
-        if view_generation != before_view:
-            raise ViewGenerationConflictError(view_name, view_generation)
-        if catalog_generation != before_catalog:
-            raise WorkspaceGenerationConflictError()
         return OwnedViewDocument(
-            document,
-            catalog_generation,
-            view_generation,
+            document, before.catalog_generation, before.view_generation
         )
 
 
@@ -545,14 +547,12 @@ def _current_project(
         current_studio = load_studio(studio.config_path)
     except WorkspaceInitializationError as error:
         raise ViewGenerationConflictError(expected.name, None) from error
-    current_generation = current_studio.view_generations.get(expected.name)
-    if expected_generation is not None and current_generation != expected_generation:
-        raise ViewGenerationConflictError(expected.name, current_generation)
-    if (
-        expected_catalog_generation is not None
-        and current_studio.catalog_generation != expected_catalog_generation
-    ):
-        raise WorkspaceGenerationConflictError()
+    require_view_generations(
+        current_studio,
+        expected.name,
+        expected_catalog_generation=expected_catalog_generation,
+        expected_generation=expected_generation,
+    )
     current = provider_registry().validate_project(_view(current_studio, expected.name))
     if (
         current.root != expected.root
@@ -610,7 +610,12 @@ def read_project_source_with_owner(
         workspace_catalog_lock(studio.view_root),
         view_mutation_lock(studio.view_root, project.name),
     ):
-        current_studio, current = _current_project(studio, project)
+        current_studio, current = _current_project(
+            studio,
+            project,
+            expected_catalog_generation=studio.catalog_generation,
+            expected_generation=studio.view_generations[project.name],
+        )
         document = _read(current_studio, current, spec)
         _current_project(
             current_studio,
@@ -861,45 +866,33 @@ def read_document(
     view: str,
     path: str | PurePosixPath,
     *,
-    expected_catalog_generation: str | None = None,
-    expected_generation: str | None = None,
+    owner: PresentViewOwner | None = None,
 ) -> ViewDocument:
-    """Read one authorized document and its current revision."""
-
-    name = str(path)
-    if PurePosixPath(name) == VIEW_MANIFEST_PATH:
-        if expected_catalog_generation is not None or expected_generation is not None:
-            admit_source_owner(
-                workspace,
-                view,
-                expected_catalog_generation=expected_catalog_generation,
-                expected_generation=expected_generation,
-            )
-        return read_view_manifest(load_studio_definition(workspace), view)
-    studio = load_studio(workspace)
-    require_view_generations(
-        studio,
-        view,
-        expected_catalog_generation=expected_catalog_generation,
-        expected_generation=expected_generation,
-    )
-    return read_source(studio, view, name)
+    """Read the document belonging to the observed view."""
+    return read_document_with_owner(workspace, view, path, owner=owner).document
 
 
 def read_document_with_owner(
     workspace: Path,
     view: str,
     path: str | PurePosixPath,
+    *,
+    owner: PresentViewOwner | None = None,
 ) -> OwnedViewDocument:
     """Read one authorized document with its current mutation owners."""
-
-    name = str(path)
-    if PurePosixPath(name) == VIEW_MANIFEST_PATH:
+    if PurePosixPath(path) == VIEW_MANIFEST_PATH:
         return read_view_manifest_with_owner(
-            load_studio_definition(workspace),
-            view,
+            load_studio_definition(workspace), view, owner=owner
         )
-    return read_source_with_owner(load_studio(workspace), view, name)
+    studio = load_studio(workspace)
+    if owner is not None:
+        require_view_generations(
+            studio,
+            view,
+            expected_catalog_generation=owner.catalog_generation,
+            expected_generation=owner.view_generation,
+        )
+    return read_source_with_owner(studio, view, str(path))
 
 
 def write_document(

@@ -401,6 +401,8 @@ class Development:
             view.lease is not None
             and current is not None
             and current == view.lease.artifact.project_revision
+            and not view.building
+            and view.failure is None
         ):
             return
         self.request_build(view.name)
@@ -510,13 +512,13 @@ class Development:
 
     async def _publish(self, view: _View, lease: ArtifactLease) -> None:
         previous = view.lease
+        view.failure = None
         if previous is not None and (
             previous.artifact.artifact_revision == lease.artifact.artifact_revision
         ):
             await anyio.to_thread.run_sync(lease.close)
             return
         view.lease = lease
-        view.failure = None
         if self._views.get(view.name) is view:
             self.feed.publish([self._view_record(view)])
         if previous is not None:

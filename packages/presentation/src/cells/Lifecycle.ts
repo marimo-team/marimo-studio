@@ -53,8 +53,11 @@ export type Observation = Data.TaggedEnum<{
   Connecting: {};
   /** The host cannot show its target. */
   Unavailable: { readonly failure: Failure };
-  /** The target has no cell, or the cell has no result and nothing runs. */
-  Missing: {};
+  /**
+   * The target has no cell, or the cell has no result and nothing runs. `ran`
+   * tells whether any cell of the notebook has a result.
+   */
+  Missing: { readonly ran: boolean };
   /** The cell's next result is on its way: its execution has not set an output yet. */
   Pending: { readonly cellId: string };
   /** The cell's latest execution and what it shows so far. */
@@ -78,7 +81,7 @@ export type HostState = Data.TaggedEnum<{
     readonly freshness: Freshness | null;
   };
   Ready: { readonly shown: Shown; readonly freshness: Freshness | null };
-  Missing: { readonly readied: boolean };
+  Missing: { readonly readied: boolean; readonly ran: boolean };
   Failed: {
     readonly readied: boolean;
     readonly failure: Failure;
@@ -244,7 +247,7 @@ export function transition(state: HostState, message: Message): Step {
       return fail(state, observation.failure, null);
     case "Missing":
       return {
-        state: HostState.Missing({ readied }),
+        state: HostState.Missing({ readied, ran: observation.ran }),
         effects: shown === null ? [] : [Effect.Clear()],
       };
     case "Pending":
@@ -318,11 +321,10 @@ const outcomeFailure = (outcome: typeof S.ExecutionOutcome.Type): Failure | null
   }
 };
 
-/** What a host for `name` shows, given the notebook's state and whether it owns `name`. */
+/** What a host for `name` shows, given the notebook's state. */
 export function observe(input: {
   readonly result: AsyncResult.AsyncResult<State.State, Notebook.StreamError>;
   readonly name: string | null;
-  readonly owner: boolean;
 }): Observation {
   const { result, name } = input;
   if (name === null || name === "") {
@@ -330,16 +332,6 @@ export function observe(input: {
       failure: {
         code: "cell-name-missing",
         message: "A <marimo-cell> needs the name of a notebook cell.",
-        traceback: null,
-      },
-    });
-  }
-  if (!input.owner) {
-    return Observation.Unavailable({
-      failure: {
-        code: "duplicate-cell-host",
-        message: `Another <marimo-cell> on this page already shows the cell ${name}.`,
-        hint: "Show each cell in one host.",
         traceback: null,
       },
     });
@@ -355,14 +347,16 @@ export function observe(input: {
   }
   const state = value.value;
   const cell = State.cell(state, name);
+  // A page receives the executions of every cell, whichever cells it shows.
+  const missing = () => Observation.Missing({ ran: State.hasRun(state) });
   if (cell === undefined) {
-    return Observation.Missing();
+    return missing();
   }
   const execution = State.latestExecution(state, cell.id);
   if (execution === undefined) {
     // A rerun removes the cell's execution before the next one appears, while
     // its run is already queued or running.
-    return pending(state) ? Observation.Pending({ cellId: cell.id }) : Observation.Missing();
+    return pending(state) ? Observation.Pending({ cellId: cell.id }) : missing();
   }
   const output = State.output(state, execution.id);
   const completed = execution.state.status === "completed";
