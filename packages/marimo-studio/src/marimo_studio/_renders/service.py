@@ -46,7 +46,13 @@ import anyio.abc
 
 from marimo_studio._artifacts.records import ViewArtifact
 from marimo_studio._artifacts.retention import ArtifactIntegrityError, ArtifactLease
-from marimo_studio._host.errors import HostError, Refused, Rejected, Unsupported
+from marimo_studio._host.errors import (
+    HostError,
+    Refused,
+    Rejected,
+    Unauthorized,
+    Unsupported,
+)
 from marimo_studio._processes.cancellation import run_provider_operation
 from marimo_studio._protocol import workspace
 from marimo_studio._renders.capture import (
@@ -357,7 +363,7 @@ class Renders:
                         await results.follow(source.host, source.notebook_id)
                         if anyio.current_time() - started > RETRY[-1]:
                             attempt = 0
-            except (Refused, Rejected, Unsupported) as error:
+            except (Refused, Rejected, Unauthorized, Unsupported) as error:
                 results.fail(str(error))
             except (HostError, MarimoStudioError) as error:
                 _LOGGER.info("Studio opens %s again: %s", name or "a notebook", error)

@@ -262,10 +262,10 @@ notebook on its own.
 Name the values a recorded page can show. A wildcard
 (`data-marimo-allow="*"`) on a value or output host leaves the set of results
 open, so Studio refuses the recording. On a `<marimo-cell>` it records every
-cell's output. Some widgets, including [AnyWidget](https://anywidget.dev/)
-components, store model data for the whole kernel. If the recorder cannot
-isolate that data for the page, use a private kernel or set `widgets: false`
-in the plan when the page can work with static output.
+cell's output. A recording holds the state of the controls and
+[AnyWidget](https://anywidget.dev/) models the page shows and of the controls
+the plan sets. Set `widgets: false` in the plan when the page can work with
+static output.
 
 Use the variable that holds the control as the key. For a slider, supply
 a number. For a dropdown, supply a one-item list.

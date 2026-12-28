@@ -156,7 +156,8 @@ class Studio:
                 await send_problem(
                     send,
                     protocol.UnauthorizedProblem(
-                        detail="Open the Studio link marimo-studio open printed"
+                        detail="Run marimo-studio open in your terminal and open the "
+                        "Studio link it prints."
                     ),
                 )
             else:

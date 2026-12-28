@@ -37,6 +37,7 @@ import * as Channel from "./internal/browser/channel.ts";
 import { readFailure } from "./internal/browser/problems.ts";
 import * as R from "./internal/browser/records.ts";
 import * as Values from "./internal/browser/values.ts";
+import { controlIn, unshown } from "./internal/controls.ts";
 import * as Edge from "./internal/edge.ts";
 import { match } from "./internal/routes.ts";
 import { valueQuery } from "./internal/value-query.ts";
@@ -60,7 +61,7 @@ const decodeRuntime = Schema.decodeUnknownOption(R.RuntimeData);
 
 /** The kernel command that performs a widget request sent under `key`. */
 const command = (
-  request: typeof Widgets.WidgetRequest.Type,
+  request: Exclude<typeof Widgets.WidgetRequest.Type, typeof Widgets.SetControls.Type>,
   key: string,
 ): Messages.KernelCommand => {
   switch (request.kind) {
@@ -101,6 +102,8 @@ export interface Notebook {
   /** Where the worker finds Pyodide, marimo, and the notebook. */
   readonly start: Omit<Messages.Start, "kind">;
   readonly grant: Browser.Configuration["grant"];
+  /** The cells whose results the page shows, or null for every cell. */
+  readonly cells: ReadonlySet<string> | null;
 }
 
 /**
@@ -109,7 +112,7 @@ export interface Notebook {
  */
 export const make = Effect.fnUntraced(function* (
   port: Messages.Port,
-  { start, grant }: Notebook,
+  { start, grant, cells }: Notebook,
 ): Effect.fn.Return<
   HttpClient.HttpClient,
   never,
@@ -287,7 +290,62 @@ export const make = Effect.fnUntraced(function* (
       };
     });
 
-  const sendWidget = yield* widgetSender((payload, key, runtimeId) =>
+  /** Whether a host of the page displays the variable `name` itself. */
+  const displays = (name: string) =>
+    Array.from(granted.values.values()).some(
+      (value) => value.variable === name && value.pointer === "" && value.accept.includes("*/*"),
+    );
+
+  const controlOf = (name: string) =>
+    Effect.gen(function* () {
+      const variable = tracker.variable(name);
+      if (variable === undefined) {
+        return null;
+      }
+      const read = yield* reader.read(
+        variable,
+        [],
+        ["text/html"],
+        { transform: null, rules: [] },
+        false,
+      );
+      const control = read.content.kind === "media" ? controlIn(read.content.media.data) : null;
+      return control !== null && (displays(name) || tracker.shows(control.id, cells))
+        ? control
+        : null;
+    }).pipe(
+      // A variable without HTML holds no control.
+      Effect.catchIf(Schema.is(NotAcceptableProblem), () => Effect.succeed(null)),
+    );
+
+  /** `controls` as the values of the controls its variables hold. */
+  const byId = Effect.fnUntraced(function* (
+    controls: (typeof Widgets.SetControls.Type)["controls"],
+  ) {
+    const found = yield* Effect.forEach(
+      Object.entries(controls),
+      ([name, value]) => Effect.map(controlOf(name), (control) => ({ name, value, control })),
+      { concurrency: 1 },
+    );
+    const values: Record<string, Schema.Json> = {};
+    for (const { control } of found) {
+      if (control === null) {
+        return yield* unshown(controls);
+      }
+    }
+    for (const { name, value, control } of found) {
+      const sent = control?.take(value);
+      if (control === null || sent === undefined) {
+        return yield* Problems.InvalidRequestProblem.make({
+          detail: `The control ${name} does not take this value`,
+        });
+      }
+      values[control.id] = sent;
+    }
+    return { kind: "set_values", values } as const;
+  });
+
+  const sendWidget = yield* widgetSender((sent, key, runtimeId) =>
     Effect.gen(function* () {
       const runtime = tracker.runtime;
       if (runtime === undefined || !tracker.live) {
@@ -298,6 +356,7 @@ export const make = Effect.fnUntraced(function* (
       if (runtimeId !== undefined && runtime.id !== runtimeId) {
         return yield* Problems.ConflictProblem.make({ detail: "The notebook runtime changed." });
       }
+      const payload = sent.kind === "set_controls" ? yield* byId(sent.controls) : sent;
       const reply = yield* channel
         .command(command(payload, key))
         .pipe(Effect.mapError((error) => Problems.InternalProblem.make({ detail: error.message })));
@@ -432,6 +491,8 @@ const failed = (detail: string): HttpClient.HttpClient =>
 export interface Options {
   /** The configuration's URL, such as `https://example.com/report/_marimo-studio/browser/configuration.json`. */
   readonly configuration: URL;
+  /** The cells whose results the page shows, or null for every cell. */
+  readonly cells: ReadonlySet<string> | null;
 }
 
 const decodeConfiguration = Schema.decodeUnknownEffect(Browser.Configuration);
@@ -472,6 +533,7 @@ export const layer = (
           source: value.notebook.source,
         },
         grant: value.grant,
+        cells: options.cells,
       });
     }),
   ).pipe(Layer.provide(Layer.merge(Edge.fetchLayer, Digest.layerWebCrypto)));

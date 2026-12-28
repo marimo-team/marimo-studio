@@ -23,6 +23,7 @@ import {
   pageOf,
   reading,
   run,
+  runtime,
   snapshot,
   variable,
 } from "./fake-notebook.ts";
@@ -243,6 +244,84 @@ describe("Notebook.run()", () => {
     controller.abort(new Error("cancelled by the page"));
 
     await expect(ran).rejects.toThrow("cancelled by the page");
+    notebook.close();
+  });
+});
+
+describe("Notebook.set()", () => {
+  const controls = [...reading, "studio.widget.read", "studio.widget.send"];
+  const withTotal = async (operations: ReadonlyArray<string> = controls) => {
+    const pending = connect();
+    await host.connected();
+    await host.send(
+      ...snapshot({ operations, records: [runtime("rt-1"), variable("v1", "e1", "total")] }),
+    );
+    return pending;
+  };
+
+  test("sets the controls that variables hold, once the host accepts them", async () => {
+    // A view may change controls without reading values.
+    const notebook = await withTotal(["studio.widget.read", "studio.widget.send"]);
+    const set = notebook.set({ total: 5 });
+    const command = await host.answer({ kind: "accept" });
+
+    await expect(set).resolves.toBeUndefined();
+    expect(command).toMatchObject({
+      operation: "studio.widget.send",
+      payload: { kind: "set_controls", controls: { total: 5 } },
+    });
+    notebook.close();
+  });
+
+  test("says why a page may not set a control, in the words value() and run() use", async () => {
+    const notebook = await withTotal();
+    const hidden = notebook.set({ total: 5 });
+    const detail = "This view shows no control named total";
+    await host.answer({ kind: "reject", problem: Problems.ForbiddenProblem.make({ detail }) });
+
+    await expect(hidden).rejects.toMatchObject({
+      name: "StudioError",
+      code: "projection-target-not-allowed",
+      message: detail,
+    });
+    await expect(notebook.set({ missing: 5 })).rejects.toMatchObject({ code: "value-missing" });
+    await expect(notebook.set({ "total.value": 5 })).rejects.toMatchObject({
+      code: "projection-target-invalid",
+    });
+    await expect(notebook.set({ "lab:total": 5 })).rejects.toMatchObject({
+      code: "unknown-source",
+    });
+    await expect(notebook.set({})).rejects.toMatchObject({ code: "invalid-request" });
+    notebook.close();
+  });
+
+  test("rejects with forbidden when the view may not change controls", async () => {
+    const notebook = await withTotal([...reading, "studio.widget.read"]);
+
+    await expect(notebook.set({ total: 5 })).rejects.toMatchObject({
+      code: "forbidden",
+      hint: 'Add "controls" to the capabilities in view.toml.',
+    });
+    notebook.close();
+  });
+
+  test("names the host when it offers no control calls, whatever the view's grant", async () => {
+    const notebook = await withTotal(reading);
+
+    await expect(notebook.set({ total: 5 })).rejects.toMatchObject({
+      code: "unsupported-operation",
+      hint: expect.not.stringContaining("view.toml"),
+    });
+    notebook.close();
+  });
+
+  test("waits for the runtime until the page aborts it", async () => {
+    const notebook = await opened(controls);
+    const controller = new AbortController();
+    const set = notebook.set({ total: 5 }, { signal: controller.signal });
+    controller.abort(new Error("left the page"));
+
+    await expect(set).rejects.toThrow("left the page");
     notebook.close();
   });
 });

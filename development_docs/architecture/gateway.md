@@ -127,18 +127,19 @@ preview frames through the workspace operation `view.launch`.
 | Word       | Operations                                             |
 | ---------- | ------------------------------------------------------ |
 | `values`   | `studio.value.read`                                    |
-| `controls` | `studio.widget.send`, `studio.widget.read`             |
+| `controls` | `studio.widget.send`                                   |
 | `run`      | Runtime start, run, interrupt, cancel, and input reply |
 | `edit`     | Notebook edit and save                                 |
 | `execute`  | `runtime.execute`                                      |
 | `code`     | None: the notebook stream carries cell source          |
 
-Every view also receives the stream operations, and a grant that holds both
-widget operations also holds `studio.lens.read`, the notebook's Lens dock.
-`grant_for` in `_delivery/published.py` builds a view's `Grant` from its artifact. `ViewOrigin` can cap
-it with an operation set: export grants only reads, plus `studio.widget.send`
-when the view records states, and `serve` withholds `edit` and `execute`. The host surface
-grants every operation the gateway serves.
+Every view also holds `VIEW_BASE`: the stream operations and
+`studio.widget.read`, so a control the page [shows](#what-a-page-shows)
+renders at the value the runtime holds. A grant with `controls` also holds
+`studio.lens.read`, the notebook's Lens dock. `grant_for` in
+`_delivery/published.py` builds a view's `Grant` from its artifact, and
+`serve` and an export withhold `edit` and `execute`. The host surface grants
+every operation the gateway serves.
 
 `Access` in `protocol/grants.py` decides each request in order:
 
@@ -192,11 +193,7 @@ works live replays after export. The
 values route resolves the requested name through the grant: a name the grant
 does not hold answers `403 forbidden`, so a page cannot read a variable it
 did not declare. A host with `data-marimo-allow="*"` lets its view read any
-selector, and so does the host surface. An export also reads every selector
-of the controls its plan sets, `Values.reading`, which marimo-export's input
-driver reads. Those selectors resolve ahead of a declared value of the same
-name, so a value named `size` leaves the `size@text/html` read of a control
-alone.
+selector, and so does the host surface.
 
 ## Relay
 
@@ -250,7 +247,7 @@ every other member's bytes and the frame's `id`.
 Items name only their execution, so each notebook stream of a redacted
 client keeps a `Results`: each cell's name and each execution's cell, as the
 stream shows them. `Surface.rule` seeds it from a read of the notebook's
-`cell` and `execution` records before the stream starts, as it seeds the
+`SEEDED` kinds before the stream starts, as it seeds the
 `CatalogScope` of a view's catalog, because a stream resumed from a
 cursor replays items whose execution came before the cursor. A `reset`
 clears it and the relay reads it again. An item whose execution it has not
@@ -269,6 +266,44 @@ left out. Any other body becomes a problem without its content. The gateway
 asks the host for these answers without a content encoding, because it reads
 them.
 
+### Widgets the page shows {#what-a-page-shows}
+
+A page reaches a control by its `object-id` and a widget model by its model
+id, and `Results.widgets` says which ones it shows:
+
+- those in the outputs and console of shown cells
+- those in the values its hosts display, while the execution that was read
+  still binds the variable, since marimo gives the controls of a cell that
+  runs again the same ids
+- the models of the Lens dock, for a client that may read it, whose output can
+  belong to a cell the page does not show or to Studio's own scratch run
+- the models that a shown model names in its state as `anywidget:<id>` or
+  `IPY_MODEL_<id>`
+- those in the result of a function the view called on one of these controls,
+  such as what `mo.lazy` loads or the next page of a table
+
+A cell that runs again keeps what it last showed until the run completes. The
+host drops the cell's output when the run starts, while the page still shows
+it and a reader may be dragging a control in it.
+
+`_host/rendered.py` finds the controls and models marimo's renderer mounts for
+a medium, by the media types, elements, and attributes it reads, down to the
+controls `mo.ui.array` nests as HTML inside JSON inside an attribute. Text that
+only quotes a control's markup mounts none.
+
+`Results` follows the outputs on the stream. `Answered` in `protocol/shown.py`
+holds what one surface's pages still show that a read of the notebook does not
+hold: what each cell last showed, and what answers to the surface's requests
+showed, which each handler reports to the `shown` of its `Caller`.
+
+One rule then covers every route. The relay passes a widget message about a
+shown widget, the widget read answers their state, and `Shown.admit` refuses a
+send to any other with `403`, before it reaches the kernel. A model update may
+name only shown models, since a name in a shown model's state would count as
+showing the model it names. The result of a function call reaches the view
+that made the call. An export asks the same `Shown` for the widget models it
+records.
+
 ## Experimental features and capabilities
 
 A capability unit contributes a `Capability` (`_host/capability.py`): its
@@ -285,9 +320,14 @@ experimental operations to the capability's routes. See
 Routes raise `HostError` subclasses. `problems.py` maps them once to
 `application/problem+json`: `Rejected` passes the host's problem through,
 `Unsupported` is 501, `Invalid` 400, `Forbidden` 403, `NotFound` 404,
-`NoRuntime` and `Conflict` 409, and transport failures 500. `Unreachable`
+`NoRuntime` and `Conflict` 409, and Studio's own failures 500. `Unreachable`
 carries the host's 5xx problem when it answered one, such as a value read's
-`500 read-failed`. Each origin's
+`500 read-failed`. Without one, `Unreachable` and `TimedOut` are
+`502 host-unavailable`. An upstream `401` concerns Studio's token, never the
+client's, so `problem_error` and `MarimoHost.forward` raise `Unauthorized`
+for it, which answers `502 host-unauthorized` without the host's text. A
+`502` keeps a page's stream client reconnecting, so a host that comes back
+needs no reload. Each origin's
 `Intake` in `intake.py` owns its requests in progress, maps failures before
 a response starts, and stops intake before its listener stops. The workspace API keeps its own
 mapper in `workspace.py`.
@@ -319,15 +359,16 @@ cells run.
 
 ## Tests
 
-| Invariant                                        | Test in `packages/marimo-studio/tests/gateway/`                                   |
-| ------------------------------------------------ | --------------------------------------------------------------------------------- |
-| Admission, origins, and session cookies          | `test_auth.py`, `test_origin.py`, `test_origins.py`, `test_views.py`              |
-| View origins follow views and close on shutdown  | `test_workspace.py`, `../cli/test_open.py` (live profile)                         |
-| The editor's origin: tokens and relative links   | `test_mounted.py`, `../marimo_server/test_dock.py`                                |
-| `501` before `403`, words to operations          | `test_grants.py`, `../host/test_host_domain.py`                                   |
-| Relay decisions and kept cursors                 | `test_frames.py`, `test_gateway.py`                                               |
-| A page receives only the content its grant names | `test_disclosure.py`, `test_disclosure_cases.py`, `test_disclosure_properties.py` |
-| Problem mapping                                  | `test_problems.py`                                                                |
-| Record privacy                                   | `test_record.py`                                                                  |
-| Open run                                         | `test_startup.py`, `../test_attach.py`                                            |
-| Shutdown releases everything                     | `../cli/test_open.py`                                                             |
+| Invariant                                         | Test in `packages/marimo-studio/tests/gateway/`                                                                                     |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Admission, origins, and session cookies           | `test_auth.py`, `test_origin.py`, `test_origins.py`, `test_views.py`                                                                |
+| View origins follow views and close on shutdown   | `test_workspace.py`, `../cli/test_open.py` (live profile)                                                                           |
+| The editor's origin: tokens and relative links    | `test_mounted.py`, `../marimo_server/test_dock.py`                                                                                  |
+| `501` before `403`, words to operations           | `test_grants.py`, `../host/test_host_domain.py`                                                                                     |
+| Relay decisions and kept cursors                  | `test_frames.py`, `test_gateway.py`                                                                                                 |
+| A page receives only the content its grant names  | `test_disclosure.py`, `test_disclosure_cases.py`, `test_disclosure_properties.py`                                                   |
+| A page reaches every widget it shows and no other | `test_widget_scope_live.py`, `test_shown.py`, `test_widgets.py`, `test_widgets_live.py`, `test_lens.py`, `../host/test_rendered.py` |
+| Problem mapping                                   | `test_problems.py`                                                                                                                  |
+| Record privacy                                    | `test_record.py`                                                                                                                    |
+| Open run                                          | `test_startup.py`, `../test_attach.py`                                                                                              |
+| Shutdown releases everything                      | `../cli/test_open.py`                                                                                                               |

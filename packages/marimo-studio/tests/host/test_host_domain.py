@@ -61,15 +61,19 @@ NEVER_GRANTED = {
 }
 
 
-def test_a_read_only_view_may_open_its_streams_only() -> None:
-    assert Grant.for_view(()).operations == {"events", "notebook.events"}
+def test_a_read_only_view_may_open_its_streams_and_read_widget_state() -> None:
+    assert Grant.for_view(()).operations == {
+        "events",
+        "notebook.events",
+        "studio.widget.read",
+    }
 
 
 @pytest.mark.parametrize(
     ("capability", "granted"),
     [
         ("values", {"studio.value.read"}),
-        ("controls", {"studio.widget.send", "studio.widget.read", "studio.lens.read"}),
+        ("controls", {"studio.widget.send", "studio.lens.read"}),
         (
             "run",
             {
@@ -89,7 +93,12 @@ def test_each_capability_word_grants_its_operations(
 ) -> None:
     operations_ = Grant.for_view((capability,)).operations
 
-    assert operations_ == {"events", "notebook.events", *granted}
+    assert operations_ == {
+        "events",
+        "notebook.events",
+        "studio.widget.read",
+        *granted,
+    }
 
 
 def test_no_capability_grants_notebook_management_or_runtime_lifecycle() -> None:

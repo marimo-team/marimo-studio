@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { Schema } from "effect";
 
 import { expect, test } from "./exported.ts";
+import { expectSetControls, set } from "./set-controls.ts";
 
 // The parts of marimo-export's recording v1 these tests read.
 const Manifest = Schema.Struct({
@@ -274,4 +275,23 @@ test("a render view records one PDF per state and shows the selected one", async
   await page.reload();
   await expect(render).toHaveAttribute("data-state", "ready");
   await expect(render.locator(".page .textLayer").first()).toContainText("Picked blue 2");
+});
+
+test("page code sets recorded controls, and hears what moving one says", async ({
+  page,
+  exported,
+}) => {
+  await page.goto(exported.url("states"));
+  await expect(page.locator(pageReady)).toBeAttached();
+
+  await expectSetControls(page);
+
+  // No state holds this value, so the page keeps the one it shows.
+  const root = page.locator("html");
+  await expect(root).not.toHaveAttribute("data-marimo-studio-unrecorded");
+  expect(await set(page, { size: 9 })).toBeNull();
+  await expect(root).toHaveAttribute("data-marimo-studio-unrecorded", "");
+  await expect(page.locator("#picked")).toHaveText("red 2");
+  // The plan names no states for this control, which shows disabled.
+  expect(await set(page, { threshold: 5 })).toBe("unsupported-operation");
 });

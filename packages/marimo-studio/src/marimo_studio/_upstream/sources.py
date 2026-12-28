@@ -205,4 +205,9 @@ async def inspect_sources(
                 for target in listed.targets
                 if not target.relayed and target not in used
             ),
+            unanswered=tuple(
+                workspace.UnansweredHost(name=name, reason=reason)
+                for name in locator.hosts
+                if (reason := listed.refusal(name)) is not None
+            ),
         )

@@ -10,6 +10,7 @@ from marimo_studio._host.errors import (
     HostError,
     Rejected,
     TimedOut,
+    Unauthorized,
     Unreachable,
     Unsupported,
 )
@@ -30,10 +31,36 @@ def test_an_upstream_server_error_keeps_its_problem() -> None:
 
 @pytest.mark.parametrize(
     "error",
-    [Unreachable("refused"), TimedOut("silent"), Closed("closed"), HostError("other")],
-    ids=["unreachable", "timed out", "closed", "other"],
+    [Unreachable("refused"), TimedOut("silent")],
+    ids=["unreachable", "timed out"],
 )
-def test_a_failure_without_an_upstream_problem_is_internal(error: HostError) -> None:
+def test_a_host_that_does_not_answer_is_unavailable(error: HostError) -> None:
+    problem = problem_for(error)
+
+    assert isinstance(problem, protocol.UnknownProblem)
+    assert (problem.status, problem.type) == (
+        502,
+        "urn:marimo-studio:problem:host-unavailable",
+    )
+
+
+def test_a_refused_studio_token_is_the_host_s_refusal_not_the_client_s() -> None:
+    problem = problem_for(Unauthorized("Send the host record's token as a bearer"))
+
+    assert isinstance(problem, protocol.UnknownProblem)
+    assert (problem.status, problem.type) == (
+        502,
+        "urn:marimo-studio:problem:host-unauthorized",
+    )
+    assert "bearer" not in str(problem.detail)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [Closed("closed"), HostError("other")],
+    ids=["closed", "other"],
+)
+def test_studio_s_own_failure_is_internal(error: HostError) -> None:
     problem = problem_for(error)
 
     assert isinstance(problem, protocol.InternalProblem)

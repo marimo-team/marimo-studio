@@ -22,6 +22,11 @@ const closeDock = () => {
   globalThis.parent.postMessage(message, "*");
 };
 
+const reloadEditor = () => {
+  const message: typeof DockMessages.ReloadEditor.Type = { type: DockMessages.RELOAD_EDITOR };
+  globalThis.parent.postMessage(message, "*");
+};
+
 /** The editor sets the shell's theme when it hosts Studio in the dock. */
 const useDock = (): StudioTheme | null => {
   const [theme, setTheme] = useState<StudioTheme | null>(null);
@@ -122,9 +127,12 @@ export const App = ({ brand }: { brand: StudioBrand }) => {
       <main className="studio-opening" role="alert">
         <Mark brand={brand} />
         <strong>Your Studio session ended</strong>
-        <p>
-          Run <code>marimo-studio open</code> in your terminal and open the Studio link it prints.
-        </p>
+        <p>{describeCause(result.cause)}</p>
+        {dock === null ? null : (
+          <button type="button" className="studio-control" onClick={reloadEditor}>
+            Reload editor
+          </button>
+        )}
       </main>
     );
   } else if (failed && records === null) {
@@ -150,6 +158,7 @@ export const App = ({ brand }: { brand: StudioBrand }) => {
         <Studio
           mark={brand.marks[theme]}
           close={close}
+          reloadEditor={dock === null ? null : reloadEditor}
           records={records}
           workspace={records.workspace}
           view={view}

@@ -10,6 +10,7 @@ from typing import Literal
 import anyio
 import click
 
+from marimo_studio._attach import HostStoppedError
 from marimo_studio._cli.diagnostics import diagnostics, json_option
 from marimo_studio._cli.help import ColoredCommand
 from marimo_studio._cli.options import (
@@ -24,6 +25,9 @@ from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._serving import serving
 from marimo_studio._upstream.port import Launch
 from marimo_studio._workspace.locations import STUDIO_NAME
+
+HOST_POLL = 0.25
+"""Seconds between two checks that the marimo host's process runs."""
 
 
 @click.command("open", cls=MarimoCommand)
@@ -173,7 +177,13 @@ async def _serve(
             _warn_lacking(lacking, source=source)
         for source, limits in assembly.limits.items():
             _warn("notebook-limited", limits, source=source)
-        await interrupt.wait()
+        interrupted = False
+        while assembly.alive() and not interrupted:
+            with anyio.move_on_after(HOST_POLL) as waiting:
+                await interrupt.wait()
+            interrupted = not waiting.cancelled_caught
+    if not interrupted:
+        raise HostStoppedError(target, started=None in assembly.editors)
 
 
 def _opened(assembly: Assembly) -> dict[str, object]:

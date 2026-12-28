@@ -34,17 +34,19 @@ Then compare the operations available when you open and serve the view.
 
 `capabilities` is required in `view.toml`. Every view may open the catalog and
 notebook event streams (`events` and `notebook.events`), which never appear in
-`operations`, so a view with `capabilities = []` still shows `<marimo-cell>`
-outputs read-only.
+`operations`, and read the state of the controls it shows
+(`studio.widget.read`). A view with `capabilities = []` still shows
+`<marimo-cell>` outputs read-only, with each control at the value the runtime
+holds.
 
-| Capability | The page may                                                   | Host protocol operations                                                             |
-| ---------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `values`   | Read declared values and render them as outputs                | `studio.value.read` (and media handles)                                              |
-| `controls` | Update interactive controls and widgets, and read widget state | `studio.widget.send`, `studio.widget.read`                                           |
-| `run`      | Run cells, interrupt or cancel runs, and answer `input()`      | `runtime.start`, `runtime.run`, `runtime.interrupt`, `runtime.cancel`, `input.reply` |
-| `edit`     | Edit and save notebook cells                                   | `notebook.edit`, `notebook.save`                                                     |
-| `execute`  | Execute Python code outside notebook cells                     | `runtime.execute` (also permits `runtime.interrupt` and `runtime.cancel`)            |
-| `code`     | Receive cell source and tracebacks on the notebook stream      | None                                                                                 |
+| Capability | The page may                                              | Host protocol operations                                                             |
+| ---------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `values`   | Read declared values and render them as outputs           | `studio.value.read` (and media handles)                                              |
+| `controls` | Update the controls and widgets the page shows            | `studio.widget.send`                                                                 |
+| `run`      | Run cells, interrupt or cancel runs, and answer `input()` | `runtime.start`, `runtime.run`, `runtime.interrupt`, `runtime.cancel`, `input.reply` |
+| `edit`     | Edit and save notebook cells                              | `notebook.edit`, `notebook.save`                                                     |
+| `execute`  | Execute Python code outside notebook cells                | `runtime.execute` (also permits `runtime.interrupt` and `runtime.cancel`)            |
+| `code`     | Receive cell source and tracebacks on the notebook stream | None                                                                                 |
 
 Under `marimo-studio open` and inside `marimo edit`, a view with `controls` also
 gains `studio.lens.read` so Studio can mount the notebook's
@@ -72,16 +74,17 @@ the document order, the runtime, runs, executions, and each variable's name
 and revision. Content reaches the page only as the grant names it, on the
 stream and in the answers to the page's own requests:
 
-| Content                                                        | Reaches the page                                                                                                                         |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| A cell's output, console, `input()` prompts, and error message | When a `<marimo-cell>` host on the page names the cell, `cells` in `view.toml` lists it, or a host on the page picks its cell at runtime |
-| Cell source, and tracebacks in errors and consoles             | With `code`                                                                                                                              |
-| Variable values                                                | Through `values`, for the values the view declares. Variable records carry no preview or type                                            |
-| Scratch runs and their results                                 | Never                                                                                                                                    |
-| Custom events, such as an agent's messages                     | Never. Widget messages reach views with `controls`                                                                                       |
-| Other events marimo publishes, such as editor settings         | Never                                                                                                                                    |
-| The notebook's path, app settings, and the project's directory | Never                                                                                                                                    |
-| Why a run or the notebook's runtime failed as a whole          | Never                                                                                                                                    |
+| Content                                                        | Reaches the page                                                                                                                                                                                                  |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A cell's output, console, `input()` prompts, and error message | When a `<marimo-cell>` host on the page names the cell, `cells` in `view.toml` lists it, or a host on the page picks its cell at runtime                                                                          |
+| Cell source, and tracebacks in errors and consoles             | With `code`                                                                                                                                                                                                       |
+| Variable values                                                | Through `values`, for the values the view declares. Variable records carry no preview or type                                                                                                                     |
+| Scratch runs and their results                                 | Never                                                                                                                                                                                                             |
+| A control's value, its widget model, and messages to it        | When the page shows the control in the output of a cell, in a value it displays, or in the Lens dock. The models a widget holds come with it. With `controls`, the page can change what it shows and nothing else |
+| Custom events, such as an agent's messages                     | Never                                                                                                                                                                                                             |
+| Other events marimo publishes, such as editor settings         | Never                                                                                                                                                                                                             |
+| The notebook's path, app settings, and the project's directory | Never                                                                                                                                                                                                             |
+| Why a run or the notebook's runtime failed as a whole          | Never                                                                                                                                                                                                             |
 
 List the cells your scripts read in `cells` when no `<marimo-cell>` shows
 them. For example, a page that draws its own chart from the output of
@@ -105,10 +108,18 @@ page receives the notebook stream as marimo sends it. `marimo-studio serve`
 withholds both, so its readers get the table above.
 
 A page still sees the notebook's cell names, variable names, which cells
-each cell depends on, every control's value and widget model with
-`controls`, the marimo version, and the kind and name of other clients
-attached to the notebook. Keep a notebook whose names alone are private out
-of the pages you publish.
+each cell depends on, the marimo version, and the kind and name of other
+clients attached to the notebook. Keep a notebook whose names alone are
+private out of the pages you publish.
+
+::: warning Print a reader's text as text
+marimo writes a control into a cell's output as HTML. Text that a cell prints as
+HTML can hold the same tag and name any control of the notebook, and the page
+then reads that control, and changes it with `controls`. So print what a reader
+typed as text, with `mo.plain_text(name.value)`, or with
+`html.escape(name.value)` inside `mo.md`. `mo.md(name.value)`,
+`mo.Html(name.value)`, and the contents of `mo.accordion` print it as HTML.
+:::
 
 When a cell the page shows fails, the page shows the exception's name and
 message, and its traceback only with `code`. The author reads the full
@@ -179,9 +190,18 @@ When the view holds `controls` and the gateway offers widget operations, moving
 a control sends `studio.widget.send` through the gateway to marimo. marimo
 reruns dependent cells, and every open view updates with the new results.
 
-The page applies the new control value immediately and holds it for up to 10
-seconds while marimo confirms it. If the notebook rejects the value or the
-request fails, the control reverts to the notebook's value.
+The page applies the new control value immediately and keeps it while marimo
+applies the page's values in order. When another page sets the same control
+at nearly the same time, each page shows the value marimo kept once marimo
+answers its request. When that value matches one the page sent earlier, the
+page shows it 10 seconds after the answer. If the notebook rejects the value
+or the request fails, the control reverts to the notebook's value.
+
+marimo's own editor, in the Notebook pane or around the `marimo edit` dock,
+keeps showing a control at its earlier value after a view moves it, while
+its outputs follow the new value. The Notebook pane then offers **Reload
+notebook**, and the dock offers **Reload editor**, to bring marimo's editor
+up to date.
 
 If the notebook withdraws write access, the page cancels pending edits and
 shows the last confirmed values. Controls become interactive again when
@@ -192,9 +212,12 @@ Without `controls`, controls show the notebook's current value and stay disabled
 accept updates:
 
 - Studio attached to an already-running `marimo edit` process instead of
-  starting marimo itself, or `marimo edit` ran with `--no-token`. Start
-  `marimo-studio open` without a separate `marimo edit` on that notebook, or run
-  Studio inside `marimo edit` with a token enabled.
+  starting marimo itself, or `marimo edit` ran with `--no-token`. Controls
+  there show the value their cell rendered with, because the host lets Studio
+  read no control values. The page reports a `controls-unread` warning in
+  `marimoStudio.diagnostics()`. Start `marimo-studio open` without a separate
+  `marimo edit` on that notebook, or run Studio inside `marimo edit` with a
+  token enabled.
 - An exported view whose `states.yaml` plan omits that control. See
   [Record states for an export](../guide/recorded-states.md).
 

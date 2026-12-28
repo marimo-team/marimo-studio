@@ -321,6 +321,32 @@ layer(fresh(), { buildPerTest: true })("Widgets.layer with both widget operation
     }),
   );
 
+  it.effect("sets controls by variable once it may send, then reads the state again", () =>
+    Effect.gen(function* () {
+      const { widgets, host, events } = yield* hydrated;
+      const sent = yield* Effect.forkChild(widgets.set({ total: 60 }));
+      expect(yield* host.answer({ kind: "accept" })).toMatchObject({
+        payload: { kind: "set_controls", controls: { total: 60 } },
+      });
+      yield* Fiber.join(sent);
+
+      const read = yield* host.widgetRead;
+      yield* read.reply({ kind: "state", state: state("rt-1", 60) });
+      expect(yield* Queue.take(events)).toStrictEqual(synced("rt-1", 60));
+    }),
+  );
+
+  it.effect("reads the state again when a renderer asks", () =>
+    Effect.gen(function* () {
+      const { widgets, host, events } = yield* hydrated;
+      yield* widgets.refresh;
+      const read = yield* host.widgetRead;
+      yield* read.reply({ kind: "state", state: state("rt-1", 60) });
+
+      expect(yield* Queue.take(events)).toStrictEqual(synced("rt-1", 60));
+    }),
+  );
+
   it.effect("delivers an invoke's result under its key while a read is outstanding", () =>
     Effect.gen(function* () {
       const { widgets, host, events } = yield* hydrated;

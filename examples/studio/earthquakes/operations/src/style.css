@@ -210,40 +210,48 @@ h2 {
   margin-bottom: 0;
 }
 
-.filter-output {
+.event-filter {
   display: grid;
-  align-content: center;
-  align-items: center;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem 1.5rem;
   min-width: 0;
-  min-height: 4.5rem;
-  container-type: inline-size;
 }
 
-.filter-output > * {
-  grid-area: 1 / 1;
+.event-filter label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
 }
 
-.filter-output [role="status"] {
+.event-filter label > :first-child {
+  grid-column: 1 / -1;
   color: var(--muted);
   font-size: 0.85rem;
 }
 
-.filter-output[data-mounted] [role="status"] {
-  visibility: hidden;
+.event-filter input,
+.event-filter select {
+  width: 100%;
+  min-height: 2.25rem;
+  margin: 0;
+  accent-color: var(--teal);
 }
 
-.notebook-controls marimo-cell {
-  --marimo-cell-surface: var(--basalt-850);
-  --marimo-cell-background: var(--basalt-850);
-  --marimo-cell-foreground: var(--paper);
-  --marimo-cell-muted: var(--muted);
-  display: block;
-  /* Covers the loading line in the frame the controls first paint, before
-     the observer marks the output as mounted. */
-  background: var(--basalt-900);
-  max-width: 100%;
-  min-width: 0;
-  overflow-x: auto;
+.event-filter select {
+  grid-column: 1 / -1;
+  padding: 0 0.6rem;
+  border: 1px solid var(--basalt-700);
+  border-radius: 6px;
+  background: var(--basalt-850);
+  color: var(--paper);
+  font: inherit;
+}
+
+.event-filter output {
+  min-width: 2ch;
+  font-family: var(--mono-font);
+  font-variant-numeric: tabular-nums;
 }
 
 .operations-workspace {
@@ -748,7 +756,6 @@ h2 {
   letter-spacing: 0.04em;
 }
 
-marimo-cell,
 marimo-output {
   min-width: 0;
 }
@@ -914,16 +921,10 @@ marimo-output {
 }
 
 @media (max-width: 48rem), (pointer: coarse) {
-  .filter-output {
-    min-height: 6.25rem;
-  }
-
-  @container (max-width: 33rem) {
-    .filter-output::before {
-      content: "";
-      grid-area: 1 / 1;
-      min-height: 11.5rem;
-    }
+  .event-filter input,
+  .event-filter select {
+    min-height: 44px;
+    font-size: 16px;
   }
 
   .maplibregl-ctrl-attrib.maplibregl-compact {

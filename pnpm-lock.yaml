@@ -114,6 +114,9 @@ catalogs:
     '@testing-library/react':
       specifier: 16.3.3
       version: 16.3.3
+    '@types/jsdom':
+      specifier: 30.0.0
+      version: 30.0.0
     '@types/node':
       specifier: ^26.6.6
       version: 26.6.6
@@ -378,6 +381,12 @@ importers:
       '@marimo-team/frontend':
         specifier: 'catalog:'
         version: 0.26.0(@babel/runtime@7.29.7)(@babel/template@7.29.17)(@lezer/javascript@1.5.5)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@standard-schema/spec@1.1.0)(@types/node@26.6.6)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ajv@8.20.0)(codemirror@6.0.2)(effect@4.2.1)(lodash@4.18.1)(mapbox-gl@1.13.3)(postcss@8.5.28)(react-dom@19.3.0(react@19.3.0))(react-responsive-carousel@3.2.23)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))(vega-embed@7.5.0(vega-lite@6.5.0(vega@6.4.0))(vega@6.4.0))
+      '@types/jsdom':
+        specifier: 'catalog:'
+        version: 30.0.0
+      jsdom:
+        specifier: 'catalog:'
+        version: 30.1.1(@noble/hashes@1.8.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -510,6 +519,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
+      '@types/jsdom':
+        specifier: 'catalog:'
+        version: 30.0.0
       jsdom:
         specifier: 'catalog:'
         version: 30.1.1(@noble/hashes@1.8.2)
@@ -3459,6 +3471,9 @@ packages:
 
   '@types/jsdom@21.1.7':
     resolution: {integrity: sha512-yOriVnggzrnQ3a9OKOCxaVuSug3w3/SbOj5i7VwXWZEyUNl3bLF9V3MfxGbZKuwqJOQyRfqXyROBB1CoZLFWzA==}
+
+  '@types/jsdom@30.0.0':
+    resolution: {integrity: sha512-uAHGxujGE0cDaKGdK28zgDotFtNA7MKq5DXl8LrfdxdCI8VHcg15oJz+amHTChPNI5JpgEPQWc2xFdrw3em/nQ==}
 
   '@types/linkify-it@5.0.0':
     resolution: {integrity: sha512-sVDA58zAw4eWAffKOaQH5/5j3XeayukzDk+ewSsnv3p4yJEZHCCzMDiZM8e0OUrRvmpGZ85jf4yDHkHsgBNr9Q==}
@@ -11848,6 +11863,13 @@ snapshots:
       '@types/node': 26.6.6
       '@types/tough-cookie': 4.0.5
       parse5: 7.3.0
+
+  '@types/jsdom@30.0.0':
+    dependencies:
+      '@types/node': 26.6.6
+      '@types/tough-cookie': 4.0.5
+      parse5: 8.1.1
+      undici-types: 8.9.0
 
   '@types/linkify-it@5.0.0': {}
 

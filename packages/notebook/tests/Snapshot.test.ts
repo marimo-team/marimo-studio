@@ -62,6 +62,7 @@ const recorded = Layer.effectContext(
       media: (mediaId) => Effect.sync(() => media.get(mediaId)),
       widgets: Effect.succeed(null),
       send: () => Effect.succeed(null),
+      controls: Effect.succeed(new Map()),
     };
     const unsupported = Effect.die(new Error("A recording carries no live events or commands."));
     return Context.make(HttpClient.HttpClient, yield* Snapshot.make(source)).pipe(

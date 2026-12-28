@@ -23,6 +23,7 @@ import { AtomRegistry } from "effect/reactivity";
 import type { Source } from "./Sources.ts";
 
 import { Connection } from "./Connection.ts";
+import { notice } from "./Notice.ts";
 import { Claims } from "./outputs/Claims.ts";
 import { Readiness } from "./Readiness.ts";
 import * as RenderRecords from "./renders/Records.ts";
@@ -36,19 +37,61 @@ export const viewRoot = (): URL => {
   return root === null ? new URL("./", document.baseURI) : new URL(root, location.href);
 };
 
-const widgets = (recorded: Recording | null) =>
-  recorded === null
-    ? Widgets.layer()
-    : Layer.unwrap(
-        Effect.promise(() =>
-          recorded().then(
-            (page) => Widgets.layer(page.controls),
-            () => Widgets.unavailable,
-          ),
-        ),
-      );
+/**
+ * Tell the window that frames the page, with an `Entry.ControlsSent` message,
+ * that a control value the page sent reached the notebook whose editor that
+ * window shows.
+ */
+const announceControls = () => {
+  if (window.parent === window) {
+    return;
+  }
+  const message: Entry.ControlsSent = { type: Entry.CONTROLS_SENT };
+  window.parent.postMessage(message, "*");
+};
 
-const outputs = (recorded: Recording | null, assetBase: URL | undefined) =>
+const announcing = Layer.effect(
+  Widgets.Service,
+  Effect.gen(function* () {
+    const widgets = yield* Widgets.Service;
+    return Widgets.Service.of({
+      ...widgets,
+      send: (request, key, writes) =>
+        widgets
+          .send(request, key, writes)
+          .pipe(
+            Effect.tap(() =>
+              request.kind === "set_values" ? Effect.sync(announceControls) : Effect.void,
+            ),
+          ),
+      set: (controls) =>
+        widgets.set(controls).pipe(Effect.tap(() => Effect.sync(announceControls))),
+    });
+  }),
+);
+
+/** Whether the view's own notebook runs in marimo, where an editor can show it. */
+const inEditor = ({ name, snapshot, browser }: SourceEntry) =>
+  name === null &&
+  snapshot === undefined &&
+  browser === undefined &&
+  document.documentElement.hasAttribute(Entry.ROOT);
+
+const widgets = (entry: SourceEntry, recorded: Recording | null) => {
+  if (recorded !== null) {
+    return Layer.unwrap(
+      Effect.promise(() =>
+        recorded().then(
+          (page) => Widgets.layer(page.controls),
+          () => Widgets.unavailable,
+        ),
+      ),
+    );
+  }
+  return inEditor(entry) ? announcing.pipe(Layer.provide(Widgets.layer())) : Widgets.layer();
+};
+
+const outputs = (entry: SourceEntry, recorded: Recording | null, assetBase: URL | undefined) =>
   Layer.effect(
     OutputRenderer.Service,
     Effect.gen(function* () {
@@ -60,7 +103,7 @@ const outputs = (recorded: Recording | null, assetBase: URL | undefined) =>
           : Marimo.make({ isolated: true, assetBase }),
       });
     }),
-  ).pipe(Layer.provide(widgets(recorded)));
+  ).pipe(Layer.provideMerge(widgets(entry, recorded)));
 
 const ValueNames = Schema.Record(Schema.String, Schema.String);
 const decodeSources = Schema.decodeUnknownOption(
@@ -162,17 +205,17 @@ const recordingFor = (source: string | null, recording: URL): Recording => {
       }));
 };
 
-/** The root of a notebook's Studio API and files. */
 /** Requests to Studio below `baseUrl`, with the headers its server requires. */
 const session = (baseUrl: URL) =>
   Session.layer({ baseUrl, headers: Entry.headersOf(document.documentElement) });
 
+/** The root of a notebook's Studio API and files. */
 const sourceRoot = (name: string | null): URL =>
   name === null ? viewRoot() : new URL(`sources/${name}/`, viewRoot());
 
 // Most pages run on the server host. Only an exported view loads the
 // snapshot host, and only a page whose notebook runs in it the browser host.
-const transport = ({ name, browser }: SourceEntry, recorded: Recording | null) => {
+const transport = ({ name, browser, cells }: SourceEntry, recorded: Recording | null) => {
   if (recorded !== null) {
     return loaded(loadSnapshot, (Snapshot) => Snapshot.layer(recorded()));
   }
@@ -180,13 +223,14 @@ const transport = ({ name, browser }: SourceEntry, recorded: Recording | null) =
     const configuration = new URL(browser, document.baseURI);
     return loaded(
       () => import("@marimo-studio/hosts/Browser"),
-      (Browser) => Browser.layer({ configuration }),
+      (Browser) =>
+        Browser.layer({ configuration, cells: cells === undefined ? null : new Set(cells) }),
     );
   }
   return session(new URL("api/marimo/v1/", sourceRoot(name)));
 };
 
-export const readiness = new Readiness(document.documentElement);
+export const readiness = new Readiness(document.documentElement, notice(window));
 const makeSource = (entry: SourceEntry, recorded: Recording | null): Source => {
   const { name, snapshot, values, cells, code = false } = entry;
   // The renderer of a named notebook keeps its files and styles to itself.
@@ -198,7 +242,7 @@ const makeSource = (entry: SourceEntry, recorded: Recording | null): Source => {
     outputClaims: new Claims(),
     connection: new Connection({
       adapters: () =>
-        outputs(recorded, assetBase).pipe(
+        outputs(entry, recorded, assetBase).pipe(
           Layer.provideMerge(Notebook.layer),
           Layer.provide(
             transport(entry, recorded).pipe(Layer.provideMerge(SecureRandom.layerWebCrypto)),
@@ -208,6 +252,7 @@ const makeSource = (entry: SourceEntry, recorded: Recording | null): Source => {
       readiness,
       grant: { cells: cells === undefined ? null : new Set(cells), code },
       source: name,
+      hosted: recorded === null && entry.browser === undefined,
       dock: name === null ? document.body : null,
     }),
   };

@@ -349,6 +349,11 @@ export const Snippets = Schema.Struct({
   identifier: "Snippets",
 });
 
+export const UnansweredHost = Schema.Struct({
+  name: Schema.String,
+  reason: Schema.String,
+}).annotate({ identifier: "UnansweredHost" });
+
 export const SourceList = Schema.Struct({
   sources: Schema.Array(NotebookSource),
   snippets: Schema.Array(Snippets).annotateKey({
@@ -356,6 +361,9 @@ export const SourceList = Schema.Struct({
   }),
   available: Schema.Array(RunningNotebook).annotateKey({
     description: "Running notebooks the workspace does not read.",
+  }),
+  unanswered: Schema.Array(UnansweredHost).annotateKey({
+    description: "The hosts the workspace names that did not list their notebooks, and why.",
   }),
 }).annotate({ identifier: "SourceList" });
 

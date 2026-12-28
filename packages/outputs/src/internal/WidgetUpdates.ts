@@ -7,17 +7,24 @@
  * runtime's widget state and messages.
  *
  * Each control and each top-level member of a widget model's state is a
- * field. An edit the page sends makes its field pending: the page already
- * shows the new value, so the runtime's values for that field are recorded
- * but not applied. The runtime applies a field's edits in the order the page
- * sent them, so a message that reports the value of a pending edit confirms
- * that edit and every earlier one, and leaves later ones pending. Any other
- * value in a message is newer than the edits and wins. Edits may share a
- * value, so a read confirms an edit only when it is the field's one pending
- * edit and the read reports a change to its value since the field's last
- * report. When the newest edit's wait ends, or its send fails, the field
- * shows the runtime's value again if a read reported a value no pending
- * edit expects.
+ * field. With no edit pending, a field shows what the runtime last
+ * reported. An edit the page sends makes its field pending: the page shows
+ * the new value at once, and the runtime's reports of a pending value, or
+ * of the value the field showed before its pending edits, are the runtime
+ * catching up and leave it shown. The runtime applies a field's edits in
+ * the order the page sent them, so a message that reports the value of a
+ * pending edit confirms that edit and every earlier one, and leaves later
+ * ones pending. Edits may share a value, so a read confirms an edit only
+ * when it is the field's one pending edit and the read reports a change to
+ * its value since the field's last report.
+ *
+ * Any other value came from another writer. A message shows it at once. A
+ * read shows it once the host answered the newest edit's send, and holds it
+ * until then. When the newest edit's wait ends, the field shows the last
+ * value a read reported since that edit, so a page converges on the
+ * runtime's value even when another writer set a value one of its own
+ * edits had. When the send fails, the field shows the runtime's last
+ * reported value. `tests/model-check/Controls.tla` models this rule.
  *
  * @module
  */
@@ -55,6 +62,9 @@ const Tracked = Schema.Union([
   }),
 ]);
 const decodeTracked = Schema.decodeUnknownOption(Tracked);
+
+/** How a widget's state names another model: anywidget's reference, and the one ipywidgets writes. */
+const REFERENCE = /"(?:anywidget:|IPY_MODEL_)([^"\\]+)"/g;
 
 /** One field's part of a model patch: its state member and the buffers inside it. */
 interface Part {
@@ -116,9 +126,11 @@ interface Edit<A> {
 interface Pending<A> {
   /** The edits the runtime has not reported, oldest first. The page shows the last. */
   readonly edits: readonly [Edit<A>, ...Array<Edit<A>>];
-  /** A read reported a value no pending edit expects. */
-  readonly deferred: boolean;
   readonly baseline: Option.Option<A>;
+  /** The host answered the newest edit's send. */
+  readonly answered: boolean;
+  /** The last value a read reported since the newest edit. */
+  readonly reported: Option.Option<A>;
 }
 
 class Field<A> {
@@ -132,9 +144,24 @@ class Field<A> {
     this.visible = Option.some(expected);
     this.#pending = {
       edits: [...(pending?.edits ?? []), { key, expected }],
-      deferred: false,
       baseline: pending?.baseline ?? before,
+      answered: false,
+      reported: Option.none(),
     };
+  }
+
+  /** Whether the runtime reporting `value` may still be catching up on the pending edits. */
+  #catchingUp(pending: Pending<A>, value: A): boolean {
+    return (
+      (Option.isSome(pending.baseline) && Equal.equals(pending.baseline.value, value)) ||
+      pending.edits.some((edit) => Equal.equals(edit.expected, value))
+    );
+  }
+
+  #show(value: A): Option.Option<A> {
+    this.#pending = null;
+    this.visible = Option.some(value);
+    return this.visible;
   }
 
   /** Record a value the runtime sent, and return whether the page should show it. */
@@ -148,7 +175,12 @@ class Field<A> {
       return true;
     }
     const [next, ...later] = pending.edits.slice(index + 1);
-    this.#pending = next === undefined ? null : { ...pending, edits: [next, ...later] };
+    // The runtime holds the confirmed value until it applies the later edits.
+    const reported = Option.some(value);
+    this.#pending =
+      next === undefined
+        ? null
+        : { ...pending, edits: [next, ...later], baseline: reported, reported };
     return false;
   }
 
@@ -168,29 +200,46 @@ class Field<A> {
     const changed = Option.isNone(previous) || !Equal.equals(previous.value, value);
     if (later.length === 0 && changed && Equal.equals(only.expected, value)) {
       this.#pending = null;
-    } else if (!pending.edits.some((edit) => Equal.equals(edit.expected, value))) {
-      this.#pending = { ...pending, deferred: true };
+      return false;
     }
+    if (pending.answered && !this.#catchingUp(pending, value)) {
+      this.#show(value);
+      return true;
+    }
+    this.#pending = { ...pending, reported: Option.some(value) };
     return false;
   }
 
   /**
-   * End the edit sent under `key`, and return the value the page should
-   * show instead, if any. Only the newest edit's end counts, and it ends
-   * the earlier ones too.
+   * Settle the edit sent under `key`, and return the value the page should
+   * show instead, if any. Only the newest edit counts, and settling it
+   * settles the earlier ones too.
    */
-  release(key: string, reason: "rejected" | "expired"): Option.Option<A> {
+  release(key: string, reason: Release): Option.Option<A> {
     const pending = this.#pending;
-    if (pending === null || pending.edits.at(-1)?.key !== key) {
+    const newest = pending?.edits.at(-1);
+    if (pending === null || newest?.key !== key) {
       return Option.none();
     }
-    if (reason === "rejected" || pending.deferred) {
-      return this.cancel();
+    const { reported } = pending;
+    switch (reason) {
+      case "rejected":
+        return this.cancel();
+      case "answered":
+        if (Option.isSome(reported) && !this.#catchingUp(pending, reported.value)) {
+          return this.#show(reported.value);
+        }
+        this.#pending = { ...pending, answered: true };
+        return Option.none();
+      case "expired":
+        if (Option.isSome(reported) && !Equal.equals(reported.value, newest.expected)) {
+          return this.#show(reported.value);
+        }
+        // No read disagreed: the next read applies as it is.
+        this.#pending = null;
+        this.#confirmed = Option.none();
+        return Option.none();
     }
-    // The runtime accepted the edit and no read disagreed: the next read applies as it is.
-    this.#pending = null;
-    this.#confirmed = Option.none();
-    return Option.none();
   }
 
   cancel(): Option.Option<A> {
@@ -211,11 +260,13 @@ class Field<A> {
 export interface Receipt {
   /** The send failed: the notifications that restore what the runtime last reported. */
   readonly reject: () => ReadonlyArray<Notification>;
-  /** The wait for confirmation ended: the notifications that show what a read reported meanwhile. */
+  /** The host answered the send: the notifications that show another writer's value a read reported. */
+  readonly answer: () => ReadonlyArray<Notification>;
+  /** The wait for confirmation ended: the notifications that show what a read reported since the edit. */
   readonly expire: () => ReadonlyArray<Notification>;
 }
 
-type Release = (reason: "rejected" | "expired") => Option.Option<Notification>;
+type Release = "rejected" | "answered" | "expired";
 
 const field = <A>(fields: Map<string, Field<A>>, name: string): Field<A> => {
   let found = fields.get(name);
@@ -239,6 +290,21 @@ export class WidgetUpdates {
       this.#models.set(id, fields);
     }
     return fields;
+  }
+
+  /** Whether the page holds the state of the open model `id`. */
+  holds(id: string): boolean {
+    return this.#opened.has(id);
+  }
+
+  /** Whether `message` gives a model a state that names a model the page holds no state of. */
+  lacks(message: Notification): boolean {
+    const tracked = Option.getOrUndefined(decodeTracked(message));
+    if (tracked?.op !== "model-lifecycle" || tracked.message.method === "close") {
+      return false;
+    }
+    const state = JSON.stringify(tracked.message.state);
+    return Array.from(state.matchAll(REFERENCE)).some(([, id = ""]) => !this.#opened.has(id));
   }
 
   /** The values and open models a newly mounted renderer should show. */
@@ -283,7 +349,7 @@ export class WidgetUpdates {
     key: string,
     previous?: Readonly<Record<string, Json>>,
   ): Receipt | null {
-    const touched: Array<Release> = [];
+    const touched: Array<(reason: Release) => Option.Option<Notification>> = [];
     if (request.kind === "set_values") {
       for (const [id, value] of Object.entries(request.values)) {
         const control = field(this.#controls, id);
@@ -312,9 +378,12 @@ export class WidgetUpdates {
     if (touched.length === 0) {
       return null;
     }
-    const release = (reason: "rejected" | "expired") =>
-      touched.flatMap((each) => Option.toArray(each(reason)));
-    return { reject: () => release("rejected"), expire: () => release("expired") };
+    const release = (reason: Release) => touched.flatMap((each) => Option.toArray(each(reason)));
+    return {
+      reject: () => release("rejected"),
+      answer: () => release("answered"),
+      expire: () => release("expired"),
+    };
   }
 
   /** Restore runtime values when writes stop reaching the runtime. */

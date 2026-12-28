@@ -69,3 +69,31 @@
   background: #fff8ed;
   content: "No output for “" attr(name) "”. Check the cell name and run it in marimo.";
 }
+
+:where([data-marimo-studio-notice] p) {
+  margin: 0;
+}
+
+:where([data-marimo-studio-notice="runtime"]) {
+  position: fixed;
+  inset: auto 1rem 1rem;
+  z-index: 2147483000;
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: 0.5rem 0.75rem;
+  border-radius: 4px;
+  color: #703e07;
+  background: #fff8ed;
+  font:
+    0.875rem/1.4 system-ui,
+    sans-serif;
+}
+
+:where([data-marimo-studio-notice="runtime"][data-severity="error"]) {
+  color: #7a271a;
+  background: #fef3f2;
+}
+
+:where([data-marimo-studio-notice][hidden]) {
+  display: none;
+}

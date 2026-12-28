@@ -3,11 +3,14 @@
  * every mounted host, written to `<html data-marimo-studio-state>`.
  *
  * The page is `connecting` until a notebook's first `ready`, `loading` while
- * one connects or reconnects or while a host waits for a result, `ready` once
- * every host shows its result, an error, or a missing target, and `error` when
- * every connection failed for good. `marimo-studio:runtime-ready` fires on the
- * document each time the connection becomes live, and `marimo-studio:idle`
- * each time the page becomes `ready`.
+ * a host waits for a result, or while one of several notebooks connects or a
+ * connection just dropped, `reconnecting` while a connection stays down,
+ * `ready` once every host shows its result, an error, or a missing target,
+ * and `error` when every connection is lost or failed for good.
+ * `marimo-studio:runtime-ready` fires on the document each time the
+ * connection becomes live, and `marimo-studio:idle` each time the page
+ * becomes `ready`. The diagnostics of the connections go to the page's
+ * notice.
  *
  * @module
  */
@@ -21,9 +24,20 @@ import * as Lens from "./Lens.ts";
 /** A host's lifecycle phase, as its `data-state` reports it. */
 export type Phase = "connecting" | "loading" | "updating" | "ready" | "missing" | "error";
 
-export type PageState = "connecting" | "loading" | "ready" | "error";
+export type PageState = "connecting" | "loading" | "reconnecting" | "ready" | "error";
 
-export type ConnectionState = "closed" | "connecting" | "live" | "reconnecting" | "failed";
+/**
+ * A notebook connection's state: `interrupted` just after the stream went
+ * down, `reconnecting` once that lasts, and `failed` once the connection is
+ * lost or failed for good.
+ */
+export type ConnectionState =
+  | "closed"
+  | "connecting"
+  | "live"
+  | "interrupted"
+  | "reconnecting"
+  | "failed";
 
 /** Report a state of the notebook connection that `Readiness.connect` started. */
 export type Report = (state: ConnectionState, diagnostic?: Diagnostic | null) => void;
@@ -101,7 +115,10 @@ export function pageState(
   if (states.size === 1 && (only === "failed" || only === "connecting")) {
     return only === "failed" ? "error" : "connecting";
   }
-  if (states.has("connecting") || states.has("reconnecting")) {
+  if (states.has("reconnecting")) {
+    return "reconnecting";
+  }
+  if (states.has("connecting") || states.has("interrupted")) {
     return "loading";
   }
   for (const phase of phases) {
@@ -112,8 +129,13 @@ export function pageState(
   return "ready";
 }
 
+/** Show the diagnostics of the page's notebook connections, or none. */
+export type Notice = (diagnostics: ReadonlyArray<Diagnostic>) => void;
+
 export class Readiness {
   readonly #root: HTMLElement;
+  readonly #notice: Notice;
+  #noticed = "[]";
   readonly #hosts = new Map<
     Element,
     {
@@ -131,8 +153,9 @@ export class Readiness {
   #state: PageState | undefined;
   #scheduled = false;
 
-  constructor(root: HTMLElement) {
+  constructor(root: HTMLElement, notice: Notice = () => {}) {
     this.#root = root;
+    this.#notice = notice;
     this.#schedule();
   }
 
@@ -244,14 +267,18 @@ export class Readiness {
 
   diagnostics(): ReadonlyArray<Diagnostic> {
     const all = [
-      ...[...this.#connections.values()].flatMap(({ diagnostic }) =>
-        diagnostic === null ? [] : [diagnostic],
-      ),
+      ...this.#connectionDiagnostics(),
       ...[...this.#hosts.values()].flatMap(({ diagnostic }) =>
         diagnostic === null ? [] : [diagnostic],
       ),
     ];
     return all.slice(0, DIAGNOSTIC_LIMIT);
+  }
+
+  #connectionDiagnostics(): ReadonlyArray<Diagnostic> {
+    return [...this.#connections.values()].flatMap(({ diagnostic }) =>
+      diagnostic === null ? [] : [diagnostic],
+    );
   }
 
   #schedule(): void {
@@ -304,6 +331,12 @@ export class Readiness {
     if (entered) {
       this.#state = next;
       this.#root.setAttribute("data-marimo-studio-state", next);
+    }
+    const noticed = this.#connectionDiagnostics();
+    const key = JSON.stringify(noticed);
+    if (key !== this.#noticed) {
+      this.#noticed = key;
+      this.#notice(noticed);
     }
     if (next !== "ready") {
       return;

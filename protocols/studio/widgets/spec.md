@@ -8,6 +8,7 @@ state**. A renderer that displays outputs with controls or widgets sends their
 changes to the runtime and receives the runtime's changes in return.
 
     WidgetRequest  SetValues { kind: "set_values", values }
+                 | SetControls { kind: "set_controls", controls }
                  | SendModelMessage { kind: "model", model_id, message, buffers }
                  | InvokeFunction { kind: "invoke", namespace, name, args }
     WidgetState    { runtime_id, values, models }
@@ -47,6 +48,13 @@ An empty or repeated ID gives `400 invalid-request`.
 
 - `set_values` gives controls new values, keyed by element id. The runtime
   reruns the cells that read them as a run with origin `runtime`.
+- `set_controls` gives controls new values, keyed by the variable that holds
+  each one. The host resolves every variable to its control and sends the
+  values as one `set_values`. A value is the one the control's frontend sends,
+  except that a dropdown takes the label of its option, or `null` for none. A
+  variable without a control the client may set answers `403 forbidden`, and a
+  value outside the control's range or options `400 invalid-request`. Then no
+  value is sent.
 - `model` sends one message to a widget model. An `update` message changes
   members of the model's state. `buffer_paths` names where each of `buffers`
   belongs in `state`, and each buffer is base64. A `custom` message carries
@@ -129,6 +137,11 @@ controls without permission to edit or run code. A host answers
 `501 unsupported-operation` to an operation it does not offer and
 `403 forbidden` to one the notebook does not permit for this client. Widget
 messages reach the clients the notebook permits either operation.
+
+Studio serves each view the controls and widget models its page shows. A send
+to another one answers `403 forbidden`, the state leaves it out, and its
+messages, and the results of functions another view called, stay off the
+view's stream.
 
 ## No runtime
 

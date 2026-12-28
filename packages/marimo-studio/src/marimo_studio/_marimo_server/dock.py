@@ -250,7 +250,7 @@ class Dock:
 
 
 _SIGN_IN = protocol.UnauthorizedProblem(
-    detail="Open marimo's editor first, so marimo admits this browser"
+    detail="Your sign-in to marimo ended. Reload marimo's editor to sign in again."
 )
 
 

@@ -372,5 +372,6 @@ async def test_on_the_editors_origin_studio_needs_marimos_admission(
         shell = await http.get("/_studio/s/shell-1/", headers=SIGNED_OUT)
 
     assert refused.status_code == 401
+    assert "Reload marimo's editor" in refused.json()["detail"]
     assert opened.json()["state"] == "ready"
     assert shell.status_code == 401

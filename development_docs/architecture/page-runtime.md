@@ -83,7 +83,10 @@ compares the revision it shows with the variable's record: a gone or rebound
 variable is `replaced`, a later update is `updated`, and otherwise the value is
 as fresh as the execution that bound it.
 `Readiness.ts` sets `data-marimo-studio-state` on `<html>` to `connecting`,
-`loading`, `ready`, or `error`, and fires `marimo-studio:runtime-ready`.
+`loading`, `reconnecting`, `ready`, or `error`, fires
+`marimo-studio:runtime-ready`, and hands the connections' diagnostics to the
+notice in `src/Notice.ts`. A page on screen in Preview leaves `no-runtime` to
+the shell's `Absence.tsx`, which says it with the way to marimo.
 A value or output host names a value: one the view's `view.toml` declares,
 such as `order-counts`, or a selector, such as `summary.total`. It reads that
 value through `studio.value.read` under the name `hostName` in
@@ -109,14 +112,27 @@ selector, host name, and host accept-list cases the gateway's tests read too.
 ## Page API
 
 `src/api.ts` is the `marimo-studio` module. `connect()` returns a `Notebook`
-over every notebook of the page, with `source()`, `snapshot()`, `subscribe()`, `cell()`, `run()`, `value()`, `follow()`, and
-`close()`, and failures are `StudioError` with a stable `code`.
+over every notebook of the page, with `source()`, `snapshot()`, `subscribe()`, `cell()`, `run()`,
+`set()`, `value()`, `follow()`, and `close()`, and failures are `StudioError` with a stable `code`.
 `src/values/Follow.ts` runs a follower on the lifecycle and shared reads of a
 `mo-value` host, on a lease of its own that stopping it releases. A follower does
 not count toward the page's readiness. The React and Svelte starters place
 `_deno/page-api.d.ts`, the parts of the API their code uses, in a new view. An
 example declares its own. `apps/browser/tests/page-types.test.ts` compiles each
 file against `api.ts`.
+
+`set()` waits until every variable is bound and the page may send, then posts
+one `set_controls` request per notebook through `Widgets.set`, and reads the
+widget state again so the controls on the page follow. Each host resolves a
+variable to its control where it holds the answer:
+
+| Host       | Finds the control                                                           | Whether the page shows it                              |
+| ---------- | --------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Gateway    | `WidgetChannel.resolve`, which reads the variable's HTML with marimo-export | `Shown.admit`, as for every send                       |
+| `Browser`  | The variable's HTML from the read program, in `internal/controls.ts`        | The outputs of shown cells, and values a host displays |
+| `Snapshot` | The recorded state's `controls`                                             | The recorded outputs and displayed reads               |
+
+`apps/e2e/tests/set-controls.ts` holds the one expectation all three meet.
 
 ## Streams and reconnects
 
@@ -132,6 +148,22 @@ HTTP. `ViewStream.ts` follows
 `Revisions.ts` reloads a top-level page when its view publishes another
 revision.
 
+`src/connection/Lifecycle.ts` holds each connection's lifecycle as one
+tagged state: `Connecting`, `Live`, `Idle` and `Stopped` for a live notebook
+without a runtime, `Interrupted`, `Reconnecting`, and `Lost` while the stream
+is down, and `Failed` after a terminal failure. `Connection.ts` folds every
+notebook state into it and delivers a tick at each deadline on the
+connection's Effect clock. A drop stays silent for 3 seconds, so the client's
+first reconnects can succeed unseen, then reports `reconnecting` with a
+warning, and after 30 seconds `Lost` with an error. The page is `error` once
+every connection is lost or failed. The client keeps reconnecting every
+10 seconds, and the next `ready` makes the connection `Live` again. The
+gateway answers `502 host-unauthorized` when the host refuses Studio's
+token, which no wait fixes, so that failure is `Lost` at once. Only a
+connection to a host the page does not control, the `Session` transport,
+reports a missing runtime: `Idle` waits 3 seconds, since Studio may be
+starting that runtime, before `Stopped` reports `no-runtime`.
+
 ## Outputs and widgets
 
 `packages/outputs/scripts/build.ts` builds marimo's output renderer,
@@ -144,9 +176,25 @@ needs it. `Routed.ts` sends plain text, JSON, and images to `Static.ts`.
 current operations and runtime. Reads synchronize widget state. Writes
 enable controls, subject to the active recording's control list. A reset
 or permission change cancels work that belonged to the previous state.
-Edits apply optimistically and
-revert unless a read or runtime message confirms them within ten seconds
-(`packages/outputs/src/internal/WidgetUpdates.ts`).
+The gateway passes on messages of a widget model only once an output the page
+shows renders it, and a runtime opens the model before that output. So
+`Marimo.ts` asks for a read with `Widgets.refresh` when it mounts a model the
+page holds no state of, or when a model's state comes to name one.
+`WidgetUpdates` (`packages/outputs/src/internal/WidgetUpdates.ts`) owns what
+a control shows. With no edit pending, it shows what the runtime last
+reported. An edit shows at once and stays while the runtime reports the
+page's pending values, or the value before them. A read of another value
+shows once the host answers the newest send, and `CONFIRM_WAIT` after that
+answer the control shows the last value a read reported since the edit.
+A failed send reverts to the runtime's value.
+[`Controls.tla`](../testing.md#controls) checks that pages setting one
+control converge on the runtime's value.
+
+A served view's page posts `Entry.CONTROLS_SENT` to the window that frames it
+after the host accepts a value for a control of the view's own notebook
+(`announcing` in `composition.ts`). marimo's editor keeps its own controls at
+their earlier values after another client sets them, so the shell marks the
+Notebook pane, or the dock, behind until marimo's editor reloads.
 
 ## Lens dock
 
@@ -184,7 +232,9 @@ modules from `@marimo-studio/hosts` and `@marimo-studio/outputs`, which
 | A view shows the same cells on every host                 | `packages/presentation/tests/page-api.test.ts`, `cell-host.test.ts`, and `apps/e2e/tests/shown-cells.ts` on each transport       |
 | Host lifecycles                                           | `packages/presentation/tests/cell-lifecycle.test.ts`, `value-lifecycle.test.ts`, `render-lifecycle.test.ts`                      |
 | Shared value reads and the connection's lifetime          | `packages/presentation/tests/value-reads.test.ts`, `connection.test.ts`                                                          |
+| A connection reports down, lost, recovered, and idle      | `packages/presentation/tests/connection-lifecycle.test.ts`, `connection.test.ts`, `notice.test.ts`                               |
 | One Lens dock, of the runtime the stream reports          | `packages/presentation/tests/dock-lifecycle.test.ts`, `lens-dock.test.ts`                                                        |
 | Selectors, host names, and accept lists match the gateway | `packages/protocol/tests/values/names.test.ts`                                                                                   |
 | Revision reloads                                          | `packages/presentation/tests/revisions.test.ts`                                                                                  |
 | Cells, values, outputs, controls, reconnects in Chromium  | `apps/e2e/tests/cells.spec.ts`, `values.spec.ts`, `outputs.spec.ts`, `controls.spec.ts`, `reconnect.spec.ts`, `page-api.spec.ts` |
+| A page loses and recovers a notebook's host in Chromium   | `apps/e2e/tests/course.spec.ts`                                                                                                  |

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import copy
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -28,8 +28,9 @@ from typing import Any
 import msgspec
 import pytest
 
-from marimo_studio._capabilities.widgets.port import WidgetChannel
+from marimo_studio._capabilities.widgets.port import Setting, WidgetChannel
 from marimo_studio._host import operations
+from marimo_studio._host.capability import ByID
 from marimo_studio._host.errors import Conflict, NoRuntime, NotFound
 from marimo_studio._host.keys import RequestKey, new_key
 from marimo_studio._host.receipts import Receipts, fingerprint
@@ -139,13 +140,14 @@ class FakeWidgetChannel:
 
     It keeps receipts as a host must. A model update merges into the model's
     state, as marimo's session view does. `sent` records each request that
-    reached a runtime.
+    reached a runtime, and `held` gives the control each variable holds.
     """
 
     def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
         self._receipts: Receipts[protocol.Runtime] = Receipts(clock=clock)
         self._notebooks: dict[protocol.NotebookId, _Widgets | None] = {}
-        self.sent: list[tuple[protocol.NotebookId, protocol.WidgetRequest, str]] = []
+        self.sent: list[tuple[protocol.NotebookId, ByID, str]] = []
+        self.held = {"threshold": "Xref-0"}
 
     def serve(
         self,
@@ -179,10 +181,21 @@ class FakeWidgetChannel:
             "Hstk-0",
         )
 
+    async def resolve(
+        self, notebook_id: protocol.NotebookId, controls: Mapping[str, Any]
+    ) -> Mapping[str, Setting]:
+        """Each variable in `held` as a slider from 0 to 100."""
+        self._widgets(notebook_id)
+        return {
+            name: Setting(self.held[name], value, 0 <= value <= 100)
+            for name, value in controls.items()
+            if name in self.held
+        }
+
     async def send(
         self,
         notebook_id: protocol.NotebookId,
-        request: protocol.WidgetRequest,
+        request: ByID,
         key: RequestKey,
         *,
         runtime_id: protocol.RuntimeId | None = None,
@@ -291,6 +304,19 @@ class WidgetChannelContract:
         )
 
         assert _wire(await channel.read(kit.notebook_id))["values"][kit.slider] == 37
+
+    async def test_a_variable_resolves_to_the_control_it_holds(
+        self, channel: WidgetChannel, kit: WidgetKit
+    ) -> None:
+        settings = await channel.resolve(
+            kit.notebook_id, {"threshold": 30, "missing": 1}
+        )
+        value = await channel.resolve(kit.notebook_id, {"doubled": 1})
+        refused = await channel.resolve(kit.notebook_id, {"threshold": 101})
+
+        assert settings == {"threshold": Setting(kit.slider, 30, True)}
+        assert value == {}
+        assert refused == {"threshold": Setting(kit.slider, 101, False)}
 
     async def test_a_read_lists_each_open_model_once(
         self, channel: WidgetChannel, kit: WidgetKit

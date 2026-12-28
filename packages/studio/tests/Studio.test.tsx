@@ -89,6 +89,29 @@ describe("views", () => {
     expect(posted).toHaveBeenCalledWith({ type: Entry.FRAME_SHOWN }, new URL(frame.src).origin);
   });
 
+  test("a control sent from Preview marks the Notebook pane behind until it reloads", async () => {
+    const shell = await open({ views: [report] });
+    await answerLaunch(shell, "report");
+    const frame = await screen.findByTitle<HTMLIFrameElement>("report view");
+    const notebookFrame = () => globalThis.document.querySelector('iframe[title="Notebook"]');
+    const editor = notebookFrame();
+    expect(editor).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Reload notebook" })).toBeNull();
+
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        source: frame.contentWindow,
+        origin: new URL(frame.src).origin,
+        data: { type: Entry.CONTROLS_SENT },
+      }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Reload notebook" }));
+
+    expect(screen.queryByRole("button", { name: "Reload notebook" })).toBeNull();
+    expect(notebookFrame()).not.toBe(editor);
+  });
+
   test("switching views opens the chosen view with a launch of its own", async () => {
     const shell = await open({
       views: [report, view({ name: "summary", etag: "s1", default: false })],
@@ -269,6 +292,31 @@ describe("dock", () => {
       );
     });
 
+  test("a control sent from Preview offers to reload the editor until it is dismissed", async () => {
+    const shell = await open({ workspace: workspace({ editor: null }), views: [report] });
+    await answerLaunch(shell, "report");
+    sendTheme(globalThis.parent);
+    const frame = await screen.findByTitle<HTMLIFrameElement>("report view");
+    const move = () =>
+      fireEvent(
+        window,
+        new MessageEvent("message", {
+          source: frame.contentWindow,
+          origin: new URL(frame.src).origin,
+          data: { type: Entry.CONTROLS_SENT },
+        }),
+      );
+    move();
+    const post = vi.spyOn(globalThis.parent, "postMessage");
+    fireEvent.click(await screen.findByRole("button", { name: "Reload editor" }));
+    expect(post).toHaveBeenCalledWith({ type: DockMessages.RELOAD_EDITOR }, "*");
+    post.mockRestore();
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    move();
+    expect(screen.queryByRole("button", { name: "Reload editor" })).toBeNull();
+  });
+
   test("the dock supplies the theme and gets Close in the shell toolbar", async () => {
     const shell = await open({ views: [report] });
     await answerLaunch(shell, "report");
@@ -419,6 +467,8 @@ describe("notebook", () => {
 });
 
 describe("connection", () => {
+  const ended = (detail: string) => Problems.UnauthorizedProblem.make({ detail });
+
   test("keeps the last state while it reconnects", async () => {
     const shell = await open({ views: [report] });
     await answerLaunch(shell, "report");
@@ -432,13 +482,38 @@ describe("connection", () => {
     const shell = await open({ views: [report] });
     await answerLaunch(shell, "report");
     await act(async () => {
-      await shell.run(shell.server.refuseWith(Problems.UnauthorizedProblem.make()));
+      await shell.run(shell.server.refuseWith(ended("Run marimo-studio open in your terminal.")));
       await shell.run(shell.server.drop);
     });
     expect(
       await screen.findByText("Your Studio session ended", {}, { timeout: 3000 }),
     ).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("marimo-studio open");
+    expect(screen.queryByRole("button", { name: "Reload editor" })).toBeNull();
+  });
+
+  test("leads back to marimo's editor when the sign-in there ended", async () => {
+    const shell = await open({ views: [report] });
+    await answerLaunch(shell, "report");
+    act(() => {
+      globalThis.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: DockMessages.THEME, theme: "dark" },
+          source: globalThis.parent,
+        }),
+      );
+    });
+    await act(async () => {
+      await shell.run(shell.server.refuseWith(ended("Reload marimo's editor to sign in again.")));
+      await shell.run(shell.server.drop);
+    });
+    const alert = await screen.findByRole("alert", {}, { timeout: 3000 });
+    expect(alert).toHaveTextContent("Reload marimo's editor to sign in again.");
+    expect(alert).not.toHaveTextContent("marimo-studio open");
+    const post = vi.spyOn(globalThis.parent, "postMessage");
+    fireEvent.click(within(alert).getByRole("button", { name: "Reload editor" }));
+    expect(post).toHaveBeenCalledWith({ type: DockMessages.RELOAD_EDITOR }, "*");
+    post.mockRestore();
   });
 });
 

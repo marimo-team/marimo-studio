@@ -7,7 +7,9 @@ import type { Cause } from "effect";
  * A test steers it. The catalog stream lists one notebook. Each notebook
  * stream the client opens is reported by `connected`, carries the events a
  * test `send`s, and ends on `drop`. After `refuse`, the next stream the
- * client opens is answered with a `forbidden` problem. Each command waits for the reply a test
+ * client opens is answered with a `forbidden` problem. While `unavailable`
+ * holds, every notebook stream is answered as the gateway answers for a
+ * host that does not answer. Each command waits for the reply a test
  * gives with `answer`, and each value read for the one it gives with `read`.
  * A widget send is a command. A widget state read waits until a test takes it
  * with `widgetRead` and replies. Accepted requests keep their receipt for
@@ -138,6 +140,11 @@ export interface Interface {
   readonly drop: Effect.Effect<void>;
   /** Answer the next notebook stream the client opens with a `forbidden` problem. */
   readonly refuse: Effect.Effect<void>;
+  /**
+   * While `down`, answer each notebook stream the client opens with
+   * `502 host-unavailable`, without reporting it to `connected`.
+   */
+  readonly unavailable: (down: boolean) => Effect.Effect<void>;
   /** Answer the next command the client sends, and return that command. */
   readonly answer: (reply: Reply) => Effect.Effect<Command>;
   /** Answer the next value read the client sends, and return that read. */
@@ -203,6 +210,7 @@ export const make = Effect.fnUntraced(function* (notebook: typeof S.Notebook.Enc
   const runtimes = new Map<string, typeof S.Runtime.Type>();
   const lost = new Set<string>();
   let refusing = false;
+  let down = false;
 
   const newest = Effect.suspend(() => {
     const stream = streams.at(-1);
@@ -408,6 +416,17 @@ export const make = Effect.fnUntraced(function* (notebook: typeof S.Notebook.Enc
 
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
+    if (down && /\/notebooks\/[^/]+\/events$/.test(new URL(request.url).pathname)) {
+      return new Response(
+        JSON.stringify({
+          type: "urn:marimo-studio:problem:host-unavailable",
+          title: "Host unavailable",
+          status: 502,
+          detail: "The notebook's host did not answer.",
+        }),
+        { status: 502, headers: { "content-type": "application/problem+json" } },
+      );
+    }
     const key = request.headers.get("idempotency-key");
     const response = await app.handler(request);
     if (key !== null && lost.delete(key)) {
@@ -434,6 +453,10 @@ export const make = Effect.fnUntraced(function* (notebook: typeof S.Notebook.Enc
     refuse: Effect.sync(() => {
       refusing = true;
     }),
+    unavailable: (next) =>
+      Effect.sync(() => {
+        down = next;
+      }),
     answer: (reply) => give(commands, reply),
     read: (reply) => give(reads, reply),
     valueRead: Effect.map(Queue.take(reads), ({ request, reply }) => ({

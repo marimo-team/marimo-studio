@@ -113,6 +113,7 @@ const browser = Layer.effectContext(
         rules: [],
         any_value: true,
       },
+      cells: null,
     });
     const tracker = (yield* worker.subscribed).id;
     yield* worker.emit(

@@ -90,6 +90,15 @@ class Attachment(Upstream):
     reader: ValueReader | None
 
     @property
+    def connected(self) -> bool:
+        """Whether the attachment can still answer. A host the workspace names
+        refuses Studio once its token changes, and only a new attachment reads
+        the token again."""
+        named = self.reference is not None and self.reference.host is not None
+        refused = isinstance(self.host, MarimoHost) and self.host.refused
+        return self.alive() and not (named and refused)
+
+    @property
     def rendering(self) -> RenderSource | None:
         """The notebook as renders read it, or None when the host offers no
         value reads."""
@@ -334,6 +343,29 @@ class HostStartupError(MarimoStudioError):
         return details
 
 
+class HostUnauthorizedError(ConfigurationError):
+    """A host the workspace names refused the token Studio read for it."""
+
+
+class HostStoppedError(MarimoStudioError):
+    """The marimo host that `open` serves the views of `target` from stopped."""
+
+    code = "host-stopped"
+
+    def __init__(self, target: Path, *, started: bool) -> None:
+        super().__init__(f"The marimo host serving {target.name} stopped.")
+        self.target = target
+        self.started = started
+        self.public_hint = (
+            "Run marimo-studio open again to start a new host."
+            if started
+            else "Start the notebook's marimo host again, then run marimo-studio open."
+        )
+
+    def diagnostic_details(self) -> dict[str, object]:
+        return {"notebook": str(self.target), "started": self.started}
+
+
 async def _start(
     stack: AsyncExitStack, notebook: Path, launch: Launch, private: PrivateCopy | None
 ) -> tuple[UpstreamHost, tuple[protocol.NotebookId, ...]]:
@@ -382,6 +414,8 @@ def _unselected(
     if error.choices:
         choices = " or ".join(f"{prefix}{choice}" for choice in error.choices)
         return ConfigurationError(f"{error} Stop all but one, or pass {choices}.")
+    if error.unauthorized:
+        return HostUnauthorizedError(str(error))
     if (
         isinstance(reference, Path)
         or reference.host is not None

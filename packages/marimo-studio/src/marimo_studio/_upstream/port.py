@@ -27,11 +27,19 @@ ReaderId = NewType("ReaderId", str)
 class SelectionError(Exception):
     """No running host serves the notebook a `NotebookRef` names, or several
     serve the file a path names. `choices` holds the notebooks to choose
-    from in that case."""
+    from in that case. `unauthorized` tells that the host refused Studio's
+    token."""
 
-    def __init__(self, message: str, choices: Sequence[NotebookRef] = ()) -> None:
+    def __init__(
+        self,
+        message: str,
+        choices: Sequence[NotebookRef] = (),
+        *,
+        unauthorized: bool = False,
+    ) -> None:
         super().__init__(message)
         self.choices = tuple(choices)
+        self.unauthorized = unauthorized
 
 
 @dataclass(frozen=True)
@@ -345,7 +353,8 @@ class UpstreamHost(Protocol):
     call raises `Closed`. Calls are safe to make concurrently. Cancelling a
     call or leaving a stream or reply context releases its HTTP response.
 
-    Calls raise `Rejected` for a problem below status 500, `Unreachable` for a
+    Calls raise `Unauthorized` when the host refuses the connection's token,
+    `Rejected` for another problem below status 500, `Unreachable` for a
     transport failure, server error, or non-protocol answer, `TimedOut` when
     the host stays silent past the connection's deadline, and `Closed`.
     A connection never reconnects a stream on its own.
@@ -358,8 +367,10 @@ class UpstreamHost(Protocol):
     def forward(self, request: Forward) -> AbstractAsyncContextManager[Reply]:
         """Send a request below the host API base and stream its reply.
 
-        Any status is a reply, including problems. Only transport failures,
-        deadlines, and closing raise.
+        Any status is a reply, including problems, except `401`, which
+        raises `Unauthorized`: the host refused the connection's own token,
+        which a reply would present as the requester's. Transport failures,
+        deadlines, and closing raise too.
         """
         ...
 

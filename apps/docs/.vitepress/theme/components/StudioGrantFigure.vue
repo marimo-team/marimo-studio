@@ -26,11 +26,12 @@ const modes: ReadonlyArray<{ key: Mode; label: string; detail: string }> = [
   },
 ];
 
-// Mirrors `GRANTED_BY` in `marimo_studio/_host/grant.py` and `Access.check`
-// in `marimo_studio/_gateway/protocol/grants.py`.
+// Mirrors `VIEW_BASE`, `GRANTED_BY`, and `DOCK` in `marimo_studio/_host/grant.py`
+// and `Access.check` in `marimo_studio/_gateway/protocol/grants.py`.
+const everyView: ReadonlyArray<string> = ["studio.widget.read"];
 const grantedBy: Record<Capability, ReadonlyArray<string>> = {
   values: ["studio.value.read"],
-  controls: ["studio.widget.read", "studio.widget.send"],
+  controls: ["studio.widget.send"],
   run: ["runtime.start", "runtime.run", "runtime.interrupt", "runtime.cancel", "input.reply"],
   edit: ["notebook.edit", "notebook.save"],
   execute: ["runtime.execute"],
@@ -67,7 +68,7 @@ const withheld = (capability: Capability) =>
   mode.value === "serve" && (capability === "edit" || capability === "execute");
 
 const grantedOperations = computed<ReadonlySet<string>>(() => {
-  const ops = new Set<string>();
+  const ops = new Set<string>(everyView);
   for (const capability of selected.value) {
     if (withheld(capability)) {
       continue;
@@ -76,7 +77,7 @@ const grantedOperations = computed<ReadonlySet<string>>(() => {
       ops.add(op);
     }
   }
-  if (ops.has("studio.widget.read") && ops.has("studio.widget.send")) {
+  if (ops.has("studio.widget.send")) {
     ops.add("studio.lens.read");
   }
   return ops;
@@ -178,8 +179,8 @@ const probes = computed(() =>
           <div>]</div>
         </div>
         <p class="grant-figure__streams-note">
-          Event streams (<code>events</code> and <code>notebook.events</code>) stay open even with
-          <code>capabilities = []</code>.
+          Event streams (<code>events</code> and <code>notebook.events</code>) stay open and
+          <code>studio.widget.read</code> stays granted even with <code>capabilities = []</code>.
         </p>
       </div>
 

@@ -35,6 +35,10 @@ export const RuntimeData = Schema.Struct({
   runtime: Schema.Struct({ id: Schema.String, state: State }),
 });
 
+export const CellData = Schema.Struct({
+  cell: Schema.Struct({ id: Schema.String, name: Schema.String }),
+});
+
 export const Revision = Schema.Struct({ execution_id: Schema.String, update: Schema.Number });
 export type Revision = typeof Revision.Type;
 

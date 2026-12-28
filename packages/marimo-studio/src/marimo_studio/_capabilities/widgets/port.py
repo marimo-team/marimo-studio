@@ -8,10 +8,23 @@ own notifications, and a channel passes them through without reading them.
 
 from __future__ import annotations
 
-from typing import Protocol
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Protocol
 
+from marimo_studio._host.capability import ByID
 from marimo_studio._host.keys import RequestKey
 from marimo_studio._protocol import protocol
+
+
+@dataclass(frozen=True)
+class Setting:
+    """A value for the control with the ID `control`, as the control's own
+    frontend sends it. `accepted` says whether the control takes it."""
+
+    control: str
+    value: Any
+    accepted: bool
 
 
 class WidgetChannel(Protocol):
@@ -30,7 +43,7 @@ class WidgetChannel(Protocol):
     async def send(
         self,
         notebook_id: protocol.NotebookId,
-        request: protocol.WidgetRequest,
+        request: ByID,
         key: RequestKey,
         *,
         runtime_id: protocol.RuntimeId | None = None,
@@ -42,6 +55,15 @@ class WidgetChannel(Protocol):
         returns the first answer without sending again. A failed send
         reserves nothing.
         """
+        ...
+
+    async def resolve(
+        self, notebook_id: protocol.NotebookId, controls: Mapping[str, Any]
+    ) -> Mapping[str, Setting]:
+        """What setting the controls that variables hold to these values sends,
+        by variable. A variable that holds no control a page can set, such as
+        a password or a disabled one, is left out, and so is one no cell
+        binds. The others may be left out with it."""
         ...
 
     async def read(self, notebook_id: protocol.NotebookId) -> protocol.WidgetState:

@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 
 import anyio
 
-from marimo_studio._host.errors import Closed, HostError
+from marimo_studio._host.errors import Closed, HostError, Unauthorized
 from marimo_studio._host.keys import is_own
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Frame, UpstreamHost
@@ -172,8 +172,10 @@ class Results:
     ) -> None:
         """Read the stream of notebook `notebook_id` on `upstream` until the
         connection closes, reconnecting with the last cursor whenever the
-        stream ends or fails. Another connection then starts from none of the
-        records, since the notebook may be back on another host."""
+        stream ends or fails. Raises `Unauthorized` when the host refuses the
+        connection's token, which no reconnect changes. Another
+        connection then starts from none of the records, since the notebook may be
+        back on another host."""
         attempt = 0
         while True:
             try:
@@ -186,12 +188,14 @@ class Results:
                         self._apply(frame)
                         if frame.event == "ready":
                             attempt = 0
-            except Closed:
+            except (Closed, Unauthorized) as error:
                 self._cursor = None
                 self.ready = False
                 self.epoch += 1
                 self._clear()
                 self.changes.notify()
+                if isinstance(error, Unauthorized):
+                    raise
                 return
             except HostError:
                 pass

@@ -22,6 +22,7 @@ const examples = new Map<string, Schema.Codec<unknown, unknown>>(
     "values/fixtures/value-handle.json": Values.ValueAnswer,
     "values/fixtures/value-image.json": Values.ValueAnswer,
     "widgets/fixtures/set-values-request.json": Widgets.WidgetRequest,
+    "widgets/fixtures/set-controls-request.json": Widgets.WidgetRequest,
     "widgets/fixtures/model-update-request.json": Widgets.WidgetRequest,
     "widgets/fixtures/model-custom-request.json": Widgets.WidgetRequest,
     "widgets/fixtures/invoke-request.json": Widgets.WidgetRequest,

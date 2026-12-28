@@ -117,7 +117,7 @@ controls from precise data records.
 ## Components
 
 Metric cells use mono numerals with quiet uppercase labels. Selected priority
-events receive a blue inset rule. The event picker and Marimo filter use dark
+events receive a blue inset rule. The event picker and the filter use dark
 inputs with a blue focus ring. Map markers keep warm severity colors against
 the cool console.
 

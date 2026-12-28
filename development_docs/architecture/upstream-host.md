@@ -99,6 +99,12 @@ of the host's notebooks, so `open`, `notebook results`, and the shell give the
 same reason. `Attachment.limits` says in one text what pages cannot
 do on a host that gives Studio no editor access, whichever way it was found.
 
+A connection keeps the token it was made with. Once a named host answers one of
+its requests with `401`, `Attachment.connected` is false, the runtime pool drops
+the attachment, and the next request attaches again with the token read anew.
+A request makes one attempt. While the host refuses, `claim` raises
+`Unauthorized`, which a page answers with its own reconnects.
+
 ### Managed hosts
 
 `start_upstream` wraps the client from marimo-export's
@@ -138,6 +144,15 @@ header declares.
 loop and the gateway. Leaving closes those first, then the attachment's
 renders, capabilities, connection, and the process Studio started. A reader host
 closes when `RuntimePool` reclaims it.
+
+`Assembly.alive` says whether the process that published the default
+notebook's discovery record runs, by `process_liveness`, the check
+`RuntimePool` makes for reader hosts. `open` asks every 0.25 seconds. Once the
+process exited, `open` leaves the composition, which reaps the process it
+started and removes both discovery records, and exits with `host-stopped`. It
+does not restart the host: the marimo host owns the notebook's runtime and
+session, and a new one would draw a new token, notebook ID, and runtime that
+pages and agents attached to the old host cannot follow.
 
 ## Extend
 

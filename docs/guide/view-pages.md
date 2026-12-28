@@ -189,17 +189,54 @@ If your view lacks a required capability, the call rejects with
 `StudioError` and the code `forbidden`. See [Page API](../reference/page-api.md)
 for the full list of methods and errors.
 
+## Draw your own control {#set-a-control}
+
+A `<marimo-cell>` shows marimo's slider as marimo draws it. To use an input of
+your own, set the slider by its variable. For the slider `threshold` in the cell
+`settings`, give your view the `values` and `controls` capabilities and list the
+cell in `view.toml`:
+
+```toml
+capabilities = ["values", "controls"]
+cells = ["settings"]
+```
+
+```html
+<label>Threshold <input id="threshold" type="range" min="0" max="100" /></label>
+<p>Orders: <strong mo-value="summary.orders"></strong></p>
+<script type="module">
+  import { connect } from "marimo-studio";
+
+  const notebook = await connect();
+  document.querySelector("#threshold").addEventListener("change", ({ target }) => {
+    notebook.set({ threshold: target.valueAsNumber }).catch(console.error);
+  });
+</script>
+```
+
+marimo runs the cells that read `threshold`, and `mo-value` displays the new
+count. An exported page shows the state
+[recorded](recorded-states.md) for the value. See
+[`set()`](../reference/page-api.md#set) for the values each control takes.
+
 ## Wait until the page is ready
 
 `<html data-marimo-studio-state>` transitions through `connecting`, `loading`,
-`ready`, and `error`. Individual hosts carry `data-state`: `connecting`,
-`loading`, `updating` (while a rerun is in flight), `ready`, `missing`, or
-`error`. A host whose cell was edited or whose inputs changed since it ran carries
-`data-freshness="outdated"`. Await full page readiness before measuring or screenshotting:
+`reconnecting`, `ready`, and `error`. Individual hosts carry `data-state`:
+`connecting`, `loading`, `updating` (while a rerun is in flight), `ready`,
+`missing`, or `error`. A host whose cell was edited or whose inputs changed
+since it ran carries `data-freshness="outdated"`. Await full page readiness
+before measuring or screenshotting:
 
 ```js
 await globalThis.marimoStudio.ready();
 ```
+
+When the notebook's host stops answering, the page keeps its results, says
+so in a notice at the bottom of the viewport, and picks the notebook up
+again when it answers. To place or style that notice, add an element with
+`data-marimo-studio-notice`, as
+[Connection notice](../reference/projections.md#connection-notice) shows.
 
 See [Hosts, states, and events](../reference/projections.md) for every state,
 attribute, and event.

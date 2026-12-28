@@ -68,11 +68,11 @@ workspace take the same path:
 The recorder is a client of the attached host. `_delivery/view_host.py` puts
 the view's grant between them:
 
-| Part          | What it applies                                                                                                                                                                                                                                                                                            |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ViewHost`    | Serves the recorder event streams alone. Each frame passes `Surface.rule`, by which the gateway relays the view's streams. It holds no credential                                                                                                                                                          |
-| `ViewWidgets` | Reads widget state with `studio.widget.read` and sets controls with `studio.widget.send`, as the grant allows. Without the read, the recording holds no widget state. Of the widget models it returns those named in the outputs and displayed values the page receives, and the models these name in turn |
-| `ViewValues`  | Gives a failed read Studio's problem type, as the gateway's value reader does. The reads are the view's declared values, and a grant without `values` refuses them                                                                                                                                         |
+| Part          | What it applies                                                                                                                                                                                                                                                                              |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ViewHost`    | Serves the recorder event streams alone. Each frame passes `Surface.rule`, by which the gateway relays the view's streams. It holds no credential                                                                                                                                            |
+| `ViewWidgets` | Reads widget state with `studio.widget.read` and sets controls with `studio.widget.send`, as the grant allows. Without the read, the recording holds no widget state. It returns the widget models [the page shows](gateway.md#what-a-page-shows), once it read the values the page displays |
+| `ViewValues`  | Gives a failed read Studio's problem type, as the gateway's value reader does. The reads are the view's declared values, and a grant without `values` refuses them                                                                                                                           |
 
 A rule that withholds part of a stream from a page belongs in
 [`disclosure.py`](gateway.md#relay), where an export meets it too.
@@ -204,7 +204,7 @@ loaded state, and serves the media route from the recording. A name the values e
 not record answers `404 not-found`, since no variable bound it in that state,
 and any other unrecorded name answers `403 forbidden`.
 A `set_values` request resolves each control id through the shown state's
-`controls`, then switches to the state whose inputs match, and the page
+`controls`, and a `set_controls` request each variable, then switches to the state whose inputs match, and the page
 swaps the whole state at once. Other mutations answer
 `unsupported-operation`. A notebook stream reads the shown state and
 subscribes to switches in one step, so it sends `reset` and the new

@@ -2,7 +2,7 @@ import { it } from "@effect/vitest";
 import * as Problems from "@marimo-team/host-protocol/Problems";
 import { openRecording } from "@marimo-team/marimo-export";
 import { Arbitrary, Deferred, Effect, Fiber, Queue, Ref, Schema, Stream } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { HttpBody, HttpClient, HttpClientRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
@@ -412,6 +412,39 @@ it.effect("answers the recorded widget state", () =>
     const response = yield* HttpClient.get(`/${API}/runtime/studio/widgets`);
     expect(yield* response.json).toEqual({ runtime_id: "r1", values: { "c1-0": 7 }, models: [] });
   }).pipe(against()),
+);
+
+it.effect("sets a recorded control by its variable when the page shows it", () =>
+  Effect.gen(function* () {
+    const source = Snapshot.fromRecorded(loaded().recorded);
+    const control = { id: "c1-0", dropdown: false, shown: true };
+    const sent: Array<Snapshot.Values> = [];
+    const http = yield* Snapshot.make({
+      ...source,
+      controls: Effect.succeed(
+        new Map([
+          ["days", control],
+          ["region", { id: "c1-1", dropdown: true, shown: true }],
+          ["secret", { id: "c1-2", dropdown: false, shown: false }],
+        ]),
+      ),
+      send: (values) => {
+        sent.push(values);
+        return source.send({ "c1-0": 14 });
+      },
+    });
+    const set = (controls: Snapshot.Values) =>
+      http.post(`${API}/runtime/studio/widgets/send`, {
+        headers: { "idempotency-key": `set-${++sends}` },
+        body: HttpBody.jsonUnsafe({ kind: "set_controls", controls }),
+      });
+
+    expect((yield* set({ days: 14, region: "North" })).status).toBe(202);
+    expect((yield* set({ region: null })).status).toBe(202);
+    expect((yield* set({ days: 14, secret: 1 })).status).toBe(403);
+    expect((yield* set({ unplanned: 1 })).status).toBe(501);
+    expect(sent).toEqual([{ "c1-0": 14, "c1-1": ["North"] }, { "c1-1": [] }]);
+  }),
 );
 
 it.effect("answers every other mutation unsupported-operation", () =>

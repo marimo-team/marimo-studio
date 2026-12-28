@@ -2,10 +2,12 @@ import type * as S from "@marimo-team/host-protocol/Schemas";
 
 import * as Fake from "@marimo-studio/hosts/testing/Fake";
 import * as Notebook from "@marimo-studio/notebook/Notebook";
+import * as Widgets from "@marimo-studio/notebook/Widgets";
 import * as Static from "@marimo-studio/outputs/Static";
 import { Context, Effect, Layer } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { AtomRegistry } from "effect/reactivity";
+import { TestClock } from "effect/testing";
 
 import type { Lease } from "../src/Connection.ts";
 import type { Grant } from "../src/Grant.ts";
@@ -27,7 +29,8 @@ export const notebook = {
 };
 
 /** The adapters a page connects through, as `composition.ts` names them, over a fake host. */
-export const pageLayer = Layer.mergeAll(Notebook.layer, Static.layer).pipe(
+export const pageLayer = Layer.mergeAll(Widgets.layer(), Static.layer).pipe(
+  Layer.provideMerge(Notebook.layer),
   Layer.provideMerge(Fake.layer(notebook)),
   Layer.provide(SecureRandom.layerWebCrypto),
   Layer.provideMerge(AtomRegistry.layer),
@@ -39,6 +42,7 @@ const steer = (host: Fake.Interface) => ({
   connected: () => Effect.runPromise(host.connected),
   send: (...events: ReadonlyArray<Fake.WireEvent>) => Effect.runPromise(host.send(...events)),
   drop: () => Effect.runPromise(host.drop),
+  unavailable: (down: boolean) => Effect.runPromise(host.unavailable(down)),
   answer: (reply: Fake.Reply) => Effect.runPromise(host.answer(reply)),
   read: (reply: Fake.ValueReply) => Effect.runPromise(host.read(reply)),
   valueRead: async () => {
@@ -75,6 +79,21 @@ export const fakeConnection = (
   grant: Grant = { cells: null, code: true },
 ): Connection =>
   new Connection({ adapters: () => steered, readiness, grant, source, dock: document.body });
+
+/**
+ * A connection to source `source` of a page over a fake host on a notebook
+ * host the page does not control, whose deadlines and reconnects follow a
+ * test clock that `lease.runtime.runPromise(TestClock.adjust(...))` moves.
+ */
+export const clockedConnection = (readiness: Readiness, source: string): Connection =>
+  new Connection({
+    adapters: () => steered.pipe(Layer.provideMerge(TestClock.layer())),
+    readiness,
+    grant: { cells: null, code: true },
+    source,
+    hosted: true,
+    dock: null,
+  });
 
 export const fakeSource = (
   connection = fakeConnection(),

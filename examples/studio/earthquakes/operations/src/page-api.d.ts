@@ -30,6 +30,8 @@ declare module "marimo-studio" {
   }
 
   export interface Notebook {
+    /** Set the controls that notebook variables hold. */
+    set(controls: Readonly<Record<string, number | string>>): Promise<void>;
     /** Call `listener` with a value's state now and after each change. */
     follow<Value>(
       name: string,

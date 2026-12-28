@@ -62,6 +62,7 @@ import { openRecording, RecordingError, valueKey } from "@marimo-team/marimo-exp
 import { Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import { HttpClient, HttpServerResponse } from "effect/http";
 
+import { chosen, mentions, unshown } from "./internal/controls.ts";
 import * as Edge from "./internal/edge.ts";
 import { match } from "./internal/routes.ts";
 import { valueQuery } from "./internal/value-query.ts";
@@ -116,14 +117,23 @@ export interface Media {
 
 type WidgetState = typeof Overlay.WidgetState.Encoded;
 
+/** A control whose values select recorded states. */
+interface RecordedControl {
+  readonly id: string;
+  /** Whether it sends the one option it holds in a list, as marimo's dropdown does. */
+  readonly dropdown: boolean;
+  /** Whether the page shows it, in the output of a cell or as a value it displays. */
+  readonly shown: boolean;
+}
+
 /** One recorded state, as the page shows it. */
 export interface State {
   /** The notebook stream's snapshot, ending at `ready`. */
   readonly notebook: ReadonlyArray<Event>;
   /** The recorded widget state, or null. */
   readonly widgets: WidgetState | null;
-  /** Each control's object id, by the input name that selects states. */
-  readonly controls: ReadonlyMap<string, string>;
+  /** Each recorded control, by the input name that selects states. */
+  readonly controls: ReadonlyMap<string, RecordedControl>;
   /** The recorded state, which answers its reads. */
   readonly recorded: RecordedState;
   /** The handle the media route answers each recorded read's bytes by, by read name. */
@@ -151,6 +161,8 @@ export interface Recorded {
   /** The current state's control IDs, updated in place when a switch commits. */
   readonly controls: ReadonlySet<string>;
   readonly shown: () => Shown;
+  /** The recorded widget state, with the values the page sent last. */
+  readonly widgets: () => WidgetState | null;
   /** Hear each change to what the page shows. Returns the unsubscribe. */
   readonly subscribe: (listener: (shown: Shown) => void) => () => void;
   /** Give recorded controls `values`, by control id, and switch to the state they select. */
@@ -190,6 +202,8 @@ export interface Source {
    * null when the page may not send them.
    */
   readonly send: (values: Values) => Effect.Effect<Runtime | null, SnapshotError>;
+  /** The recorded controls of the state the page shows, by variable. */
+  readonly controls: Effect.Effect<ReadonlyMap<string, RecordedControl>, SnapshotError>;
 }
 
 const BASE = "http://snapshot.invalid/";
@@ -300,13 +314,39 @@ const runtimeOf = (events: ReadonlyArray<Event>): Runtime | null => {
   return null;
 };
 
+/** `controls` as the values of the recorded controls their variables hold. */
+const byId = Effect.fnUntraced(function* (
+  source: Source,
+  controls: (typeof Overlay.SetControls.Type)["controls"],
+) {
+  const recorded = yield* source.controls;
+  const values: Record<string, Json> = {};
+  for (const [name, value] of Object.entries(controls)) {
+    const control = recorded.get(name);
+    if (control === undefined) {
+      return null;
+    }
+    if (!control.shown) {
+      return yield* unshown(controls);
+    }
+    values[control.id] = control.dropdown ? chosen(value) : value;
+  }
+  return values;
+});
+
 const widgetSends = (source: Source) =>
   widgetSender((payload, _key, runtimeId) =>
     Effect.gen(function* () {
       if (runtimeId !== undefined && (yield* source.widgets)?.runtime_id !== runtimeId) {
         return yield* Problems.ConflictProblem.make({ detail: "The notebook runtime changed." });
       }
-      const runtime = payload.kind === "set_values" ? yield* source.send(payload.values) : null;
+      let values: Values | null = null;
+      if (payload.kind === "set_values") {
+        ({ values } = payload);
+      } else if (payload.kind === "set_controls") {
+        values = yield* byId(source, payload.controls);
+      }
+      const runtime = values === null ? null : yield* source.send(values);
       if (runtime === null) {
         return yield* Problems.UnsupportedOperationProblem.make({
           detail: "The export recorded no states for these controls.",
@@ -435,7 +475,8 @@ export const fromRecorded = (recorded: Promise<Recorded>): Source => {
       Effect.flatMap(loaded, (page) =>
         Effect.tryPromise({ try: () => page.media(mediaId), catch: failure }),
       ),
-    widgets: Effect.map(loaded, (page) => page.shown().state.widgets),
+    widgets: Effect.map(loaded, (page) => page.widgets()),
+    controls: Effect.map(loaded, (page) => page.shown().state.controls),
     send: (values) =>
       Effect.map(loaded, (page) => {
         const ids = Object.keys(values);
@@ -451,6 +492,13 @@ export const fromRecorded = (recorded: Promise<Recorded>): Source => {
 type Json = Schema.Json;
 
 const isNumber = Schema.is(Schema.Number);
+/** Whether a recorded control's domain lists its options, each in a list of its own. */
+const isListed = Schema.is(
+  Schema.Struct({
+    kind: Schema.Literal("options"),
+    values: Schema.NonEmptyArray(Schema.Array(Schema.Json)),
+  }),
+);
 const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Json));
 
 const rounded = (value: Json): Json => {
@@ -701,6 +749,13 @@ export const open = async (options: Options): Promise<Recorded> => {
       }),
     );
     const snapshot = recorded.snapshot();
+    // The variables a host of the page displays itself, such as a control.
+    const displayed = new Set(
+      recorded.readNames.flatMap((name) => {
+        const read = recorded.readMeta(name);
+        return read?.pointer === "" && read.accept.includes("*/*") ? [read.variable] : [];
+      }),
+    );
     const widgets: WidgetState | null =
       snapshot.widgets === null
         ? null
@@ -715,7 +770,19 @@ export const open = async (options: Options): Promise<Recorded> => {
       recorded,
       handles,
       controls: new Map(
-        Object.entries(snapshot.controls).map(([name, control]) => [name, control.objectId]),
+        Object.entries(snapshot.controls).map(([name, { objectId, domain }]) => [
+          name,
+          {
+            id: objectId,
+            dropdown: isListed(domain),
+            shown:
+              displayed.has(name) ||
+              snapshot.events.some(
+                ({ kind, data }) =>
+                  kind === "output" && mentions(JSON.stringify(data["output"]), objectId),
+              ),
+          },
+        ]),
       ),
     } satisfies State;
   };
@@ -748,14 +815,14 @@ export const open = async (options: Options): Promise<Recorded> => {
   // is still the phase, so a later choice supersedes it.
   let phase: Phase = { _tag: "Showing", shown: { id: first, state: initial, missing: false } };
   let generation = 0;
-  const controls = new Set(initial.controls.values());
+  const controls = new Set(Array.from(initial.controls.values(), ({ id }) => id));
   let requested = decodeValues(defaultEntry?.inputs ?? {});
   const listeners = new Set<(shown: Shown) => void>();
   const show = (next: Shown) => {
     if (next.state !== phase.shown.state) {
       generation += 1;
       controls.clear();
-      for (const id of next.state.controls.values()) {
+      for (const { id } of next.state.controls.values()) {
         controls.add(id);
       }
     }
@@ -768,6 +835,16 @@ export const open = async (options: Options): Promise<Recorded> => {
     catalog: recording.catalog.map(listing(operationsFor(initial.widgets))),
     controls,
     shown: () => phase.shown,
+    widgets: () => {
+      const { widgets, controls } = phase.shown.state;
+      if (widgets === null) {
+        return null;
+      }
+      const sent = Array.from(controls, ([name, { id }]) => [id, requested[name]] as const).filter(
+        ([, value]) => value !== undefined,
+      );
+      return { ...widgets, values: { ...widgets.values, ...Object.fromEntries(sent) } };
+    },
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -775,9 +852,7 @@ export const open = async (options: Options): Promise<Recorded> => {
     set: async (values) => {
       const { shown } = phase;
       // The shown state's bindings name each control the page sends to.
-      const names = new Map(
-        Array.from(shown.state.controls, ([name, objectId]) => [objectId, name]),
-      );
+      const names = new Map(Array.from(shown.state.controls, ([name, { id }]) => [id, name]));
       requested = {
         ...requested,
         ...Object.fromEntries(

@@ -277,7 +277,7 @@ async def test_a_running_notebook_that_cannot_be_recorded_as_it_is_says_why(
 
     assert failure["code"] == "export-error"
     assert reason in failure["message"]
-    assert "without --attach" in failure["details"]["hint"]
+    assert "Leave out --attach" in failure["details"]["hint"]
     assert after == before
 
 
@@ -339,7 +339,7 @@ async def test_a_render_of_outdated_results_is_refused_as_a_page_is(
     assert (current["view"], current["warnings"]) == ("paper", [])
     assert failure["code"] == "export-error"
     assert f"Cell '{cell}' has outdated results" in failure["message"]
-    assert "without --attach" in failure["details"]["hint"]
+    assert "Leave out --attach" in failure["details"]["hint"]
 
 
 @needs_typst
@@ -387,4 +387,4 @@ async def test_results_an_ended_runtime_left_export_and_its_values_do_not(
         if event.kind == "output"
     ]
     assert len(outputs) == 1
-    assert "without --attach" in refused.value.public_hint
+    assert "Leave out --attach" in refused.value.public_hint

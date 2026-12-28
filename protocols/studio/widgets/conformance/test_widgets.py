@@ -16,6 +16,7 @@ READ = SPEC["paths"]["/notebooks/{notebook_id}/runtime/studio/widgets"]
 MESSAGE = "studio.widget-message"
 MODELS = {
     "set-values-request.json": "WidgetRequest",
+    "set-controls-request.json": "WidgetRequest",
     "model-update-request.json": "WidgetRequest",
     "model-custom-request.json": "WidgetRequest",
     "invoke-request.json": "WidgetRequest",

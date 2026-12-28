@@ -36,6 +36,46 @@
   position: relative;
 }
 
+.studio-notebook-content {
+  display: flex;
+  flex-direction: column;
+}
+
+.studio-notebook-content > iframe {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Around the dock, a row below the panes, so it covers neither the page nor what the author drags. */
+.studio-editor-behind {
+  align-items: center;
+  background: var(--studio-background);
+  border-block: 1px solid var(--studio-border);
+  color: var(--studio-muted);
+  display: flex;
+  font-size: 0.8125rem;
+  gap: 0.5rem;
+  grid-column: 1 / -1;
+  grid-row: 3;
+  padding: 0.25rem 0.35rem 0.25rem 0.75rem;
+  pointer-events: auto;
+}
+
+.studio-editor-behind p {
+  flex: 1;
+  margin: 0;
+}
+
+.studio-editor-behind .studio-notice-action {
+  color: var(--studio-primary);
+  flex: none;
+  text-decoration: none;
+}
+
+.studio-editor-behind .studio-notice-action:hover {
+  text-decoration: underline;
+}
+
 .studio-pane iframe {
   background: var(--studio-background);
   border: 0;

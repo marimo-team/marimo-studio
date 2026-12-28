@@ -215,12 +215,13 @@ accept = ["application/json"]
 | `code`     | Receive cell source and tracebacks, live and in an export          |
 
 Starters grant `["run", "controls", "values"]`. Without `controls`, marimo
-controls render read-only and Lens does not appear. An empty `capabilities`
+controls render disabled at the value the runtime holds, and Lens stays
+hidden. An empty `capabilities`
 list makes a read-only view.
 
 A page receives the output, console, and error of the cells its
-`<marimo-cell>` hosts name, the values it declares, and cell source only
-with `code`. When page code reads a cell that no host shows, list the cell in
+`<marimo-cell>` hosts name, the state of the controls it shows, the values it
+declares, and cell source only with `code`. When page code reads a cell that no host shows, list the cell in
 `view.toml` with `cells = ["summary"]`, or in the `[sources.NAME]` table of the
 added notebook that holds it. `notebook.cell(name).shown` is `false` for a cell whose results the
 page does not show. A view with `edit` or `execute` receives the whole
@@ -310,6 +311,7 @@ import { connect } from "marimo-studio";
 const notebook = await connect();
 notebook.subscribe((snapshot) => console.log(snapshot.cells));
 await notebook.run(["summary"]);
+await notebook.set({ threshold: 5 });
 const { value } = await notebook.value("order-counts");
 notebook.follow("order-counts", ({ status, value, freshness, error }) => {});
 ```
@@ -318,6 +320,9 @@ notebook.follow("order-counts", ({ status, value, freshness, error }) => {});
 connection with its hosts. `notebook.cell(name)` returns a cell's latest
 `shown`, `status`, `output`, `freshness`, and `error`. `run()` requires `run`, and
 `value()` and `follow()` require `values` plus a declared value or selector.
+`set()` moves marimo controls from controls the page draws, by the variable
+that holds each. It requires `controls`, and a `<marimo-cell>` on the page or
+`cells` in `view.toml` must name the cell whose output shows the control.
 `follow()` calls its listener now and after each change, and returns the function
 that stops it. Failures
 reject with `StudioError` carrying a stable `code`.

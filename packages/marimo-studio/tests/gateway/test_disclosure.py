@@ -20,14 +20,16 @@ import httpx
 import msgspec
 import pytest
 
+from marimo_studio._capabilities.widgets.routes import routes as widget_routes
 from marimo_studio._delivery.published import PublishedViews
 from marimo_studio._gateway.app import Gateway, ViewSite
 from marimo_studio._gateway.origin import Public
 from marimo_studio._gateway.protocol.api import Upstream
 from marimo_studio._gateway.protocol.grants import serves
 from marimo_studio._gateway.serving import Notebooks, ServingGateway
-from marimo_studio._host.capability import Receive, Scope, Send
+from marimo_studio._host.capability import Capability, Receive, Scope, Send
 from marimo_studio._host.grant import Grant, ViewCapability
+from marimo_studio._host.keys import new_key
 from marimo_studio._protocol import protocol
 from marimo_studio._renders.service import Renders
 from marimo_studio._upstream.process_per_reader import RuntimePool
@@ -36,19 +38,24 @@ from marimo_studio._workspace.config import load_studio
 from marimo_studio._workspace.project_manifest import encode_view_manifest
 
 from ..asgi_client import App, StreamingASGI, client_for
+from ..capabilities.widgets_support import FakeWidgetChannel
 from ..helpers import load_standalone_project
 from ..upstream.support import FakeHost
 from ..workspace_api.fakes import StaticViews
 from .asgi_support import redeem
 from .disclosure_support import (
     CODE,
+    HIDDEN_CONTROL,
     RESULTS,
     SHOWN,
+    SHOWN_CONTROL,
+    SHOWN_WIDGET,
     SOURCE,
     Capture,
     add_secrets,
     capture,
     run_secrets,
+    widget_state,
 )
 
 pytestmark = pytest.mark.anyio
@@ -133,10 +140,21 @@ async def test_an_open_view_link_receives_what_its_grant_shows(
 ) -> None:
     with publish(tmp_path, "board", capabilities) as lease:
         async with secrets(tmp_path) as (fake, notebook, cursor):
+            channel = FakeWidgetChannel()
+            runtime = fake._notebook(notebook).runtime
+            assert runtime is not None
+            channel.serve(protocol.NotebookId(notebook), *widget_state(runtime))
+            await channel.send(
+                protocol.NotebookId(notebook),
+                protocol.SetValues(values={SHOWN_CONTROL: 3, HIDDEN_CONTROL: 4}),
+                new_key(),
+            )
+            widgets = Capability(widget_routes(channel))
             gateway = Gateway(
                 fake,
                 offered=fake.project.operations,
-                grant=Grant(serves(())),
+                capabilities=[widgets],
+                grant=Grant(serves(widgets.operations)),
                 token="token",
                 port=PORT,
                 site=ViewSite(notebook, StaticViews({"board": lease}), tmp_path),
@@ -149,6 +167,8 @@ async def test_an_open_view_link_receives_what_its_grant_shows(
                 )
 
     withholds(captured, tmp_path, code=code)
+    assert SHOWN_WIDGET in captured.text
+    assert msgspec.json.decode(captured.widgets)["values"] == {SHOWN_CONTROL: 3}
 
 
 async def test_a_view_on_the_editor_s_origin_receives_what_its_grant_shows(
@@ -256,8 +276,12 @@ async def test_a_view_that_may_edit_or_execute_receives_the_notebook_whole(
                     http, "/lab/api/marimo/v1", notebook, cursor, PAGE
                 )
 
+    # This gateway composes no widgets capability, so it relays no widget
+    # message.
     assert [
-        marker for marker in (*SOURCE, *RESULTS) if marker not in captured.text
+        marker
+        for marker in (*SOURCE, *RESULTS)
+        if marker not in captured.text and marker != "HIDDEN-WIDGET"
     ] == []
 
 

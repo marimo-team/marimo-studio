@@ -28,6 +28,10 @@ interface ObservedCourse {
   readonly unexpectedRequests: ReadonlyArray<string>;
   readonly resumedFrom: ReadonlyArray<string>;
   readonly replaceForecast: (heads: number) => void;
+  /** Stop the forecast host, ending its streams and refusing connections. */
+  readonly stopHost: () => Promise<void>;
+  /** Serve the forecast host again on its port, with the same token and records. */
+  readonly startHost: () => Promise<void>;
 }
 
 /**
@@ -340,15 +344,25 @@ capabilities = ["values", "controls"]
               stream.end();
             }
           },
+          stopHost: () =>
+            new Promise<void>((done) => {
+              server.close(() => done());
+              server.closeAllConnections();
+            }),
+          startHost: async () => {
+            await once(server.listen(address.port, "127.0.0.1"), "listening");
+          },
         }),
       editing ? [] : ["--attach", `forecast=${notebook.id}`],
       editing ? "studio" : "view",
     );
   } finally {
-    await new Promise<void>((done) => {
-      server.close(() => done());
-      server.closeAllConnections();
-    });
+    if (server.listening) {
+      await new Promise<void>((done) => {
+        server.close(() => done());
+        server.closeAllConnections();
+      });
+    }
   }
 };
 

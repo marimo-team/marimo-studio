@@ -139,6 +139,7 @@ const connections: ReadonlyArray<ConnectionState> = [
   "closed",
   "connecting",
   "live",
+  "interrupted",
   "reconnecting",
   "failed",
 ];

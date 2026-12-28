@@ -9,7 +9,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Collection
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, TypeVar
+from typing import Any, Protocol, TypeVar
 from urllib.parse import parse_qsl, urlsplit
 
 import anyio
@@ -24,6 +24,7 @@ from marimo_studio._host.errors import (
     Closed,
     HostError,
     TimedOut,
+    Unauthorized,
     Uncertain,
     Unreachable,
     problem_error,
@@ -158,6 +159,21 @@ async def _chunks(response: httpx.Response, silence: float) -> AsyncIterator[byt
         raise Unreachable(f"The host stream broke: {error!r}") from error
 
 
+class _Client(HostClient):
+    """marimo-export's client, which remembers that the host refused its
+    credential. Every request passes through `forward`."""
+
+    refused = False
+
+    @asynccontextmanager
+    async def forward(
+        self, *arguments: Any, **options: Any
+    ) -> AsyncGenerator[httpx.Response]:
+        async with super().forward(*arguments, **options) as reply:
+            self.refused = self.refused or reply.status_code == 401
+            yield reply
+
+
 class MarimoHost:
     """A connection to a host's API through marimo-export's host client.
 
@@ -170,6 +186,11 @@ class MarimoHost:
     def __init__(self, client: HostClient, *, silence: float = STREAM_SILENCE) -> None:
         self.client = client
         self._silence = silence
+
+    @property
+    def refused(self) -> bool:
+        """Whether the host refused the credential of this connection."""
+        return isinstance(self.client, _Client) and self.client.refused
 
     @classmethod
     def connect(
@@ -191,7 +212,7 @@ class MarimoHost:
         request keys."""
         url = url.rstrip("/")
         return cls(
-            HostClient(
+            _Client(
                 url,
                 token,
                 access_token=access_token,
@@ -247,6 +268,8 @@ class MarimoHost:
             headers=headers,
             body=request.body or None,
         ) as response:
+            if response.status_code == 401:
+                raise Unauthorized("The host refused Studio's token")
             yield Reply(
                 response.status_code,
                 tuple(

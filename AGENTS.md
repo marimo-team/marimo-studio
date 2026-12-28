@@ -63,7 +63,7 @@ Product code names no marimo version. See
   their events.
 - **Opaque identities.** Compare ids, etags, cursors, revisions, and media
   ids for equality. Never parse them. Widget notification bodies pass through
-  unread.
+  unchanged. The relay reads the ids in one to decide which pages receive it.
 - **One owner per piece of state.** Upstream state belongs to the marimo
   host. View projects, builds, artifacts, manifests, and grants belong to
   Studio. Every connection, stream, process, lease, and task has an owner

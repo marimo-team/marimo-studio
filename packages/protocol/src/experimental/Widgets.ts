@@ -40,6 +40,14 @@ export const SetValues = Schema.Struct({
   }),
 }).annotate({ identifier: "SetValues" });
 
+export const SetControls = Schema.Struct({
+  kind: Schema.Literal("set_controls"),
+  controls: Values.annotateKey({
+    description:
+      "New values for controls, keyed by the variable that holds each control. A value is the one the control's frontend sends, except that a dropdown takes the label of its option, or null for none. The host resolves each variable to its control and sends the values together.",
+  }),
+}).annotate({ identifier: "SetControls" });
+
 export const ModelUpdate = Schema.Struct({
   kind: Schema.Literal("update"),
   state: Values.annotateKey({
@@ -86,9 +94,14 @@ export const InvokeFunction = Schema.Struct({
   }),
 }).annotate({ identifier: "InvokeFunction" });
 
-export const WidgetRequest = Schema.Union([SetValues, SendModelMessage, InvokeFunction]).annotate({
+export const WidgetRequest = Schema.Union([
+  SetValues,
+  SetControls,
+  SendModelMessage,
+  InvokeFunction,
+]).annotate({
   description:
-    "Something for the runtime's controls and widgets to act on,\ntagged on `kind`. `set_values` gives controls new values,\n`model` sends a message to one widget model, and `invoke` calls a\nfunction that a control or widget exposes.\n",
+    "Something for the runtime's controls and widgets to act on,\ntagged on `kind`. `set_values` gives controls new values by id,\n`set_controls` gives them by variable, `model` sends a message to\none widget model, and `invoke` calls a function that a control or widget exposes.\n",
   identifier: "WidgetRequest",
 });
 

@@ -56,6 +56,22 @@ export const servingCases = () => {
     await grace.context().close();
   });
 
+  test("a reader's page without controls shows the value their other page set", async ({
+    readers,
+  }) => {
+    const controls = await readers.signedIn("controls");
+    const readonly = await controls.context().newPage();
+    await readonly.goto(readers.url("readonly"));
+    await expect(threshold(readonly)).toHaveText("Threshold 10");
+
+    await move(controls, 4);
+
+    await expect(threshold(readonly)).toHaveText("Threshold 14");
+    await expect(slider(readonly)).toHaveAttribute("aria-valuenow", "14");
+    await expect(slider(readonly)).toBeDisabled();
+    await controls.context().close();
+  });
+
   test("the root opens the default view below the prefix", async ({ readers }) => {
     const page = await readers.signedIn("controls");
     await page.goto(readers.root);

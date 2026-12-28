@@ -24,7 +24,10 @@ drops every other kind. Content reaches it only as the grant names it:
 - An `analysis` carries no diagnostics without `Grant.code`, since they
   describe the source.
 - A `custom` event carries what its producer defines, so only a widget
-  message reaches the client.
+  message reaches the client, and only one about a control or widget model
+  the page shows, as `Results.widgets` names them, or about the removal of a
+  shown cell's controls. A function call's result reaches the clients of the
+  surface that made the call.
 - A `project` carries no `root`, a `notebook` no `path`, and a `document` no
   `app_config`, which names files beside the notebook. No page reads them.
 - A failed run or runtime carries no message. It names no cell the grant could
@@ -49,15 +52,18 @@ for a page that bypasses the runtime.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from datetime import datetime, timezone
 from types import MappingProxyType
 from typing import Any, TypeAlias
 
 import msgspec
 
+from marimo_studio._gateway.protocol.shown import Answered, Mounted
 from marimo_studio._host import operations
 from marimo_studio._host.errors import Problem
 from marimo_studio._host.grant import Grant
 from marimo_studio._host.operations import Operation
+from marimo_studio._host.rendered import Widgets, widgets_of
 from marimo_studio._protocol import protocol
 from marimo_studio._upstream.port import Frame
 
@@ -67,7 +73,7 @@ WIDGET_MESSAGE = "studio.widget-message"
 TRACEBACK = "application/vnd.marimo+traceback"
 """The media type of the traceback marimo writes to a failing cell's console."""
 
-SEEDED = ("cell", "execution")
+SEEDED = ("cell", "execution", "output", "console", "variable")
 """The kinds a `Results` reads before its stream starts."""
 
 Answer: TypeAlias = protocol.Runtime | protocol.Run | protocol.Input
@@ -107,6 +113,8 @@ _UNCHANGED = frozenset(
 _ITEMS = frozenset({"output", "console", "input"})
 _NOTEBOOK_RUNS = frozenset({"cells", "runtime"})
 _NULL = msgspec.Raw(b"null")
+_UNDATED = datetime.min.replace(tzinfo=timezone.utc)
+"""When an execution whose host does not say so was created."""
 
 
 class Results:
@@ -114,15 +122,28 @@ class Results:
 
     A grant shows results by cell name, and an item names only its execution,
     so the relay learns each execution's cell and each cell's name from the
-    stream. A read of the notebook's cells and executions seeds it before the
-    stream starts, because a stream resumed from a cursor replays items whose
-    execution came before the cursor. An item whose execution it has not seen
-    is dropped. `reset` clears it, and the relay seeds it again.
+    stream, and which controls and widget models each output and console item
+    renders. An item's next record replaces what it renders. A read of the
+    `SEEDED` kinds seeds it before the stream starts, because a stream resumed
+    from a cursor replays items whose execution came before the cursor. An
+    item whose execution it has not seen is dropped. `reset` clears it, and
+    the relay seeds it again.
+
+    `answered` holds the widgets that answers to the same surface's requests
+    showed. A value there counts while the execution that was read still binds
+    its variable, because a cell that runs again gives its next controls the
+    same ids.
     """
 
-    def __init__(self, frames: Iterable[Frame] = ()) -> None:
+    def __init__(
+        self, frames: Iterable[Frame] = (), answered: Answered | None = None
+    ) -> None:
         self._names: dict[str, str] = {}
         self._cells: dict[str, str | None] = {}
+        self._completed: dict[str, datetime | None] = {}
+        self._items: dict[str, Mounted] = {}
+        self._bound: dict[str, str] = {}
+        self._answered = Answered() if answered is None else answered
         for frame in frames:
             self.observe(frame)
 
@@ -132,18 +153,83 @@ class Results:
             if frame.event == "reset":
                 self._names.clear()
                 self._cells.clear()
+                self._completed.clear()
+                self._items.clear()
+                self._bound.clear()
             elif frame.event == "cell":
                 cell = frame.decode(_CellMessage).cell
                 self._names[cell.id] = cell.name
             elif frame.event == "execution":
                 execution = frame.decode(_ExecutionMessage).execution
                 self._cells[execution.id] = execution.cell_id
+                self._completed[execution.id] = (
+                    execution.created_at or _UNDATED
+                    if execution.state.status == "completed"
+                    else None
+                )
+                self._render(execution.id)
+            elif frame.event == "output":
+                output = frame.decode(_RenderingMessage).output
+                self._mount(output.id, output.execution_id, output.media)
+            elif frame.event == "console":
+                console = frame.decode(_PrintingMessage).console
+                self._mount(console.id, console.execution_id, console.content.media)
+            elif frame.event in {"output.removed", "console.removed"}:
+                self._items.pop(frame.decode(_Id).id, None)
+            elif frame.event == "variable":
+                variable = frame.decode(_VariableMessage).variable
+                self._bound[variable.id] = variable.execution_id
+            elif frame.event == "variable.removed":
+                self._bound.pop(frame.decode(_Id).id, None)
             elif frame.event == "execution.removed":
-                self._cells.pop(frame.decode(_Id).id, None)
+                removed = frame.decode(_Id).id
+                self._cells.pop(removed, None)
+                self._completed.pop(removed, None)
+                self._items = {
+                    item: mounted
+                    for item, mounted in self._items.items()
+                    if mounted.execution_id != removed
+                }
+            elif frame.event == "custom":
+                self._hear(frame)
             elif frame.event == "cell.removed":
                 self._names.pop(frame.decode(_Id).id, None)
         except msgspec.DecodeError:
             return
+
+    def _mount(self, item: str, execution: str, media: _Text | None) -> None:
+        """Record what the item `item` now renders."""
+        widgets = Widgets() if media is None else widgets_of(media.mimetype, media.data)
+        if widgets == Widgets():
+            self._items.pop(item, None)
+        else:
+            self._items[item] = Mounted(execution, widgets)
+        self._render(execution)
+
+    def _render(self, execution: str) -> None:
+        """Keep what a completed cell execution shows, for its cell's next run."""
+        cell, created = self._cells.get(execution), self._completed.get(execution)
+        if cell is not None and created is not None:
+            widgets = Widgets.all(
+                mounted.widgets
+                for mounted in self._items.values()
+                if mounted.execution_id == execution
+            )
+            self._answered.render(cell, created, Mounted(execution, widgets))
+
+    def _hear(self, frame: Frame) -> None:
+        """Follow the models that a model's messages name."""
+        if frame.decode(_CustomMessage).custom.type != WIDGET_MESSAGE:
+            return
+        notification = frame.decode(_WidgetMessage).custom.data.message
+        message = notification.message
+        if notification.function_call_id is not None:
+            self._answered.answer(
+                notification.function_call_id, notification.return_value
+            )
+        if notification.model_id is not None and isinstance(message, dict):
+            method = str(message.get("method"))
+            self._answered.hear(notification.model_id, method, message)
 
     def of_cell(self, execution: str) -> bool:
         """Whether `execution` is a cell's execution this stream has seen."""
@@ -154,6 +240,84 @@ class Results:
         execution or a cell this stream has not named."""
         cell = self._cells.get(execution)
         return None if cell is None else self._names.get(cell)
+
+    def cell_name(self, cell: str) -> str | None:
+        """The name of the cell with id `cell`, or None for one this stream
+        has not named."""
+        return self._names.get(cell)
+
+    def called(self, key: str | None) -> bool:
+        """Whether the surface made the function call under `key`."""
+        return key in self._answered.calls
+
+    def shown(self, grant: Grant) -> dict[str, str]:
+        """The controls a page with `grant` shows, each by the execution that
+        shows it: those its cells render, those in the values it reads, and
+        those a function of one of them returned."""
+        controls = {
+            control: mounted.execution_id
+            for mounted in self._mounted(grant)
+            for control in mounted.widgets.controls
+        }
+        while found := {
+            control: mounted.execution_id
+            for mounted in self._returned(controls)
+            for control in mounted.widgets.controls
+            if control not in controls
+        }:
+            controls |= found
+        return controls
+
+    def widgets(self, grant: Grant) -> Widgets:
+        """The controls and widget models a page with `grant` shows. The models
+        are those beside its controls and those of a Lens dock it may read,
+        each with the models inside it."""
+        controls = self.shown(grant)
+        models = {
+            model
+            for mounted in (*self._mounted(grant), *self._returned(controls))
+            for model in mounted.widgets.models
+        }
+        if grant.allows(operations.LENS_READ):
+            models |= self._answered.lens
+        return Widgets(frozenset(controls), self._answered.within(models))
+
+    def _mounted(self, grant: Grant) -> list[Mounted]:
+        """What the page's cells and values show."""
+        cells = [
+            mounted
+            for mounted in self._items.values()
+            if self.of_cell(mounted.execution_id)
+            and grant.shows(self.name(mounted.execution_id))
+        ]
+        rerunning = {
+            cell
+            for execution, cell in self._cells.items()
+            if cell is not None
+            and self._completed.get(execution) is None
+            and grant.shows(self._names.get(cell))
+        }
+        cells.extend(
+            self._answered.rendered[cell][1]
+            for cell in rerunning & self._answered.rendered.keys()
+        )
+        values = [
+            mounted
+            for name, (variable, mounted) in self._answered.values.items()
+            if self._bound.get(variable) == mounted.execution_id
+            and grant.allows(operations.VALUE_READ)
+            and grant.values.resolve(name) is not None
+        ]
+        return cells + values
+
+    def _returned(self, controls: Mapping[str, str]) -> list[Mounted]:
+        """What functions of `controls` returned, while the execution that
+        showed the control when the page called one still shows it."""
+        return [
+            mounted
+            for (control, _name), mounted in self._answered.returned.items()
+            if controls.get(control) == mounted.execution_id
+        ]
 
 
 def disclose(frame: Frame, grant: Grant, results: Results | None) -> Frame | None:
@@ -248,11 +412,10 @@ def _disclosed(frame: Frame, grant: Grant, results: Results | None) -> Frame | N
         return _rewritten(frame, {"preview": lambda _: None, "type": lambda _: None})
     if event == "analysis":
         return frame if grant.code else _rewritten(frame, {"cells": _undiagnosed})
-    if event == "custom":
-        custom = frame.decode(_CustomMessage).custom
-        return frame if custom.type == WIDGET_MESSAGE else None
     if results is None:
         return None
+    if event == "custom":
+        return frame if _widget_message_shown(frame, grant, results) else None
     if event == "execution":
         execution = frame.decode(_ExecutionMessage).execution
         if execution.cell_id is None:
@@ -307,6 +470,25 @@ def _state(state: dict[str, Any], shown: bool) -> dict[str, Any]:
     return state
 
 
+def _widget_message_shown(frame: Frame, grant: Grant, results: Results) -> bool:
+    """Whether a client with `grant`, which is not whole, receives a `custom`
+    event."""
+    if frame.decode(_CustomMessage).custom.type != WIDGET_MESSAGE:
+        return False
+    notification = frame.decode(_WidgetMessage).custom.data.message
+    if notification.op == "function-call-result":
+        return results.called(notification.function_call_id)
+    if notification.op == "remove-ui-elements":
+        return notification.cell_id is not None and grant.shows(
+            results.cell_name(notification.cell_id)
+        )
+    widgets = results.widgets(grant)
+    return (
+        notification.ui_element in widgets.controls
+        or notification.model_id in widgets.models
+    )
+
+
 def _unexplained(state: dict[str, Any]) -> dict[str, Any]:
     """A run's or a runtime's state without the message of its failure."""
     outcome = state.get("outcome")
@@ -341,9 +523,15 @@ class _CellMessage(msgspec.Struct):
     cell: _Cell
 
 
+class _Status(msgspec.Struct):
+    status: str = ""
+
+
 class _Execution(msgspec.Struct):
     id: str
     cell_id: str | None
+    state: _Status = msgspec.field(default_factory=_Status)
+    created_at: datetime | None = None
 
 
 class _ExecutionMessage(msgspec.Struct):
@@ -368,6 +556,66 @@ class _Custom(msgspec.Struct):
 
 class _CustomMessage(msgspec.Struct):
     custom: _Custom
+
+
+class _WidgetNotification(msgspec.Struct):
+    op: str = ""
+    ui_element: str | None = None
+    model_id: str | None = None
+    cell_id: str | None = None
+    message: object = None
+    function_call_id: str | None = None
+    return_value: object = None
+
+
+class _WidgetData(msgspec.Struct):
+    message: _WidgetNotification
+
+
+class _WidgetCustom(msgspec.Struct):
+    data: _WidgetData
+
+
+class _WidgetMessage(msgspec.Struct):
+    custom: _WidgetCustom
+
+
+class _Text(msgspec.Struct):
+    mimetype: str
+    data: str
+
+
+class _Rendering(msgspec.Struct):
+    id: str
+    execution_id: str
+    media: _Text | None = None
+
+
+class _RenderingMessage(msgspec.Struct):
+    output: _Rendering
+
+
+class _PrintedContent(msgspec.Struct):
+    media: _Text | None = None
+
+
+class _Printing(msgspec.Struct):
+    id: str
+    execution_id: str
+    content: _PrintedContent
+
+
+class _PrintingMessage(msgspec.Struct):
+    console: _Printing
+
+
+class _Variable(msgspec.Struct):
+    id: str
+    execution_id: str
+
+
+class _VariableMessage(msgspec.Struct):
+    variable: _Variable
 
 
 class _Media(msgspec.Struct):

@@ -3,10 +3,10 @@
 A view lists capability words in its `view.toml`. `GRANTED_BY` is the one
 place that turns a word into protocol operations, and `Grant.for_view`
 builds a view's grant from its words, the values it declares, and the cells
-its page shows or its `view.toml` lists. A view that may drive widgets may
-also read the notebook's Lens dock, a widget it drives through those
-operations. The word `code` grants no operation: it lets the view's streams
-carry cell source.
+its page shows or its `view.toml` lists. Every view holds `VIEW_BASE`. A view
+that may drive widgets may also read the notebook's Lens dock, a widget it
+drives through those operations. The word `code` grants no operation: it lets
+the view's streams carry cell source.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ VIEW_CAPABILITIES: tuple[ViewCapability, ...] = get_args(ViewCapability)
 GRANTED_BY: Mapping[ViewCapability, frozenset[Operation]] = MappingProxyType(
     {
         "values": frozenset({operations.VALUE_READ}),
-        "controls": frozenset({operations.WIDGET_SEND, operations.WIDGET_READ}),
+        "controls": frozenset({operations.WIDGET_SEND}),
         "run": frozenset(
             {
                 operations.RUNTIME_START,
@@ -51,13 +51,18 @@ client holding one can obtain anything the notebook holds, so its streams
 carry the notebook as the host sends it."""
 
 VIEW_STREAMS = frozenset({operations.EVENTS, operations.NOTEBOOK_EVENTS})
-"""Every view may open the catalog stream and its notebook's stream."""
+"""The catalog stream and the notebook's stream."""
+
+VIEW_BASE = VIEW_STREAMS | {operations.WIDGET_READ}
+"""What every view may do: open the streams, and read widget state, so a
+control renders at the value the runtime holds. Changing that value takes
+`controls`."""
 
 DOCK = frozenset({operations.LENS_READ})
-"""What a view gains when its grant holds both widget operations: the
-notebook's Lens dock, which only `open` serves."""
+"""What a view with `controls` gains: the notebook's Lens dock, which only
+`open` serves."""
 
-VIEW_OPERATIONS = VIEW_STREAMS.union(*GRANTED_BY.values(), DOCK)
+VIEW_OPERATIONS = VIEW_BASE.union(*GRANTED_BY.values(), DOCK)
 """Every operation a view's grant can hold."""
 
 READER_OPERATIONS = VIEW_OPERATIONS - (GRANTED_BY["edit"] | GRANTED_BY["execute"])
@@ -110,10 +115,9 @@ class Grant:
         cells: frozenset[str] | None = frozenset(),
     ) -> Grant:
         """The grant of a view with these capability words and values, whose
-        page shows `cells`, with `DOCK` when the words grant both widget
-        operations."""
+        page shows `cells`, with `DOCK` when the words grant `controls`."""
         words = tuple(capabilities)
-        granted = set(VIEW_STREAMS)
+        granted = set(VIEW_BASE)
         for capability in words:
             granted |= GRANTED_BY[capability]
         if GRANTED_BY["controls"] <= granted:
