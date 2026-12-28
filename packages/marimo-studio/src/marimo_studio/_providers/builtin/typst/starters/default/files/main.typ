@@ -26,7 +26,7 @@
 // become key figures, and each list of dictionaries becomes a table.
 STARTER_REPORT_BINDING_TYP
 
-#let field-name(key) = upper(key.replace("_", " "))
+#let field-name(key) = key.replace("_", " ").replace(regex("^."), first => upper(first.text))
 
 // The selector of one field or row of a value, such as `report.rooms` or
 // `report.readings[0]`. marimo_region() marks the part of the page that shows
@@ -56,7 +56,7 @@ STARTER_REPORT_BINDING_TYP
     inset: (top: 8pt),
     stroke: (top: 0.6pt + luma(200)),
   )[
-    #text(7.5pt, fill: muted, tracking: 0.06em, field-name(key)) \
+    #text(8pt, fill: muted, field-name(key)) \
     #marimo_region(step(selector, key), text(15pt, show-value(item)))
   ]),
 )
@@ -80,7 +80,6 @@ STARTER_REPORT_BINDING_TYP
   )
 }
 
-#text(8pt, fill: muted, tracking: 0.08em, upper(notebook))
 = #title
 
 #if report == none {

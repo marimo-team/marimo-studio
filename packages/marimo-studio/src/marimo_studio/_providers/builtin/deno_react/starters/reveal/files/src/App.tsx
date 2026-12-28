@@ -5,7 +5,6 @@ import { useEffect, useRef } from "react";
 import type { RevealApi } from "reveal.js";
 import "reveal.js/reveal.css";
 
-const VIEW_TITLE = STARTER_VIEW_TITLE_JSON;
 const NOTEBOOK_TITLE = STARTER_NOTEBOOK_TITLE_JSON;
 
 const keyboardCondition = (event: KeyboardEvent) =>
@@ -40,7 +39,6 @@ export const App = () => {
       }}
     >
       <Slide>
-        <p className="deck-kicker">{VIEW_TITLE}</p>
         <h1>{NOTEBOOK_TITLE}</h1>
       </Slide>
       STARTER_NOTEBOOK_SLIDE_HOSTS_TSX

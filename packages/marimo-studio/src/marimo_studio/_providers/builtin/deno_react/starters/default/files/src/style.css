@@ -19,13 +19,6 @@ body {
   margin-bottom: 3rem;
 }
 
-.page-header p {
-  color: var(--muted-foreground);
-  font-size: 0.75rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
 .page-header h1 {
   margin: 0;
   font-size: clamp(2.5rem, 8vw, 6rem);

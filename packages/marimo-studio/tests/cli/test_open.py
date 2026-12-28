@@ -562,6 +562,10 @@ async def test_open_reports_read_only_controls_when_attaching(
     env = environment(state)
     arguments = [*STUDIO, "open", str(notebook), "--marimo", shlex.join(MARIMO)]
     arguments.append("--json" if as_json else "--headless")
+    limits = (
+        "Controls are read-only and linked files are missing, because this marimo "
+        "was started outside Studio. To use them, stop it and reopen Studio."
+    )
 
     with anyio.fail_after(DEADLINE):
         async with (
@@ -576,25 +580,55 @@ async def test_open_reports_read_only_controls_when_attaching(
                     assert served["controls"] is False
                     warning = await warning_of(process, "notebook-limited")
                     assert warning["severity"] == "warning"
-                    assert "cannot change controls" in warning["message"]
+                    assert warning["message"] == limits
                 else:
                     assert process.stderr is not None
                     output = b""
                     async for chunk in process.stderr:
                         output += chunk
-                        if b"cannot change controls" in output and output.endswith(
+                        if b"Controls are read-only" in output and output.endswith(
                             b"\n"
                         ):
                             break
-                    (notice,) = [
-                        line
-                        for line in output.decode().splitlines()
-                        if "cannot change controls" in line
-                    ]
-                    assert "Stop" in notice and "starts marimo itself" in notice
+                    assert limits in output.decode().splitlines()
             finally:
                 process.send_signal(signal.SIGINT)
                 await process.wait()
+
+
+@posix
+@pytest.mark.anyio
+@pytest.mark.marimo_host
+@pytest.mark.xdist_group("marimo-host")
+async def test_a_second_open_leads_to_the_studio_that_started_marimo(
+    tmp_path: Path,
+) -> None:
+    notebook = notebook_in(tmp_path)
+    env = environment(tmp_path / "state")
+    arguments = [*STUDIO, "open", str(notebook), "--json"]
+    first = [*arguments, "--marimo", shlex.join(MARIMO)]
+
+    with anyio.fail_after(DEADLINE):
+        async with await anyio.open_process(first, env=env) as studio:
+            try:
+                await result_of(studio)
+                async with await anyio.open_process(
+                    arguments, env=env, stderr=subprocess.PIPE
+                ) as process:
+                    try:
+                        await result_of(process)
+                        warning = await warning_of(process, "notebook-limited")
+                    finally:
+                        process.send_signal(signal.SIGINT)
+                        await process.wait()
+            finally:
+                studio.send_signal(signal.SIGINT)
+                await studio.wait()
+
+    assert warning["message"] == (
+        "Controls are read-only and linked files are missing, because another "
+        "Studio started this marimo. To use them, work in that Studio's window."
+    )
 
 
 @pytest.mark.parametrize("value", ["", "host/", "/notebook"])

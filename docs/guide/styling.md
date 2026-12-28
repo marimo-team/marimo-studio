@@ -113,8 +113,8 @@ rendered outputs with the page:
 | `--marimo-cell-radius`                                                                | Corner radius                                                  |
 | `--marimo-cell-content-width`, `--marimo-cell-font-size`                              | Output content width and base font size                        |
 
-Without `--marimo-cell-accent`, controls inherit the foreground color and links
-keep marimo's default link color. Output text defaults to `1rem`. Set
+Without `--marimo-cell-accent`, controls have the colors they have in marimo's
+editor, light or dark, and links inherit the text color. Output text defaults to `1rem`. Set
 `--marimo-cell-font-size: 1em` to scale output text with its container (as the
 Reveal.js starter does for slides).
 

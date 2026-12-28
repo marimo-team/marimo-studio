@@ -40,13 +40,16 @@
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-inline: contain;
-  scrollbar-width: thin;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
   white-space: nowrap;
+  /* Tabs that do not fit fade out. The ends fade only the space around a tab. */
+  mask-image: linear-gradient(to right, transparent, #000 0.6rem calc(100% - 1.25rem), transparent);
 }
 
 .studio-source-tabs::after {
   content: "";
-  flex: 0 0 0.25rem;
+  flex: 0 0 1.25rem;
 }
 
 .studio-source-tabs button {
@@ -58,12 +61,12 @@
   gap: 0.4rem;
   height: 100%;
   padding-inline: 0.7rem;
+  scroll-snap-align: start;
 }
 
 .studio-source-tabs button[aria-selected="true"] {
   border-block-end-color: var(--studio-primary);
   color: var(--studio-primary);
-  font-weight: 600;
 }
 
 .studio-source-tabs button[data-state="conflict"]::after {
@@ -132,7 +135,7 @@
 .studio-source-details[data-phase="building"] .studio-source-build-icon,
 .studio-source-details[data-phase="checking"] .studio-source-build-icon {
   animation: studio-source-build-spin 1s linear infinite;
-  color: var(--studio-connecting);
+  color: var(--studio-primary);
 }
 
 .studio-source-details[data-phase="published"] .studio-source-build-icon {
@@ -224,7 +227,7 @@
 
 .studio-source-readonly {
   border: 1px solid var(--studio-border);
-  border-radius: 3px;
+  border-radius: calc(var(--radius) - 4px);
   color: var(--studio-muted);
   font-size: 0.6rem;
   font-weight: 500;
@@ -267,7 +270,7 @@
 .studio-source-conflict button {
   background: transparent;
   border: 1px solid currentColor;
-  border-radius: 4px;
+  border-radius: calc(var(--radius) - 4px);
   color: inherit;
   cursor: pointer;
   font-size: 0.6875rem;
@@ -299,11 +302,7 @@
 }
 
 .studio-source-compare pre {
-  font:
-    0.6875rem/1.45 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  font: 0.6875rem/1.45 var(--monospace-font);
   margin: 0.45rem 0 0;
   white-space: pre-wrap;
 }
@@ -326,16 +325,29 @@
 }
 
 .studio-source-editor .cm-editor {
-  background: var(--studio-background);
-  font-size: 0.8125rem;
+  background: var(--cm-background);
+  font-size: 0.875rem;
+}
+
+.studio-source-editor .cm-editor.cm-focused {
+  outline: none;
+}
+
+.studio-source-editor .cm-editor .cm-gutters {
+  background: transparent;
+  border: 0;
+  color: var(--studio-muted);
+  font-size: 0.75rem;
 }
 
 .studio-source-editor .cm-scroller {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--monospace-font);
   overflow: auto;
 }
 
-@media (max-width: 440px) {
+/* A narrow pane keeps its width for the tabs: the build shows its icon, and a
+   document that saves by itself says nothing. */
+@container (max-width: 34rem) {
   .studio-source-meta {
     gap: 0.2rem;
     padding-inline-start: 0.25rem;
@@ -346,11 +358,80 @@
     width: 1.9rem;
   }
 
-  .studio-source-details-trigger > span {
-    display: none;
+  .studio-source-details-trigger > span,
+  .studio-source-status:is(
+    [data-state="loading"],
+    [data-state="saved"],
+    [data-state="unsaved"],
+    [data-state="saving"],
+    [data-state="external"]
+  ) {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    width: 1px;
   }
 }
 
 .studio-source-tabs [role="tab"][data-removed] > span:first-child {
   text-decoration: line-through;
+}
+
+/* The find and completion panels. CodeMirror adopts its own styles last, so each rule outranks them. */
+.studio-source-editor .cm-editor .cm-panels {
+  background: var(--cm-background);
+  border-color: var(--studio-border);
+  color: var(--studio-foreground);
+}
+
+.studio-source-editor .cm-editor .cm-panel.cm-search {
+  font-size: 0.75rem;
+  padding: 0.375rem 2rem 0.375rem 0.5rem;
+}
+
+.studio-source-editor .cm-editor .cm-panel.cm-search :is(.cm-textfield, .cm-button, label) {
+  font-size: inherit;
+  margin: 0.125rem 0.375rem 0.125rem 0;
+  vertical-align: middle;
+}
+
+.studio-source-editor .cm-editor .cm-panel.cm-search [type="checkbox"] {
+  accent-color: var(--studio-primary);
+  margin: 0 0.25rem 0 0;
+  vertical-align: middle;
+}
+
+.studio-source-editor .cm-editor :is(.cm-textfield, .cm-button) {
+  background: transparent;
+  border: 1px solid var(--studio-strong-border);
+  border-radius: calc(var(--radius) - 2px);
+  color: inherit;
+  height: 1.75rem;
+  padding-inline: 0.5rem;
+}
+
+.studio-source-editor .cm-editor .cm-button:hover {
+  background: var(--studio-hover);
+  color: var(--studio-primary);
+}
+
+.studio-source-editor .cm-editor .cm-panel.cm-search [name="close"] {
+  color: var(--studio-muted);
+  cursor: pointer;
+  font-size: 1.125rem;
+  right: 0.5rem;
+  top: 0.5rem;
+}
+
+.studio-source-editor .cm-editor .cm-tooltip {
+  background: var(--studio-popover);
+  border: 1px solid var(--studio-border);
+  border-radius: calc(var(--radius) - 4px);
+  box-shadow: var(--shadow-sm);
+}
+
+.studio-source-editor .cm-editor .cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--studio-hover);
+  color: var(--studio-primary);
 }

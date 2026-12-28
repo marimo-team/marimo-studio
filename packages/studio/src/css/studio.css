@@ -1,39 +1,41 @@
 :root,
 .studio {
   color-scheme: light dark;
-  font-family: "PT Sans", ui-sans-serif, system-ui, sans-serif;
-  --studio-background: light-dark(hsl(0deg 0% 100%), hsl(150deg 7.7% 10.2%));
-  --studio-foreground: light-dark(hsl(222.2deg 47.4% 11.2%), hsl(155deg 7% 93%));
-  --studio-muted: light-dark(hsl(215.4deg 16.3% 46.9%), hsl(155deg 5% 68.3%));
-  --studio-popover: light-dark(hsl(0deg 0% 100%), hsl(151deg 5.5% 15.2%));
-  --studio-subtle: light-dark(hsl(210deg 40% 96.1%), hsl(151deg 5.5% 18%));
-  --studio-hover: light-dark(hsl(210deg 25% 94%), hsl(151deg 5.5% 20.5%));
-  --studio-border: light-dark(hsl(214.3deg 31.8% 91.4%), hsl(153deg 3.7% 24.2%));
-  --studio-strong-border: light-dark(hsl(215deg 18% 76%), hsl(154deg 3.3% 35%));
-  --studio-primary: light-dark(hsl(211deg 90% 42%), hsl(190deg 80% 84%));
-  --studio-primary-soft: light-dark(hsl(209deg 100% 96.5%), hsl(192deg 56.6% 26.5%));
-  --studio-accent-foreground: light-dark(hsl(211deg 90% 42%), hsl(190deg 80% 84%));
-  --studio-on-primary: light-dark(hsl(210deg 40% 98%), hsl(222.2deg 47.4% 11.2%));
-  --studio-connecting: light-dark(hsl(24deg 85% 49%), hsl(24deg 100% 62%));
-  --studio-success: light-dark(hsl(161deg 67% 37%), hsl(161deg 52% 54%));
-  --studio-warning: light-dark(hsl(40deg 100% 27%), hsl(39deg 80% 66%));
-  --studio-warning-soft: light-dark(hsl(45deg 100% 94%), hsl(39deg 34% 17%));
-  --studio-error: light-dark(hsl(4deg 75% 40%), hsl(4deg 100% 77%));
-  --studio-error-soft: light-dark(hsl(7deg 100% 97%), hsl(5deg 30% 20%));
-  --studio-on-error: light-dark(hsl(210deg 40% 98%), hsl(222.2deg 47.4% 11.2%));
+  font-family: var(--text-font);
+  --studio-background: var(--background);
+  --studio-foreground: var(--foreground);
+  --studio-muted: var(--muted-foreground);
+  --studio-popover: var(--popover);
+  --studio-subtle: var(--muted);
+  --studio-hover: var(--accent);
+  --studio-border: var(--border);
+  --studio-strong-border: var(--input);
+  --studio-primary: var(--accent-foreground);
+  --studio-primary-soft: var(--accent);
+  /* The icons of marimo's sidebar, under the pointer and with their panel open. */
+  --studio-toggle-hover: var(--sage-3);
+  --studio-toggle-open: var(--sage-4);
+  --studio-success: var(--success-border);
+  --studio-warning: var(--action-border);
+  --studio-warning-soft: color-mix(in srgb, var(--action) 14%, var(--background));
+  --studio-error: var(--destructive-border);
+  --studio-error-soft: color-mix(in srgb, var(--destructive-border) 8%, var(--background));
   --studio-toolbar-height: 2.5rem;
   --studio-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 /* In marimo's editor the shell is one of its panels, so it has their dark background. */
 .studio[data-docked] {
-  --studio-background: light-dark(hsl(0deg 0% 100%), hsl(240deg 5.6% 7.1%));
   --studio-toolbar-height: 51px;
 }
 
 /* Its toolbar shares a row with the dock's button and marimo's own, all centered 25 pixels down. */
 .studio[data-docked] .studio-toolbar {
   padding-inline: 6px;
+}
+
+.studio[data-docked][data-theme="dark"] {
+  --studio-background: var(--slate-1);
 }
 
 .studio[data-theme="light"] {
@@ -71,6 +73,12 @@ body,
   display: flex;
   height: 100%;
   justify-content: center;
+  pointer-events: auto;
+}
+
+/* Without the dock's header above it, the screen fills the toolbar's row too. */
+:is(.studio-opening, .studio-startup-error):only-child {
+  grid-row: 1 / -1;
 }
 
 .studio-opening {
@@ -97,8 +105,8 @@ body,
 .studio-startup-error button {
   background: var(--studio-primary);
   border: 1px solid var(--studio-primary);
-  border-radius: 0.25rem;
-  color: var(--studio-on-primary);
+  border-radius: calc(var(--radius) - 4px);
+  color: var(--studio-background);
   cursor: pointer;
   font-weight: 700;
   padding: 0.55rem 0.8rem;

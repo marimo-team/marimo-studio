@@ -84,11 +84,11 @@ uvx --with "marimo>=0.26.0" marimo-studio open studio-demo/analysis.py
 
 :::
 
-## Add a view to your notebook {#use-your-own-notebook}
+## Create a view of your notebook {#use-your-own-notebook}
 
 [Open your notebook in Studio](work-in-studio.md#open-a-notebook) and
 give a cell with an output a name. Save the notebook, then choose
-**Add view** → **HTML document** → **Create view**.
+**New view** → **HTML document** → **Create view**.
 
 Preview shows the outputs of your named cells. Open **Code**
 to arrange them on the page.

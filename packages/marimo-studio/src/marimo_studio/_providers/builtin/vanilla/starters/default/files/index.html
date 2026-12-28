@@ -34,6 +34,13 @@
         margin-bottom: 3rem;
       }
 
+      .view-header h1 {
+        margin: 0;
+        font-size: 1.875rem;
+        font-weight: 600;
+        line-height: 1.2;
+      }
+
       /* One column as wide as the screen. A wide chart or table scrolls inside its own host. */
       .view-results {
         display: grid;
@@ -46,20 +53,11 @@
         overflow-x: auto;
       }
 
-      .view-header p {
-        color: var(--muted-foreground, color-mix(in srgb, currentColor 66%, transparent));
-        font-size: 0.75rem;
-        font-weight: 600;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-      }
-
     </style>
   </head>
   <body>
     <main id="app-shell" class="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       <header class="view-header">
-        <p>STARTER_NOTEBOOK_LABEL_HTML</p>
         <h1>STARTER_VIEW_TITLE_HTML</h1>
       </header>
       <section class="view-results" aria-label="Notebook results">STARTER_NOTEBOOK_CELLS_HTML</section>

@@ -12,10 +12,10 @@ body {
 button {
   min-height: 2.75rem;
   padding-inline: 1rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--card);
-  color: var(--card-foreground);
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
   font: inherit;
 }
 
@@ -31,13 +31,6 @@ button {
   align-items: end;
   justify-content: space-between;
   margin-bottom: 3rem;
-}
-
-.page-header p {
-  color: var(--muted-foreground);
-  font-size: 0.75rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .page-header h1 {

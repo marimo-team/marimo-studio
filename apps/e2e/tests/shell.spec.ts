@@ -388,9 +388,57 @@ test("a missing cell stands out in the page's color scheme and stays one line ov
   });
 });
 
+test("Preview shows a page in the shell's color scheme", async ({ studio }) => {
+  const shell = await openShell(studio);
+  await choose(shell, "shell");
+  // Frames take the scheme of the element around them unless the browser emulates one.
+  await shell.emulateMedia({ colorScheme: null });
+  const dark = () =>
+    preview(shell, "shell")
+      .locator("html")
+      .evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches);
+  for (const theme of ["dark", "light"]) {
+    await shell.locator(".studio").evaluate((element, value) => {
+      element.dataset.theme = value;
+    }, theme);
+    await expect.poll(dark).toBe(theme === "dark");
+  }
+  await shell.close();
+});
+
+test("the tabs of a narrow Code pane keep the open file whole beside its status", async ({
+  studio,
+}) => {
+  const shell = await openShell(studio);
+  await choose(shell, "shell");
+  await shell.setViewportSize({ width: 380, height: 800 });
+  await source(shell, "index.html");
+  const tabs = shell.getByRole("tablist", { name: "View source files" });
+  const status = shell.getByRole("status", { name: "Source document status" });
+  await expect(status).toHaveText("Saved");
+  const boxes = async () => {
+    const [row, tab, saved] = await Promise.all([
+      tabs.boundingBox(),
+      tabs.getByRole("tab", { selected: true }).boundingBox(),
+      status.boundingBox(),
+    ]);
+    if (row === null || tab === null || saved === null) {
+      throw new Error("The Code header has no size");
+    }
+    return { row, tab, saved };
+  };
+  await expect
+    .poll(async () => {
+      const { row, tab } = await boxes();
+      return tab.x >= row.x && tab.x + tab.width <= row.x + row.width;
+    })
+    .toBe(true);
+  expect((await boxes()).saved.width).toBeLessThanOrEqual(1);
+  await shell.close();
+});
+
 test("creates a view, renames it, makes it the default, and removes it", async ({ studio }) => {
   const shell = await openShell(studio);
-  await shell.getByLabel(/^Switch view: /).click();
   await shell.getByRole("button", { name: "New view" }).click();
   const dialog = shell.getByRole("dialog", { name: "New view" });
   await expect(dialog.getByRole("button", { name: "Create view" })).toBeEnabled();
@@ -427,7 +475,7 @@ test("the narrow starter picker keeps the draft while switching previews and fil
 }) => {
   const shell = await openShell(studio);
   await shell.setViewportSize({ width: 390, height: 844 });
-  await shell.getByRole("button", { name: "Add view" }).click();
+  await shell.getByRole("button", { name: "New view" }).click();
   const dialog = shell.getByRole("dialog", { name: "New view" });
   const name = dialog.getByRole("textbox", { name: "Name" });
   await name.fill("lecture");
@@ -599,6 +647,45 @@ test("a used Studio link tells another browser how to open Studio", async ({ stu
   await expect(status).toContainText("run it again to print a new link");
   await other.close();
   const shell = await studio.shell();
+  await expect(shell.locator('html[data-marimo-studio-state="ready"]')).toBeAttached();
+  await shell.close();
+});
+
+test("the screens before the workspace fill the shell, and Reload Studio answers a click", async ({
+  studio,
+}) => {
+  const shell = await studio.context.newPage();
+  const requests = `${studio.shellOrigin}/api/**`;
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await shell.route(requests, async (route) => {
+    await held;
+    // The shell keeps trying after any answer other than a problem.
+    await route.fulfill({
+      status: 403,
+      contentType: "application/problem+json",
+      body: JSON.stringify({
+        type: "urn:marimo:problem:forbidden",
+        title: "Forbidden",
+        status: 403,
+      }),
+    });
+  });
+  await shell.goto(`${studio.shellOrigin}/`);
+  const height = shell.viewportSize()?.height;
+  const opening = shell.getByRole("status").filter({ hasText: "Opening Studio" });
+  await expect(opening).toBeVisible();
+  expect(await opening.boundingBox()).toMatchObject({ y: 0, height });
+
+  answer();
+  const failed = shell.getByRole("alert").filter({ hasText: "Studio could not open" });
+  await expect(failed).toBeVisible();
+  expect(await failed.boundingBox()).toMatchObject({ y: 0, height });
+
+  await shell.unroute(requests);
+  await failed.getByRole("button", { name: "Reload Studio" }).click();
   await expect(shell.locator('html[data-marimo-studio-state="ready"]')).toBeAttached();
   await shell.close();
 });

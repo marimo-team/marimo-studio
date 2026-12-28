@@ -37,7 +37,8 @@ const STATUS_LABELS = {
 /** The statuses that follow a failed read or write. */
 const RETRIED: ReadonlySet<Document.Status> = new Set(["not-opened", "not-saved", "stale"]);
 
-const TAB_END_GUTTER = 4;
+/** The width in pixels that fades at the end of the tabs. */
+const TAB_END_GUTTER = 20;
 
 const revealTab = (tab: HTMLElement): void => {
   const scroller = tab.parentElement;
@@ -303,6 +304,23 @@ const OpenDocument = ({
     mounted.reveal(reveal.line, reveal.column);
     setReveal(null);
   }, [document.path, mounted, reveal, setReveal]);
+  // As in marimo, the shortcut saves wherever the focus is, and never opens
+  // the browser's own dialog.
+  useEffect(() => {
+    const save = (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === "s"
+      ) {
+        event.preventDefault();
+        model?.save();
+      }
+    };
+    globalThis.addEventListener("keydown", save);
+    return () => globalThis.removeEventListener("keydown", save);
+  }, [model]);
   const tabId = `studio-source-tab-${tabs.documents.indexOf(document)}`;
   const focusEditor = () => editor.current?.focus();
   const failure = Document.failureOf(state);
@@ -352,7 +370,6 @@ const OpenDocument = ({
                 replacementVersion={state.replaced}
                 value={state.draft}
                 onChange={model.edit}
-                onSave={model.save}
               />
             </Suspense>
           </div>

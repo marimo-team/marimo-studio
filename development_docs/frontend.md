@@ -135,7 +135,7 @@ first use and count only toward the graphs that name them.
 | Graph                                       |     Budget |      Gzip |
 | ------------------------------------------- | ---------: | --------: |
 | Page runtime, `runtime.js` first load       |    516 KiB |   172 KiB |
-| Shell, `studio.js` first load               |    800 KiB |   240 KiB |
+| Shell, `studio.js` first load               |   1440 KiB |   832 KiB |
 | Source editor beyond the shell's first load |    470 KiB |   150 KiB |
 | Dock in marimo's editor, `dock.js`          |    168 KiB |    50 KiB |
 | marimo output renderer first load           |  5,900 KiB | 2,400 KiB |

@@ -71,6 +71,92 @@ const tooltip = (root: ShadowRoot) => root.querySelector('[role="tooltip"]')?.te
 
 const frame = (root: ShadowRoot) => root.querySelector("iframe");
 
+const press = (key: string, init: KeyboardEventInit = {}) =>
+  new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ctrlKey: true, ...init });
+
+describe("shortcuts", () => {
+  const ready = async () => {
+    start({ state: "ready", shell: SHELL });
+    const root = await shown();
+    await vi.waitFor(() => expect(button(root, "Studio").dataset.state).toBe("ready"));
+    const cell = document.createElement("textarea");
+    document.body.append(cell);
+    cell.focus();
+    return { root, cell, toggle: button(root, "Studio") };
+  };
+
+  test("Ctrl+' opens and closes the panel and leaves the notebook focused", async () => {
+    const { root, cell, toggle } = await ready();
+    expect(cell.dispatchEvent(press("'"))).toBe(false);
+    const shell = frame(root);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(document.activeElement).toBe(cell);
+    cell.dispatchEvent(press("'"));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    cell.dispatchEvent(press("'"));
+    expect(frame(root)).toBe(shell);
+
+    toggle.focus();
+    toggle.dispatchEvent(press("'", { composed: true }));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(cell);
+    stop?.();
+    expect(cell.dispatchEvent(press("'"))).toBe(true);
+  });
+
+  test("Ctrl+, moves the focus into Studio and back, past a panel that covers the notebook", async () => {
+    vi.stubGlobal("innerWidth", 800);
+    const { root, cell, toggle } = await ready();
+    cell.dispatchEvent(press(","));
+    expect(root.host).toHaveAttribute("data-covering");
+    expect(document.activeElement).toBe(root.host);
+    const source = frame(root)?.contentWindow ?? null;
+    const send = (type: string, origin = SHELL_ORIGIN) =>
+      globalThis.dispatchEvent(
+        new MessageEvent("message", { data: { type, document: 1 }, origin, source }),
+      );
+    send(DockMessages.SHELL_READY);
+    send(DockMessages.FOCUS_EDITOR, "http://localhost:4999");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    send(DockMessages.FOCUS_EDITOR);
+    expect(document.activeElement).toBe(cell);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    if (source === null) {
+      throw new Error("The panel has no shell");
+    }
+    const post = vi.spyOn(source, "postMessage");
+    cell.dispatchEvent(press(","));
+    expect(post).toHaveBeenCalledWith({ type: DockMessages.FOCUS_STUDIO }, SHELL_ORIGIN);
+    expect(root.activeElement).toBe(frame(root));
+  });
+
+  test("a key marimo handled, and every other key, stays with the notebook", async () => {
+    const { cell, toggle } = await ready();
+    for (const event of [
+      press("'", { repeat: true }),
+      press("'", { isComposing: true }),
+      press("'", { altKey: true }),
+      press("'", { metaKey: true }),
+      // marimo splits a cell with this one.
+      press("'", { shiftKey: true }),
+      // marimo unfolds every cell with this one.
+      press(";"),
+    ]) {
+      expect(cell.dispatchEvent(event)).toBe(true);
+    }
+    const handled = press("'");
+    handled.preventDefault();
+    cell.dispatchEvent(handled);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("the rail's tooltip shows the shortcuts once Studio is ready", async () => {
+    const { root } = await ready();
+    expect(tooltip(root)).toBe("Build views in StudioCtrl'Switch focusCtrl,");
+  });
+});
+
 describe("dock", () => {
   test("asks for the page's Studio with the page's key", async () => {
     start({ state: "ready", shell: SHELL });
@@ -118,7 +204,7 @@ describe("dock", () => {
     const root = await shown();
     const toggle = button(root, "Studio");
     const panel = root.getElementById(toggle.getAttribute("aria-controls") ?? "");
-    expect(tooltip(root)).toBe("Build views in Studio");
+    expect(tooltip(root)).toContain("Build views in Studio");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(panel?.hidden).toBe(true);
     const relaidOut = vi.fn<() => void>();

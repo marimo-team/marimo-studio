@@ -34,12 +34,7 @@ from marimo_studio.view_providers._validation import validate_provider_key
 VIEW_MANIFEST_SCHEMA = 2
 _MAX_VIEW_TITLE_CHARACTERS = 200
 VIEW_MANIFEST_PATH = PurePosixPath(VIEW_MANIFEST)
-VIEW_MANIFEST_DOCUMENT = SourceDocument(
-    VIEW_MANIFEST_PATH,
-    "toml",
-    "edit",
-    "View configuration",
-)
+VIEW_MANIFEST_DOCUMENT = SourceDocument(VIEW_MANIFEST_PATH, "toml", "edit")
 
 
 def view_title(view_name: str) -> str:

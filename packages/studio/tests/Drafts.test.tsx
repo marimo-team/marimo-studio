@@ -172,6 +172,26 @@ test.each([
   expect(editor.state.doc.toString()).toBe(written);
 });
 
+test("the save shortcut works outside the editor and leaves marimo's own to marimo", async () => {
+  const { shell, editor } = await opened();
+  type(editor, "<p>draft</p>");
+  const toolbar = screen.getByRole("button", { name: "Preview" });
+  // marimo toggles its helper panel with this one.
+  expect(fireEvent.keyDown(toolbar, { key: "S", ctrlKey: true, shiftKey: true })).toBe(true);
+  // The shell takes the key from the browser, which would save the page.
+  expect(fireEvent.keyDown(toolbar, { key: "s", ctrlKey: true })).toBe(false);
+  const request = await act(() =>
+    shell.run(shell.server.answer({ kind: "accept", body: index }, "document.write")),
+  );
+  expect(request).toMatchObject({ payload: { content: "<h1>Sales</h1><p>draft</p>" } });
+});
+
+test("marimo's run shortcut leaves the document alone", async () => {
+  const { editor } = await opened();
+  fireEvent.keyDown(editor.contentDOM, { key: "Enter", code: "Enter", ctrlKey: true });
+  expect(editor.state.doc.toString()).toBe("<h1>Sales</h1>");
+});
+
 test("a diagnostic's place opens in a file the editor has not loaded", async () => {
   const styles = document({ id: "report/main.css", path: "main.css", language: "css" });
   const shell = await mount({ views: [report], documents: [styles, index], builds: [build()] });

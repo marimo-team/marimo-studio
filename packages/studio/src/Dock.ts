@@ -22,6 +22,7 @@
  * @module
  */
 import { LINE_ICON } from "@marimo-studio/brand/Mark";
+import * as Shortcuts from "@marimo-studio/protocol/Shortcuts";
 import { Option, Schema } from "effect";
 
 import * as DockMessages from "./DockMessages.ts";
@@ -38,6 +39,7 @@ export type Answer = typeof Answer.Type;
 const decodeAnswer = Schema.decodeUnknownOption(Answer);
 const decodeShellReady = Schema.decodeUnknownOption(DockMessages.ShellReady);
 const decodeShellLeaving = Schema.decodeUnknownOption(DockMessages.ShellLeaving);
+const isFocusEditor = Schema.is(DockMessages.FocusEditor);
 const decodeClose = Schema.decodeUnknownOption(DockMessages.Close);
 const decodeReloadEditor = Schema.decodeUnknownOption(DockMessages.ReloadEditor);
 
@@ -192,9 +194,12 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;
 .rail button[data-state="starting"] svg{opacity:.5}
 .rail button[data-state="failed"]{color:var(--destructive,#e5484d)}
 .tooltip{position:absolute;top:10px;right:calc(100% + 4px);padding:.375rem .75rem;white-space:nowrap;
+  display:grid;grid-template-columns:auto auto;gap:.25rem .5rem;
   pointer-events:none;visibility:hidden;color:var(--popover-foreground,var(--text));
   background:var(--popover,light-dark(#fff,#252927));border:1px solid var(--border,var(--line));
   border-radius:calc(var(--radius,8px) - 2px);box-shadow:0 1px 2px rgb(0 0 0/.05)}
+kbd{display:inline-block;margin-left:.25rem;padding:0 .5rem;font:inherit;font-size:.75rem;line-height:inherit;color:var(--muted);
+  border:1px solid color-mix(in srgb,var(--text) 20%,transparent);border-radius:calc(var(--radius,8px) - 2px)}
 .rail button:not([data-pressed]):hover+.tooltip{visibility:visible;transition:visibility 0s .2s}
 .rail button:not([data-pressed]):focus-visible+.tooltip{visibility:visible}
 .panel{position:relative;flex:1;min-width:0;display:flex;background:var(--panel);
@@ -220,6 +225,19 @@ const CLOSE = `<path d="M18 6 6 18M6 6l12 12"/>`;
 
 const icon = (paths: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 
+/** A row of the rail's tooltip: `text`, and the keys of the shortcut on `key`. */
+const tip = (text: string, key: string) => {
+  const keys = document.createElement("span");
+  for (const name of Shortcuts.keys(key)) {
+    const cap = document.createElement("kbd");
+    cap.textContent = name;
+    keys.append(cap);
+  }
+  const label = document.createElement("span");
+  label.textContent = text;
+  return [label, keys];
+};
+
 /** Elements of the dock, made once. */
 const make = () => {
   const host = document.createElement("marimo-studio-dock");
@@ -233,6 +251,7 @@ const make = () => {
   toggle.setAttribute("aria-label", "Studio");
   toggle.setAttribute("aria-controls", "marimo-studio-panel");
   toggle.setAttribute("aria-describedby", "studio-tooltip");
+  toggle.setAttribute("aria-keyshortcuts", `Control+${Shortcuts.TOGGLE}`);
   const tooltip = document.createElement("span");
   tooltip.id = "studio-tooltip";
   tooltip.className = "tooltip";
@@ -318,7 +337,11 @@ export const startDock = (script: HTMLScriptElement): (() => void) => {
     host.style.setProperty("color-scheme", theme);
     toggle.dataset.state = studio.state;
     toggle.setAttribute("aria-expanded", String(settings.open));
-    tooltip.textContent = TOOLTIPS[studio.state];
+    tooltip.replaceChildren(
+      ...(studio.state === "ready"
+        ? [...tip(TOOLTIPS.ready, Shortcuts.TOGGLE), ...tip("Switch focus", Shortcuts.SWITCH_FOCUS)]
+        : [TOOLTIPS[studio.state]]),
+    );
     header.hidden = shell !== null;
     panel.hidden = !settings.open;
     if (covering && host.shadowRoot?.activeElement === resize) {
@@ -362,22 +385,87 @@ export const startDock = (script: HTMLScriptElement): (() => void) => {
 
   const setOpen = (open: boolean) => {
     update({ open });
-    toggle.focus();
     announceWidth();
   };
+  /** Close the panel, whose focus the rail takes. */
+  const closePanel = () => {
+    const focused = document.activeElement === host;
+    setOpen(false);
+    if (focused) {
+      toggle.focus();
+    }
+  };
+
+  /** The element of marimo's page that last had focus. */
+  let editorFocus = document.activeElement;
+  const rememberEditor = (event: FocusEvent) => {
+    if (event.target instanceof Element && event.target !== host) {
+      editorFocus = event.target;
+    }
+  };
+  /** Return focus to marimo's page, which a covering panel has to leave. */
+  const focusEditor = () => {
+    if (settings.open && covers(room())) {
+      setOpen(false);
+    }
+    if (editorFocus instanceof HTMLElement && editorFocus.isConnected) {
+      editorFocus.focus({ preventScroll: true });
+    }
+    if (document.activeElement === host) {
+      toggle.focus();
+    }
+  };
+  /** Open the panel and return focus to the shell, or to the rail until it has loaded. */
+  const focusStudio = () => {
+    if (!settings.open) {
+      setOpen(true);
+    }
+    const origin = shellOrigin();
+    if (shell === null || !frame?.contentWindow || origin === null) {
+      toggle.focus();
+      return;
+    }
+    frame.focus({ preventScroll: true });
+    const message: typeof DockMessages.FocusStudio.Type = { type: DockMessages.FOCUS_STUDIO };
+    frame.contentWindow.postMessage(message, origin);
+  };
+  const shortcuts = {
+    [Shortcuts.TOGGLE]: () => {
+      if (settings.open) {
+        if (document.activeElement === host) {
+          focusEditor();
+        }
+        setOpen(false);
+      } else if (covers(room())) {
+        focusStudio();
+      } else {
+        setOpen(true);
+      }
+    },
+    [Shortcuts.SWITCH_FOCUS]: () => {
+      if (settings.open && document.activeElement === host) {
+        focusEditor();
+      } else {
+        focusStudio();
+      }
+    },
+  };
+  let unbind = () => {};
+  document.addEventListener("focusin", rememberEditor);
   toggle.addEventListener("click", () => {
     setOpen(!settings.open);
+    toggle.focus();
     // The tooltip would cover the panel's header. It returns with the next visit.
     toggle.dataset.pressed = "";
   });
   for (const left of ["pointerleave", "blur"]) {
     toggle.addEventListener(left, () => delete toggle.dataset.pressed);
   }
-  close.addEventListener("click", () => setOpen(false));
+  close.addEventListener("click", closePanel);
   resize.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();
-      setOpen(false);
+      closePanel();
       return;
     }
     const width = panelWidth(settings.width, room());
@@ -412,7 +500,7 @@ export const startDock = (script: HTMLScriptElement): (() => void) => {
     if (requested < MINIMUM_WIDTH / 2) {
       settings = { ...settings, width: dragged };
       endResize(event);
-      setOpen(false);
+      closePanel();
       return;
     }
     settings = { ...settings, width: panelWidth(requested, room()) };
@@ -440,8 +528,11 @@ export const startDock = (script: HTMLScriptElement): (() => void) => {
     if (frame === null || event.source !== frame.contentWindow || event.origin !== shellOrigin()) {
       return;
     }
+    if (isFocusEditor(event.data)) {
+      focusEditor();
+    }
     if (settings.open && Option.isSome(decodeClose(event.data))) {
-      setOpen(false);
+      closePanel();
     }
     if (Option.isSome(decodeReloadEditor(event.data))) {
       globalThis.location.reload();
@@ -472,6 +563,8 @@ export const startDock = (script: HTMLScriptElement): (() => void) => {
 
   const stop = () => {
     stopped = true;
+    unbind();
+    document.removeEventListener("focusin", rememberEditor);
     themes.disconnect();
     globalThis.removeEventListener("message", onMessage);
     globalThis.removeEventListener("resize", onResize);
@@ -495,6 +588,7 @@ export const startDock = (script: HTMLScriptElement): (() => void) => {
       if (!host.isConnected) {
         document.head.append(layout);
         document.body.append(host);
+        unbind = Shortcuts.listen(shortcuts);
       }
       render();
       if (studio.state !== "starting") {

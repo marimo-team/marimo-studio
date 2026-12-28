@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import * as Entry from "@marimo-studio/protocol/Entry";
+import * as Shortcuts from "@marimo-studio/protocol/Shortcuts";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useLayoutEffect, useRef } from "react";
@@ -136,6 +137,13 @@ const PageDiagnostic = Schema.Struct({
     Schema.Struct({ url: Schema.String, line: Schema.Number, column: Schema.Number }),
   ),
 });
+
+const decodeShortcut = Schema.decodeUnknownOption(
+  Schema.Struct({
+    type: Schema.Literal(Entry.SHORTCUT),
+    key: Schema.Literals([Shortcuts.TOGGLE, Shortcuts.SWITCH_FOCUS]),
+  }),
+);
 
 const decodePageDiagnostics = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -292,6 +300,16 @@ const Frames = ({
         return;
       }
       const [key, frame] = entry;
+      const pressed = decodeShortcut(event.data);
+      if (Option.isSome(pressed)) {
+        if (key === model.shown?.key) {
+          // The shell's own listener acts on it, in the dock alone.
+          frame.dispatchEvent(
+            new KeyboardEvent("keydown", { key: pressed.value.key, ctrlKey: true, bubbles: true }),
+          );
+        }
+        return;
+      }
       const reported = decodePageDiagnostics(event.data);
       if (Option.isSome(reported)) {
         if (key === model.shown?.key && event.origin === new URL(frame.src).origin) {

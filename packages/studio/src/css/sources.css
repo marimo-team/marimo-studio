@@ -8,8 +8,7 @@
   gap: 0.35rem;
 }
 .studio-source-toggle[aria-expanded="true"] {
-  background: var(--studio-primary-soft);
-  color: var(--studio-primary);
+  background: var(--studio-toggle-open);
 }
 .studio-sources {
   grid-column: 2;
@@ -54,7 +53,7 @@
 .studio-targets input {
   margin: 0 0.875rem 0.625rem;
   border: 1px solid var(--studio-border);
-  border-radius: 5px;
+  border-radius: calc(var(--radius) - 2px);
   padding: 0.375rem 0.5rem;
   color: var(--studio-muted);
 }
@@ -120,6 +119,9 @@
 .studio-source-grant {
   margin: 0.5rem 1rem;
 }
+.studio-source-group > p {
+  margin-inline: 1.55rem 0.5rem;
+}
 .studio-source-group h3 {
   margin: 0.4rem 0 0.125rem 1.55rem;
 }
@@ -129,7 +131,7 @@
 .studio-source-item {
   background: transparent;
   border: none;
-  border-radius: 4px;
+  border-radius: calc(var(--radius) - 4px);
   width: 100%;
   padding: 0.22rem 0.5rem 0.22rem 1.55rem;
   min-height: 1.6875rem;
@@ -164,11 +166,7 @@
   color: var(--studio-foreground);
 }
 .studio-sources :is(code, pre) {
-  font:
-    0.75rem/1.5 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  font: 0.75rem/1.5 var(--monospace-font);
 }
 .studio-source-item:hover,
 .studio-targets button:hover {

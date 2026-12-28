@@ -40,6 +40,7 @@ from marimo_studio._capabilities.widgets.client import ClientWidgets
 from marimo_studio._capabilities.widgets.routes import routes as widget_routes
 from marimo_studio._filesystem.errors import FolderTooLargeError
 from marimo_studio._gateway.protocol.api import Upstream
+from marimo_studio._gateway.record import records_directory
 from marimo_studio._host import operations
 from marimo_studio._host.adapter import read_backend
 from marimo_studio._host.capability import Capability
@@ -51,6 +52,7 @@ from marimo_studio._upstream.discovery import (
     Locator,
     process_liveness,
     record_at,
+    started_by_studio,
 )
 from marimo_studio._upstream.marimo import MarimoHost
 from marimo_studio._upstream.port import (
@@ -80,7 +82,8 @@ class Attachment(Upstream):
     this machine can tell. `reference` names the notebook for
     `--attach`, or is None for a folder and a host without a discovery record.
     `reader` reads the notebook's values, or is None on a host that offers no
-    way to.
+    way to. `studio` tells whether another Studio started a host found on this
+    machine, or is None when Studio cannot tell.
     """
 
     notebook: protocol.NotebookId | None = None
@@ -88,6 +91,7 @@ class Attachment(Upstream):
     alive: Callable[[], bool]
     reference: NotebookRef | None
     reader: ValueReader | None
+    studio: bool | None = None
 
     @property
     def connected(self) -> bool:
@@ -113,26 +117,23 @@ class Attachment(Upstream):
 
     @property
     def limits(self) -> str | None:
-        """What pages cannot do with the notebook because of its host, whatever
-        its grant, or None when they can do all Studio offers."""
+        """What pages lack of the notebook because of its host, whatever their
+        grant, as the start of a sentence. None when they lack nothing."""
         editor = self.client is not None and self.client.editor_access
-        missing = [
+        lacking = [
             text
             for text, offered in (
-                ("read values", self.reader is not None),
-                ("change controls", operations.WIDGET_SEND in self.extended),
-                ("show files that outputs link to", editor),
+                ("values are missing", self.reader is not None),
+                ("controls are read-only", operations.WIDGET_SEND in self.extended),
+                ("linked files are missing", editor),
             )
             if not offered
         ]
-        if not missing:
+        if not lacking:
             return None
-        *some, last = missing
-        listed = f"{', '.join(some)} or {last}" if some else last
-        return (
-            f"Pages cannot {listed}. The host offers Studio no operation for it "
-            "and no access as marimo's editor."
-        )
+        *some, last = lacking
+        listed = f"{', '.join(some)} and {last}" if some else last
+        return listed[0].upper() + listed[1:]
 
     @property
     def editor(self) -> str | None:
@@ -234,6 +235,13 @@ async def attach_running(
                 found.notebook,
                 reference=found.target.ref,
                 record=found.record,
+                studio=None
+                if found.record is None
+                else await anyio.to_thread.run_sync(
+                    started_by_studio,
+                    found.record,
+                    records_directory(hosts_directory(launch.environment)),
+                ),
                 lens=lens,
             )
         )
@@ -247,12 +255,13 @@ async def attach_host(
     started: bool = False,
     reference: NotebookRef | None = None,
     record: HostRecord | None = None,
+    studio: bool | None = None,
     lens: bool = False,
 ) -> AsyncGenerator[Attachment]:
     """Attach to `notebook` on `host`, a connection the caller owns.
 
     `reference` is the notebook as `--attach` names it, and `record` the host's
-    discovery record, when it has one. `lens` adds the
+    discovery record, when it has one. `studio` is the attachment's. `lens` adds the
     notebook's Lens dock, which authoring pages show, beside the widgets that
     drive it, when the host offers it or runs scratch code.
     """
@@ -292,6 +301,7 @@ async def attach_host(
             alive=(lambda: True) if record is None else process_liveness(record),
             reference=reference,
             reader=reader,
+            studio=studio,
         )
 
 

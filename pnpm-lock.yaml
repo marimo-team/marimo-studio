@@ -63,6 +63,9 @@ catalogs:
     '@fontsource/fira-mono':
       specifier: 5.3.0
       version: 5.3.0
+    '@fontsource/lora':
+      specifier: 5.3.0
+      version: 5.3.0
     '@fontsource/pt-sans':
       specifier: 5.3.0
       version: 5.3.0
@@ -592,6 +595,15 @@ importers:
       '@effect/atom-react':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(react@19.3.0)(scheduler@0.28.0)
+      '@fontsource/fira-mono':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@fontsource/lora':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@fontsource/pt-sans':
+        specifier: 'catalog:'
+        version: 5.3.0
       '@marimo-studio/brand':
         specifier: workspace:*
         version: link:../brand
@@ -1226,6 +1238,9 @@ packages:
 
   '@fontsource/fira-mono@5.3.0':
     resolution: {integrity: sha512-FZzRwKhpoXQU1uhEGKUg5AHUUdfiaTXxGCdBBeGHUmcZaqEDEmndSVvpXHkSViH25f/UiWfhcWTib+6A8o4qeQ==}
+
+  '@fontsource/lora@5.3.0':
+    resolution: {integrity: sha512-OK1g1z01rHVPqO5aw/FOIoDqc46KKYZdgL3NOLkxLWDk6QhDHhdr/h2BV1cke6gTvR1tzpDfdKyUkGsC+sQLeQ==}
 
   '@fontsource/pt-sans@5.3.0':
     resolution: {integrity: sha512-qisFKuquwSWlELeuQHQldOa4oSxDAOFpak2hj3FjFcdo4eCUGV0trhIBk3qt+Py50L8JKWHKnnL7/JPxRH0TPw==}
@@ -9188,6 +9203,8 @@ snapshots:
   '@floating-ui/utils@0.2.12': {}
 
   '@fontsource/fira-mono@5.3.0': {}
+
+  '@fontsource/lora@5.3.0': {}
 
   '@fontsource/pt-sans@5.3.0': {}
 
