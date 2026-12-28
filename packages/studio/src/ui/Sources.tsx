@@ -25,6 +25,7 @@ import { useShell } from "./context.ts";
 type Source = typeof Api.NotebookSource.Type;
 type Item = typeof Api.SourceItem.Type;
 type Running = typeof Api.RunningNotebook.Type;
+type Snippets = typeof Api.Snippets.Type;
 
 const targetName = (target: Running) => filename(target.path ?? target.name);
 
@@ -71,13 +72,6 @@ const reference = (
     (other) => other === source || (view !== undefined && !other.views.includes(view)),
   );
   return Reference.format({ source: alone ? null : source.name, target: item.name });
-};
-
-const html = (item: Item, text: string) => {
-  const name = text.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
-  return item.kind === "variable"
-    ? `<span mo-value="${name}"></span>`
-    : `<marimo-cell name="${name}"></marimo-cell>`;
 };
 
 const AddNotebook = ({
@@ -190,10 +184,13 @@ const Browse = ({
   workspace,
   sources,
   view,
+  snippets,
 }: {
   workspace: State.Workspace;
   sources: ReadonlyArray<Source>;
   view: string | undefined;
+  /** What a result copies, or undefined for a view whose provider is missing. */
+  snippets: Snippets | undefined;
 }) => {
   const [filter, setFilter] = useState("");
   const [selection, select] = useState("");
@@ -269,20 +266,24 @@ const Browse = ({
                     <h3>{kind === "variable" ? "Variables" : "Named cells"}</h3>
                     {entries.map((item) => {
                       const key = keyOf(source, item);
-                      const text = html(item, reference(source, item, sources, view));
-                      const result = feedback?.text === text ? feedback : undefined;
+                      const name = reference(source, item, sources, view);
+                      const text = snippets?.[item.kind].replaceAll("$name", () => name);
+                      const result =
+                        text !== undefined && feedback?.text === text ? feedback : undefined;
                       return (
                         <div key={key}>
                           <button
                             type="button"
                             className="studio-source-item"
-                            aria-label={`${alone ? "" : `${title} `}${kind} ${item.name}, ${status[item.status]}, Copy HTML`}
+                            aria-label={`${alone ? "" : `${title} `}${kind} ${item.name}, ${status[item.status]}${text === undefined ? "" : ", Copy"}`}
                             data-selected={key === selection}
                             onMouseEnter={() => select(key)}
                             onFocus={() => select(key)}
                             onClick={() => {
                               select(key);
-                              void copy(text);
+                              if (text !== undefined) {
+                                void copy(text);
+                              }
                             }}
                           >
                             <code>{item.name}</code>
@@ -295,14 +296,18 @@ const Browse = ({
                                 <CheckIcon aria-hidden /> Copied
                               </span>
                             ) : (
-                              <span className="studio-source-copy" aria-hidden>
-                                <CopyIcon /> <span>Copy HTML</span>
+                              <span
+                                className="studio-source-copy"
+                                hidden={text === undefined}
+                                aria-hidden
+                              >
+                                <CopyIcon /> <span>Copy</span>
                               </span>
                             )}
                           </button>
                           {result && !result.copied ? (
                             <div className="studio-source-manual" role="alert">
-                              Clipboard unavailable. Select the HTML to copy it.
+                              Clipboard unavailable. Select the text to copy it.
                               <pre>{text}</pre>
                             </div>
                           ) : null}
@@ -361,7 +366,7 @@ const Browse = ({
             </pre>
           </>
         ) : (
-          <p>Click a variable or named cell to copy its HTML.</p>
+          <p>Click a variable or named cell to copy it, then paste it into your page.</p>
         )}
       </section>
     </>
@@ -447,7 +452,14 @@ export const Sources = ({
           }}
         />
       ) : null}
-      {list && !adding ? <Browse workspace={workspace} sources={list.sources} view={view} /> : null}
+      {list && !adding ? (
+        <Browse
+          workspace={workspace}
+          sources={list.sources}
+          view={view}
+          snippets={list.snippets.find((snippets) => snippets.view === view)}
+        />
+      ) : null}
       {!list && response.waiting ? <p>Reading notebooks…</p> : null}
     </aside>
   );

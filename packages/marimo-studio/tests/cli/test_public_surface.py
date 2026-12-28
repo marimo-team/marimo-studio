@@ -170,6 +170,7 @@ def test_view_provider_sdk_exports_its_contract() -> None:
         "SettingChoice",
         "SettingValue",
         "Size",
+        "Snippets",
         "SourceDocument",
         "SourceLocation",
         "SourceSpan",
@@ -237,7 +238,13 @@ _RECORD_FIELDS = {
         "renders",
     ),
     providers.Render: ("source", "values", "outputs", "cells"),
-    providers.ProviderInfo: ("title", "summary", "options", "requirement"),
+    providers.ProviderInfo: (
+        "title",
+        "summary",
+        "options",
+        "requirement",
+        "snippets",
+    ),
     providers.ProviderStarter: (
         "key",
         "title",

@@ -127,6 +127,7 @@ from marimo_studio._workspace_api.authoring import Authoring
 from marimo_studio._workspace_api.development import Development
 from marimo_studio._workspace_api.errors import StaleWorkspace
 from marimo_studio._workspace_api.port import Views
+from marimo_studio._workspace_api.records import snippet_records
 from marimo_studio._workspace_api.watcher import Watcher
 from marimo_studio.errors import ConfigurationError, ExportError, ProtocolError
 
@@ -660,11 +661,11 @@ async def _serve_workspace(
 
     async def inspect() -> workspace.SourceList:
         studio = development.studio
+        views = {} if studio is None else studio.views
         return await inspect_sources(
-            attached.inputs(
-                studio or definition, {} if studio is None else studio.views
-            ),
+            attached.inputs(studio or definition, views),
             attached.environment,
+            snippets=await anyio.to_thread.run_sync(snippet_records, views),
         )
 
     async def add(request: workspace.AddSourceRequest, etag: str) -> None:
@@ -1122,7 +1123,10 @@ async def notebook_results(
         definition = lone_notebook(target)
     require_sources(attach, definition.sources)
     views = await anyio.to_thread.run_sync(discover_views, definition.locations)
-    return await inspect_sources(_inputs(definition, views, attach))
+    return await inspect_sources(
+        _inputs(definition, views, attach),
+        snippets=await anyio.to_thread.run_sync(snippet_records, views),
+    )
 
 
 def _inputs(

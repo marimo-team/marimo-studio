@@ -329,8 +329,21 @@ export const NotebookSource = Schema.Struct({
   views: Schema.Array(Schema.String),
 }).annotate({ identifier: "NotebookSource" });
 
+export const Snippets = Schema.Struct({
+  view: Schema.String,
+  variable: Schema.String.annotateKey({ description: "Shows a variable." }),
+  cell: Schema.String.annotateKey({ description: "Shows a named cell." }),
+}).annotate({
+  description:
+    "What an author pastes into a view's source to show a notebook result,\nas the view's provider writes it. `$name` stands for the name the view\nuses for the result, such as `total` or `rates:total`.\n",
+  identifier: "Snippets",
+});
+
 export const SourceList = Schema.Struct({
   sources: Schema.Array(NotebookSource),
+  snippets: Schema.Array(Snippets).annotateKey({
+    description: "The snippets of each view whose provider can be loaded.",
+  }),
   available: Schema.Array(RunningNotebook).annotateKey({
     description: "Running notebooks the workspace does not read.",
   }),

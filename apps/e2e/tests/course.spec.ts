@@ -368,7 +368,7 @@ test("the editor inspects both notebooks and adds a running one without granting
   expect(editedCourse.unexpectedRequests).toEqual([]);
 });
 
-test("a result copies its HTML on click or Enter", async ({ page, editedCourse }) => {
+test("a result copies on click or Enter", async ({ page, editedCourse }) => {
   await page.setViewportSize({ width: 1480, height: 900 });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
     origin: new URL(editedCourse.url).origin,

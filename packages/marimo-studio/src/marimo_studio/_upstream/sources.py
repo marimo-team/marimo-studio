@@ -115,9 +115,11 @@ async def open_source(
 async def inspect_sources(
     inputs: Sequence[Input],
     environment: Mapping[str, str] | None = None,
+    *,
+    snippets: Sequence[workspace.Snippets] = (),
 ) -> workspace.SourceList:
-    """The results each input has, and the other running notebooks. It reads
-    snapshots and runs nothing."""
+    """The results each input has, the other running notebooks, and the
+    `snippets` that show a result. It reads snapshots and runs nothing."""
     async with locator(environment).probe() as (listed, hosts):
         records: dict[str | None, workspace.NotebookSource] = {}
         used: set[Target] = set()
@@ -171,6 +173,7 @@ async def inspect_sources(
                 tasks.start_soon(read, source)
         return workspace.SourceList(
             sources=tuple(records[source.name] for source in inputs),
+            snippets=tuple(snippets),
             available=tuple(
                 _running(target)
                 for target in listed.targets

@@ -17,7 +17,17 @@ afterEach(async () => {
 
 const live = { results: "live", editor: "closed" } as const;
 
-const open = async (body: typeof Api.SourceList.Type) => {
+const html: typeof Api.Snippets.Type = {
+  view: "report",
+  variable: '<span mo-value="$name"></span>',
+  cell: '<marimo-cell name="$name"></marimo-cell>',
+};
+
+const open = async (
+  results: Omit<typeof Api.SourceList.Type, "snippets">,
+  snippets: ReadonlyArray<typeof Api.Snippets.Type> = [html],
+) => {
+  const body = { ...results, snippets };
   shell = await mount();
   fireEvent.click(await screen.findByRole("button", { name: "Results" }));
   await shell.run(shell.server.answer({ kind: "accept", body }, "source.list"));
@@ -80,7 +90,7 @@ test("returns to the picker if the selected notebook disappears during refresh",
     shell.server.answer(
       {
         kind: "accept",
-        body: { sources: [], available: [{ ...notebook, attach: "b/analysis" }] },
+        body: { sources: [], snippets: [], available: [{ ...notebook, attach: "b/analysis" }] },
       },
       "source.list",
     ),
@@ -185,7 +195,35 @@ test("the only notebook a view reads needs no name on it", async () => {
   expect(writeText).toHaveBeenLastCalledWith('<span mo-value="lab:expected_heads"></span>');
 });
 
-test("a denied clipboard write leaves selectable HTML by the item", async () => {
+test("the view's provider decides what a result copies", async () => {
+  const writeText = clipboard();
+  await open(
+    {
+      ...inventory,
+      sources: [
+        { ...one, name: null, path: "/work/analysis.py", views: ["report"] },
+        { ...one, name: "lab", views: ["report"] },
+      ],
+    },
+    [{ view: "report", variable: '#marimo_value("$name")', cell: '#marimo_cell("$name")' }],
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /^lab variable .* Copy$/ }));
+  expect(writeText).toHaveBeenLastCalledWith('#marimo_value("lab:expected_heads")');
+  fireEvent.click(screen.getByRole("button", { name: /^lab cell .* Copy$/ }));
+  expect(writeText).toHaveBeenLastCalledWith('#marimo_cell("lab:probability_chart")');
+});
+
+test("a view whose provider is missing previews results without copying them", async () => {
+  const writeText = clipboard();
+  await open({ ...inventory, sources: [{ ...one, name: null }] }, []);
+  const variable = await screen.findByRole("button", { name: /^variable expected_heads/ });
+  expect(within(variable).getByText("Copy")).not.toBeVisible();
+  fireEvent.click(variable);
+  expect(screen.getByRole("region", { name: "Result preview" })).toHaveTextContent("7");
+  expect(writeText).not.toHaveBeenCalled();
+});
+
+test("a denied clipboard write leaves selectable text by the item", async () => {
   vi.stubGlobal("navigator", {
     clipboard: {
       writeText: vi.fn<Clipboard["writeText"]>().mockRejectedValue(new Error("Denied")),
@@ -205,6 +243,7 @@ const lab = {
 } as const;
 const list = (source: Partial<typeof Api.NotebookSource.Type>) => ({
   sources: [{ ...lab, ...source }],
+  snippets: [],
   available: [],
 });
 
@@ -292,6 +331,7 @@ test("the preview names each notebook that waits once a view reads several", asy
       { ...read, name: "theory" },
       { ...read, editor: "open" as const },
     ],
+    snippets: [],
     available: [],
   };
   await shell.run(shell.server.answer({ kind: "accept", body }, "source.list"));

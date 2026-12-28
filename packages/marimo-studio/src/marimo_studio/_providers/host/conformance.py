@@ -89,6 +89,7 @@ from marimo_studio.view_providers import (
     RenderValue,
     Representation,
     Size,
+    Snippets,
     SourceDocument,
     SourceLocation,
     ViewProject,
@@ -389,6 +390,16 @@ class ProviderConformance:
             )
         if value.requirement is not None:
             checked_text(value.requirement, provider, "requirement")
+        if not isinstance(value.snippets, Snippets):
+            raise conformance_error(
+                provider, "requires snippets to be a Snippets record"
+            )
+        for kind, snippet in value.snippets.to_dict().items():
+            checked_text(snippet, provider, f"{kind} snippet")
+            if "$name" not in snippet:
+                raise conformance_error(
+                    provider, f"requires $name in its {kind} snippet"
+                )
         return value
 
     def validate_availability(self, value: object) -> ProviderAvailability:

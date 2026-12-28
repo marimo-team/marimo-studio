@@ -46,6 +46,7 @@ from marimo_studio.view_providers import (
     SettingChoice,
     SettingValue,
     Size,
+    Snippets,
     SourceDocument,
     SourceLocation,
     SourceSpan,
@@ -88,16 +89,21 @@ def provider_description_from_payload(value: object) -> tuple[ProviderInfo, bool
 def _provider_info(value: object) -> ProviderInfo:
     data = _record(
         value,
-        {"schema", "title", "summary", "options", "requirement"},
+        {"schema", "title", "summary", "options", "requirement", "snippets"},
         "provider info",
     )
     if data["schema"] != 1:
         raise ValueError("Provider info schema is unsupported")
+    snippets = _record(data["snippets"], {"variable", "cell"}, "provider snippets")
     return ProviderInfo(
         _text(data["title"], "provider title"),
         _text(data["summary"], "provider summary"),
         frozenset(_text(item, "provider option") for item in _items(data["options"])),
         _optional_text(data["requirement"], "provider requirement"),
+        Snippets(
+            variable=_text(snippets["variable"], "variable snippet"),
+            cell=_text(snippets["cell"], "cell snippet"),
+        ),
     )
 
 

@@ -66,6 +66,7 @@ from marimo_studio.view_providers import (
     RenderResult,
     Representation,
     Size,
+    Snippets,
     SourceLocation,
     StarterContext,
     StarterPlan,
@@ -271,6 +272,9 @@ class TypstProvider:
         summary="Renders a Typst document to PDF with live notebook values.",
         options=frozenset({"entrypoint"}),
         requirement="marimo-studio[typst]",
+        snippets=Snippets(
+            variable='#marimo_value("$name")', cell='#marimo_cell("$name")'
+        ),
     )
 
     def availability(self) -> ProviderAvailability:

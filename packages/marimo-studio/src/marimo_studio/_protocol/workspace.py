@@ -407,6 +407,12 @@ class SettingChoice(Struct, frozen=True):
     value: str
 
 
+class Snippets(Struct, frozen=True):
+    cell: Annotated[str, Meta(description="Shows a named cell.")]
+    variable: Annotated[str, Meta(description="Shows a variable.")]
+    view: str
+
+
 class SourceItem(Struct, frozen=True):
     kind: Literal["variable", "cell"]
     name: str
@@ -962,6 +968,12 @@ class SourceList(Struct, frozen=True):
     available: Annotated[
         tuple[RunningNotebook, ...],
         Meta(description="Running notebooks the workspace does not read."),
+    ]
+    snippets: Annotated[
+        tuple[Snippets, ...],
+        Meta(
+            description="The snippets of each view whose provider can be loaded."
+        ),
     ]
     sources: tuple[NotebookSource, ...]
 

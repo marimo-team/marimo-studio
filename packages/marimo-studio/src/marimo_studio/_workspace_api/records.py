@@ -4,11 +4,15 @@ providers."""
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 from marimo_studio._protocol import workspace
-from marimo_studio._providers.host.registry import ProviderDiagnostic
+from marimo_studio._providers.host.registry import (
+    ProviderDiagnostic,
+    provider_registry,
+)
 from marimo_studio._views.records import Starter, ViewDocument
 from marimo_studio._workspace.config import discover_studio_definition
 from marimo_studio._workspace.generation import unconfigured_catalog_generation
@@ -20,6 +24,7 @@ from marimo_studio.view_providers import (
     ProviderAvailability,
     SourceDocument,
     StarterSetting,
+    ViewProject,
 )
 
 
@@ -185,6 +190,25 @@ def provider_record(provider: ProviderDiagnostic) -> workspace.Provider | None:
             provider.availability or ProviderAvailability(available=False)
         ),
     )
+
+
+def snippet_records(
+    views: Mapping[str, ViewProject],
+) -> tuple[workspace.Snippets, ...]:
+    """What shows a result in each of `views`. It leaves out a view whose
+    provider is not installed or cannot be loaded."""
+    records = []
+    for name, project in views.items():
+        try:
+            snippets = provider_registry().get(project.provider).info.snippets
+        except ConfigurationError:
+            continue
+        records.append(
+            workspace.Snippets(
+                view=str(name), variable=snippets.variable, cell=snippets.cell
+            )
+        )
+    return tuple(records)
 
 
 def _setting(
