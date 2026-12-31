@@ -281,7 +281,8 @@ const transition = {
  * followed the latest read, and when `refresh` asks. A read whose outcome is
  * unknown is sent again, after 250 ms doubling up to 10 s, until it answers
  * or another read is wanted. A refused read leaves the page without a read
- * until the stream or `refresh` next asks for one. While a read is
+ * until the stream or `refresh` next asks for one. The first of the reads that
+ * fail in a row goes to the console. While a read is
  * outstanding it holds back widget messages, then publishes the read as
  * `Synced` followed by the messages it held.
  */
@@ -418,6 +419,20 @@ const make = Effect.fnUntraced(function* (
       );
     });
 
+  let failing = false;
+  // A conflict means the runtime went away, which the stream reports too.
+  const report = (error: Notebook.CommandError) =>
+    Effect.suspend(() => {
+      if (failing || (Client.isRejection(error) && error.status === 409)) {
+        return Effect.void;
+      }
+      failing = true;
+      return Effect.logWarning(
+        "Studio could not read the notebook's widgets. Controls and Lens may be missing.",
+        error,
+      );
+    });
+
   const read = Effect.gen(function* () {
     const { reader, notebook } = tracked;
     if (reader === null || notebook === null) {
@@ -426,6 +441,7 @@ const make = Effect.fnUntraced(function* (
     yield* apply(transition.reading);
     const exit = yield* Effect.exit(
       commands.owned(client.Notebook.readWidgets({ params: { notebookId: notebook.id } })).pipe(
+        Effect.tapError(report),
         Effect.retry({
           while: (error) => uncertain(error) && Queue.sizeUnsafe(requests) === 0,
           schedule: Schedule.min([
@@ -436,6 +452,7 @@ const make = Effect.fnUntraced(function* (
         Effect.raceFirst(Effect.as(reader.await, null)),
       ),
     );
+    failing &&= Exit.isFailure(exit);
     yield* apply((tracked) =>
       transition.read(tracked, reader, Exit.isSuccess(exit) ? exit.value : null),
     );

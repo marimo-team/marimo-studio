@@ -5,7 +5,7 @@ import * as Fake from "@marimo-studio/hosts/testing/Fake";
 import * as Overlay from "@marimo-studio/protocol/experimental/Widgets";
 import * as Problems from "@marimo-team/host-protocol/Problems";
 import * as S from "@marimo-team/host-protocol/Schemas";
-import { Context, Effect, Fiber, Layer, PubSub, Queue, Schema, Stream } from "effect";
+import { Context, Effect, Fiber, Layer, Logger, PubSub, Queue, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { AtomRegistry } from "effect/reactivity";
 import { TestClock } from "effect/testing";
@@ -131,6 +131,29 @@ const hydrate = (operations?: ReadonlyArray<string>) =>
     return { widgets, host, events };
   });
 const hydrated = hydrate();
+
+it.effect("logs the first of the reads that fail in a row", () => {
+  const logged: Array<unknown> = [];
+  const logger = Logger.make(({ message }) => void logged.push(message));
+  const problem = Problems.InternalProblem.make({ detail: "The replay is too large." });
+  return Effect.gen(function* () {
+    const { widgets, host, events } = yield* hydrated;
+    const read = Effect.flatMap(host.widgetRead, ({ reply }) =>
+      Effect.andThen(reply({ kind: "reject", problem }), TestClock.adjust("1 second")),
+    );
+    yield* widgets.refresh;
+    yield* Effect.andThen(read, read);
+    yield* Effect.flatMap(host.widgetRead, ({ reply }) =>
+      reply({ kind: "state", state: state("rt-1", 60) }),
+    );
+    yield* Queue.take(events);
+    expect(logged).toEqual([[expect.stringContaining("could not read"), problem]]);
+
+    yield* widgets.refresh;
+    yield* read;
+    expect(logged).toHaveLength(2);
+  }).pipe(Effect.provide(fresh().pipe(Layer.provide(Logger.layer([logger])))));
+});
 
 layer(fresh(), { buildPerTest: true })("Widgets.layer with both widget operations", (it) => {
   it.effect("publishes the read, then messages in the order the stream delivers them", () =>

@@ -4,8 +4,8 @@ Studio connects custom views to a marimo kernel through the
 [host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host).
 The gateway uses HTTP operations and server-sent events at `/api/marimo/v1`
 to read cell outputs, follow changes, and request runs. Each view receives
-the operations its grant allows, including Studio’s experimental Values,
-Widgets, and Lens features. Studio imports nothing from marimo.
+the operations its grant allows, including Studio’s experimental Values
+and Widgets features. Studio imports nothing from marimo.
 
 ```text
 browser                         Studio (Python)                     marimo
@@ -13,7 +13,7 @@ browser                         Studio (Python)                     marimo
 Studio shell -- Studio origin -> workspace API, development loop
 view page    -- its origin   --> gateway: grants, relay, features -> host API
                                  capabilities: values, media,        /api/marimo/v1
-                                 widgets, lens (via marimo-export)
+                                 widgets (via marimo-export)
                                  renders, builds, artifacts          editor routes
 ```
 
@@ -74,7 +74,7 @@ The Python source lives in `packages/marimo-studio/src/marimo_studio`.
 | `_renders`                  | Live renders scoped to a view                                                               |
 | `_protocol`, `_host`        | Generated protocol bindings and the host domain shared by adapters                          |
 | `_upstream`                 | Connections to marimo                                                                       |
-| `_capabilities`             | Value, media, widget, and Lens operations                                                   |
+| `_capabilities`             | Value, media, and widget operations                                                         |
 | `_gateway`                  | HTTP routing, streams, grants, and origin admission                                         |
 | `_delivery`                 | Export recording and publication, plus assets shared by served and exported pages           |
 | `_cli`                      | Command parsing and dependency diagnostics                                                  |

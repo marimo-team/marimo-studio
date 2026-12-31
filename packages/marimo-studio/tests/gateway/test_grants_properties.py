@@ -3,7 +3,7 @@ the gateway advertises agrees with it.
 
 The gateway answers `501` for an operation it neither forwards nor serves,
 whatever the client's grant, and `403` for one it serves outside the grant.
-A view's grant holds the Lens dock exactly when it drives widgets.
+A view docks the notebook's Lens exactly when it drives widgets.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from hypothesis import strategies as st
 
 from marimo_studio._gateway.protocol.grants import STABLE, Access, NotebookPermissions
 from marimo_studio._host.grant import (
+    READER_OPERATIONS,
     VIEW_CAPABILITIES,
     VIEW_OPERATIONS,
     Grant,
@@ -90,14 +91,24 @@ def test_an_operation_the_gateway_does_not_serve_answers_501_before_403(
 
 
 @given(subsets(VIEW_CAPABILITIES))
-def test_a_view_reads_the_lens_dock_exactly_when_it_drives_widgets(
+def test_a_view_docks_the_lens_exactly_when_it_drives_widgets(
     words: list[ViewCapability],
 ) -> None:
-    names = {str(operation) for operation in Grant.for_view(words).operations}
+    grant = Grant.for_view(words)
 
-    drives_widgets = {"studio.widget.send", "studio.widget.read"} <= names
+    drives_widgets = {"studio.widget.send", "studio.widget.read"} <= grant.operations
     assert drives_widgets is ("controls" in words)
-    assert ("studio.lens.read" in names) is drives_widgets
+    assert grant.lens is drives_widgets
+    assert not grant.within(READER_OPERATIONS).lens
+
+
+@given(subsets(VIEW_CAPABILITIES), subsets(VIEW_CAPABILITIES))
+def test_a_view_named_with_fewer_words_docks_the_lens_only_if_both_drive_widgets(
+    words: list[ViewCapability], named: list[ViewCapability]
+) -> None:
+    grant = Grant.for_view(words).naming(named)
+
+    assert grant.lens is ("controls" in words and "controls" in named)
 
 
 @given(cases(), st.sampled_from(["host", "notebook", "project"]))

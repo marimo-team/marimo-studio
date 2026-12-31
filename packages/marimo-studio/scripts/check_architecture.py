@@ -243,7 +243,6 @@ OWNED_LIBRARIES = {
         f"{UPSTREAM}.connection",
         f"{UPSTREAM}.discovery",
         f"{UPSTREAM}.marimo",
-        f"{CAPABILITIES}.lens.client",
         f"{CAPABILITIES}.media.client",
         f"{CAPABILITIES}.values.client",
         f"{CAPABILITIES}.widgets.client",

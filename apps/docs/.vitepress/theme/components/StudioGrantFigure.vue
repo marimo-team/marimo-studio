@@ -10,7 +10,7 @@ const modes: ReadonlyArray<{ key: Mode; label: string; detail: string }> = [
   {
     key: "open",
     label: "marimo-studio open",
-    detail: "Studio starts marimo, holds editor credentials, and serves studio.lens.read.",
+    detail: "Studio starts marimo and holds editor credentials.",
   },
   {
     key: "serve",
@@ -22,11 +22,11 @@ const modes: ReadonlyArray<{ key: Mode; label: string; detail: string }> = [
     key: "attached",
     label: "open (attached)",
     detail:
-      "Studio connects to a running marimo editor. Widget and Lens operations require editor credentials.",
+      "Studio connects to a running marimo editor. Widget operations and Lens require editor credentials.",
   },
 ];
 
-// Mirrors `VIEW_BASE`, `GRANTED_BY`, and `DOCK` in `marimo_studio/_host/grant.py`
+// Mirrors `VIEW_BASE` and `GRANTED_BY` in `marimo_studio/_host/grant.py`
 // and `Access.check` in `marimo_studio/_gateway/protocol/grants.py`.
 const everyView: ReadonlyArray<string> = ["studio.widget.read"];
 const grantedBy: Record<Capability, ReadonlyArray<string>> = {
@@ -56,7 +56,7 @@ const activeMode = computed(() => modes.find((entry) => entry.key === mode.value
 
 const gatewayExtended = computed<ReadonlyArray<string>>(() => {
   if (mode.value === "open") {
-    return ["studio.lens.read", "studio.value.read", "studio.widget.read", "studio.widget.send"];
+    return ["studio.value.read", "studio.widget.read", "studio.widget.send"];
   }
   if (mode.value === "serve") {
     return ["studio.value.read", "studio.widget.read", "studio.widget.send"];
@@ -76,9 +76,6 @@ const grantedOperations = computed<ReadonlySet<string>>(() => {
     for (const op of grantedBy[capability]) {
       ops.add(op);
     }
-  }
-  if (ops.has("studio.widget.send")) {
-    ops.add("studio.lens.read");
   }
   return ops;
 });
@@ -111,9 +108,7 @@ const checkOperation = (operation: string): OperationOutcome => {
   }
   return {
     status: "allowed",
-    code: ["studio.value.read", "studio.lens.read", "notebook.edit"].includes(operation)
-      ? "200 OK"
-      : "202 Accepted",
+    code: ["studio.value.read", "notebook.edit"].includes(operation) ? "200 OK" : "202 Accepted",
   };
 };
 
@@ -126,7 +121,6 @@ const probes = computed(() =>
   [
     { operation: "studio.value.read", label: "Read a declared value" },
     { operation: "studio.widget.send", label: "Change a widget" },
-    { operation: "studio.lens.read", label: "Read Lens data" },
     { operation: "runtime.run", label: "Run notebook cells" },
     { operation: "notebook.edit", label: "Edit a cell" },
     { operation: "runtime.execute", label: "Run arbitrary Python" },

@@ -44,7 +44,6 @@ INPUT_REPLY = _named("input.reply")
 VALUE_READ = _named("studio.value.read")
 WIDGET_SEND = _named("studio.widget.send")
 WIDGET_READ = _named("studio.widget.read")
-LENS_READ = _named("studio.lens.read")
 
 
 def route_path(operation: Operation, **parameters: str) -> str:

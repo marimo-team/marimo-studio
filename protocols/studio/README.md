@@ -2,9 +2,8 @@
 
 A view can display a cell’s output through
 [marimo’s host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host).
-Studio adds operations for reading individual variables, interacting with
-widgets, and displaying the [Lens](https://github.com/marimo-team/marimo-lens)
-selection tool.
+Studio adds operations for reading individual variables and interacting with
+widgets.
 
 Check the notebook’s `operations` list to see what the host and the view’s
 permissions allow. For example, a view can read a slider’s position even
@@ -15,7 +14,6 @@ when it can’t change it.
 | [Values](values/spec.md)   | `studio.value.read`  | Read a declared value as inline data or a handle for fetching its bytes. |
 | [Widgets](widgets/spec.md) | `studio.widget.read` | Get the current control values and widget models.                        |
 | [Widgets](widgets/spec.md) | `studio.widget.send` | Change control values or send a message to a widget.                     |
-| [Lens](lens/spec.md)       | `studio.lens.read`   | Get the Lens display for the current runtime.                            |
 
 Widget updates arrive on the notebook stream as `custom` events of type
 `studio.widget-message`. Each feature directory contains its specification, example

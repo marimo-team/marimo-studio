@@ -47,8 +47,8 @@ holds.
 | `code`     | Receive cell source and tracebacks on the notebook stream | None                                                                                 |
 
 Under `marimo-studio open` and inside `marimo edit`, a view with `controls` also
-gains `studio.lens.read` so Studio can mount the notebook's
-[Lens](../guide/lens.md) dock.
+receives the widget models of the notebook's [Lens](../guide/lens.md), so Studio
+can mount its dock.
 
 Built-in interactive starters (HTML, React, Reveal.js, Svelte, Notebook Kit)
 default to `["run", "controls", "values"]`. Quarto, Typst, and LaTeX starters
@@ -141,7 +141,7 @@ See [Read and transform values](../guide/values.md) for how to declare them.
 
 | Command                                   | Active grant                                                                                                         |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `marimo-studio open` / `marimo edit` dock | Every capability in `view.toml`, plus `studio.lens.read` when `controls` is granted                                  |
+| `marimo-studio open` / `marimo edit` dock | Every capability in `view.toml`, plus the notebook's Lens when `controls` is granted                                 |
 | `marimo-studio serve`                     | Readers keep the granted `values`, `controls`, and `run` capabilities. Studio withholds `edit`, `execute`, and Lens. |
 | `marimo-studio export` (recorded)         | Readers can see saved values and switch between the control settings in `states.yaml`.                               |
 

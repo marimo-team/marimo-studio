@@ -54,7 +54,6 @@ async def composed_gateway(
     token: str,
     port: int,
     site: ViewSite | None = None,
-    lens: bool = False,
     name: str = "marimo",
 ) -> AsyncGenerator[Gateway]:
     # Keep the fake's protocol responses while binding the production adapters.
@@ -66,7 +65,7 @@ async def composed_gateway(
     ) as client:
         monkeypatch.setattr(_attach, "_client", lambda _upstream: client)
         monkeypatch.setattr(_attach, "ClientFiles", lambda _client: upstream.files())
-        async with _attach.attach_host(upstream, None, lens=lens) as attachment:
+        async with _attach.attach_host(upstream, None) as attachment:
             gateway = Gateway(
                 upstream,
                 offered=attachment.offered,

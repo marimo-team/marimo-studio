@@ -303,16 +303,16 @@ class Results:
 
     def widgets(self, grant: Grant) -> Widgets:
         """The controls and widget models a page with `grant` shows. The models
-        are those beside its controls and those of a Lens dock it may read,
-        each with the models inside it."""
+        are those beside its controls and the Lenses a grant with `lens`
+        docks, each with the models inside it."""
         controls = self.shown(grant)
         models = {
             model
             for mounted in (*self._mounted(grant), *self._returned(controls))
             for model in mounted.widgets.models
         }
-        if grant.allows(operations.LENS_READ):
-            models |= self._answered.lens
+        if grant.lens:
+            models |= self._answered.lenses
         return Widgets(frozenset(controls), self._answered.within(models))
 
     def _mounted(self, grant: Grant) -> list[Mounted]:

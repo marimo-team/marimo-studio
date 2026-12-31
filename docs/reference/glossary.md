@@ -100,7 +100,7 @@ The part of Studio that checks requests between a page and marimo. It limits wha
 
 ### Experimental operation {#experimental-operation}
 
-An operation Studio adds to the host protocol for values, widgets, or Lens, defined in [Studio API](studio-api.md#experimental-operations).
+An operation Studio adds to the host protocol for values or widgets, defined in [Studio API](studio-api.md#experimental-operations).
 
 ## Results
 

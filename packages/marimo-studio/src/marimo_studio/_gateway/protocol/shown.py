@@ -6,7 +6,7 @@ notebook stream carries, and in what `Answered` keeps:
 - the output a cell had before the run it is in, which the host may drop when
   the run starts and the page shows until the cell shows another
 - a value one of its elements displays, read through `studio.value.read`
-- the notebook's Lens dock, read through `studio.lens.read`
+- the notebook's Lens, which the page docks outside its cells
 - the result of a function it called on a control it shows, such as the
   content of `mo.lazy` or the next page of a table
 - a model that another model it shows names in its state
@@ -22,6 +22,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from marimo_studio._host.lens import is_lens
 from marimo_studio._host.rendered import Widgets, widgets_returned
 
 _REFERENCE = re.compile(r'"(?:anywidget:|IPY_MODEL_)([^"\\]+)"')
@@ -59,17 +60,17 @@ class Answered:
     `rendered` holds, by cell id, what the latest completed execution of the
     cell shows, and when that execution was created.
     `values` holds the latest answer for each value name, by the id of its
-    variable. `lens` holds the models of the latest Lens dock. The dock's
-    controls count for nothing, because marimo gives the controls of every
-    scratch run the same ids. `inner` holds the models that a model's state
-    names, as the latest read and the messages after it said. `calls` holds the
-    surface's latest function calls by request key, and `returned` what the
-    latest result of each function shows.
+    variable. `lenses` holds the models that opened as a Lens. A closed one
+    stays, since each of the surface's streams has yet to relay its `close`.
+    `inner` holds the models that a model's state names, as the latest read and
+    the messages after it said. `calls` holds the surface's latest function
+    calls by request key, and `returned` what the latest result of each
+    function shows.
     """
 
     rendered: dict[str, tuple[datetime, Mounted]] = field(default_factory=dict)
     values: dict[str, tuple[str, Mounted]] = field(default_factory=dict)
-    lens: frozenset[str] = frozenset()
+    lenses: set[str] = field(default_factory=set)
     inner: dict[str, frozenset[str]] = field(default_factory=dict)
     calls: dict[str, Call] = field(default_factory=dict)
     returned: dict[tuple[str, str], Mounted] = field(default_factory=dict)
@@ -104,10 +105,17 @@ class Answered:
         return frozenset(found)
 
     def hear(self, model: str, method: str, message: object) -> None:
-        """Learn from one message about `model` which models its state names."""
+        """Learn from one message about `model` which models its state names,
+        and whether it is a Lens."""
         if method == "close":
             self.inner.pop(model, None)
             return
+        if (
+            method == "open"
+            and isinstance(message, dict)
+            and is_lens(message.get("state"))
+        ):
+            self.lenses.add(model)
         held = frozenset() if method == "open" else self.inner.get(model, frozenset())
         if named := held | references(message):
             self.inner[model] = named

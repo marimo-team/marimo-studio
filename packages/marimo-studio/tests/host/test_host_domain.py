@@ -73,7 +73,7 @@ def test_a_read_only_view_may_open_its_streams_and_read_widget_state() -> None:
     ("capability", "granted"),
     [
         ("values", {"studio.value.read"}),
-        ("controls", {"studio.widget.send", "studio.lens.read"}),
+        ("controls", {"studio.widget.send"}),
         (
             "run",
             {

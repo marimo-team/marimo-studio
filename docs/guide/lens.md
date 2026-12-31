@@ -38,6 +38,7 @@ marimo starts Lens when a cell imports `marimo`. Studio then shows the Lens dock
 the bottom of every page whose view grants `controls`, under `open` and inside
 `marimo edit`. Readers of a served or exported page do not see it. When the dock
 is missing, run the notebook, and check that its environment has `marimo-lens`.
+If the page could not read the notebook's widgets, the browser console says why.
 
 ## What selections trace to
 

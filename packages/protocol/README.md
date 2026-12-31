@@ -4,7 +4,7 @@ This package defines the requests, responses, and events that Studio’s
 Python gateway and TypeScript clients exchange.
 
 - [Studio](src/Studio.ts) extends [marimo’s host protocol](https://github.com/marimo-team/marimo/tree/main/protocols/host)
-  with [operations for values, widgets, and Lens](../../protocols/studio/README.md).
+  with [operations for values and widgets](../../protocols/studio/README.md).
 - [Workspace](src/Workspace.ts) defines how the Studio editor
   [manages views and follows builds](../../protocols/workspace/README.md).
 

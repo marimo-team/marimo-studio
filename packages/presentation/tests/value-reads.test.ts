@@ -39,7 +39,6 @@ const reads = Layer.effectContext(
       interrupt: () => unused,
       cancel: () => unused,
       startRuntime: () => unused,
-      readLens: unused,
       subscribe: unused,
       readValue: (request) =>
         Effect.gen(function* () {

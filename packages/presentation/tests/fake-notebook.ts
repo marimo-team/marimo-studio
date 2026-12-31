@@ -1,4 +1,5 @@
 import type * as S from "@marimo-team/host-protocol/Schemas";
+import type { Schema } from "effect";
 
 import * as Fake from "@marimo-studio/hosts/testing/Fake";
 import * as Notebook from "@marimo-studio/notebook/Notebook";
@@ -49,9 +50,9 @@ const steer = (host: Fake.Interface) => ({
     const read = await Effect.runPromise(host.valueRead);
     return { ...read, reply: (reply: Fake.ValueReply) => Effect.runPromise(read.reply(reply)) };
   },
-  /** Answer the next Lens dock read the client sends. */
-  lens: (reply: Fake.LensReply) =>
-    Effect.runPromise(Effect.flatMap(host.lensRead, (read) => read.reply(reply))),
+  /** Answer the next widget state read the client sends. */
+  widgets: (reply: Fake.WidgetReply) =>
+    Effect.runPromise(Effect.flatMap(host.widgetRead, (read) => read.reply(reply))),
 });
 
 /** The fake host of each connection, by the connection's registry. */
@@ -269,6 +270,26 @@ export const runtime = (id: string) => ({
       state: { status: "ready" },
     },
   },
+});
+
+/** The state of a Lens 0.3 model, which announces its display. */
+export const lens = { _display: { schema: "marimo-lens.display/1", lens: "1f2e" }, _state: {} };
+
+/** The state of a Lens 0.2 model, which announces nothing. */
+export const lens02 = { _lens_id: "1f2e", _state: {} };
+
+/** marimo's notification that model `id` opened with `state`. */
+export const opened = (id: string, state: Readonly<Record<string, Schema.Json>>) => ({
+  op: "model-lifecycle",
+  model_id: id,
+  message: { method: "open", state, buffer_paths: [], buffers: [] },
+});
+
+/** marimo's notification that model `id` closed. */
+export const closed = (id: string) => ({
+  op: "model-lifecycle",
+  model_id: id,
+  message: { method: "close" },
 });
 
 /** The operations of a view that may read values. */

@@ -20,7 +20,7 @@ carries these requests and updates over HTTP operations and
   exposes the same protocol at `/<view>/api/marimo/v1` on each view's origin,
   narrowed to that view's [grant](../reference/glossary.md#grant), plus
   [experimental operations](../reference/glossary.md#experimental-operation) for
-  values, widgets, and [Lens](../reference/glossary.md#lens).
+  values and widgets.
 
 ```text
 marimo host (owns the notebook, document, runtime, runs, and outputs)
@@ -134,7 +134,7 @@ grant, and returns the revision-stamped value or a media handle.
 
 ## Experimental operations
 
-Studio's Values, Widgets, and Lens features add these experimental operations.
+Studio's Values and Widgets features add these experimental operations.
 The `studio.value.read` grant also authorizes the media handle route.
 
 | Operation            | Purpose                                                                 |
@@ -142,7 +142,6 @@ The `studio.value.read` grant also authorizes the media handle route.
 | `studio.value.read`  | Read a declared value or selector as JSON, Arrow IPC, or rendered media |
 | `studio.widget.send` | Update a control value, send an anywidget message, or invoke a hook     |
 | `studio.widget.read` | Read current control values and open widget models after `reset`        |
-| `studio.lens.read`   | Read the notebook's Lens dock during local authoring                    |
 
 Studio passes an operation on when marimo offers it, does it itself when it can,
 and otherwise leaves it out of `operations`, so a page can adapt. See

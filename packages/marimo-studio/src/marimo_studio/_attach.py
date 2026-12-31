@@ -28,8 +28,6 @@ from marimo_export.host import (
     measure_copy,
 )
 
-from marimo_studio._capabilities.lens.client import ClientLens
-from marimo_studio._capabilities.lens.routes import routes as lens_routes
 from marimo_studio._capabilities.media.client import ClientFiles
 from marimo_studio._capabilities.media.held import HeldMedia
 from marimo_studio._capabilities.media.routes import handles, output_files
@@ -42,7 +40,7 @@ from marimo_studio._filesystem.errors import FolderTooLargeError
 from marimo_studio._gateway.protocol.api import Upstream
 from marimo_studio._gateway.record import records_directory
 from marimo_studio._host import operations
-from marimo_studio._host.adapter import read_backend
+from marimo_studio._host.adapter import value_backend
 from marimo_studio._host.capability import Capability
 from marimo_studio._host.notebooks import NotebookRef
 from marimo_studio._protocol import protocol
@@ -150,7 +148,6 @@ async def attach(
     file: Path | None = None,
     source: str | None = None,
     private: PrivateCopy | None = None,
-    lens: bool = False,
 ) -> AsyncGenerator[Attachment]:
     """Attach to `reference`: a notebook file, a folder, or a notebook a
     running host serves.
@@ -160,8 +157,8 @@ async def attach(
     A `NotebookRef` never starts one, and `file` is the notebook file the
     caller takes it for. `source` is the name the workspace gives the notebook,
     for errors. `private` starts a host on a private copy of the file's folder,
-    whichever hosts run. `lens` is `attach_host`'s. Leaving the context closes
-    the connection and stops the host it started.
+    whichever hosts run. Leaving the context closes the connection and stops
+    the host it started.
 
     Raises `ConfigurationError` when several hosts serve the file, when no
     host serves the notebook a `NotebookRef` names or its host lists it at
@@ -177,7 +174,7 @@ async def attach(
             isinstance(reference, NotebookRef) or reference.is_file()
         ):
             running = await stack.enter_async_context(
-                attach_running(reference, launch, file=file, source=source, lens=lens)
+                attach_running(reference, launch, file=file, source=source)
             )
             if running is not None:
                 yield running
@@ -199,7 +196,6 @@ async def attach(
                 if record is None or notebook is None
                 else NotebookRef(notebook),
                 record=record,
-                lens=lens,
             )
         )
 
@@ -211,7 +207,6 @@ async def attach_running(
     *,
     file: Path | None = None,
     source: str | None = None,
-    lens: bool = False,
 ) -> AsyncGenerator[Attachment | None]:
     """Attach to the running host that serves `reference`, or yield None when
     none serves the file at a path. `launch` says which hosts Studio reaches,
@@ -242,7 +237,6 @@ async def attach_running(
                     found.record,
                     records_directory(hosts_directory(launch.environment)),
                 ),
-                lens=lens,
             )
         )
 
@@ -256,14 +250,11 @@ async def attach_host(
     reference: NotebookRef | None = None,
     record: HostRecord | None = None,
     studio: bool | None = None,
-    lens: bool = False,
 ) -> AsyncGenerator[Attachment]:
     """Attach to `notebook` on `host`, a connection the caller owns.
 
     `reference` is the notebook as `--attach` names it, and `record` the host's
-    discovery record, when it has one. `studio` is the attachment's. `lens` adds the
-    notebook's Lens dock, which authoring pages show, beside the widgets that
-    drive it, when the host offers it or runs scratch code.
+    discovery record, when it has one. `studio` is the attachment's.
     """
     async with AsyncExitStack() as stack:
         offered = frozenset(await host.operations())
@@ -272,10 +263,7 @@ async def attach_host(
         client = _client(host)
         reader: ValueReader | None = None
         capabilities: list[Capability] = []
-        if (
-            client is not None
-            and read_backend(client, offered, operations.VALUE_READ) is not None
-        ):
+        if client is not None and value_backend(client, offered) is not None:
             reader = ClientValueReader(client)
             capabilities.append(
                 Capability({**value_routes(reader, held), **handles(held, host)})
@@ -290,8 +278,6 @@ async def attach_host(
             }
             if widgets:
                 capabilities.append(Capability(widgets))
-                if lens and read_backend(client, offered, operations.LENS_READ):
-                    capabilities.append(Capability(lens_routes(ClientLens(client))))
         yield Attachment(
             host,
             offered,

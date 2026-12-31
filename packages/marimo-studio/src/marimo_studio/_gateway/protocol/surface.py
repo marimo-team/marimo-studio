@@ -151,13 +151,6 @@ class ShownWidgets:
             Mounted(execution_id, widgets_of(media.mimetype, media.data)),
         )
 
-    def lens(self, media: protocol.Media | None) -> None:
-        self.surface.answered.lens = (
-            frozenset()
-            if media is None
-            else widgets_of(media.mimetype, media.data).models
-        )
-
     async def admit(self, request: ByID, key: RequestKey) -> None:
         grant = self.surface.access.grant
         if grant.whole:
@@ -183,6 +176,7 @@ class ShownWidgets:
         grant = self.surface.access.grant
         if grant.whole:
             return state
+        named = self._heard(state.models)
         # Read after the state, so an output that shows a new widget is in.
         results = await self.surface.results(self.host, self.notebook_id)
         widgets = results.widgets(grant)
@@ -193,24 +187,23 @@ class ShownWidgets:
                 for name, value in state.values.items()
                 if name in widgets.controls
             },
-            models=self._models(state.models, widgets.models),
+            models=tuple(body for model, body in named if model in widgets.models),
         )
 
-    def _models(
-        self, state: tuple[protocol.JsonValue, ...], models: frozenset[str]
-    ) -> tuple[protocol.JsonValue, ...]:
-        """The members of `state`, one notification for each open model, about
-        `models` and the models inside them."""
+    def _heard(
+        self, state: Iterable[protocol.JsonValue]
+    ) -> list[tuple[str, protocol.JsonValue]]:
+        """The members of `state`, one notification for each open model, by
+        the model's id, once `answered` learned from them."""
         answered = self.surface.answered
-        named: list[tuple[object, protocol.JsonValue]] = []
+        named: list[tuple[str, protocol.JsonValue]] = []
         for body in state:
             if isinstance(body, dict) and isinstance(
                 model := body.get("model_id"), str
             ):
                 answered.hear(model, "open", body.get("message"))
                 named.append((model, body))
-        kept = answered.within(models)
-        return tuple(body for model, body in named if model in kept)
+        return named
 
 
 def _require(kind: str, ids: Iterable[str], shown: Collection[str]) -> None:

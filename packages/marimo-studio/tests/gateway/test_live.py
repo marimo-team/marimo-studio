@@ -103,9 +103,7 @@ async def relayed(
             token=uuid4().hex,
         )
         stack.callback(record.remove)
-        attachment = await stack.enter_async_context(
-            attach(directory, launch, lens=True)
-        )
+        attachment = await stack.enter_async_context(attach(directory, launch))
         gateway = _composition._gateway(attachment, record.record.token, listener, None)
         await _composition._served(stack, serving, gateway, listener)
         record.write()

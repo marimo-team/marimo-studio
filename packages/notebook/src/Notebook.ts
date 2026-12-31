@@ -1,6 +1,6 @@
 /**
  * Follow the one notebook a page shows, send its commands, and read the
- * values its view declares and its Lens dock.
+ * values its view declares.
  *
  * `layer` learns the notebook from the catalog stream, follows its notebook
  * stream into `state`, and gates each command and read by the notebook's
@@ -9,7 +9,6 @@
  * @module
  */
 import type { NotebookEvent } from "@marimo-studio/protocol/Client";
-import type { LensDock } from "@marimo-studio/protocol/experimental/Lens";
 import type { MediaMetadata, ReadQuery } from "@marimo-studio/protocol/experimental/Values";
 import type * as Problems from "@marimo-team/host-protocol/Problems";
 import type * as S from "@marimo-team/host-protocol/Schemas";
@@ -150,13 +149,6 @@ export interface Interface {
    * request fails with reason `forbidden`, including while fetching the handle.
    */
   readonly readValue: (request: ValueRead) => Effect.Effect<Value, CommandError>;
-  /**
-   * Read the display of the Lens the notebook's runtime holds, or null while
-   * it holds none, the runtime, and whether the runtime can import
-   * marimo-lens. Requires `studio.lens.read`. A notebook without a runtime
-   * fails with the host's `not-found` problem.
-   */
-  readonly readLens: Effect.Effect<typeof LensDock.Type, CommandError>;
   /**
    * Every event the notebook applies from now on, until the scope that
    * subscribes closes. Another adapter of the same notebook follows the
@@ -451,16 +443,9 @@ const make = Effect.fnUntraced(function* (): Effect.fn.Return<
     return ended.isOpen() ? yield* valueForbidden : value;
   });
 
-  const readLens: Effect.Effect<typeof LensDock.Type, CommandError> = Effect.gen(function* () {
-    yield* permitted(Operations.LensRead);
-    const { notebookId } = yield* connected;
-    return yield* commands.owned(client.Notebook.readLens({ params: { notebookId } }));
-  });
-
   return Service.of({
     state,
     readValue,
-    readLens,
     subscribe: PubSub.subscribe(applied),
     run: (cells) =>
       command("runtime.run", (params, idempotencyKey) =>

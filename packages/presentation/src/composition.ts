@@ -242,6 +242,7 @@ const makeSource = (entry: SourceEntry, recorded: Recording | null): Source => {
   // The renderer of a named notebook keeps its files and styles to itself.
   const files = snapshot === undefined ? sourceRoot(name) : new URL(snapshot, document.baseURI);
   const assetBase = name === null ? undefined : files;
+  const hosted = recorded === null && entry.browser === undefined;
   return {
     name,
     declared: new Map(Object.entries(values ?? {})),
@@ -258,8 +259,8 @@ const makeSource = (entry: SourceEntry, recorded: Recording | null): Source => {
       readiness,
       grant: { cells: cells === undefined ? null : new Set(cells), code },
       source: name,
-      hosted: recorded === null && entry.browser === undefined,
-      dock: name === null ? document.body : null,
+      hosted,
+      dock: name === null && hosted ? document.body : null,
     }),
   };
 };
