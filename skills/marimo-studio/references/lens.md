@@ -2,11 +2,20 @@
 
 [Lens](https://marimo-team.github.io/marimo-lens/) lets a person select a
 rendered result or an authored page region and hand that exact surface to a
-code-mode agent. When enabling Lens or addressing selections, import
-`marimo_lens.agent` and run `help(marimo_lens.agent)` in the notebook
-environment, then follow its packaged skill. Reuse that discovery for the same
-environment and Lens version. Routine view authoring follows the conventions
-below without Lens setup.
+code-mode agent. When enabling Lens or addressing selections, print the skill
+that Lens packages in the notebook's kernel and follow it:
+
+```python
+import marimo_lens
+
+print(marimo_lens.skill().body)
+```
+
+`marimo_lens.connect()` returns the notebook's Lens, whose `requests` lists the
+open requests. With Lens 0.2, which has neither function, run
+`help(marimo_lens.agent)` and follow the skill it names. Reuse that discovery
+for the same environment and Lens version. Routine view authoring follows the
+conventions for source links and authored regions and needs no Lens setup.
 
 ## Enable the dock
 
@@ -67,8 +76,8 @@ regions selectable too.
 
 ## Address a selection
 
-Use the packaged Lens skill for the feedback lifecycle. Use a selection's
-`cells` as notebook provenance and `target["sources"]` for exact value
-selectors. For a DOM target, use `documentPath`, `domSelector`, and the Studio
+Use the packaged Lens skill for the feedback lifecycle. Use a request's
+`cells` as notebook provenance and `request.mark.target["sources"]` for exact
+value selectors. For a target of kind `dom`, use `documentPath`, `domSelector`, and the Studio
 view to find the owning source document, then change it, check it, and look at the
 page before resolving the selection.

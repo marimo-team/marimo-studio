@@ -14,19 +14,19 @@ pnpm protocol:generate                                      # regenerate _protoc
 
 ## Modules
 
-| Module                                                | Contract                                                                               |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `src/Studio.ts`                                       | The API a view reaches: `makeHostContract` over Studio's three experimental features   |
-| `src/Operations.ts`                                   | `studio.value.read`, `studio.widget.send`, `studio.widget.read`, `studio.lens.read`    |
-| `src/experimental/Values.ts`, `Widgets.ts`, `Lens.ts` | One module per experimental feature, each exporting its `feature`                      |
-| `src/experimental/ValueNames.ts`                      | Selectors, the name and accept list each page element reads its value in, and `accept` |
-| `src/Reference.ts`                                    | How a reference such as `lab:total` splits, and which notebook of a view it names      |
-| `src/Client.ts`                                       | The API as a client decodes it: stream unions end in an `UnknownEvent` member          |
-| `src/Workspace.ts`                                    | The workspace API the Studio shell uses at `/api` on the Studio origin                 |
-| `src/View.ts`, `src/Render.ts`, `src/Diagnostic.ts`   | View records, the view stream at `_studio/events`, render records, diagnostics         |
-| `src/Browser.ts`                                      | The configuration a `browser` host runs a notebook from                                |
-| `src/Entry.ts`                                        | The attributes on a view's entry document: its host, root, and declared variables      |
-| `src/internal/`                                       | Parameter, event, schema, and OpenAPI helpers that host-protocol keeps internal        |
+| Module                                              | Contract                                                                               |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `src/Studio.ts`                                     | The API a view reaches: `makeHostContract` over Studio's two experimental features     |
+| `src/Operations.ts`                                 | `studio.value.read`, `studio.widget.send`, `studio.widget.read`                        |
+| `src/experimental/Values.ts`, `Widgets.ts`          | One module per experimental feature, each exporting its `feature`                      |
+| `src/experimental/ValueNames.ts`                    | Selectors, the name and accept list each page element reads its value in, and `accept` |
+| `src/Reference.ts`                                  | How a reference such as `lab:total` splits, and which notebook of a view it names      |
+| `src/Client.ts`                                     | The API as a client decodes it: stream unions end in an `UnknownEvent` member          |
+| `src/Workspace.ts`                                  | The workspace API the Studio shell uses at `/api` on the Studio origin                 |
+| `src/View.ts`, `src/Render.ts`, `src/Diagnostic.ts` | View records, the view stream at `_studio/events`, render records, diagnostics         |
+| `src/Browser.ts`                                    | The configuration a `browser` host runs a notebook from                                |
+| `src/Entry.ts`                                      | The attributes on a view's entry document: its host, root, and declared variables      |
+| `src/internal/`                                     | Parameter, event, schema, and OpenAPI helpers that host-protocol keeps internal        |
 
 `eslint/no-restricted-imports` in `vite.config.ts` keeps `src/` free of other
 workspace packages, Node modules, React, and browser I/O globals.
@@ -43,8 +43,8 @@ routes:
 export const feature = defineFeature({ notebook: { endpoints: [Send, Read] } });
 ```
 
-`src/Studio.ts` passes the Values, Widgets, and Lens features to marimo's `makeHostContract`, which builds the same `Host` and
-`Notebook` groups as marimo's stable API with Studio's routes in `Notebook`
+`src/Studio.ts` passes the Values and Widgets features to marimo's
+`makeHostContract`, which builds the same `Host` and `Notebook` groups as marimo's stable API with Studio's routes in `Notebook`
 behind `HostToken`. `src/Client.ts` adds the same routes to its `Notebook`
 group. `protocols/studio/README.md` fixes the naming: operations
 `studio.<record>.<verb>`, a `/studio/` route segment, custom event types

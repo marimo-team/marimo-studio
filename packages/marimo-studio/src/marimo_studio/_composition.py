@@ -389,9 +389,7 @@ async def compose_attached(
         definition = await anyio.to_thread.run_sync(
             discover_studio_definition, notebook
         )
-        own = await stack.enter_async_context(
-            attach_host(upstream, notebook_id, lens=True)
-        )
+        own = await stack.enter_async_context(attach_host(upstream, notebook_id))
         definition = definition or lone_notebook(notebook)
         served = await _serve_workspace(
             stack,
@@ -464,7 +462,6 @@ class _Attached:
                     replace(self._launch, hosts=studio.hosts),
                     file=source.notebook,
                     source=name,
-                    lens=name is None,
                 )
             )
             if attachment is None:

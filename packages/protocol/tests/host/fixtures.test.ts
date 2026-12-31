@@ -4,7 +4,6 @@ import { Schema } from "effect";
 import { readFileSync, readdirSync } from "node:fs";
 import { expect, test } from "vite-plus/test";
 
-import * as Lens from "../../src/experimental/Lens.ts";
 import * as Values from "../../src/experimental/Values.ts";
 import * as Widgets from "../../src/experimental/Widgets.ts";
 
@@ -29,9 +28,6 @@ const examples = new Map<string, Schema.Codec<unknown, unknown>>(
     "widgets/fixtures/send-response.json": S.Runtime,
     "widgets/fixtures/state.json": Widgets.WidgetState,
     "widgets/fixtures/widget-message.json": Widgets.WidgetMessage,
-    "lens/fixtures/dock.json": Lens.LensDock,
-    "lens/fixtures/no-lens.json": Lens.LensDock,
-    "lens/fixtures/not-installed.json": Lens.LensDock,
   }),
 );
 
@@ -69,7 +65,6 @@ test.each(
     "values/fixtures/problems/",
     "values/fixtures/media/problems/",
     "widgets/fixtures/problems/",
-    "lens/fixtures/problems/",
   ].flatMap((directory) => readdirSync(new URL(directory, root)).map((file) => directory + file)),
 )("decodes problem %s", (name) => {
   const input = read(name);

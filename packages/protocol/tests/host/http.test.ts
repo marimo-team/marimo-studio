@@ -57,7 +57,6 @@ const notebook = HttpApiBuilder.group(Studio.Api, "Notebook", (handlers) =>
     readMedia: () => Effect.fail(Problems.NotFoundProblem.make()),
     sendWidget,
     readWidgets: () => Effect.fail(Problems.NoRuntimeProblem.make()),
-    readLens: () => Effect.fail(Problems.NotFoundProblem.make()),
   }),
 );
 const token = Layer.succeed(

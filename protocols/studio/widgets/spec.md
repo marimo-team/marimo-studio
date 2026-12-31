@@ -143,6 +143,11 @@ to another one answers `403 forbidden`, the state leaves it out, and its
 messages, and the results of functions another view called, stay off the
 view's stream.
 
+A view that may send, on a page Studio serves for authoring, also shows the
+notebook's [Lens](https://github.com/marimo-team/marimo-lens) and the models
+inside it. A Lens is a model that opens with `_display.schema` equal to
+`marimo-lens.display/1` in its state, or with the `_lens_id` of Lens 0.2.
+
 ## No runtime
 
 Widget state belongs to a runtime. When the notebook has no runtime, or its

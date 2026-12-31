@@ -19,7 +19,6 @@ import type { Cause } from "effect";
  * @module
  */
 import * as Client from "@marimo-studio/protocol/Client";
-import * as Lens from "@marimo-studio/protocol/experimental/Lens";
 import * as Values from "@marimo-studio/protocol/experimental/Values";
 import * as Widgets from "@marimo-studio/protocol/experimental/Widgets";
 import * as Host from "@marimo-team/host-protocol/Host";
@@ -121,16 +120,6 @@ export interface WidgetRead {
   readonly reply: (reply: WidgetReply) => Effect.Effect<void>;
 }
 
-/** How the host answers a Lens dock read: with `dock`, or with a problem. */
-export type LensReply =
-  | { readonly kind: "dock"; readonly dock: typeof Lens.LensDock.Encoded }
-  | { readonly kind: "reject"; readonly problem: typeof Problems.Common.Type };
-
-/** A Lens dock read the client sent, waiting for its answer. */
-export interface LensRead {
-  readonly reply: (reply: LensReply) => Effect.Effect<void>;
-}
-
 export interface Interface {
   /** The next notebook stream the client opens, with the cursor it resumes from. */
   readonly connected: Effect.Effect<string | null>;
@@ -153,8 +142,6 @@ export interface Interface {
   readonly valueRead: Effect.Effect<ValueRead>;
   /** The next widget state read the client sends. It waits until the test replies. */
   readonly widgetRead: Effect.Effect<WidgetRead>;
-  /** The next Lens dock read the client sends. It waits until the test replies. */
-  readonly lensRead: Effect.Effect<LensRead>;
 }
 
 export class Service extends Context.Service<Service, Interface>()(
@@ -169,7 +156,6 @@ const decodeRevision = Schema.decodeUnknownSync(S.Revision);
 const decodeItemId = Schema.decodeUnknownSync(S.ItemId);
 const decodeMediaId = Schema.decodeUnknownSync(Values.MediaId);
 const decodeWidgetState = Schema.decodeUnknownSync(Widgets.WidgetState);
-const decodeLensDock = Schema.decodeUnknownSync(Lens.LensDock);
 
 /** A request the client sent, and the reply it waits on. */
 interface Pending<A, R> {
@@ -204,7 +190,6 @@ export const make = Effect.fnUntraced(function* (notebook: typeof S.Notebook.Enc
   const commands = yield* Queue.unbounded<Pending<Command, Reply>>();
   const reads = yield* Queue.unbounded<Pending<ValueRequest, ValueReply>>();
   const widgetReads = yield* Queue.unbounded<WidgetRead>();
-  const lensReads = yield* Queue.unbounded<LensRead>();
   const media = new Map<string, Uint8Array>();
   const runs = new Map<string, typeof S.Run.Type>();
   const runtimes = new Map<string, typeof S.Runtime.Type>();
@@ -389,16 +374,6 @@ export const make = Effect.fnUntraced(function* (notebook: typeof S.Notebook.Enc
           }
           return decodeWidgetState(given.state);
         }),
-      readLens: () =>
-        Effect.gen(function* () {
-          const reply = yield* Deferred.make<LensReply>();
-          yield* Queue.offer(lensReads, { reply: (given) => Deferred.succeed(reply, given) });
-          const given = yield* Deferred.await(reply);
-          if (given.kind === "reject") {
-            return yield* given.problem;
-          }
-          return decodeLensDock(given.dock);
-        }),
     }),
   );
   const app = HttpRouter.toWebHandler(
@@ -464,7 +439,6 @@ export const make = Effect.fnUntraced(function* (notebook: typeof S.Notebook.Enc
       reply: (given) => Deferred.succeed(reply, given),
     })),
     widgetRead: Queue.take(widgetReads),
-    lensRead: Queue.take(lensReads),
   };
   return { host, client };
 });

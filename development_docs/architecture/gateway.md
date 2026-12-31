@@ -133,10 +133,10 @@ preview frames through the workspace operation `view.launch`.
 
 Every view also holds `VIEW_BASE`: the stream operations and
 `studio.widget.read`, so a control the page [shows](#what-a-page-shows)
-renders at the value the runtime holds. A grant with `controls` also holds
-`studio.lens.read`, the notebook's Lens dock. `grant_for` in
+renders at the value the runtime holds. A grant with `controls` also reaches
+[the notebook's Lens](capabilities.md#lens). `grant_for` in
 `_delivery/published.py` builds a view's `Grant` from its artifact, and
-`serve` and an export withhold `edit` and `execute`. The host surface grants
+`serve` and an export withhold `edit`, `execute`, and the Lens. The host surface grants
 every operation the gateway serves.
 
 `Access` in `protocol/grants.py` decides each request in order:
@@ -250,8 +250,7 @@ id, and `Results.widgets` says which ones it shows:
 - those in the values its elements display, while the execution that was read
   still binds the variable, since marimo gives the controls of a cell that
   runs again the same ids
-- the models of the Lens dock, for a client that may read it, whose output can
-  belong to a cell the page does not show or to Studio's own scratch run
+- the notebook's Lens, for a grant with `lens`, whichever cell holds it
 - the models that a shown model names in its state as `anywidget:<id>` or
   `IPY_MODEL_<id>`
 - those in the result of a function the view called on one of these controls,

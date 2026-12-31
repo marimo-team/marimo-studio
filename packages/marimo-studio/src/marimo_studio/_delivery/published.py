@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
 import anyio
@@ -69,12 +70,14 @@ def served_grant(served: Published, source: str | None = None) -> Grant:
 
 
 def grant_for(artifact: ViewArtifact, source: str | None = None) -> Grant:
-    """What the view may do with one notebook it reads."""
-    return Grant.for_view(
+    """What the view may do with one notebook it reads. Its page docks the
+    Lens of its own notebook alone."""
+    grant = Grant.for_view(
         artifact.sources[source].capabilities,
         artifact.source_values(source),
         artifact.source_cells(source),
     )
+    return grant if source is None else replace(grant, lens=False)
 
 
 def recorded_grant(artifact: ViewArtifact, source: str | None = None) -> Grant:

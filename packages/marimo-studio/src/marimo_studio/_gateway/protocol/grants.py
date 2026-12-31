@@ -31,7 +31,6 @@ STABLE = frozenset(
 """The stable operations the gateway forwards when the upstream host offers them."""
 
 WIDGETS = frozenset({operations.WIDGET_READ, operations.WIDGET_SEND})
-_SCRATCH = frozenset({operations.VALUE_READ, operations.LENS_READ})
 
 # A served and granted `runtime.run` or `runtime.execute` also permits
 # interrupting the runtime and cancelling its runs.
@@ -116,15 +115,13 @@ class Access:
             )
         if operation in WIDGETS:
             return notebook is None or notebook.path is not None
-        return operation in _SCRATCH and self._available(
+        return operation == operations.VALUE_READ and self._available(
             operations.RUNTIME_EXECUTE, notebook
         )
 
     def _served(self, operation: Operation) -> bool:
-        return (
-            operation in STREAMS | STABLE | self.extended
-            and self._available(operation, None)
-            and (operation != operations.LENS_READ or all(map(self._served, WIDGETS)))
+        return operation in STREAMS | STABLE | self.extended and self._available(
+            operation, None
         )
 
     def check(
@@ -140,9 +137,6 @@ class Access:
         if not any(
             self.grant.allows(option) and self._available(option, notebook)
             for option in served
-        ) or (
-            operation == operations.LENS_READ
-            and any(self.check(widget, notebook) is not None for widget in WIDGETS)
         ):
             return protocol.ForbiddenProblem(
                 detail=f"This client may not call {operation}"

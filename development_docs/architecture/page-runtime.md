@@ -221,18 +221,22 @@ Notebook pane, or the dock, behind until marimo's editor reloads.
 
 ## Lens dock
 
-`src/dock/Dock.ts` mounts the notebook's Lens dock while the notebook lists
-`studio.lens.read`, which only an authoring page under `open` does.
-The connection runs `Dock.follow` while it is open. Its
-lifecycle in `src/dock/Lifecycle.ts` is `Unavailable`, `Absent`, `Reading`,
-or `Mounted`. It reads the dock with `Notebook.readLens` at every `ready`,
-when the runtime changes, and, while it shows no dock, after each completed
-run. `Absent.recheck` turns the last of these off once a read answers
-`installed: false`, so the page reads a runtime that cannot import
-marimo-lens only at `ready` and when the runtime changes. It mounts the media with the page's `OutputRenderer` into a fixed,
-zero-height element at the end of `<body>`, outside `#app-shell`, and keeps
-it across reads that find the same runtime's Lens. A runtime change, a read
-that finds no Lens, or a grant without the operation removes it.
+`src/dock/Dock.ts` mounts the notebook's Lens while the notebook lists
+`studio.widget.send` and one is open. `composition.ts` offers the dock on a
+view's own notebook behind a live host, and the gateway discloses a Lens that no
+shown cell holds [only during authoring](capabilities.md#lens).
+
+The connection runs `Dock.follow` while it is open. It folds the notebook's
+ready runtime and `Widgets.messages` through `transition` in
+`src/dock/Lifecycle.ts`, and `docked` names the oldest open Lens of that runtime.
+The page therefore follows a Lens that opens, closes, or moves to a new runtime
+as marimo reports it. `Dock.follow` mounts `<marimo-anywidget>` for the model
+with the page's `OutputRenderer`, in a fixed, zero-height element at the end of
+`<body>`, outside `#app-shell`. A reconnection reads the widgets again, and the
+dock stays mounted when that read holds the same Lens.
+
+`Widgets` retries a read whose outcome is unknown, and logs the first of the
+reads that fail in a row as a console warning.
 
 `<marimo-cell>` elements also write `data-marimo-lens-output-cell-id` while they
 show output (`src/Lens.ts`), so Lens captures a cell's image from the element.

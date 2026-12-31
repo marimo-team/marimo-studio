@@ -1759,30 +1759,6 @@ class InputMessage(Struct, frozen=True):
     ) = UNSET
 
 
-class LensDock(Struct, frozen=True):
-    installed: Annotated[
-        bool,
-        Meta(
-            description="Whether the runtime can import marimo-lens. A runtime that cannot shows no Lens until it is replaced."
-        ),
-    ]
-    media: (
-        Annotated[
-            Media,
-            Meta(
-                description="The Lens widget's display, as the runtime renders it in a cell's output. Null while the runtime holds no open Lens."
-            ),
-        ]
-        | None
-    )
-    runtime_id: Annotated[
-        RuntimeId,
-        Meta(
-            description="The runtime the read reached. The widget models the media names belong to it."
-        ),
-    ]
-
-
 ModelMessage: TypeAlias = Annotated[
     ModelUpdate | ModelCustom,
     Meta(

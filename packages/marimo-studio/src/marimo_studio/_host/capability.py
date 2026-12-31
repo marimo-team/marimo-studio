@@ -90,10 +90,6 @@ class Shown(Protocol):
         its variable."""
         ...
 
-    def lens(self, media: protocol.Media | None) -> None:
-        """A read of the Lens dock answers `media`, or None for no open Lens."""
-        ...
-
     async def state(self, state: protocol.WidgetState) -> protocol.WidgetState:
         """`state` cut to the widgets the page shows."""
         ...

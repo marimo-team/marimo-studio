@@ -49,13 +49,13 @@ its notebook stream (`GET /notebooks/{notebook_id}/events`, operation
 so a control in a cell the view shows renders at the value the runtime holds.
 Each capability word in `view.toml` adds its operations to the view's grant:
 
-| Capability | Granted operations                                                                    | Routes                                                                                                                                                                                                                                                            |
-| ---------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `values`   | `studio.value.read` (and media handles)                                               | `GET /notebooks/{notebook_id}/studio/values/{name}`, `GET /notebooks/{notebook_id}/studio/media/{media_id}`                                                                                                                                                       |
-| `controls` | `studio.widget.send` and `studio.lens.read` (under `open` and the `marimo edit` dock) | `POST /notebooks/{notebook_id}/runtime/studio/widgets/send`, `GET /notebooks/{notebook_id}/studio/lens`                                                                                                                                                           |
-| `run`      | `runtime.start`, `runtime.run`, `runtime.interrupt`, `runtime.cancel`, `input.reply`  | `PUT /notebooks/{notebook_id}/runtime`, `POST /notebooks/{notebook_id}/runtime/runs`, `POST /notebooks/{notebook_id}/runtime/interrupt`, `DELETE /notebooks/{notebook_id}/runtime/runs/{run_id}`, `POST /notebooks/{notebook_id}/runtime/inputs/{input_id}/reply` |
-| `edit`     | `notebook.edit`, `notebook.save`                                                      | `POST /notebooks/{notebook_id}/edits`, `POST /notebooks/{notebook_id}/save`                                                                                                                                                                                       |
-| `execute`  | `runtime.execute` (also permits `runtime.interrupt` and `runtime.cancel`)             | `POST /notebooks/{notebook_id}/runtime/execute`                                                                                                                                                                                                                   |
+| Capability | Granted operations                                                                   | Routes                                                                                                                                                                                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `values`   | `studio.value.read` (and media handles)                                              | `GET /notebooks/{notebook_id}/studio/values/{name}`, `GET /notebooks/{notebook_id}/studio/media/{media_id}`                                                                                                                                                       |
+| `controls` | `studio.widget.send`                                                                 | `POST /notebooks/{notebook_id}/runtime/studio/widgets/send`                                                                                                                                                                                                       |
+| `run`      | `runtime.start`, `runtime.run`, `runtime.interrupt`, `runtime.cancel`, `input.reply` | `PUT /notebooks/{notebook_id}/runtime`, `POST /notebooks/{notebook_id}/runtime/runs`, `POST /notebooks/{notebook_id}/runtime/interrupt`, `DELETE /notebooks/{notebook_id}/runtime/runs/{run_id}`, `POST /notebooks/{notebook_id}/runtime/inputs/{input_id}/reply` |
+| `edit`     | `notebook.edit`, `notebook.save`                                                     | `POST /notebooks/{notebook_id}/edits`, `POST /notebooks/{notebook_id}/save`                                                                                                                                                                                       |
+| `execute`  | `runtime.execute` (also permits `runtime.interrupt` and `runtime.cancel`)            | `POST /notebooks/{notebook_id}/runtime/execute`                                                                                                                                                                                                                   |
 
 An empty `capabilities = []` list grants the event streams and
 `studio.widget.read`.
@@ -63,8 +63,7 @@ An empty `capabilities = []` list grants the event streams and
 
 ## Experimental operations {#experimental-operations}
 
-Studio's Values, Widgets, and Lens features add these routes to the host
-protocol. The media handle route shares the `studio.value.read` grant.
+Studio's Values and Widgets features add these routes to the host protocol. The media handle route shares the `studio.value.read` grant.
 
 | Operation            | Method and route                                            | Behavior                                                                               | Full specification                                                                                                            |
 | -------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -72,15 +71,12 @@ protocol. The media handle route shares the `studio.value.read` grant.
 | Media handle         | `GET /notebooks/{notebook_id}/studio/media/{media_id}`      | Fetches the raw bytes behind a value handle with `Content-Type` and `Content-Length`   | [Values: media handles](https://github.com/marimo-team/marimo-studio/blob/main/protocols/studio/values/spec.md#media-handles) |
 | `studio.widget.send` | `POST /notebooks/{notebook_id}/runtime/studio/widgets/send` | Sets control values, sends an anywidget model message, or invokes a widget function    | [`protocols/studio/widgets/spec.md`](https://github.com/marimo-team/marimo-studio/blob/main/protocols/studio/widgets/spec.md) |
 | `studio.widget.read` | `GET /notebooks/{notebook_id}/runtime/studio/widgets`       | Reads current control values and open widget models for recovery after `reset`         | [`protocols/studio/widgets/spec.md`](https://github.com/marimo-team/marimo-studio/blob/main/protocols/studio/widgets/spec.md) |
-| `studio.lens.read`   | `GET /notebooks/{notebook_id}/studio/lens`                  | Reads the runtime's Lens dock media and whether `marimo-lens` is importable            | [`protocols/studio/lens/spec.md`](https://github.com/marimo-team/marimo-studio/blob/main/protocols/studio/lens/spec.md)       |
 
 Whether a page gets one depends on the marimo it reads:
 
 - `studio.value.read`: when marimo offers it or `runtime.execute`.
 - `studio.widget.send` and `studio.widget.read`: when marimo offers both, when
   Studio started marimo, and inside `marimo edit`.
-- `studio.lens.read`: under `open` and inside `marimo edit`, for a view with
-  `controls`.
 
 ### `studio.value.read` and media handles
 
@@ -184,8 +180,14 @@ notebook event stream as `custom` events of type `studio.widget-message`
 for clients permitted either widget operation. A view reads, hears about, and
 sends to the controls and widget models its page shows, and a send to another
 one answers `403`. The result of a function call reaches the view that made
-it. A view with `edit` or `execute` reaches all of them. The runtime opens a widget model before the output
-that shows it, so read the state again when an output, or another model's
+it. A view with `edit` or `execute` reaches all of them.
+
+Under `open` and inside `marimo edit`, a view with `controls` also reaches the
+notebook's [Lens](../guide/lens.md) and the models inside it, whichever cells
+the page shows. The Lens is the open model whose `state._display.schema` is
+`marimo-lens.display/1`, or, for Lens 0.2, whose state has `_lens_id`.
+
+The runtime opens a widget model before the output that shows it, so read the state again when an output, or another model's
 state, names a model you do not hold.
 
 Both operations answer `409 no-runtime` when no runtime is active, `404` for an
@@ -193,15 +195,6 @@ unknown notebook, `501` when unoffered, and `403` when denied.
 `studio.widget.send` also answers `400 invalid-request` for missing
 `Idempotency-Key` or unrecognized body members, and `409 conflict` when reusing
 an idempotency key with a different body.
-
-### `studio.lens.read`
-
-`GET /notebooks/{notebook_id}/studio/lens` returns `200 OK` with
-`{ runtime_id, media, installed }`. `media` holds the runtime's HTML rendering
-of the oldest open Lens widget (or `null` when none is open), and `installed`
-reports whether `marimo-lens` can be imported. It answers `404 not-found` for
-an unknown notebook or a notebook with no runtime, `501 unsupported-operation`
-when unoffered, and `403 forbidden` when denied.
 
 ## The workspace API
 

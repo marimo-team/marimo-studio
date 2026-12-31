@@ -34,7 +34,6 @@ test("adds only Studio's paths and components", () => {
   expect(studioPaths.toSorted()).toEqual([
     "/notebooks/{notebook_id}/runtime/studio/widgets",
     "/notebooks/{notebook_id}/runtime/studio/widgets/send",
-    "/notebooks/{notebook_id}/studio/lens",
     "/notebooks/{notebook_id}/studio/media/{media_id}",
     "/notebooks/{notebook_id}/studio/values/{name}",
   ]);
@@ -44,7 +43,6 @@ test("adds only Studio's paths and components", () => {
       .toSorted(),
   ).toEqual([
     "InvokeFunction",
-    "LensDock",
     "MediaId",
     "MediaMetadata",
     "ModelCustom",

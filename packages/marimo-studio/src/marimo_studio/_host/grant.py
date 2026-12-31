@@ -4,8 +4,8 @@ A view lists capability words in its `view.toml`. `GRANTED_BY` is the one
 place that turns a word into protocol operations, and `Grant.for_view`
 builds a view's grant from its words, the values it declares, and the cells
 its page shows or its `view.toml` lists. Every view holds `VIEW_BASE`. A view
-that may drive widgets may also read the notebook's Lens dock, a widget it
-drives through those operations. The word `code` grants no operation: it lets
+that may drive widgets also docks the notebook's Lens, a widget it drives
+through those operations, under `open`. The word `code` grants no operation: it lets
 the view's streams carry cell source.
 """
 
@@ -58,11 +58,7 @@ VIEW_BASE = VIEW_STREAMS | {operations.WIDGET_READ}
 control renders at the value the runtime holds. Changing that value takes
 `controls`."""
 
-DOCK = frozenset({operations.LENS_READ})
-"""What a view with `controls` gains: the notebook's Lens dock, which only
-`open` serves."""
-
-VIEW_OPERATIONS = VIEW_BASE.union(*GRANTED_BY.values(), DOCK)
+VIEW_OPERATIONS = VIEW_BASE.union(*GRANTED_BY.values())
 """Every operation a view's grant can hold."""
 
 READER_OPERATIONS = VIEW_OPERATIONS - (GRANTED_BY["edit"] | GRANTED_BY["execute"])
@@ -97,8 +93,9 @@ class Grant:
 
     `cells` names the cells whose results reach the client, their output,
     console, inputs, and error text, or is None for every cell. `code` says
-    whether cell source and tracebacks reach it. A grant that holds an
-    operation of `WHOLE` sees the notebook as the host sends it, whatever
+    whether cell source and tracebacks reach it, and `lens` whether the
+    notebook's Lens does when no cell the page shows holds it. A grant that
+    holds an operation of `WHOLE` sees the notebook as the host sends it, whatever
     `cells` and `code` say.
     """
 
@@ -106,6 +103,7 @@ class Grant:
     values: Values = NO_VALUES
     cells: frozenset[str] | None = frozenset()
     code: bool = False
+    lens: bool = False
 
     @classmethod
     def for_view(
@@ -115,14 +113,10 @@ class Grant:
         cells: frozenset[str] | None = frozenset(),
     ) -> Grant:
         """The grant of a view with these capability words and values, whose
-        page shows `cells`, with `DOCK` when the words grant `controls`."""
+        page shows `cells`."""
         words = tuple(capabilities)
-        granted = set(VIEW_BASE)
-        for capability in words:
-            granted |= GRANTED_BY[capability]
-        if GRANTED_BY["controls"] <= granted:
-            granted |= DOCK
-        return cls(frozenset(granted), values, cells, "code" in words)
+        granted = VIEW_BASE.union(*(GRANTED_BY[word] for word in words))
+        return cls(granted, values, cells, "code" in words, "controls" in words)
 
     @property
     def whole(self) -> bool:
@@ -130,8 +124,9 @@ class Grant:
         return not self.operations.isdisjoint(WHOLE)
 
     def within(self, operations: frozenset[str]) -> Grant:
-        """This grant with only the operations `operations` lists."""
-        return replace(self, operations=self.operations & operations)
+        """This grant for a reader: with only the operations `operations`
+        lists, and without the notebook's Lens."""
+        return replace(self, operations=self.operations & operations, lens=False)
 
     def naming(self, capabilities: Iterable[ViewCapability]) -> Grant:
         """This grant, keeping only what `capabilities` also grant a view."""
@@ -140,6 +135,7 @@ class Grant:
             self,
             operations=self.operations & named.operations,
             code=self.code and named.code,
+            lens=self.lens and named.lens,
         )
 
     @property

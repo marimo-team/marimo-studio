@@ -15,15 +15,13 @@ the experimental routes, and the widget messages on the relayed stream.
 `attach_host` in `_attach.py` reads the operations the upstream host offers,
 constructs the adapters, and registers the handlers. The gateway advertises an
 experimental operation when its handler is registered and the client's grant
-allows it. `open` and the editor dock pass `lens=True`, and `serve` and `view
-export` compose no Lens dock.
+allows it.
 
-| Unit      | Operations                                           | Composed when                                                                            | Omit otherwise            |
-| --------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------- |
-| `values`  | `studio.value.read`                                  | Native read or marimo scratch execution                                                  | No value reads            |
-| `media`   | The media route, `/<view>/@file/`, `/<view>/public/` | Handles with `values`, file routes with editor access                                    | No handles or file routes |
-| `widgets` | `studio.widget.send`, `studio.widget.read`           | Each native operation independently, or editor access                                    | Controls render read-only |
-| `lens`    | `studio.lens.read`                                   | Authoring with both widget operations and a native Lens read or marimo scratch execution | Pages show no Lens dock   |
+| Unit      | Operations                                           | Composed when                                         | Omit otherwise            |
+| --------- | ---------------------------------------------------- | ----------------------------------------------------- | ------------------------- |
+| `values`  | `studio.value.read`                                  | Native read or marimo scratch execution               | No value reads            |
+| `media`   | The media route, `/<view>/@file/`, `/<view>/public/` | Handles with `values`, file routes with editor access | No handles or file routes |
+| `widgets` | `studio.widget.send`, `studio.widget.read`           | Each native operation independently, or editor access | Controls render read-only |
 
 ## Values
 
@@ -93,32 +91,25 @@ Live widget messages come from the notebook stream: the relay rewrites
 marimo's widget notifications into `studio.widget-message` custom
 events, one for one. The gateway decides
 [which widgets a page shows](gateway.md#what-a-page-shows). A handler whose
-answer shows a page widgets, such as a value or the Lens dock, reports it to
+answer shows a page widgets, such as a value, reports it to
 `Caller.shown`. The send route asks it to admit each request, and the read
 route cuts its answer by it.
 
 ## Lens
 
-`LensReader` in `lens/port.py` returns the notebook's Lens dock: the display
-of the oldest open [Lens](https://github.com/marimo-team/marimo-lens) in the
-runtime or null, the runtime's id, and whether the runtime can import
-marimo-lens. `ClientLens` (`client.py`) posts `PROGRAM` to the
-`runtime.execute` route with a key from the client's key factory and reads
-the scratch execution's outcome and output from the notebook stream. The
-program evaluates `marimo_lens.notebook_lens()`. A succeeded execution
-answers `installed: true` with its output, which is null while the runtime
-holds no open Lens. When the import fails, the program raises an exception
-named `StudioLensNotInstalled` in place of the `ImportError`, which marimo
-answers by asking every editor of the session to install the package, and
-the reader answers `installed: false`. The reader decides on the error's
-`name`, and any other failure is `Unreachable`. A notebook without a runtime
-is `NotFound`.
+A notebook's [Lens](https://github.com/marimo-team/marimo-lens) is a widget
+model, so Studio finds it in the widget state and messages it already relays
+and runs no code in the kernel. `is_lens` in `_host/lens.py` recognizes the
+model by its synced state: Lens 0.3 announces
+`_display = {"schema": "marimo-lens.display/1", "lens": "<id>"}`, and Lens 0.2
+has `_lens_id`.
 
-`Grant.for_view` in `_host/grant.py` adds `studio.lens.read` to a grant that
-holds `controls`, since a page mounts the dock through widget sends. The
-operation is not a `view.toml` word. `serve` narrows grants to
-`READER_OPERATIONS` and composes no `lens` unit, and an export keeps only
-reads and `studio.widget.send`, so neither shows the dock.
+`Grant.lens` says whether a client reaches the Lens when no cell it shows holds
+it. `Grant.for_view` in `_host/grant.py` sets it for `controls`, since the dock
+sends through `studio.widget.send`. `Grant.within` clears it for the readers of
+`serve` and of an export, and `grant_for` in `_delivery/published.py` for a
+view's named sources. `Results.widgets` then counts the Lens and the models
+inside it as shown. The page [docks it](page-runtime.md#lens-dock).
 
 ## Keep emulation private
 
@@ -151,9 +142,6 @@ through `_host`.
 | Every `WidgetChannel` meets the port          | `WidgetChannelContract` in `capabilities/test_widgets.py` and `capabilities/test_widgets_live.py` |
 | Attached hosts advertise no widget operations | `gateway/test_widgets.py`                                                                         |
 | Emulation stays off other clients' streams    | `gateway/test_frames.py`, `gateway/test_widgets_live.py`, `gateway/test_live.py`                  |
-| Views with `controls` reach the Lens dock     | `gateway/test_lens.py`                                                                            |
+| Authoring views with `controls` reach a Lens  | `gateway/test_lens.py`, `gateway/test_grants_properties.py`                                       |
 | Every view reads the widgets it shows         | `host/test_host_domain.py`, `gateway/test_widgets.py`                                             |
-| A page follows the Lens it mounts             | `gateway/test_lens.py`, `gateway/test_lens_live.py`                                               |
-| A read says whether marimo-lens imports       | `gateway/test_lens.py`, `gateway/test_lens_live.py`                                               |
-| The Lens program raises no `ImportError`      | `capabilities/test_lens.py`                                                                       |
-| A live Lens read answers and stays private    | `gateway/test_lens_live.py`                                                                       |
+| Studio recognizes a Lens by its state         | `host/test_lens.py`, `gateway/test_lens_live.py`                                                  |

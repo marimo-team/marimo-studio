@@ -151,7 +151,7 @@ server or host, as an `it.prop` or `it.effect.prop` of `@effect/vitest`:
 | Every `ready()` call resolves once the page settles in `ready`             | `packages/presentation/tests/readiness.test.ts`                 |
 | A connection reports down, lost, recovered, and idle as its history says   | `packages/presentation/tests/connection-lifecycle.test.ts`      |
 | Hosts sharing a value read each retry on their own                         | `packages/presentation/tests/value-reads.test.ts`               |
-| One Lens dock, of the stream's runtime, read while a Lens can appear       | `packages/presentation/tests/dock-lifecycle.test.ts`            |
+| One Lens dock, of the oldest Lens open in the stream's runtime             | `packages/presentation/tests/dock-lifecycle.test.ts`            |
 | A render element shows its record's ready bundle, one event per entry      | `packages/presentation/tests/render-lifecycle.test.ts`          |
 | A record lists exactly the operations the page reaches                     | `packages/hosts/tests/access.test.ts`                           |
 | A stream resumed at any cursor reaches the state one connection reaches    | `packages/notebook/tests/State.properties.test.ts`              |

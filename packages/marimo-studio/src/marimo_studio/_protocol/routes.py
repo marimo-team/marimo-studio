@@ -63,7 +63,6 @@ ROUTES: tuple[Route, ...] = (
         "/notebooks/{notebook_id}/runtime/studio/widgets/send",
     ),
     Route("notebook.save", "POST", "/notebooks/{notebook_id}/save"),
-    Route("studio.lens.read", "GET", "/notebooks/{notebook_id}/studio/lens"),
     Route(None, "GET", "/notebooks/{notebook_id}/studio/media/{media_id}"),
     Route(
         "studio.value.read",

@@ -16,9 +16,6 @@ export const WidgetSend = "studio.widget.send";
 /** Read the runtime's current control values and open widget models. */
 export const WidgetRead = "studio.widget.read";
 
-/** Read the display of the Lens the notebook's runtime holds. */
-export const LensRead = "studio.lens.read";
-
-export const all = [ValueRead, WidgetSend, WidgetRead, LensRead] as const;
+export const all = [ValueRead, WidgetSend, WidgetRead] as const;
 
 export type Operation = (typeof all)[number];

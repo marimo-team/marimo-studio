@@ -335,10 +335,11 @@ class StudioWidgetChannel:
         return answer
 
 
-def read_backend(
-    client: HostClient, offered: frozenset[str], operation: operations.Operation
+def value_backend(
+    client: HostClient, offered: frozenset[str]
 ) -> operations.Operation | None:
-    """Choose the backend before applying a particular notebook's permissions.
+    """Choose what reads values before applying a particular notebook's
+    permissions.
 
     A host without the native operation reads through `runtime.execute`,
     unless its discovery record names an engine other than marimo. Each read
@@ -346,13 +347,9 @@ def read_backend(
     marimo-export binds the scratch reader only to a runtime that reports a
     marimo version or a host whose discovery record names it marimo.
     """
-    if operation in offered:
-        return operation
-    if (
-        operation in (operations.VALUE_READ, operations.LENS_READ)
-        and client.name in (None, "marimo")
-        and operations.RUNTIME_EXECUTE in offered
-    ):
+    if operations.VALUE_READ in offered:
+        return operations.VALUE_READ
+    if client.name in (None, "marimo") and operations.RUNTIME_EXECUTE in offered:
         return operations.RUNTIME_EXECUTE
     return None
 
@@ -367,7 +364,7 @@ class StudioAdapter:
         client = context.client
         offered = context.capabilities.offered
         permitted = context.capabilities.permitted
-        backend = read_backend(client, offered, operations.VALUE_READ)
+        backend = value_backend(client, offered)
         values: StudioValueReader | DeniedDriver | UnsupportedDriver | None = None
         if backend is None:
             values = UnsupportedDriver(operations.VALUE_READ)

@@ -13,7 +13,6 @@
     "./Render": "./src/Render.ts",
     "./Shortcuts": "./src/Shortcuts.ts",
     "./Studio": "./src/Studio.ts",
-    "./experimental/Lens": "./src/experimental/Lens.ts",
     "./experimental/ValueNames": "./src/experimental/ValueNames.ts",
     "./experimental/Values": "./src/experimental/Values.ts",
     "./experimental/Widgets": "./src/experimental/Widgets.ts",
